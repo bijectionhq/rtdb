@@ -10480,6 +10480,10 @@ rust/crates/embedded/src/database.rs	write_withheld	shell	words a withheld reply
 rust/crates/embedded/src/decision_log.rs	after	shell	builds the tip from counters_after where the kind of the decision stands at its ordinal
 rust/crates/embedded/src/decision_log.rs	fmt	shell	words each refusal of the log, and what a declared loss covers
 rust/crates/embedded/src/decision_log.rs	new	shell	builds a decision between its prior tip and the one that after gives
+rust/crates/embedded/src/declared.rs	activations	shell	Encodes the cut position in the attempt and prepares one request per table from activation_stage.
+rust/crates/embedded/src/declared.rs	build_sections	shell	Reads definitions, supplies section_generation to maintained_keys and repairs the keys selected by needs_sections before rebasing.
+rust/crates/embedded/src/declared.rs	definitions	shell	Reads the live registry at the engine cut and decodes its rows, returning an empty derivation at the same time for an absent registry.
+rust/crates/embedded/src/declared.rs	redefined	shell	Projects the last registry write and the current position into at_head when the write has a version.
 rust/crates/embedded/src/directory.rs	create	shell	creates the site, then the log over it, and boxes the log
 rust/crates/embedded/src/directory.rs	new	shell	holds the path and the effects
 rust/crates/embedded/src/directory.rs	open	shell	opens the site, then the log over it
@@ -10578,6 +10582,7 @@ rust/crates/embedded/src/journal/object.rs	read	shell	Projects the root from the
 rust/crates/embedded/src/journal/object.rs	records	shell	Copies chunks into tagged records using chunk_room, record_count and record_tag.
 rust/crates/embedded/src/journal/object.rs	split	shell	Decodes the two fixed-width suffixes and passes the image length to root_prefix.
 rust/crates/embedded/src/journal/object.rs	take	shell	Borrows or extends the buffer selected by fragment and reports malformed input.
+rust/crates/embedded/src/local.rs	activate_indexes	shell	Consumes the pending scan, runs activation_batch in order until stopped and leaves unsuccessful activations staged.
 rust/crates/embedded/src/local.rs	apply	shell	Dispatches each decoded record to the transaction, control, or answer fold and records restored holds.
 rust/crates/embedded/src/local.rs	barrier	shell	Projects log settlement and tip equality into the inputs to publication.
 rust/crates/embedded/src/local.rs	check_image	shell	Measures the captured image with bincode and applies fits to its size.
@@ -10587,6 +10592,7 @@ rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, pub
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
 rust/crates/embedded/src/local.rs	create	shell	Captures the initial engine image and opens its decision log at birth.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
+rust/crates/embedded/src/local.rs	decide	shell	Publishes prepared records under removal_only limits and updates activation_due only after successful publication.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
 rust/crates/embedded/src/local.rs	due_after	shell	reads the due entries behind the last passed one, or starts over where there is none
 rust/crates/embedded/src/local.rs	due_first	shell	cuts a page of entries where fold_step::due says and names the entry after it
@@ -10616,7 +10622,7 @@ rust/crates/embedded/src/local.rs	section	shell	Encodes a history section and di
 rust/crates/embedded/src/local.rs	settle	shell	Delegates a claim to the decision log.
 rust/crates/embedded/src/local.rs	snapshot	shell	Clones the current engine under the journal guard.
 rust/crates/embedded/src/local.rs	start_over	shell	forgets the passed entries and pages to the first of the others
-rust/crates/embedded/src/local.rs	submit	shell	Projects mutation kinds into removal_only and publishes prepared records before acquiring the delivery guard.
+rust/crates/embedded/src/local.rs	submit	shell	Runs decide and index maintenance before obtaining the delivery guard, retaining the original tip on withheld delivery.
 rust/crates/embedded/src/local.rs	submit_sweep	shell	submits one batch and maps its evidence to a cut, a refusal or no answer
 rust/crates/embedded/src/local.rs	submit_witnessed	shell	Witnesses the clock before submitting the request.
 rust/crates/embedded/src/local.rs	sweep	shell	submits the due entries, passes one that fits no record, and reads the next expiry again unless the page told it

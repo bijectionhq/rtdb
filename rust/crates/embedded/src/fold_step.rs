@@ -23,11 +23,53 @@ pub(crate) open spec fn carries_erase(position: u64, floor: u64, units: usize) -
     floor <= position || units > 0
 }
 
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.activationDue
+pub(crate) open spec fn activation_due_spec(pending: bool, redefined: bool) -> bool {
+    pending || redefined
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at_head_spec(recorded, head)))]
 pub(crate) fn at_head(recorded: u64, head: u64) -> bool {
     head == recorded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    defined is None ==> out == 0,
+    defined matches Some(generation) ==> out == generation,
+))]
+pub(crate) fn section_generation(defined: Option<u64>) -> u64 {
+    match defined { Some(generation) => generation, None => 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> missing > 0))]
+pub(crate) fn needs_sections(missing: u64) -> bool {
+    missing != 0
+}
+
+/// Publishing an unrelated write cannot cancel the scan owed since opening or redefinition.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> activation_due_spec(pending, redefined)))]
+pub(crate) fn activation_due(pending: bool, redefined: bool) -> bool {
+    redefined || pending
+}
+
+#[allow(clippy::indexing_slicing, reason = "The nonempty branch has a first stage.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> stages@.len() == 0,
+    stages@.len() > 0 ==> (out matches Some(stage) && *stage == stages@[0]),
+))]
+pub(crate) fn activation_stage<T>(stages: &[T]) -> Option<&T> {
+    if stages.is_empty() { None } else { Some(&stages[0]) }
+}
+
+/// A failed scan releases no partial batch and cannot undo the decision that prompted it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    scan matches Ok(requests) ==> out@ == requests@,
+    scan is Err ==> out@.len() == 0,
+))]
+pub(crate) fn activation_batch<T, E>(scan: Result<Vec<T>, E>) -> Vec<T> {
+    match scan { Ok(requests) => requests, Err(_) => Vec::new() }
 }
 
 pub(crate) enum EraseImage { Full, UnitsOnly, Omit }

@@ -18,6 +18,13 @@ def eraseOutstanding (position floor : Nat) : Prop := floor < position
 /-- A notice or definition belongs to the decision being installed. -/
 def atHead (recorded head : Nat) : Prop := recorded = head
 
+def activationDue (pending redefined : Bool) : Prop :=
+  pending = true ∨ redefined = true
+
+theorem activation_survives_publish (pending changed later : Bool) :
+    activationDue (pending || changed) later ↔ activationDue pending changed ∨ later = true := by
+  simp [activationDue]
+
 /-- Row masks survive through the inclusive floor.
 Unit closures survive every later checkpoint. -/
 def carriesErase (position floor units : Nat) : Prop := floor ≤ position ∨ 0 < units

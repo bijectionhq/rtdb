@@ -2,6 +2,7 @@
   "summary": "Admission, replay and retention decisions of the embedded transaction fold.",
   "caller_sources": [
     "rust/crates/embedded/src/checkpoint.rs",
+    "rust/crates/embedded/src/declared.rs",
     "rust/crates/embedded/src/engine.rs",
     "rust/crates/embedded/src/erased.rs",
     "rust/crates/embedded/src/feeds.rs",
@@ -53,7 +54,12 @@
     "proof::fold_step::starts_over": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::at_head": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::erase_image": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::page_selection": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::page_selection": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::section_generation": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::needs_sections": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::activation_due": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::activation_stage": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::activation_batch": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -732,6 +738,91 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "page_selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_section_generation": {
+      "defect": "Builds indexes at generation one for a table without a recorded definition.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "Some(generation) => generation, None => 0",
+          "replace": "Some(generation) => generation, None => 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "section_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_needs_sections": {
+      "defect": "Skips repair when exactly one section is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    missing != 0\n",
+          "replace": "    missing > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "needs_sections",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_activation_due": {
+      "defect": "Forgets a pending activation scan on an unrelated publish.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    redefined || pending\n",
+          "replace": "    redefined\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "activation_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_activation_stage": {
+      "defect": "Skips the final staged index of a table.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if stages.is_empty() { None }",
+          "replace": "if stages.len() <= 1 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "activation_stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_activation_batch": {
+      "defect": "Discards every successfully prepared activation request.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "match scan { Ok(requests) => requests, Err(_) => Vec::new() }",
+          "replace": "match scan { Ok(_) => Vec::new(), Err(_) => Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "activation_batch",
           "category": "postcondition not satisfied"
         }
       ]

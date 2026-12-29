@@ -61,5 +61,12 @@
     "find": "floor <= position || units > 0",
     "replace": "floor < position || units > 0",
     "theorem": "link_carries_erase"
+  },
+  {
+    "name": "unrelated_write_cancels_index_scan",
+    "file": "rust/crates/embedded/src/fold_step.rs",
+    "find": "    pending || redefined\n",
+    "replace": "    redefined\n",
+    "theorem": "link_activation_due_spec"
   }
 ]

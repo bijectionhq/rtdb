@@ -9,7 +9,7 @@ use rtdb_tx::typed::{cells, derive::{TypedDerivation, registry_live_definitions}
 use rtdb_typed_index::index_projection::maintained_keys;
 use rtdb_value::error::Result;
 
-use crate::engine::Engine;
+use crate::{engine::Engine, fold_step};
 
 impl Engine {
     async fn definitions(&self) -> Result<TypedDerivation> {
@@ -26,7 +26,7 @@ impl Engine {
     /// Whether the newest decision changed a definition.
     pub(crate) fn redefined(&self) -> bool {
         self.head().live().last_writes().get(&cells::definitions())
-            .and_then(|write| write.version()).is_some_and(|at| at == self.cut().basis.version())
+            .and_then(|write| write.version()).is_some_and(|at| fold_step::at_head(at.0, self.cut().basis.position()))
     }
 
     /// Derives every declared section that the rows in memory lack.
@@ -37,9 +37,10 @@ impl Engine {
         let mut head = self.head().clone();
         for defined in derivation.definitions.values() {
             let table = defined.def.table.table_ref();
-            let generation = head.meta.definition_at_version(&table, self.cut().basis.version()).map_or(0, |definition| definition.generation);
+            let definition = head.meta.definition_at_version(&table, self.cut().basis.version());
+            let generation = fold_step::section_generation(definition.map(|d| d.generation));
             for (.., key) in maintained_keys(defined, generation, derivation.cut_time.0) {
-                if section_coverage(head.snapshot(), &key, position).missing == 0 { continue; }
+                if !fold_step::needs_sections(section_coverage(head.snapshot(), &key, position).missing) { continue; }
                 head = build_live_sections(&head, self.buffers(), &key, position, repair).await?;
             }
         }
@@ -52,7 +53,7 @@ impl Engine {
         attempt[..8].copy_from_slice(&self.cut().basis.position().to_be_bytes());
         let database = LogId::of(self.id()).bytes();
         self.definitions().await?.definitions.into_values().filter_map(|defined| {
-            let stage = defined.staged.first()?;
+            let stage = fold_step::activation_stage(&defined.staged)?;
             Some(stage.activation(&defined.def.table).map(|work| Submit::activate_index_stage(database, work, attempt)))
         }).collect()
     }

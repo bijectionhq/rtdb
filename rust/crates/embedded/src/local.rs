@@ -305,7 +305,7 @@ impl Local {
     /// whatever becomes of this, and an index without an activation stays staged until the next definition or opening.
     fn activate_indexes(&mut self, now: Timestamp) {
         if !std::mem::take(&mut self.declared) { return; }
-        for request in inline(self.db.activations()).unwrap_or_default() {
+        for request in fold_step::activation_batch(inline(self.db.activations())) {
             if self.stopped { return; }
             let _ = self.decide(&request, SWEEP_PRINCIPAL, &DecisionScope::unrestricted(), now);
         }
@@ -324,7 +324,7 @@ impl Local {
                 let reducing = limits_step::removal_only(request.ops.len(), all_remove);
                 let redefined = next.redefined();
                 let tip = self.publish(Entry::Transaction(bytes), *next, reducing)?;
-                self.declared |= redefined;
+                self.declared = fold_step::activation_due(self.declared, redefined);
                 (evidence, Some(tip))
             }
         };

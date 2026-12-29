@@ -10,6 +10,10 @@ theorem link_at_head_spec (recorded head : Nat) :
     at_head_spec recorded head ↔ EmbeddedWal.atHead recorded head := by
   simp [at_head_spec, EmbeddedWal.atHead]
 
+theorem link_activation_due_spec (pending redefined : Bool) :
+    activation_due_spec pending redefined ↔ EmbeddedWal.activationDue pending redefined := by
+  cases pending <;> cases redefined <;> simp [activation_due_spec, EmbeddedWal.activationDue]
+
 theorem link_carries_erase (position floor units : Nat) :
     carries_erase position floor units ↔ EmbeddedWal.carriesErase position floor units := by
   simp [carries_erase, EmbeddedWal.carriesErase]
@@ -50,6 +54,8 @@ theorem link_clock_move_spec (prior : Option Int) (offered : Int) :
   cases prior <;> rfl
 
 #print axioms link_at_head_spec
+#print axioms link_activation_due_spec
+#print axioms EmbeddedWal.activation_survives_publish
 #print axioms link_carries_erase
 #print axioms EmbeddedWal.erase_after_advance
 #print axioms EmbeddedWal.settled_erase_at_floor
