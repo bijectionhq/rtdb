@@ -1,4 +1,9 @@
 {
+  "requires": [
+    "seat-roll",
+    "suspension",
+    "seal-evidence"
+  ],
   "checks": [
     {
       "paths": [
@@ -336,14 +341,42 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/park.rs"
+        "rust/crates/cell/src/seat.rs"
       ],
       "require": {
-        "only a confirmed move supplies a successor cut": "pub fn confirmed\\(self\\) -> Result<MoveCut> \\{\\s*match self \\{\\s*Self::Fenced\\(cut\\) => Ok\\(cut\\),\\s*Self::NotFenced\\(error\\) \\| Self::Unknown\\(error\\) => Err\\(error\\),",
-        "a move runs the selected readiness checks before reading the seat": "match basis \\{\\s*MoveBasis::Settled => \\{\\s*self\\.database\\.writes\\(\\)\\.settle_on_exit\\(\\)\\.await\\?;\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*\\}\\s*MoveBasis::Unread => \\{\\s*self\\.database\\.require_locally_clear\\(\\)\\?;\\s*if self\\.database\\.seat\\.phase\\.writer\\(\\)\\.is_none\\(\\) \\{ return Err\\(no_writer\\(\\)\\); \\}[\\s\\S]*?self\\.ready_for_move\\(basis\\)\\.await\\?;\\s*let seat = self\\.database\\.db_log\\.seat\\(\\)\\.cloned\\(\\)\\.ok_or_else\\(no_writer\\)\\?;",
-        "the applied prefix names the exact recovered segment and chain before handoff": "let \\(segment, applied\\) = \\(seat\\.segment\\(\\), self\\.database\\.require_prefix\\(\\)\\?\\);\\s*let named = applied\\.consumed\\(\\)\\.admits_end\\(segment\\.id, segment\\.genesis\\.base, end, &chain\\);\\s*if !fence_follows\\(applied\\.head\\.0, end\\.0, named\\)",
-        "the source hands over its checked revision only after the keeper fence verifies": "fn fence_for_move\\([\\s\\S]*?let version = super::seat::seat_version\\(&seat\\)\\.await\\?;[\\s\\S]*?fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;[\\s\\S]*?if !fence_follows\\(applied\\.head\\.0, end\\.0, named\\) \\{\\s*return Err\\([\\s\\S]*?\\}\\s*Ok\\(MoveCut \\{ version, writer: segment\\.genesis\\.writer, end \\}\\)",
-        "a move keeps its writer unless its fence was sent or seen": "let\\s+seen\\s+=\\s+self\\.database\\.db_log\\.seat\\(\\)\\.is_some_and\\(\\|seat\\|\\s+seat\\.stand\\(\\)\\.fence_seen\\(\\)\\);\\s+let\\s+sent\\s+=\\s+fence_sent\\(fenced\\.is_ok\\(\\),\\s+seen\\);\\s+let\\s+kept\\s+=\\s+move_keeps_writer\\(sent,\\s+self\\.database\\.seat\\.phase\\.writer\\(\\)\\.is_some\\(\\)\\);\\s+if\\s+!kept\\s+\\{\\s+self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s+\\}[\\s\\S]*?Err\\(error\\)\\s+if\\s+kept\\s+=>\\s+FencedForMove::NotFenced\\(error\\),\\s+Err\\(error\\)\\s+=>\\s+FencedForMove::Unknown\\(error\\),"
+        "handoff stops seat tasks before requesting writer withdrawal": "pub\\(crate\\) async fn withdraw\\(&self\\) -> Result<\\(\\)> \\{\\s+self\\.handle\\.stop_tasks\\(\\);\\s+self\\.writes\\.withdraw\\(\\)\\.await\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "the writer answers the after-cut withdrawal only after the seat stops": "Self::Withdraw\\(reply\\) => \\{ db\\.seat_lifecycle\\(\\)\\.withdraw\\(\\)\\.await; finish\\(db, status, reply, Ok\\(\\(\\)\\)\\); \\}[\\s\\S]*?pub\\(super\\) async fn call_after_cut<T>\\(&self, control: impl FnOnce\\(Reply<T>\\) -> AfterCutControl\\) -> Result<T> \\{\\s+let \\(reply, result\\) = oneshot::channel\\(\\);\\s+self\\.refused_with_reason\\(self\\.answered\\(asked::boxed\\(reply, control, Submission::AfterCut\\), result\\)\\.await\\)\\s+\\}[\\s\\S]*?pub async fn withdraw\\(&self\\) -> Result<\\(\\)> \\{ self\\.call_after_cut\\(AfterCutControl::Withdraw\\)\\.await \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "withdrawal closes the current seat before waiting for its appends": "pub async fn withdraw\\(&mut self\\) \\{\\s+self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s+let Some\\(seat\\) = self\\.database\\.db_log\\.seat\\(\\)\\.cloned\\(\\) else \\{ return \\};\\s+seat\\.close\\(\\);\\s+seat\\.quiet\\(\\)\\.await;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/home_log.rs"
+      ],
+      "require": {
+        "the seat registers for answers before checking for outstanding sends": "pub\\(crate\\) async fn quiet\\(&self\\) \\{\\s+loop \\{\\s+let answered = self\\.answered\\.notified\\(\\);\\s+tokio::pin!\\(answered\\);\\s+answered\\.as_mut\\(\\)\\.enable\\(\\);\\s+if step::sends_finished\\(self\\.held\\(\\)\\.sending\\) \\{ return; \\}\\s+answered\\.await;\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/tenure.rs"
+      ],
+      "require": {
+        "a handed permit requires the predecessor revision and writer even for a local successor": "pub fn reaches\\(self, version: u64, hot: &\\[u8; 32\\]\\) -> bool \\{\\s+match &self \\{\\s+Permit::Own => false,\\s+Permit::Absent \\{ version: at, writer \\} \\| Permit::Handed \\{ version: at, writer \\} => \\*at == version && same_key\\(hot, writer\\),\\s+Permit::Unborn \\{ version: at \\} => \\*at == version,\\s+\\}\\s+\\}[\\s\\S]*?pub fn admit\\(me: &\\[u8; 32\\], version: u64, hot: Option<\\[u8; 32\\]>, permit: Permit\\) -> Option<Self> \\{\\s+let handed = matches!\\(permit, Permit::Handed \\{ \\.\\. \\}\\);\\s+let admitted = match &hot \\{\\s+None => !handed,\\s+Some\\(writer\\) => permit\\.reaches\\(version, writer\\) \\|\\| \\(!handed && same_key\\(writer, me\\)\\),\\s+\\};\\s+if admitted \\{ Some\\(Self \\{ version \\}\\) \\} else \\{ None \\}\\s+\\}"
       }
     },
     {

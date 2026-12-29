@@ -110,16 +110,23 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
-    def test_move_binds_the_readiness_checks_and_the_exact_fenced_chain(self):
-        basis = "a move runs the selected readiness checks before reading the seat"
-        named = "the applied prefix names the exact recovered segment and chain before handoff"
-        cut = "only a confirmed move supplies a successor cut"
+    def test_move_waits_for_the_withdrawn_writer_to_finish_sending(self):
+        stop = "handoff stops seat tasks before requesting writer withdrawal"
+        reply = "the writer answers the after-cut withdrawal only after the seat stops"
+        close = "withdrawal closes the current seat before waiting for its appends"
+        quiet = "the seat registers for answers before checking for outstanding sends"
         for law, original, mutant in (
-            (basis, "self.ready_for_move(basis).await?;", ""),
-            (basis, "self.database.require_locally_clear()?;", ""),
-            (named, "segment.genesis.base, end, &chain", "end, end, &chain"),
-            (named, "fence_follows(applied.head.0, end.0, named)", "fence_follows(applied.head.0, end.0, true)"),
-            (cut, "Self::NotFenced(error) | Self::Unknown(error) => Err(error)", "Self::NotFenced(error) => Err(error)"),
+            (stop, "self.handle.stop_tasks();\n        self.writes.withdraw().await", "self.writes.withdraw().await"),
+            (stop, "self.writes.withdraw().await", "Ok(())"),
+            (reply, "self.call_after_cut(AfterCutControl::Withdraw).await", "Ok(())"),
+            (reply, "self.refused_with_reason(self.answered(asked::boxed(reply, control, Submission::AfterCut), result).await)",
+             "Err(pipeline_closed())"),
+            (reply, "db.seat_lifecycle().withdraw().await;", ""),
+            (close, "self.database.writes().withdraw_writer();", ""),
+            (close, "seat.close();\n        seat.quiet().await;", "seat.quiet().await;\n        seat.close();"),
+            (close, "seat.quiet().await;", ""),
+            (quiet, "answered.as_mut().enable();", ""),
+            (quiet, "step::sends_finished(self.held().sending)", "step::sends_finished(0)"),
         ):
             self.check_rejected_replacements("membership", law, original, (mutant,))
 

@@ -439,6 +439,21 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Planned writer handoff and uncertain outcomes
+
+A planned move hands the successor a standing revision and the previous writer's identity.
+The source no longer returns a fenced segment cut.
+`membership` requires the observed tenure to match before withdrawal, stops the seat's tasks and follows the withdrawal through the writer's after-cut queue.
+The writer closes the seat and waits for outstanding sends before answering.
+The source releases the seat even on failure and returns the predecessor only on success.
+
+`membership` also requires `seat-roll` for exclusion of sends after closure, `suspension` for the pinned wake permit and `seal-evidence` for recovery through the replayed tip under the current generation.
+The handed permit must match both revision and writer even when the successor is the same node.
+
+`operator-authority` requires a failed withdrawal to report uncertain prior use.
+For a failed park it checks the original seat's occupancy under the database turn.
+A vacant seat or a different epoch releases that tenure, while an adapter handoff keeps the redirect.
+
 ## Fork admission and image selection
 
 `suspension` follows the birth plan through the open and write acts to the fresh observation of the parent at the requested cut.

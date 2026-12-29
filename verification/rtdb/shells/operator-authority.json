@@ -170,7 +170,7 @@
         "rust/crates/cell/src/lifecycle/seats/movement.rs"
       ],
       "require": {
-        "a move that sent its fence without an answer may have closed the segment": "NotFenced\\(error\\)\\) => return Err\\(error\\),[\\s\\S]*?behind_what_stands\\(true, fenced\\.and_then\\(rtdb_writer::FencedForMove::confirmed\\)\\)\\?;"
+        "a failed withdrawal leaves the move outcome uncertain after release": "let handed = Handed \\{ version: observed\\.version\\(\\), last_writer: self\\.me \\};\\s+let stopped = seated\\.seat\\.withdraw\\(\\)\\.await;\\s+self\\.release\\(db\\)\\.await;\\s+stopped\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s+Ok\\(Some\\(handed\\)\\)"
       }
     },
     {
@@ -178,15 +178,15 @@
         "rust/crates/cell/src/lifecycle/acts/parking.rs"
       ],
       "require": {
-        "a failed park says from the writer whether its segment may be closed": "let closed = held\\.is_some_and\\(\\|seated\\| seated\\.seat\\.writer\\(\\)\\.status\\(\\)\\.may_be_fenced\\(\\)\\);\\s*behind_what_stands\\(closed, parked\\)"
+        "a failed park checks release of the original tenure under the database turn": "pub async fn park\\(&self, db: Db\\) -> Result<SealOutcome> \\{\\s+let tenancy = self\\.residency\\.tenancy\\(db\\);\\s+let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s+let held = tenancy\\.held\\(\\);\\s+let parked = self\\.park_locked\\(db, &tenancy\\)\\.await;\\s+let closed = held\\.is_some_and\\(\\|seated\\| seated\\.seat\\.writer\\(\\)\\.status\\(\\)\\.occupancy\\.releases\\(seated\\.writer_epoch\\(\\)\\)\\);\\s+behind_what_stands\\(closed, parked\\)\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer.rs"
+        "rust/crates/writer/src/pipeline/seat/occupancy.rs"
       ],
       "require": {
-        "a writer without a seat or with a seen fence may be fenced": "pub fn may_be_fenced\\(&self\\) -> bool \\{ desk_step::possibly_fenced\\(self\\.seat\\.as_ref\\(\\)\\.map\\(\\|seat\\| seat\\.stand\\(\\)\\.fence_seen\\(\\)\\)\\) \\}"
+        "vacancy or another epoch releases the original tenure while adapter handoff retains it": "pub fn releases\\(self, epoch: u64\\) -> bool \\{\\s+match self \\{\\s+Self::Occupied\\(held\\) => held\\.0 != epoch,\\s+Self::HandedOff => false,\\s+Self::Vacated => true,\\s+\\}\\s+\\}"
       }
     },
     {
