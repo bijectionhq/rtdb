@@ -1,5 +1,5 @@
 {
-  "summary": "Evidence for a recorded receipt: a seat counts every append from before it is sent until its reply is judged, so a seat that owes nothing above a prefix has no row there, over every history of sends, replies, losses, rolls and resumptions. The token forms only for a round that found the end of that database's log within the prefix, a confirmed read that the prefix holds, a register that settles the prefix, or the owner of that database's head with the word of the seat's mode that a writer serves the same database now or its seat's word that it owes no row above the prefix, and a receipt opens only with the token of the prefix it was read from, the same database at the same position (RTDB System.Multi.SuccessionTokens evidence_answer).",
+  "summary": "A receipt opens only with evidence for its database and applied position. The prefix must cover a log end or confirmed read for that database, or the process must own the log and serve that database.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -11,17 +11,20 @@
     "proof::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
     "proof::mode::ServesNow::is_of": "rust/crates/writer/src/pipeline/seat/mode.rs",
     "proof::receipt_evidence::reads_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "proof::receipt_evidence::reads_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::reads_owned": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Prefix::of": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::ReceiptsNow::of_log": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::ReceiptsNow::of_read": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "proof::receipt_evidence::ReceiptsNow::of_settled": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::ReceiptsNow::of_owner": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Recorded::at": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::receipt_evidence::Recorded::open": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
     "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
-    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"
+    "proof::cursor::Serving::database": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::log_end::LogEnd::answered": "rust/crates/writer/src/log_end.rs",
+    "proof::log_end::LogEnd::database": "rust/crates/writer/src/log_end.rs",
+    "proof::log_end::LogEnd::head": "rust/crates/writer/src/log_end.rs",
+    "proof::log_end::LedNow::shown": "rust/crates/writer/src/log_end.rs",
+    "proof::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs"
   },
   "controls": {
     "server_of_another_database": {
@@ -92,19 +95,19 @@
         }
       ]
     },
-    "settled_past_the_prefix": {
-      "defect": "A register that settles a later position is evidence.",
+    "log_end_loses_its_position": {
+      "defect": "The log end reports zero, letting an older prefix appear current.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "-> bool { through == applied }",
-          "replace": "-> bool { through >= applied }"
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "fn head(&self) -> u64 { self.head }",
+          "replace": "fn head(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "function": "reads_settled",
+          "file": "rust/crates/writer/src/log_end.rs",
+          "function": "head",
           "category": "postcondition not satisfied"
         }
       ]
@@ -114,8 +117,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "-> bool { owner && (serves || covered) }",
-          "replace": "-> bool { owner }"
+          "find": "fn reads_owned(owner: bool, serves: bool) -> bool { owner && serves }",
+          "replace": "fn reads_owned(owner: bool, serves: bool) -> bool { owner }"
         }
       ],
       "expect": [
@@ -131,8 +134,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "-> bool { owner && (serves || covered) }",
-          "replace": "-> bool { serves || (owner && covered) }"
+          "find": "fn reads_owned(owner: bool, serves: bool) -> bool { owner && serves }",
+          "replace": "fn reads_owned(owner: bool, serves: bool) -> bool { serves }"
         }
       ],
       "expect": [
@@ -245,19 +248,19 @@
         }
       ]
     },
-    "receiptsnow_of_settled_omits_reads_settled_through_0_prefix_applied": {
-      "defect": "`of_settled` never takes the branch of `reads_settled(through.0, prefix.applied.0)`.",
+    "another_log_owner_answers": {
+      "defect": "A serving writer presents ownership of a different database.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "find": "if reads_settled(through.0, prefix.applied.0) { Some(Self { prefix }) } else { None }",
-          "replace": "if false && reads_settled(through.0, prefix.applied.0) { Some(Self { prefix }) } else { None }"
+          "find": "if reads_owned(led.is_of(prefix.database), serves)",
+          "replace": "if reads_owned(true, serves)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-          "function": "of_settled",
+          "function": "of_owner",
           "category": "postcondition not satisfied"
         }
       ]
@@ -292,6 +295,74 @@
         {
           "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
           "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_end_forgets_database": {
+      "defect": "The log end identifies the wrong database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "fn database(&self) -> DatabaseId { self.database }",
+          "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "log_answer_forgets_position": {
+      "defect": "Recording a log answer discards its position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "Self { database, head: head.0 }",
+          "replace": "Self { database, head: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "function": "answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ownership_forgets_database": {
+      "defect": "The lease records a different database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "fn shown(database: DatabaseId) -> Self { Self { database } }",
+          "replace": "fn shown(database: DatabaseId) -> Self { Self { database: DatabaseId([0; 16]) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ownership_matches_every_database": {
+      "defect": "Ownership of one log counts for every database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "find": "fn is_of(&self, database: DatabaseId) -> bool { self.database.same(database) }",
+          "replace": "fn is_of(&self, database: DatabaseId) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/log_end.rs",
+          "function": "is_of",
           "category": "postcondition not satisfied"
         }
       ]

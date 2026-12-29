@@ -31,9 +31,8 @@ pub mod replay {
 #[path = "../../../rust/crates/writer/src/pipeline/writer/recovery/cursor.rs"]
 mod cursor;
 use cursor::Serving;
-#[path = "../../../rust/crates/writer/src/pipeline/seat/recovery_cause.rs"]
-mod recovery_cause;
-use recovery_cause::RecoveryCause;
+#[path = "../../../rust/crates/writer/src/log_end.rs"]
+mod log_end;
 #[path = "../../../rust/crates/writer/src/pipeline/seat/mode.rs"]
 mod mode;
 

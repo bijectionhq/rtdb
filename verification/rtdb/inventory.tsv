@@ -11747,6 +11747,7 @@ rust/crates/writer-retention/src/retention_w46_step.rs	w46_a09_steps	verus	keep	
 rust/crates/writer/src/acknowledged.rs	retained_watch_ack	verus	merge	eg-multi-holder	fold	design	active
 rust/crates/writer/src/exact_mirror.rs	w25_c14_steps	verus	keep	r-w1-core	W25-C14: Pure decisions for BM25 terms, retry keys, member account pages, prepared settings, mirror reads and unary requests. (w25_c14_steps)	inferred	active
 rust/crates/writer/src/exact_mirror_step.rs	w25_c14_steps	verus	keep	r-w1-core	W25-C14: Pure decisions for BM25 terms, retry keys, member account pages, prepared settings, mirror reads and unary requests. (w25_c14_steps)	design	active
+rust/crates/writer/src/log_end.rs	receipt_evidence	verus	keep	r-w10-system	The database and position of a log answer and the database named by a held lease	design	active
 rust/crates/writer/src/opener.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	inferred	active
 rust/crates/writer/src/opener/opener_step.rs	w14_c06_steps	verus	keep	r-w1-core	W14-C06: Pure decisions for recovery walks, the opener of databases, series windows, served claims, the metric registry and text tokens. (w14_c06_steps)	design	active
 rust/crates/writer/src/pipeline.rs	log_headroom	verus	keep	r-w1-core	RTDB.Writer.LogHeadroom.ceiling and RecordCharge.admitWord: each append class fills the retained log to its own ceiling, and client work leaves a flush its room (log_headroom)	inferred	active
@@ -12018,7 +12019,6 @@ rust/crates/writer/src/pipeline/seat/opening_step.rs	opening_step	verus	keep	r-w
 rust/crates/writer/src/pipeline/seat/phase.rs	retained_watch_ack	verus	keep	r-w10-system	RTDB.System.SuccessorCut Seat.step/Final.ofSeat: the writer seat phases; start, vacate, take_out and put_back each ensure seat_step (link area seat_machine), so final_acknowledgement rests on the production seat	design	active
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
-rust/crates/writer/src/pipeline/seat/recovery_cause.rs	receipt_evidence	verus	keep	r-w10-system	Shared input of receipt_evidence: why a writer recovers	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	retained_watch_ack	verus	merge	r-w2-fold	fold	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_recovery	verus	keep	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
