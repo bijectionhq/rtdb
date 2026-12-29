@@ -740,7 +740,7 @@ The table says what is registered. A run record says what passed.
 
 | Verus area | Required functions | Controls | Sources of the required functions |
 | --- | ---: | ---: | --- |
-| [`own_cut`](dependencies/own_cut/area.json) | 120 | 33 | `rust/crates/fold-persisted/src/catalog/pages/head.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs`, `rust/crates/fold-persisted/src/sections/catalog/head_wire.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/storage-encoding/src/position/key.rs`, `rust/crates/storage-encoding/src/schema/frame.rs`, `rust/crates/storage-encoding/src/submessage.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/evidence.rs`, `rust/crates/tx/src/replay/replay_order.rs` |
+| [`own_cut`](dependencies/own_cut/area.json) | 106 | 36 | `rust/crates/fold-persisted/src/catalog/pages/head.rs`, `rust/crates/fold-persisted/src/live/boundary.rs`, `rust/crates/fold-persisted/src/persisted/basis_head.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut.rs`, `rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs`, `rust/crates/fold-persisted/src/sections/catalog/head_wire.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/storage-encoding/src/position/key.rs`, `rust/crates/storage-encoding/src/schema/frame.rs`, `rust/crates/storage-encoding/src/submessage.rs`, `rust/crates/tx/src/replay/cut.rs`, `rust/crates/tx/src/replay/replay_order.rs` |
 | [`packet_cover`](dependencies/packet_cover/area.json) | 42 | 85 | `rust/crates/frame-evidence/src/writer_evidence/batch.rs`, `rust/crates/frame-evidence/src/writer_evidence/check.rs`, `rust/crates/frame-evidence/src/writer_evidence/commit.rs`, `rust/crates/frame-evidence/src/writer_evidence/path.rs`, `rust/crates/frame-evidence/src/writer_evidence/seal_admission.rs` |
 | [`receipt_lifetime`](dependencies/receipt_lifetime/area.json) | 256 | 181 | `rust/crates/domain/src/cut_selection.rs`, `rust/crates/domain/src/lapse/deadline.rs`, `rust/crates/domain/src/lapse/witnessed.rs`, `rust/crates/domain/src/retry_identity/ledger.rs`, `rust/crates/domain/src/retry_identity/slot.rs`, `rust/crates/fold-core/src/ancestry.rs`, `rust/crates/fold-core/src/temporal/time_map/address.rs`, `rust/crates/fold-persisted/src/history/restore/chain.rs`, `rust/crates/fold-persisted/src/history/restore/lookup.rs`, `rust/crates/fold-persisted/src/history/witness.rs`, `rust/crates/fold-persisted/src/persisted/read_set/account.rs`, `rust/crates/fold-persisted/src/persisted/read_set/slot.rs`, `rust/crates/fold-persisted/src/persisted/visible/receipt.rs`, `rust/crates/fold-persisted/src/persisted/visible/selection.rs`, `rust/crates/format/src/event/operation.rs`, `rust/crates/frame-evidence/src/frame_header/restored.rs`, `rust/crates/history/src/basis/marker_bytes.rs`, `rust/crates/history/src/basis/reverse.rs`, `rust/crates/query/src/judge/judge_step.rs`, `rust/crates/reclaim-ledger/src/receipt_seals/address.rs`, `rust/crates/reclaim/src/kernel_step.rs`, `rust/crates/scalar/src/varint.rs`, `rust/crates/storage-encoding/src/id/place.rs`, `rust/crates/storage-encoding/src/restore_interval.rs`, `rust/crates/storage-encoding/src/sequence.rs`, `rust/crates/storage-encoding/src/submessage.rs`, `rust/crates/tx-contract/src/transaction_api/settlement.rs`, `rust/crates/tx/src/transact/answer.rs`, `rust/crates/tx/src/transact/answer_writer.rs`, `rust/crates/tx/src/transact/failed_guards.rs`, `rust/crates/tx/src/transact/receipts/body.rs`, `rust/crates/tx/src/transact/receipts/query.rs`, `rust/crates/tx/src/transact/receipts/retained.rs`, `rust/crates/tx/src/transact/recorded.rs`, `rust/crates/tx/src/transact/refusal_label.rs` |
 | [`relay_witness`](dependencies/relay_witness/area.json) | 7 | 9 | `rust/crates/database/src/delivery/origin.rs`, `rust/crates/domain/src/relay_witness.rs` |
@@ -3131,7 +3131,7 @@ The wrong-head refusal precedes the pending-cut refusal.
 `own_evidence` projects the version from `FlushCut::Own` and compares it with the local key's version, including a missing key and a negative transaction id.
 The section carries no batch seal.
 The writer still calls the removed `SegmentStart::own_tip`, so its sampling and commitment obligations remain open.
-The [own cut proof](dependencies/own_cut/proof.rs) also imports Logkeeper's batch wire codec, positions and append bound at the common production and proof revision.
+The [own cut proof](dependencies/own_cut/proof.rs) follows the catalog bytes through checkpoint installation and replay.
 The [read basis proof](dependencies/own_cut/basis.rs) checks the production `BasisHead` against a reference retaining the version and the time of the journal's recorded cut.
 The journal hands over no other part of the cut, so its digest and preparation cannot reach a read.
 For every finite interleaving, `replay` checks positions, advances, captures and reads with inherited fallback.
@@ -3141,15 +3141,14 @@ An older register cannot relabel a newer applied head.
 For any nonempty interval of N supplied versions, `capacity_iff` gives exactly N × (2^64 + 2) classes and a matching rank and decoder.
 `bits` yields 65 bits with the version fixed and 129 for the whole line.
 These bounds concern all supplied typed inputs and read observations. Protocol reachability, the size of the Rust enum, the journal's full evidence, the source of each capture, and the asynchronous retained lookup remain outside the result.
-`OwnTip::with_seal` takes the span, commitment and retained bytes from one reply.
-`FrameSegment::restore_own` checks the local head and absence of an earlier pending cut before opening the retained array.
-`roundtrip` identifies that array with the bytes appended by `BatchSeal::put` and restores the entire input seal, preserving the reader's clock at the same version.
-`pending` characterizes success for every fixed-width input and `exact_bytes` proves that different accepted arrays yield different seals.
-`crossed_segment` exhibits the same bytes accepted without a seat and refused given a segment base that cuts the batch.
+`roundtrip` checks the restored transaction version and preserves the reader's clock even when the writer's clock differs.
+`pending` checks the precedence of a missing or mismatched head over an unpublished cut after decoding.
+`boundary_wire` checks physical adjacency before classifying a restored boundary against the opened frontier.
 The [cut codec](../../rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs) accepts exactly the canonical protobuf payload for one tip.
-An empty boundary takes 2–11 bytes, a boundary freezing a transaction takes 4–22 and an own cut takes 189–198.
-Changing any field tag, even to another valid tag, invalidates a cut.
-So does every strict prefix, nonempty suffix or seal width other than 184.
+An empty boundary and an own cut each take 2–11 bytes, and a boundary freezing a transaction takes 4–22.
+Changing the only field tag between transaction and end exchanges an own cut and an empty boundary of the same numeric value.
+The only complete strict prefix of another cut is the own cut at the start of a boundary freezing that same transaction.
+The enclosing length-delimited field protects that distinction against truncation.
 The [field reader](../../rust/crates/storage-encoding/src/submessage.rs) consumes the key, the canonical unsigned length and exactly the declared body.
 The repeated-field reader takes exactly the consecutive occurrences with that key, with at least two bytes per occurrence including an empty one.
 The [catalog head](../../rust/crates/fold-persisted/src/sections/catalog/head_wire.rs) preserves any ordered puncture sequence, the optional pending cut and the optional last root.

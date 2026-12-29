@@ -1,5 +1,5 @@
 {
-  "summary": "Prove both cuts through catalog encoding, register placement, canonical physical children, re-admission, exact family lookup and Logkeeper seal recovery with an independently selected local clock. A separate captured read head keeps exactly the applied version, presence of the journal observation and optional signed data time. Compare all interleavings of physical replacements, advances, captures and inherited reads to a reference retaining the version and all that the journal hands over. The exact alphabet size across n supplied versions is n times (2^64 + 2). The digest and the preparation of the cut never reach a head, by type.",
+  "summary": "Check own and boundary cuts through catalog encoding, register placement, canonical physical children, re-admission and family lookup. Replay checks boundary adjacency and preserves the local transaction key for a matching version. A separate captured read head keeps exactly the applied version, presence of the journal observation and optional signed data time. Compare all interleavings of physical replacements, advances, captures and inherited reads to a reference retaining the version and all that the journal hands over. The exact alphabet size across n supplied versions is n times (2^64 + 2). The digest and the preparation of the cut never reach a head, by type.",
   "flags": [
     "--cfg",
     "fold_area",
@@ -9,16 +9,6 @@
     "--triggers-mode",
     "silent"
   ],
-  "contract_dependencies": {
-    "rtdb-log": [
-      "physical::Lsn",
-      "physical::BatchSeal"
-    ],
-    "contracts/foreign_contracts.json": [
-      "logkeeper-bytes",
-      "logkeeper-read-word"
-    ]
-  },
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -37,20 +27,11 @@
   ],
   "required_functions": {
     "proof::roundtrip": "verification/rtdb/dependencies/own_cut/proof.rs",
-    "proof::exact_bytes": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::pending": "verification/rtdb/dependencies/own_cut/proof.rs",
-    "proof::crossed_segment": "verification/rtdb/dependencies/own_cut/proof.rs",
-    "proof::cut::segment_start": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::SegmentStart::own_tip": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::SegmentStart::opening": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::SegmentStart::locate": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::FrameSegment::replay": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::FrameSegment::sealed": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::OwnTip::section": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::replay": "rust/crates/tx/src/replay/cut.rs",
+    "proof::cut::covered": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::classify": "rust/crates/tx/src/replay/cut.rs",
     "proof::cut::own": "rust/crates/tx/src/replay/cut.rs",
-    "proof::cut::OwnTip::with_seal": "rust/crates/tx/src/replay/evidence.rs",
-    "proof::cut::FrameSegment::restore_own": "rust/crates/tx/src/replay/evidence.rs",
     "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
     "proof::position::TransactionKey::version": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::sections::FlushCut::through_tx": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
@@ -59,8 +40,6 @@
     "proof::trailing": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::wrong_through": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::wrong_end": "verification/rtdb/dependencies/own_cut/proof.rs",
-    "proof::wrong_seal": "verification/rtdb/dependencies/own_cut/proof.rs",
-    "proof::wrong_width": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::optional_zero": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::boundary_wire": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::varint::append": "rust/crates/scalar/src/varint.rs",
@@ -69,7 +48,6 @@
     "proof::varint::prepend": "rust/crates/scalar/src/varint.rs",
     "proof::varint::width": "rust/crates/scalar/src/varint.rs",
     "proof::varint::canonical": "rust/crates/scalar/src/varint.rs",
-    "proof::sections::FlushCut::seal_width": "rust/crates/fold-persisted/src/sections/catalog/cut.rs",
     "proof::submessage::appended": "rust/crates/storage-encoding/src/submessage.rs",
     "proof::submessage::canonical": "rust/crates/storage-encoding/src/submessage.rs",
     "proof::submessage::interrupted": "rust/crates/storage-encoding/src/submessage.rs",
@@ -77,7 +55,6 @@
     "proof::submessage::split": "rust/crates/storage-encoding/src/submessage.rs",
     "proof::cut_wire::with_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
     "proof::cut_wire::read_version": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
-    "proof::sections::FlushCut::appended": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
     "proof::sections::FlushCut::exact": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
     "proof::sections::FlushCut::same_wire": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
     "proof::sections::FlushCut::payload": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs",
@@ -85,7 +62,6 @@
     "proof::boundary::BatchClock::select": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::section": "rust/crates/fold-persisted/src/live/boundary.rs",
     "proof::boundary::Boundary::replay": "rust/crates/fold-persisted/src/live/boundary.rs",
-    "proof::cut::SegmentStart::boundary": "rust/crates/tx/src/replay/cut.rs",
     "proof::installed_head": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::bad_pending": "verification/rtdb/dependencies/own_cut/proof.rs",
     "proof::duplicate_pending": "verification/rtdb/dependencies/own_cut/proof.rs",
@@ -741,6 +717,57 @@
           "file": "verification/rtdb/dependencies/own_cut/basis.rs",
           "function": "bits",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retag_empty_boundary": {
+      "defect": "Refuse the valid version-only cut obtained by changing the lone end tag to a transaction tag.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "find": "== (through.is_none() && tag == 8),",
+          "replace": "== false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "wrong_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "extend_another_version": {
+      "defect": "Accept a boundary as an extension of a different transaction version.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "find": "Some(v), .. } && v == through_tx);",
+          "replace": "Some(v), .. } && v != through_tx);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "trailing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "prior_cut_forgotten": {
+      "defect": "Replay an own cut as though the prior cut had already been published.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "find": "cut::own(latest, cut.through_tx().unwrap(), prior)",
+          "replace": "cut::own(latest, cut.through_tx().unwrap(), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "pending",
+          "category": "assertion failed"
         }
       ]
     }

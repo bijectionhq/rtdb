@@ -3976,7 +3976,7 @@ rust/crates/fold-persisted/src/sections/catalog.rs	section_fields	verus	keep	r-w
 rust/crates/fold-persisted/src/sections/catalog.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/fold-persisted/src/sections/catalog.rs	w19_c03_steps	verus	keep	r-w1-core	W19-C03: Pure decisions for audited rows, root sections, erase patches, carried checkpoints, key searches and planned pages. (w19_c03_steps)	inferred	active
 rust/crates/fold-persisted/src/sections/catalog/catalog_step.rs	w19_c03_steps	verus	keep	r-w1-core	W19-C03: Pure decisions for audited rows, root sections, erase patches, carried checkpoints, key searches and planned pages. (w19_c03_steps)	design	active
-rust/crates/fold-persisted/src/sections/catalog/cut.rs	own_cut	verus	keep	r-w2-fold	Typed own cut retaining the version and fixed width seal	design	active
+rust/crates/fold-persisted/src/sections/catalog/cut.rs	own_cut	verus	keep	r-w2-fold	Own cut retaining the transaction version and boundary cut retaining the physical end	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	segment_boundary	verus	keep	r-w2-fold	Typed flush cut and optional logical version projection	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut.rs	system_time	verus	keep	r-w6-tenure	Flush cut representation imported by the production boundary	design	active
 rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs	own_cut	verus	keep	r-w2-fold	Canonical optional version and single exact tip with no trailing bytes	design	active
@@ -8678,7 +8678,7 @@ rust/crates/tx/src/replay.rs	header_commitment	verus	keep	r-w10-system	RTDB.Syst
 rust/crates/tx/src/replay.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
 rust/crates/tx/src/replay.rs	ledger_mark	verus	keep	r-w2-fold	A mark claims only erases that were applied everywhere it speaks for, and a rewrite is admitted under exactly what counts	design	active
 rust/crates/tx/src/replay.rs	one_step	verus	keep	r-w2-fold	ONE-STEP-1/2/3: the state after a commit is the state after a replay of the same records, and a changed key is seen by the conflict check	inferred	active
-rust/crates/tx/src/replay.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the selected segment, completed clock and exact bytes from the cut	design	active
+rust/crates/tx/src/replay.rs	own_cut	verus	keep	r-w2-fold	Caller supplies the record position, latest completed transaction and prior cut state	design	active
 rust/crates/tx/src/replay.rs	packet_turn	verus	keep	r-w1-core	Packet turn (no Lean rule): a fold stands only on a packet whose records are applied and that continues its chain [spec/transaction.allium; rtdb-tx]	inferred	active
 rust/crates/tx/src/replay.rs	page_reach	verus	keep	r-w3-reclaim	Caller stages a single checkpoint, checks both digests and installs the verified candidate	design	active
 rust/crates/tx/src/replay.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
@@ -8699,17 +8699,16 @@ rust/crates/tx/src/replay/charges.rs	fold	verus	keep	r-w2-fold	Exact applied fra
 rust/crates/tx/src/replay/compared.rs	w26_c11_steps	verus	keep	r-w1-core	W26-C11: Deadline sweeps, rendezvous ranking, geometry charges, head transitions, replay differences and empty-range witnesses. (w26_c11_steps)	inferred	active
 rust/crates/tx/src/replay/compared_step.rs	w26_c11_steps	verus	keep	r-w1-core	Bound the comparison by the served end and preserve every non-collection failure in RTDB.System.Multi.PartialDrop. (w26_c11_steps)	design	active
 rust/crates/tx/src/replay/control_order.rs	control_order	verus	keep	r-w1-core	Replay placement (no Lean rule): a control record stands where the folded state admits it [spec/transaction.allium; rtdb-tx]	design	active
-rust/crates/tx/src/replay/cut.rs	own_cut	verus	keep	r-w2-fold	Apply the physical placement rule, sampled version and live head checks to pending own cuts	design	active
+rust/crates/tx/src/replay/cut.rs	own_cut	verus	keep	r-w2-fold	Check boundary adjacency and match the own cut version to the unpublished live head	design	active
 rust/crates/tx/src/replay/cut.rs	segment_boundary	verus	keep	r-w2-fold	Boundary adjacency and exhaustion, logical frontier classification, exact own version and refusal precedence	design	active
 rust/crates/tx/src/replay/decided.rs	header_commitment	verus	keep	r-w10-system	RTDB.System.Compose.SignedLog.Signer.own: a header names exactly the commitment of the decision its body records [spec/rtdb.allium]	design	active
-rust/crates/tx/src/replay/evidence.rs	own_cut	verus	keep	r-w2-fold	Derive the physical extent and retained bytes from the same seal and reopen exactly those bytes	design	active
 rust/crates/tx/src/replay/frame_index.rs	fold	verus	keep	r-w2-fold	Physical digest index initialization, ordered insertion, signed packet backfill, complete range read and exact trim (Recovery.FrameIndex, takeover_packet, backfilled_tail, resident_after_trim)	design	active
 rust/crates/tx/src/replay/newest_fact.rs	replayed_witness	verus	keep	r-w1-log-link	The lower bound on now that a writer goes on from after a replay is the later of the newest fact and the head's bound, so no decision depends on where the replay began (replayed_witness)	design	active
 rust/crates/tx/src/replay/packet.rs	packet_turn	verus	keep	r-w1-core	Packet turn (no Lean rule): a fold stands only on a packet whose records are applied and that continues its chain [spec/transaction.allium; rtdb-tx]	design	active
 rust/crates/tx/src/replay/quiet.rs	decided_once	verus	keep	r-w1-core	RTDB.Core.DecidedOnce Step: production lookup, compaction, replacement, reopen and birth are its steps [spec/transaction.allium RefuseExpiredKeyBeforeReadingItsReceipt]	design	active
 rust/crates/tx/src/replay/quiet.rs	fold	verus	keep	r-w2-fold	RTDB.System.Multi.SuccessionTokens Replay and Bijection AcknowledgedSurvives Installed.rows: a replay shows its head only when each decision it took is in the image or was installed once	design	active
 rust/crates/tx/src/replay/replay_order.rs	fold	verus	keep	eg-multi-holder	P25 retained source binding; Lean reference RTDB.Log.ReplayOrder replay reader via link area fold (link_following, link_admits_checkpoint, link_admits_entry, link_admits_page_position, link_after_page, link_after_trim), RTDB.Log.Page (link_page_start, link_observed_head), RTDB.Recovery.Tail (link_page_limit, link_refusal, link_deliver, link_resume), RTDB.Log.Retained (link_retained_span, link_retained_next, link_retained_retry)	design	active
-rust/crates/tx/src/replay/replay_order.rs	own_cut	verus	keep	r-w2-fold	Exact physical successor of the sealed end	design	active
+rust/crates/tx/src/replay/replay_order.rs	own_cut	verus	keep	r-w2-fold	Exact physical successor of the boundary end	design	active
 rust/crates/tx/src/replay/replay_order.rs	receipt_evidence	verus	keep	r-w10-system	The token of a serving writer, which names its database, as one ground of a stored receipt	design	active
 rust/crates/tx/src/replay/replay_order.rs	restore_spans	verus	keep	r-w1-core	Shared input of restore_spans: the replay reader's order of packets	inferred	active
 rust/crates/tx/src/replay/replay_order.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
@@ -10440,7 +10439,7 @@ rust/crates/storage-encoding/src/coord/line.rs	named_keys	verus	keep	r-w1-core	T
 rust/crates/storage-encoding/src/coord/line.rs	named_versions	verus	keep	r-w2-fold	No version of a row that an erase named is passed over	design	active
 rust/crates/storage-encoding/src/coord/line.rs	numbers	verus	keep	r-w1-core	One arithmetic for positions, versions and instants (numbers)	design	active
 rust/crates/storage-encoding/src/coord/line.rs	owed_end	verus	keep	r-w1-core	Shared input of owed_end: the positions of a version line and of a log segment, and the step to the next and the previous one	inferred	active
-rust/crates/storage-encoding/src/coord/line.rs	own_cut	verus	keep	r-w2-fold	Distinct physical and logical positions on an own cut	design	active
+rust/crates/storage-encoding/src/coord/line.rs	own_cut	verus	keep	r-w2-fold	Physical positions of boundary cuts	design	active
 rust/crates/storage-encoding/src/coord/line.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/storage-encoding/src/coord/line.rs	pin_charge	verus	keep	r-w1-core	RTDB.Core.PinCharge and RTDB.Core.PinSettlement register classes, order, renewal and settlement.	design	active
 rust/crates/storage-encoding/src/coord/line.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
@@ -11805,7 +11804,7 @@ rust/crates/writer/src/pipeline/flush.rs	drop_scope	verus	keep	r-w1-core	Which l
 rust/crates/writer/src/pipeline/flush.rs	erase_mark	verus	keep	r-w10-system	RTDB.System.Compose.EraseMark (reachesTo, mayPass, mayTell, raised_covers, told_is_read, root_is_told, listed_is_read, read_is_erase, opened_enters, entered_units, skipped_erase, unmarked_report, unmarked_root, unread_mark, short_entry, honestMark, mayEnter, honest_run, put_back, reopened_mark, half_put_back): an erase is reported only once every descendant reads it, an entry past the mark is read by none, and a mark that was lost is refused until its writer puts one back that covers every erase [spec/erasure.allium]	inferred	active
 rust/crates/writer/src/pipeline/flush.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Cover writer flush input	design	active
 rust/crates/writer/src/pipeline/flush.rs	idle_root	verus	keep	r-w1-core	The root that a writer with nothing to flush cuts (idle_root)	inferred	active
-rust/crates/writer/src/pipeline/flush.rs	own_cut	verus	keep	r-w2-fold	Caller passes the keeper reply directly to own cut emission	design	active
+rust/crates/writer/src/pipeline/flush.rs	own_cut	verus	keep	r-w2-fold	Caller selects the completed transaction for own cut emission	design	active
 rust/crates/writer/src/pipeline/flush.rs	page_reach	verus	keep	r-w3-reclaim	Root cutting propagates pending sketch allocation failure	design	active
 rust/crates/writer/src/pipeline/flush.rs	publication_rule	verus	keep	r-w5-compaction	RTDB.Repr.Catalog (publication_rule)	inferred	active
 rust/crates/writer/src/pipeline/flush.rs	reclaim_kernel	verus	retire	r-w3-reclaim	No longer an input of reclaim_kernel	design	retired
@@ -13062,12 +13061,12 @@ verification/rtdb/RTDB/Writer/SuspensionKind.lean	-	lean	keep	r-w6-tenure	RTDB.W
 verification/rtdb/RTDB/Writer/Tenure.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Tenure (released_refuses, retired_refuses, revalidate, exclusive, unique_append, displaced, succession (scoped tenure, unchecked)) [spec/log.allium; spec/writer.allium; rtdb-writer]	design	active
 verification/rtdb/RTDB/Writer/WidenedTurn.lean	-	lean	keep	r-w7-erase	RTDB.Writer.WidenedTurn (a_widened_footprint_covers_the_original, a_widened_turn_defers_what_the_original_would, tables_alone_miss_an_entry) [spec/erasure.allium PurgeWaitsForTurns; rtdb-read reservation, rtdb-index-witness]	design	active
 verification/rtdb/RTDB/Writer/Window.lean	-	lean	keep	r-w6-tenure	RTDB.Writer.Window (assign_ge_hi, pendingWindow_some) [spec/writer.allium; rtdb-writer]	design	active
-verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
-verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
+verification/rtdb/dependencies/own_cut/area.json	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, boundary adjacency and matching local key	design	active
+verification/rtdb/dependencies/own_cut/area.json	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, boundary adjacency and matching local key	design	active
 verification/rtdb/dependencies/own_cut/basis.rs	-	verus	keep	r-w2-fold	Observation quotient and exact finite capacity for all interleavings of read basis capture, advance and inherited timestamp lookup	design	active
 verification/rtdb/dependencies/own_cut/basis.rs	own_cut	verus	keep	r-w2-fold	Observation quotient and exact finite capacity for all interleavings of read basis capture, advance and inherited timestamp lookup	design	active
-verification/rtdb/dependencies/own_cut/proof.rs	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
-verification/rtdb/dependencies/own_cut/proof.rs	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, exact seal and matching local key	design	active
+verification/rtdb/dependencies/own_cut/proof.rs	-	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, boundary adjacency and matching local key	design	active
+verification/rtdb/dependencies/own_cut/proof.rs	own_cut	verus	keep	r-w2-fold	Canonical cut and catalog head bytes, complete consumption, boundary adjacency and matching local key	design	active
 verification/rtdb/dependencies/packet_cover/area.json	-	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
 verification/rtdb/dependencies/packet_cover/area.json	packet_cover	verus	keep	r-w1-log-link	Production packet overlap against the rtdb-log checkpoint and seal contracts	design	active
 verification/rtdb/dependencies/packet_cover/natives.rs	-	verus	keep	r-w1-log-link	The fields of a header and a checkpoint that the check of a seal reads, and three names of cryptography without a contract	design	active
