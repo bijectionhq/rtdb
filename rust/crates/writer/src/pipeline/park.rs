@@ -4,7 +4,7 @@
 //! the proofs of its records, and what the control plane must do for it while nobody serves it.
 
 use rtdb_fold_persisted::obligations::Disposition;
-use rtdb_history::attachment::due::DueSet;
+use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use rtdb_log::{CommittedPacket, Generation, MutationError, RtdbLog, StorageRefusal, VerifiedAppend, errors::no_writer};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, ParkAdmission};
 use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
@@ -97,7 +97,7 @@ impl SeatLifecycle<'_> {
         let store = std::sync::Arc::clone(&self.database.store);
         let stored = root.store(store.as_ref(), self.database.options.database, writer_epoch).await?;
         if let Some(reporter) = self.database.options.due_reporter.clone() {
-            let position = super::erasure::before_park(writer_epoch);
+            let position = ReportPosition::before_park(writer_epoch.epoch.0);
             reporter.report(self.database.options.database, position, &due).await?;
         }
         let seat = std::sync::Arc::clone(self.database.db_log.seat().ok_or_else(no_writer)?);

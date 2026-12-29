@@ -102,13 +102,6 @@ fn floor_history_flags(
     (time_behind, standing.collected_before.0 < raised.position.min(in_force.position))
 }
 
-/// Where a serving writer's report of what it owes at `through` stands among the reports of its database.
-fn serving_at(writer: u64, through: Lsn) -> ReportPosition { ReportPosition::sealed(writer, through) }
-
-/// Where the report stands that `writer` makes for the time after its park: above all that it reported while it served, and
-/// below every report of a later writer.
-pub(super) fn before_park(writer: AppendAuthority) -> ReportPosition { ReportPosition::cover(writer.epoch.0.saturating_add(1)) }
-
 fn untold(refusal: Refusal<Anomaly>) -> Anomaly {
     match refusal {
         Refusal::Unpublished(error) | Refusal::Publishing(error) => error,
@@ -1310,7 +1303,7 @@ impl ErasureView<'_> {
             ..rtdb_fold_persisted::obligations::DeriveInput::default()
         };
         let set = rtdb_fold_persisted::obligations::derive_from_reclaim(&evidence, &extra, disposition);
-        Ok((serving_at(writer_epoch, through), set))
+        Ok((ReportPosition::of_writer(writer_epoch, through), set))
     }
 
     /// Reports this database's current [`rtdb_history::attachment::due::DueSet`] to Pass C's [`rtdb_fold_persisted::obligations::DueReporter`].

@@ -76,7 +76,15 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "the serving report uses the seated writer epoch and folded physical head": "(?s)pub async fn due_report\\(.*?let state = self\\.database\\.require_prefix\\(\\)\\?;\\s*let through = Lsn\\(state\\.head\\.0\\);\\s*let writer_epoch = self\\.database\\.seat\\.phase\\.epoch\\(\\)\\.map_or\\(0, \\|a\\| a\\.epoch\\.0\\);.*?let set = rtdb_fold_persisted::obligations::derive_from_reclaim\\(&evidence, &extra, disposition\\);\\s*Ok\\(\\(rtdb_history::attachment::due::ReportPosition::of_writer\\(writer_epoch, through\\), set\\)\\)"
+        "the serving report uses the seated writer epoch and folded physical head": "(?s)pub async fn due_report\\(.*?let state = self\\.database\\.require_prefix\\(\\)\\?;\\s*let through = Lsn\\(state\\.head\\.0\\);\\s*let writer_epoch = self\\.database\\.seat\\.phase\\.epoch\\(\\)\\.map_or\\(0, \\|authority\\| authority\\.epoch\\.0\\);.*?let set = rtdb_fold_persisted::obligations::derive_from_reclaim\\(&evidence, &extra, disposition\\);\\s*Ok\\(\\(ReportPosition::of_writer\\(writer_epoch, through\\), set\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/park.rs"
+      ],
+      "require": {
+        "the park cover uses the serving epoch before the seat parks": "async fn park_opened\\(&mut self, writer_epoch: AppendAuthority, opened: Lsn\\) -> Result<ColdParked> \\{(?:(?!\\n    \\}\\n)[\\s\\S])*?if let Some\\(reporter\\) = self\\.database\\.options\\.due_reporter\\.clone\\(\\) \\{\\s*let position = ReportPosition::before_park\\(writer_epoch\\.epoch\\.0\\);\\s*reporter\\.report\\(self\\.database\\.options\\.database, position, &due\\)\\.await\\?;\\s*\\}\\s*let seat = std::sync::Arc::clone\\(self\\.database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\);\\s*let generation = seat\\.generation\\(\\);\\s*let parked = seat\\.park\\(end\\.through, stored\\.image\\.digest\\(\\)\\)\\.await;"
       }
     },
     {
