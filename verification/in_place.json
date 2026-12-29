@@ -75813,6 +75813,118 @@
         "rtdb_format_keys::vector_index_spec::vector_index_spec_step::raised": "rust/crates/format-keys/src/vector_index_spec_step.rs"
       },
       "controls": {
+        "table_date_wrong_absence_marker": {
+          "function": "rtdb_format_keys::table_name::push_date",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "None => out.push(b'c'),",
+          "replace": "None => out.push(b'd'),",
+          "defect": "Write the wrong marker for an absent date."
+        },
+        "table_part_shift_digits": {
+          "function": "rtdb_format_keys::table_name::push_part",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "out.push(b'0' + part[at]);",
+          "replace": "out.push(b'1' + part[at]);",
+          "defect": "Encode each bucket as the next digit."
+        },
+        "table_optional_omit_one": {
+          "function": "rtdb_format_keys::table_name::push_optional",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "if value != 0 {",
+          "replace": "if value > 1 {",
+          "defect": "Omit an optional field whose value is one."
+        },
+        "table_place_repeat_ordinal": {
+          "function": "rtdb_format_keys::table_name::push_place",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "push_optional(out, b'e', place.epoch);",
+          "replace": "push_optional(out, b'e', place.ordinal);",
+          "defect": "Write the ordinal in the epoch field."
+        },
+        "table_owner_group_as_trie": {
+          "function": "rtdb_format_keys::table_name::push_owner",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "push_place(out, GROUP, place);",
+          "replace": "push_place(out, TRIE, place);",
+          "defect": "Give a group owner the trie prefix."
+        },
+        "table_artefact_repeat_kind": {
+          "function": "rtdb_format_keys::table_name::write_artefact",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "out.extend_from_slice(encoding);",
+          "replace": "out.extend_from_slice(kind);",
+          "defect": "Repeat the artefact kind in the encoding component."
+        },
+        "table_pair_short_advance": {
+          "function": "rtdb_format_keys::table_name::read_pair",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "Some(at + 2)",
+          "replace": "Some(at + 1)",
+          "defect": "Leave the second byte of a matched pair unread."
+        },
+        "table_optional_absent_as_one": {
+          "function": "rtdb_format_keys::table_name::read_optional",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "None => return Some((0, at))",
+          "replace": "None => return Some((1, at))",
+          "defect": "Decode a missing optional field as one."
+        },
+        "table_date_drop_value": {
+          "function": "rtdb_format_keys::table_name::read_date",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "Some((Some(date), end))",
+          "replace": "Some((None, end))",
+          "defect": "Report no date after consuming a valid date."
+        },
+        "table_part_rewind_to_marker": {
+          "function": "rtdb_format_keys::table_name::read_part",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "    Some((part, end))\n}",
+          "replace": "    Some((part, at))\n}",
+          "defect": "Return the start of the part after reading its buckets."
+        },
+        "table_place_swap_epoch_ordinal": {
+          "function": "rtdb_format_keys::table_name::read_place",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "Some((Place { level, date, part, through, ordinal, epoch }, end))",
+          "replace": "Some((Place { level, date, part, through, ordinal: epoch, epoch: ordinal }, end))",
+          "defect": "Swap the decoded ordinal and epoch."
+        },
+        "table_members_drop_pack_contents": {
+          "function": "rtdb_format_keys::table_name::read_members",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "    Some((places, end))\n}",
+          "replace": "    Some((Vec::new(), end))\n}",
+          "defect": "Return an empty member list after consuming a nonempty pack."
+        },
+        "table_owner_read_group_as_trie": {
+          "function": "rtdb_format_keys::table_name::read_owner",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "Some((Owner::Group(place), end))",
+          "replace": "Some((Owner::Trie(place), end))",
+          "defect": "Classify a decoded group as a trie."
+        },
+        "table_component_stop_at_tilde": {
+          "function": "rtdb_format_keys::table_name::component_end",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "while end < text.len() && text[end] != b'/'",
+          "replace": "while end < text.len() && text[end] != b'/' && text[end] != b'~'",
+          "defect": "End a path component at an embedded tilde."
+        },
+        "table_version_include_dash_in_encoding": {
+          "function": "rtdb_format_keys::table_name::read_version",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "Some((sign - 2, version))",
+          "replace": "Some((sign - 1, version))",
+          "defect": "Include the leading dash of the version suffix in the encoding."
+        },
+        "table_artefact_truncate_ordinal": {
+          "function": "rtdb_format_keys::table_name::read_artefact",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ordinal: ordinal as u32, encoding, version",
+          "replace": "ordinal: ordinal as u16 as u32, encoding, version",
+          "defect": "Discard the high sixteen bits of a valid artefact ordinal."
+        },
         "format_keys_operation_omits_length": {
           "function": "rtdb_format_keys::log_record::operation::framed",
           "file": "rust/crates/format-keys/src/log_record/operation.rs",
@@ -139321,6 +139433,139 @@
         "rtdb_series::series_resample::series_resample_step::valid_gap": "rust/crates/series/src/series_resample_step.rs"
       },
       "controls": {
+        "series_equal_instants_ascend": {
+          "function": "rtdb_series::series_axis::ascending",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "if at[next - 1] >= at[next] {",
+          "replace": "if at[next - 1] > at[next] {",
+          "defect": "Accept adjacent equal instants as strictly ascending."
+        },
+        "series_cut_reject_maximum": {
+          "function": "rtdb_series::series_axis::Cut::every",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "if count > MAX_PANES as u64 {",
+          "replace": "if count >= MAX_PANES as u64 {",
+          "defect": "Reject an aligned cut with exactly the permitted number of panes."
+        },
+        "series_edge_repeat_first": {
+          "function": "rtdb_series::series_axis::Cut::edge",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "Self::Edges(edges) => edges[index],",
+          "replace": "Self::Edges(edges) => edges[0],",
+          "defect": "Return the first explicit edge for every index."
+        },
+        "series_pane_exclude_start": {
+          "function": "rtdb_series::series_axis::Cut::pane",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "if at < *from { return None; }",
+          "replace": "if at <= *from { return None; }",
+          "defect": "Leave the first instant of a nonempty even cut outside every pane."
+        },
+        "series_place_accept_axis_limit": {
+          "function": "rtdb_series::series_axis::place",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "if at as i128 + length >= i64::MAX as i128",
+          "replace": "if at as i128 + length > i64::MAX as i128",
+          "defect": "Allow the final sample to land on the excluded axis limit."
+        },
+        "series_instant_omit_origin": {
+          "function": "rtdb_series::series_axis::instant",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "Spacing::Offsets(offsets) => at + offsets[index],",
+          "replace": "Spacing::Offsets(offsets) => offsets[index],",
+          "defect": "Return a relative offset as an absolute sample instant."
+        },
+        "series_before_include_end": {
+          "function": "rtdb_series::series_axis::before",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "if instant(at, samples, spacing, mid) < end",
+          "replace": "if instant(at, samples, spacing, mid) <= end",
+          "defect": "Count a sample exactly at the exclusive end."
+        },
+        "series_frame_use_later_limit": {
+          "function": "rtdb_series::series_axis::frame_bounds",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "let end = if next < to { next } else { to };",
+          "replace": "let end = if next > to { next } else { to };",
+          "defect": "Clip the frame at the later of the next frame and the requested end."
+        },
+        "series_due_defer_equal": {
+          "function": "rtdb_series::series_axis::reading_due",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "    instant <= sample",
+          "replace": "    instant < sample",
+          "defect": "Defer a reading exactly at the incoming sample."
+        },
+        "series_basis_reject_linear_boundary": {
+          "function": "rtdb_series::series_axis::basis",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "next as i128 - before as i128 <= gap as i128",
+          "replace": "next as i128 - (before as i128) < gap as i128",
+          "defect": "Reject linear interpolation across a span equal to the gap."
+        },
+        "series_support_drop_last_observation": {
+          "function": "rtdb_series::series_axis::support",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "Method::Previous => last + 1,",
+          "replace": "Method::Previous => last,",
+          "defect": "Exclude an exact observation at the final requested instant for previous sampling."
+        },
+        "series_extent_include_stop": {
+          "function": "rtdb_series::instant::displaced::extent",
+          "file": "rust/crates/series/src/instant/displaced.rs",
+          "find": "Some((from, end - 1))",
+          "replace": "Some((from, end))",
+          "defect": "Displace the exclusive end of a bounded edit."
+        },
+        "series_join_lose_tail": {
+          "function": "rtdb_series::instant::displaced::joined",
+          "file": "rust/crates/series/src/instant/displaced.rs",
+          "find": "if a.1 > b.1 { a.1 } else { b.1 }",
+          "replace": "if a.1 < b.1 { a.1 } else { b.1 }",
+          "defect": "End the union of overlapping ranges at the earlier endpoint."
+        },
+        "series_past_repeat_mask_end": {
+          "function": "rtdb_series::instant::displaced::past",
+          "file": "rust/crates/series/src/instant/displaced.rs",
+          "find": "Some((mask.1 + 1, hi))",
+          "replace": "Some((mask.1, hi))",
+          "defect": "Resume a forward walk on the last displaced instant."
+        },
+        "series_taken_in_ignore_touch": {
+          "function": "rtdb_series::instant::masks::taken_in",
+          "file": "rust/crates/series/src/instant/masks.rs",
+          "find": "if last.1 < range.0 { return None; }",
+          "replace": "if last.1 <= range.0 { return None; }",
+          "defect": "Keep two inclusive ranges separate when they share one endpoint."
+        },
+        "series_holding_exclude_last": {
+          "function": "rtdb_series::instant::masks::holding",
+          "file": "rust/crates/series/src/instant/masks.rs",
+          "find": "if at <= last.1 { Some(last) }",
+          "replace": "if at < last.1 { Some(last) }",
+          "defect": "Miss the last instant held by a range."
+        },
+        "series_masked_invert_membership": {
+          "function": "rtdb_series::instant::masks::masked",
+          "file": "rust/crates/series/src/instant/masks.rs",
+          "find": "holding(nearest, at).is_some()",
+          "replace": "holding(nearest, at).is_none()",
+          "defect": "Report unmasked instants as masked and vice versa."
+        },
+        "series_judge_reverse_resume": {
+          "function": "rtdb_series::instant::masks::judge",
+          "file": "rust/crates/series/src/instant/masks.rs",
+          "find": "let rest = past(lo, hi, range, reverse);",
+          "replace": "let rest = past(lo, hi, range, !reverse);",
+          "defect": "Resume on the wrong side of a displaced start."
+        },
+        "series_gap_include_next_mask": {
+          "function": "rtdb_series::instant::masks::gap_end",
+          "file": "rust/crates/series/src/instant/masks.rs",
+          "find": "if first.0 <= hi { first.0 - 1 }",
+          "replace": "if first.0 <= hi { first.0 }",
+          "defect": "Include the first masked instant in the preceding clear run."
+        },
         "aligned_start_skipped": {
           "function": "rtdb_series::series_axis::grid_plan",
           "file": "rust/crates/series/src/series_axis.rs",
