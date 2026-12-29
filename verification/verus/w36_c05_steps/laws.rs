@@ -1,4 +1,4 @@
-//! Composition laws for registered retirements, bound parameters, shared attachments and projected floors.
+//! Composition laws for bound parameters, shared attachments and projected floors.
 
 use crate::{argument_step, attached_session_step, pg_type_step::PgType, retention_w36_step};
 use vstd::prelude::*;

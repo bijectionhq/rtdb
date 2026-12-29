@@ -1,4 +1,4 @@
-//! Composition laws for the chain of an archived extent and for the SQL statements that join.
+//! Composition law for joining SQL statements under the same binding.
 
 use crate::{scheduled_operation_step};
 use vstd::prelude::*;

@@ -1,4 +1,4 @@
-//! Composition laws for the frame of a checkpoint, the bounds of a file and the body of a staged part.
+//! Composition laws for file bounds and staged part bodies.
 
 use crate::{iid_path_step, stored_body_step};
 use vstd::prelude::*;

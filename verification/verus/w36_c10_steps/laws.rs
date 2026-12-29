@@ -1,4 +1,4 @@
-//! Composition laws for the partition date of a file by recency and for the staged objects of a derived copy.
+//! Composition laws for calendar partitions of rows ordered by recency.
 
 use crate::route_step as route;
 use vstd::prelude::*;

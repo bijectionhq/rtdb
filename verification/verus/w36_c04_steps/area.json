@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the frame and retirement of a derivation checkpoint, the bounds of a file and the stored body of a staged part.",
+  "summary": "File bounds and the stored body of a staged part.",
   "caller_sources": [
     "rust/crates/query-scan/src/iid_path.rs",
     "rust/crates/tx-derive/src/publication/stored_body.rs"
@@ -18,6 +18,16 @@
     "proof::laws::an_ambiguous_part_has_no_body": "verification/verus/w36_c04_steps/laws.rs"
   },
   "controls": {
+    "forget_recorded_bounds": {
+      "defect": "Fall back to the second partition despite the recorded file bounds.",
+      "mutate": [{"file": "verification/verus/w36_c04_steps/laws.rs", "find": "narrowing(Some(bounds), other)", "replace": "narrowing(None, other)"}],
+      "expect": [{"file": "verification/verus/w36_c04_steps/laws.rs", "function": "recorded_bounds_ignore_the_partition", "category": "postcondition not satisfied"}]
+    },
+    "accept_other_body": {
+      "defect": "Admit the second body despite a part mismatch.",
+      "mutate": [{"file": "verification/verus/w36_c04_steps/laws.rs", "find": "stored(false, other)", "replace": "stored(true, other)"}],
+      "expect": [{"file": "verification/verus/w36_c04_steps/laws.rs", "function": "an_ambiguous_part_has_no_body", "category": "postcondition not satisfied"}]
+    },
     "w36_c04_iid_path_recorded_or": {
       "defect": "Ignores the bounds that a file records.",
       "mutate": [

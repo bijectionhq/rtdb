@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the partition date of a file by recency and for the staged objects and refusals of a derived copy.",
+  "summary": "Calendar partition boundaries for rows ordered by recency.",
   "caller_sources": [
     "rust/crates/maintenance/src/compact/route.rs"
   ],
@@ -20,6 +20,21 @@
     "proof::laws::a_period_holds_its_month": "verification/verus/w36_c10_steps/laws.rs"
   },
   "controls": {
+    "require_distinct_days": {
+      "defect": "Require ordered instants to fall on strictly increasing days.",
+      "mutate": [{"file": "verification/verus/w36_c10_steps/laws.rs", "find": "ensures day <= later_day", "replace": "ensures day < later_day"}],
+      "expect": [{"file": "verification/verus/w36_c10_steps/laws.rs", "function": "days_follow_the_instants", "category": "postcondition not satisfied"}]
+    },
+    "end_week_on_sunday": {
+      "defect": "End the partition one day early when checking coverage of its rows.",
+      "mutate": [{"file": "verification/verus/w36_c10_steps/laws.rs", "find": "86_400_000_000 * (day + (8 - weekday))", "replace": "86_400_000_000 * (day + (7 - weekday))"}],
+      "expect": [{"file": "verification/verus/w36_c10_steps/laws.rs", "function": "a_week_ends_on_a_monday_after_its_rows", "category": "postcondition not satisfied"}]
+    },
+    "omit_last_month": {
+      "defect": "Shorten the period by one month at its exclusive upper bound.",
+      "mutate": [{"file": "verification/verus/w36_c10_steps/laws.rs", "find": "+ route::length(span) <= 13", "replace": "+ route::length(span) - 1 <= 13"}],
+      "expect": [{"file": "verification/verus/w36_c10_steps/laws.rs", "function": "a_period_holds_its_month", "category": "postcondition not satisfied"}]
+    },
     "w36_c10_route_day_before": {
       "defect": "Gives midnight to the day that it begins.",
       "mutate": [

@@ -28,6 +28,31 @@
     "proof::laws::a_lane_tells_the_time_of_one_floor": "verification/verus/w36_c05_steps/laws.rs"
   },
   "controls": {
+    "force_fixed_text": {
+      "defect": "Assign every fixed-width parameter to a text column.",
+      "mutate": [{"file": "verification/verus/w36_c05_steps/laws.rs", "find": "stated(ty, text) == Some(ty)", "replace": "stated(ty, text) == Some(PgType::Text)"}],
+      "expect": [{"file": "verification/verus/w36_c05_steps/laws.rs", "function": "a_fixed_value_keeps_its_type", "category": "postcondition not satisfied"}]
+    },
+    "decode_bytes_as_text": {
+      "defect": "Accept binary bytes in place of a UTF-8 cell.",
+      "mutate": [{"file": "verification/verus/w36_c05_steps/laws.rs", "find": "filled(ty, false) is Utf8", "replace": "filled(ty, false) is Bytes"}],
+      "expect": [{"file": "verification/verus/w36_c05_steps/laws.rs", "function": "only_text_is_taken_as_text", "category": "postcondition not satisfied"}]
+    },
+    "restore_old_attachment": {
+      "defect": "Restore the old attachment when the next reopen supplies no continuation.",
+      "mutate": [{"file": "verification/verus/w36_c05_steps/laws.rs", "find": "shares(Some(next), held)", "replace": "shares(Some(held), next)"}],
+      "expect": [{"file": "verification/verus/w36_c05_steps/laws.rs", "function": "a_session_stays_where_it_went_on", "category": "postcondition not satisfied"}]
+    },
+    "hold_only_from_epoch": {
+      "defect": "Start an undated lane at the epoch and lose earlier history.",
+      "mutate": [{"file": "verification/verus/w36_c05_steps/laws.rs", "find": "holds_from(None)", "replace": "holds_from(Some(0i64))"}],
+      "expect": [{"file": "verification/verus/w36_c05_steps/laws.rs", "function": "an_undated_lane_holds_all_history", "category": "postcondition not satisfied"}]
+    },
+    "reuse_first_position": {
+      "defect": "Check the first position twice and attribute its time to another floor.",
+      "mutate": [{"file": "verification/verus/w36_c05_steps/laws.rs", "find": "stands_at(lane, other)", "replace": "stands_at(lane, one)"}],
+      "expect": [{"file": "verification/verus/w36_c05_steps/laws.rs", "function": "a_lane_tells_the_time_of_one_floor", "category": "postcondition not satisfied"}]
+    },
     "w36_c05_argument_route": {
       "defect": "An array of texts is laid out as a column of its declared type.",
       "mutate": [

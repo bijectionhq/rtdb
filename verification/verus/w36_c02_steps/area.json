@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the chain of an archived extent of decisions and for the SQL statements that join as one.",
+  "summary": "SQL statements join only when their text and bindings agree.",
   "caller_sources": [
     "rust/crates/tx-contract/src/scheduled_operation.rs"
   ],
@@ -15,6 +15,11 @@
     "proof::laws::no_statement_joins_across_bindings": "verification/verus/w36_c02_steps/laws.rs"
   },
   "controls": {
+    "use_text_as_binding": {
+      "defect": "Treat matching SQL text as evidence that the bindings agree.",
+      "mutate": [{"file": "verification/verus/w36_c02_steps/laws.rs", "find": "one_statement(same_text, false)", "replace": "one_statement(same_text, same_text)"}],
+      "expect": [{"file": "verification/verus/w36_c02_steps/laws.rs", "function": "no_statement_joins_across_bindings", "category": "postcondition not satisfied"}]
+    },
     "w36_c02_scheduled_joins": {
       "defect": "Runs a statement under the binding of another session state.",
       "mutate": [

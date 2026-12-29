@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the cursor of a closure page, the floor that a refused read reports and the loss of a page of the deadline index.",
+  "summary": "The greatest history floor reported by a refused read.",
   "caller_sources": [
     "rust/crates/reclaim/src/history.rs"
   ],
@@ -17,6 +17,21 @@
     "proof::laws::no_floor_refuses_without_a_table": "verification/verus/w36_c01_steps/laws.rs"
   },
   "controls": {
+    "repeat_first_floor": {
+      "defect": "Use the first table’s floor for both refusals in the forward pass.",
+      "mutate": [{"file": "verification/verus/w36_c01_steps/laws.rs", "find": "one_refused, one), other_refused, other)", "replace": "one_refused, one), other_refused, one)"}],
+      "expect": [{"file": "verification/verus/w36_c01_steps/laws.rs", "function": "the_reported_floor_ignores_the_order_of_tables", "category": "postcondition not satisfied"}]
+    },
+    "discard_held_refusal": {
+      "defect": "Start the next table with no record of the previous refusal.",
+      "mutate": [{"file": "verification/verus/w36_c01_steps/laws.rs", "find": "greatest(held, refused, floor)", "replace": "greatest(None, refused, floor)"}],
+      "expect": [{"file": "verification/verus/w36_c01_steps/laws.rs", "function": "no_refusal_is_forgotten", "category": "postcondition not satisfied"}]
+    },
+    "report_unopposed_floor": {
+      "defect": "Report a floor even when the table accepted the read.",
+      "mutate": [{"file": "verification/verus/w36_c01_steps/laws.rs", "find": "greatest(None, false, floor)", "replace": "greatest(Some(floor), false, floor)"}],
+      "expect": [{"file": "verification/verus/w36_c01_steps/laws.rs", "function": "no_floor_refuses_without_a_table", "category": "postcondition not satisfied"}]
+    },
     "w36_c01_history_greatest_refused": {
       "defect": "Reports a lower floor than the greatest one that refused the read.",
       "mutate": [
