@@ -3901,3 +3901,98 @@ pub(super) fn pair_drained(removed: bool, size: usize, original: bool, alias: bo
 pub(super) fn group_reentered(added: bool, empty: bool, size: usize, original: bool, replacement: bool) -> bool {
     added && original && !replacement && size == 1 && !empty
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (consumed + forward == total && consumed + reverse == total),
+))]
+pub(super) fn walk_balance(total: usize, consumed: usize, forward: usize, reverse: usize) -> bool {
+    consumed <= total && forward == total - consumed && reverse == forward
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip < front@.len() {
+        high == Some(front@[front@.len() - 1]) && low == Some(front@[0])
+    } else { high is None && low is None }),
+))]
+pub(super) fn map_tail(front: &[(u32, u32)], skip: usize, high: Option<(u32, u32)>, low: Option<(u32, u32)>) -> bool {
+    if skip >= front.len() { return high.is_none() && low.is_none(); }
+    high == Some(front[front.len() - 1]) && low == Some(front[0])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip < front@.len() {
+        high == Some(front@[front@.len() - 1]) && low == Some(front@[0])
+    } else { high is None && low is None }),
+))]
+pub(super) fn set_tail(front: &[u32], skip: usize, high: Option<u32>, low: Option<u32>) -> bool {
+    if skip >= front.len() { return high.is_none() && low.is_none(); }
+    high == Some(front[front.len() - 1]) && low == Some(front[0])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == (match held { Some(v) => Some((key, v)), None => None })),
+))]
+pub(super) fn singleton_range(key: u32, held: Option<u32>, found: Option<(u32, u32)>) -> bool {
+    match held { Some(v) => found == Some((key, v)), None => found.is_none() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lookup == Some(4u32) && any == Some((7u32, 4u32)) && odd is None),
+))]
+pub(super) fn replacement_search(lookup: Option<u32>, any: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
+    odd.is_none() && lookup == Some(4) && any == Some((7, 4))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hit { 0 < probes <= total } else { probes == total }),
+))]
+pub(super) fn target_budget(total: usize, probes: usize, hit: bool) -> bool {
+    if hit { probes != 0 && probes <= total } else { probes == total }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits <= 3 && (first is Some) == (hits >= 1)
+        && (second is Some) == (hits >= 2) && (third is Some) == (hits == 3)),
+))]
+pub(super) fn time_prefix(hits: usize, first: Option<i64>, second: Option<i64>, third: Option<i64>) -> bool {
+    hits < 4 && first.is_some() == (hits > 0)
+        && second.is_some() == (hits > 1) && third.is_some() == (hits > 2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live == (Some(13u32), None) && saved == (Some(10u32), Some(20u32))),
+))]
+pub(super) fn overwrite_fork(live: (Option<u32>, Option<u32>), saved: (Option<u32>, Option<u32>)) -> bool {
+    saved == (Some(10), Some(20)) && live == (Some(13), None)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (value is Some && 72 <= value->Some_0 < 96 && (value->Some_0 * 7) % 24 == key),
+))]
+pub(super) fn final_standard_value(key: u32, value: Option<u32>) -> bool {
+    match value {
+        Some(step) => step >= 72 && step < 96 && step * 7 % 24 == key,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken is None && size == 1 && other == Some(3u32)),
+))]
+pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {
+    other == Some(3) && taken.is_none() && size == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!removed && size == 3 && first && second),
+))]
+pub(super) fn absent_tag(removed: bool, size: usize, first: bool, second: bool) -> bool {
+    first && second && !removed && size == 3
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved && !live && !saved_other && live_other),
+))]
+pub(super) fn group_isolation(saved: bool, live: bool, saved_other: bool, live_other: bool) -> bool {
+    saved && live_other && !(live || saved_other)
+}
