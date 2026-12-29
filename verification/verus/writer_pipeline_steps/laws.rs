@@ -1,6 +1,7 @@
 //! Cross-step invariants over the writer, flush and restore pipeline step modules.
 
 use crate::flush_plan;
+use crate::restore_evidence_step as evidence;
 use crate::restore_plan;
 use crate::writer_plan;
 use vstd::prelude::*;
@@ -100,6 +101,41 @@ fn a_restore_record_and_floor_keep_their_bounds(
     assert(!page);
     let floor = restore_plan::unreadable_answer_floor(restored, raised);
     assert(floor >= restored && floor >= raised);
+}
+
+/// The marker version and cap identify the restore, but only the marker LSN bounds its source.
+fn receipt_coordinates_require_the_exact_source_end(
+    marker_version: u64, cap: u64, marker_lsn: u64, at: u64, position: u64, through: u64,
+) {
+    let coordinates = evidence::marker_coordinates(marker_version, cap, at, position);
+    let source_matches = match evidence::source_end(marker_lsn) {
+        Some(last) => last == through,
+        None => false,
+    };
+    assert((coordinates && source_matches) <==>
+        marker_version == at && cap == position && through as int + 1 == marker_lsn);
+}
+
+/// A receipt needs a scope even when the request leaves the time open.
+fn a_receipt_answers_only_its_scoped_cut(
+    position: u64, asked: u64, scoped_time: Option<Option<i64>>, requested_time: Option<i64>,
+) {
+    let agrees = match scoped_time {
+        Some(recorded) => restore_plan::cut_time_agrees(requested_time, recorded),
+        None => false,
+    };
+    let answers = evidence::answers_cut(position, asked, agrees);
+    assert(answers <==> position == asked && scoped_time is Some
+        && (requested_time is None || scoped_time == Some(requested_time)));
+}
+
+/// Recording the source prefix alone never records its following marker.
+fn a_standing_must_reach_the_marker(frame: u64, marker: u64) {
+    let recorded = evidence::already_recorded(Some(frame), marker);
+    let source = evidence::source_end(marker);
+    let prefix_only = evidence::already_recorded(source, marker);
+    let absent = evidence::already_recorded(None, marker);
+    assert((recorded <==> frame >= marker) && !prefix_only && !absent);
 }
 
 /// The public path excludes every maintenance class, even in a mixed submission.

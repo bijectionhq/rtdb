@@ -10,6 +10,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::laws::receipt_coordinates_require_the_exact_source_end": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::a_receipt_answers_only_its_scoped_cut": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::a_standing_must_reach_the_marker": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::probe_trim_successor": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::publication_wait": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -79,6 +82,56 @@
     "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
+    "restore_receipt_version_as_lsn": {
+      "defect": "Uses the marker version as the log position when checking the source prefix.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::source_end(marker_lsn)", "replace": "evidence::source_end(marker_version)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_coordinates_require_the_exact_source_end", "category": "assertion failed"}]
+    },
+    "restore_receipt_marker_in_source": {
+      "defect": "Accepts the marker itself as the last source frame.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "Some(last) => last == through,", "replace": "Some(_) => marker_lsn == through,"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_coordinates_require_the_exact_source_end", "category": "assertion failed"}]
+    },
+    "restore_receipt_zero_marker": {
+      "defect": "Accepts an empty source for a marker with no predecessor.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "Some(last) => last == through,\n        None => false,", "replace": "Some(last) => last == through,\n        None => through == 0,"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_coordinates_require_the_exact_source_end", "category": "assertion failed"}]
+    },
+    "restore_receipt_cap_substitution": {
+      "defect": "Compares the opened cap with itself instead of the receipt position.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::marker_coordinates(marker_version, cap, at, position)", "replace": "evidence::marker_coordinates(marker_version, cap, at, cap)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_coordinates_require_the_exact_source_end", "category": "assertion failed"}]
+    },
+    "restore_receipt_missing_scope": {
+      "defect": "Lets an unscoped receipt answer a request without a time.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "Some(recorded) => restore_plan::cut_time_agrees(requested_time, recorded),\n        None => false,", "replace": "Some(recorded) => restore_plan::cut_time_agrees(requested_time, recorded),\n        None => requested_time.is_none(),"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_receipt_answers_only_its_scoped_cut", "category": "assertion failed"}]
+    },
+    "restore_receipt_reversed_times": {
+      "defect": "Treats a missing recorded time as an open request.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "restore_plan::cut_time_agrees(requested_time, recorded)", "replace": "restore_plan::cut_time_agrees(recorded, requested_time)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_receipt_answers_only_its_scoped_cut", "category": "assertion failed"}]
+    },
+    "restore_receipt_wrong_position": {
+      "defect": "Allows a matching time to answer a different position.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::answers_cut(position, asked, agrees)", "replace": "evidence::answers_cut(position, position, agrees)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_receipt_answers_only_its_scoped_cut", "category": "assertion failed"}]
+    },
+    "restore_receipt_reversed_frames": {
+      "defect": "Checks whether the marker covers the standing instead of whether the standing covers the marker.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::already_recorded(Some(frame), marker)", "replace": "evidence::already_recorded(Some(marker), frame)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_standing_must_reach_the_marker", "category": "assertion failed"}]
+    },
+    "restore_receipt_prefix_as_marker": {
+      "defect": "Credits the source prefix with the marker that follows it.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::already_recorded(source, marker)", "replace": "evidence::already_recorded(Some(marker), marker)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_standing_must_reach_the_marker", "category": "assertion failed"}]
+    },
+    "restore_receipt_absent_frame": {
+      "defect": "Treats an absent standing as a recorded frame at zero.",
+      "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "evidence::already_recorded(None, marker)", "replace": "evidence::already_recorded(Some(0), marker)"}],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "a_standing_must_reach_the_marker", "category": "assertion failed"}]
+    },
     "settled_request_uses_immediate_class": {
       "defect": "Dispatch maintenance requiring a settled prefix under the immediate class.",
       "mutate": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "find": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::SettledRequired, false)", "replace": "writer_plan::admit_maintenance_step(writer_plan::MaintenanceClass::Immediate, false)"}],
