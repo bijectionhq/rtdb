@@ -42,7 +42,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub\\(crate\\) async fn admit_head\\(&self, floor: ReadFloor, _head: &UnopenedHead\\)[\\s\\S]*?ReadAdmission::current\\(&self\\.writes, floor\\.0\\)\\.await[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\.map\\(\\|\\(masks, _\\)\\| masks\\)\\s*\\}"
+        "row admission and a feed's observation take the same committed family prefix, with no resolution fence (SHARD-v2 R52)": "pub\\(crate\\) async fn admit_head\\(&self, floor: ReadFloor, _head: &UnopenedHead\\)[\\s\\S]*?ReadAdmission::current\\(self\\.writes\\.as_ref\\(\\), floor\\.0\\)\\.await[\\s\\S]*?fn observe_family_mask\\(&self\\) -> Result<Arc<LineageErasures>> \\{\\s*self\\.writes\\.read_masks\\(\\)\\.await\\.map\\(\\|\\(masks, _\\)\\| masks\\)\\s*\\}"
       }
     },
     {
@@ -518,6 +518,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
+        "the read port takes committed masks only after the writer checks the region": "impl rtdb_tx_contract::writer_ports::ReadWriter for WriterHandle \\{\\s*type Masks = rtdb_fold_core::erasure::LineageErasures;\\s*type Holds = dyn rtdb_tx::transact::AnswerHolds;\\s*async fn committed_masks\\(&self\\) -> Result<Arc<Self::Masks>> \\{\\s*Ok\\(self\\.read_masks\\(\\)\\.await\\?\\.0\\)\\s*\\}",
         "a router erase that stands is finished behind its apply": "let receipt = match Box::pin\\(self\\.apply_router_once\\([^\\n]*\\)\\)\\.await \\{[\\s\\S]*?\\};\\s*if erases \\{ Box::pin\\(self\\.finish_applied_erase\\(\\)\\)\\.await\\?; \\}\\s*Ok\\(receipt\\)\\s*\\}\\s*(?:///[^\\n]*\\n\\s*)*async fn finish_applied_erase\\(&mut self\\) -> AfterApply<\\(\\)> \\{"
       }
     },
@@ -534,7 +535,7 @@
         "rust/crates/adapter-feeds/src/read.rs"
       ],
       "require": {
-        "the writer supplies the committed masks for a read admission": "pub async fn current\\(writer: &WriterHandle, floor: u64\\) -> Result<Self> \\{\\s*let \\(masks, _\\) = writer\\.read_masks\\(\\)\\.await\\?;\\s*Ok\\(Self \\{ floor, masks \\}\\)"
+        "the writer supplies the committed masks for a read admission": "pub async fn current\\(writer: &impl ReadWriter<Masks = LineageErasures>, floor: u64\\) -> Result<Self> \\{\\s*let masks = writer\\.committed_masks\\(\\)\\.await\\?;\\s*Ok\\(Self \\{ floor, masks \\}\\)"
       }
     }
   ]

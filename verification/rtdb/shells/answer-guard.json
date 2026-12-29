@@ -178,6 +178,14 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "require": {
+        "the read port binds the supplied answer holds on its own writer": "impl rtdb_tx_contract::writer_ports::ReadWriter for WriterHandle \\{\\s*type Masks = rtdb_fold_core::erasure::LineageErasures;\\s*type Holds = dyn rtdb_tx::transact::AnswerHolds;(?:(?!\\n\\})[\\s\\S])*?fn bind_answer_holds\\(&self, holds: Arc<Self::Holds>\\) \\{\\s*WriterHandle::bind_answer_holds\\(self, holds\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
@@ -634,7 +642,7 @@
         "rust/crates/adapter-feeds/src/read_tokens.rs"
       ],
       "require": {
-        "The writer binds the same custody used to return followed answers": "pub fn with_writer\\(self, writer: &Arc<rtdb_writer::WriterHandle>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_query_witness\\([\\s\\S]*?open_query_replay\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &self\\.answers, dependency,"
+        "The writer binds the same custody used to return followed answers": "pub fn with_writer\\(self, writer: &impl rtdb_tx_contract::writer_ports::ReadWriter<Holds = dyn rtdb_tx::transact::AnswerHolds>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_query_witness\\([\\s\\S]*?open_query_replay\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), &self\\.answers, dependency,"
       }
     },
     {

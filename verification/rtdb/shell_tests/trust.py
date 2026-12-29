@@ -1125,7 +1125,10 @@ class TrustShellTests(ShellCase):
             ("a cut view and a seat's current head hold the replayed head unopened",
              'pub async fn applied_head(&self) -> Result<UnopenedHead>', 'pub async fn applied_head(&self) -> Result<CapturedHead>'),
             ('a local write cut opens under the family closure unless the database stands alone',
-             '        None => head.opened(&writer.read_masks().await?.0),', '        None => head.unmasked(),'),
+             '        None => head.opened(&writer.committed_masks().await?),', '        None => head.unmasked(),'),
+            ('a local cut uses the same seated writer for its head and family masks',
+             'read_capture::admit_local_write(head, self.writes.as_ref(), storage)',
+             'read_capture::admit_local_write(head, other.writes.as_ref(), storage)'),
         ):
             self.check_rejected_replacements("owner-family-admission", law, original, (mutant,))
 

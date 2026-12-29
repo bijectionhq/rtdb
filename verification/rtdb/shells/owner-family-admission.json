@@ -55,7 +55,15 @@
         "rust/crates/adapter-feeds/src/read_capture.rs"
       ],
       "require": {
-        "a local write cut opens under the family closure unless the database stands alone": "let head = match head\\.opened_alone\\(\\) \\{\\s*Some\\(head\\) => head,\\s*None => head\\.opened\\(&writer\\.read_masks\\(\\)\\.await\\?\\.0\\),"
+        "a local write cut opens under the family closure unless the database stands alone": "let head = match head\\.opened_alone\\(\\) \\{\\s*Some\\(head\\) => head,\\s*None => head\\.opened\\(&writer\\.committed_masks\\(\\)\\.await\\?\\),\\s*\\};\\s*admit\\(&head, storage, ReadSelector::linearizable\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/held_read.rs"
+      ],
+      "require": {
+        "a local cut uses the same seated writer for its head and family masks": "pub async fn admit_local_write_cut\\(&self, storage: &DatabaseFiles\\) -> Result<Option<AdmittedCut>> \\{\\s*let Some\\(head\\) = local_cut_step::local_head\\(self\\.is_seat\\(\\), self\\.writes\\.local_committed_head\\(\\)\\) else \\{\\s*return Ok\\(None\\);\\s*\\};\\s*read_capture::admit_local_write\\(head, self\\.writes\\.as_ref\\(\\), storage\\)\\.await\\.map\\(Some\\)\\s*\\}"
       }
     },
     {

@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/effects/src/lib.rs"
+        "rust/crates/clock/src/held.rs"
       ],
       "require": {
         "a window held since both clocks were read ends by its ticks and the suspend on top of them": "(?s)pub fn until\\(&self, window: Duration, clock: &\\(impl Monotonic \\+ \\?Sized\\)\\) -> Option<Tick> \\{\\s*let counted = clock\\.through_suspend\\(\\);\\s*let now = clock\\.now\\(\\);\\s*let ticks = now\\.saturating_duration_since\\(self\\.tick\\);\\s*let suspended = held_for\\(ticks, self\\.counted, counted\\)\\.saturating_sub\\(ticks\\);\\s*let until = self\\.tick\\.saturating_add\\(window\\.saturating_sub\\(suspended\\)\\);\\s*\\(now < until\\)\\.then_some\\(until\\)"

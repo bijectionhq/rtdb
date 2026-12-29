@@ -190,7 +190,7 @@
         "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "the database submits the same speculative generation and position for admission": "async fn admit_speculative_read\\([^{}]+\\{\\s*ReadAdmission::speculative\\(&self\\.writes, generation, position, epoch, pool\\)\\.await\\s*\\}"
+        "the database submits the same speculative generation and position for admission": "async fn admit_speculative_read\\([^{}]+\\{\\s*ReadAdmission::speculative\\(self\\.writes\\.as_ref\\(\\), generation, position, epoch, pool\\)\\.await\\s*\\}"
       }
     },
     {
@@ -198,7 +198,15 @@
         "rust/crates/adapter-feeds/src/read.rs"
       ],
       "require": {
-        "speculative admission rejects a position below the live floor": "pub async fn speculative\\([^{}]+\\{\\s*let \\(floor, masks, region\\) = writer\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = Self \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(\\(admission, region\\)\\)\\s*\\}"
+        "speculative admission rejects a position below the live floor": "pub async fn speculative\\(\\s*writer: &impl ReadWriter<Masks = LineageErasures>, generation: rtdb_storage_encoding::coord::SpeculativeGeneration,\\s*position: u64, epoch: Option<u64>, pool: Option<&str>,\\s*\\) -> Result<\\(Self, RegionServed\\)> \\{\\s*let \\(floor, masks, region\\) = writer\\.speculative_admission\\(generation, epoch, pool\\)\\.await\\?;\\s*let admission = Self \\{ floor, masks \\};\\s*admission\\.require_cut\\(position\\)\\?;\\s*Ok\\(\\(admission, region\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "the read floor comes from this database's standing and missing standing refuses admission": "pub async fn read_floor_in_force\\(&self\\) -> Result<u64> \\{\\s*let database = uuid::Uuid::from_bytes\\(self\\.database_id\\);\\s*let standing = self\\.standings\\.read\\(database\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?\\.ok_or_else\\(\\|\\| Anomaly::from_code\\(\\s*crate::errors::FLOOR_UNREAD, \"[^\"\\n]*\",\\s*\\)\\)\\?;\\s*Ok\\(super::super::floor_of\\(&standing\\)\\.position\\)\\s*\\}"
       }
     },
     {
@@ -206,8 +214,9 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "speculative selection uses the grant republished after the head observation": "(?s)pub async fn speculative_head.*?let checked = self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;.*?let decision = &checked\\.decision;.*?async fn check_snapshot_scope.*?let seat = &snapshot\\.seat;\\s*if !scope_step::pool_allowed\\(pool\\.map\\(\\|name\\| name == seat\\.log\\.db\\.pool\\.name\\.as_str\\(\\)\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::WORKLOAD_GRANT,.*?\\}\\s*let \\(current, owns_head\\) = seat\\.head_epoch\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if !scope_step::seat_live\\(owns_head\\.then\\(\\|\\| seat\\.stand\\(\\)\\.fence_seen\\(\\)\\)\\) \\{ return Err\\(not_seat\\(\\)\\); \\}.*?let latest = self\\.live_snapshot\\(snapshot\\.decision\\.mark\\.generation\\)\\?;\\s*latest\\.admission\\.require_scope\\(&seat\\.log\\.db, current, scope_step::snapshot_epoch\\(epoch, current\\)\\)\\?;\\s*Ok\\(latest\\)",
-        "speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue": "(?s)pub async fn speculative_read_admission\\(.*?let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*let floor = super::flush::history_floor_in_force\\(&snapshot\\.seat\\.log\\)\\.await\\?;\\s*let descent = snapshot\\.decision\\.head\\(\\)\\.meta\\.descent\\(\\);\\s*let chain = rtdb_maintenance::jobs::lineage_chain\\(\\s*snapshot\\.domain_objects\\.as_ref\\(\\), Uuid::from_bytes\\(self\\.database_id\\), descent,\\s*\\);\\s*let masks = snapshot\\.erasures\\.refresh\\(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\?;\\s*let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;\\s*let region = self\\.require_region\\(\\)\\?;\\s*Ok\\(\\(floor, masks, region\\)\\)\\s*\\}.*?snapshot\\.decision\\.mark\\.generation == generation && snapshot\\.decision\\.is_live\\(\\)"
+        "the read port forwards the generation epoch and pool to the seated writer": "impl rtdb_tx_contract::writer_ports::ReadWriter for WriterHandle \\{\\s*type Masks = rtdb_fold_core::erasure::LineageErasures;\\s*type Holds = dyn rtdb_tx::transact::AnswerHolds;(?:(?!\\n\\})[\\s\\S])*?async fn speculative_admission\\(\\s*&self, generation: SpeculativeGeneration, epoch: Option<u64>, pool: Option<&str>,\\s*\\) -> Result<\\(u64, Arc<Self::Masks>, rtdb_domain::region_answer::RegionServed\\)> \\{\\s*self\\.speculative_read_admission\\(generation, epoch, pool\\)\\.await\\s*\\}",
+        "speculative selection uses the grant republished after the head observation": "(?s)fn publish_snapshot\\(&self, database: &WriterCore\\).*?Some\\(Arc::new\\(PublishedSnapshot \\{\\s*committed: confirmed::CommittedPrefix::capture\\(database\\),\\s*decision,\\s*seat: database\\.db_log\\.seat\\(\\)\\?\\.clone\\(\\),\\s*admission: database\\.seat\\.admission\\.suspension,\\s*place: database\\.options\\.place\\.clone\\(\\),.*?pub async fn speculative_head[^{]*\\{\\s*let snapshot = self\\.snapshot\\.borrow\\(\\)\\.clone\\(\\)\\.filter\\(\\|snapshot\\| snapshot\\.decision\\.is_live\\(\\)\\)\\.ok_or_else\\(not_seat\\)\\?;\\s*let checked = self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;\\s*let decision = &checked\\.decision;\\s*Ok\\(\\(decision\\.head\\(\\)\\.clone\\(\\), decision\\.mark\\.generation, decision\\.mark\\.position\\)\\)\\s*\\}.*?async fn check_snapshot_scope[^{]*\\{\\s*let \\(seat, place\\) = \\(&snapshot\\.seat, &snapshot\\.place\\);\\s*if !scope_step::pool_allowed\\(pool\\.map\\(\\|name\\| name == place\\.pool\\.name\\.as_str\\(\\)\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::WORKLOAD_GRANT, [^;]*\\)\\);\\s*\\}\\s*seat\\.require_current\\(\\)\\.await\\.map_err\\(\\|_\\| not_seat\\(\\)\\)\\?;\\s*let current = seat\\.authority\\(\\)\\.epoch\\.0;\\s*(?://[^\\n]*\\s*)*let latest = self\\.live_snapshot\\(snapshot\\.decision\\.mark\\.generation\\)\\?;\\s*latest\\.admission\\.require_scope\\(place, current, scope_step::snapshot_epoch\\(epoch, current\\)\\)\\?;\\s*Ok\\(latest\\)\\s*\\}",
+        "speculative admission reads the live seat floor and fresh complete masking chain without joining the writer queue": "(?s)pub async fn speculative_read_admission\\(.*?let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*let floor = self\\.read_floor_in_force\\(\\)\\.await\\?;\\s*let descent = snapshot\\.decision\\.head\\(\\)\\.meta\\.descent\\(\\);\\s*let chain = rtdb_maintenance::jobs::lineage_chain\\(\\s*snapshot\\.domain_objects\\.as_ref\\(\\), Uuid::from_bytes\\(self\\.database_id\\), descent,\\s*\\);\\s*let masks = snapshot\\.erasures\\.refresh\\(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await\\?;\\s*let snapshot = self\\.live_snapshot\\(generation\\)\\?;\\s*self\\.check_snapshot_scope\\(&snapshot, epoch, pool\\)\\.await\\?;\\s*let region = self\\.require_region\\(\\)\\?;\\s*Ok\\(\\(floor, masks, region\\)\\)\\s*\\}.*?snapshot\\.decision\\.mark\\.generation == generation && snapshot\\.decision\\.is_live\\(\\)"
       }
     },
     {

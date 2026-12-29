@@ -4127,7 +4127,7 @@ class ControlPlaneShellTests(ShellCase):
              "self.erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh).await.map(drop)",
              "self.erasure_reader.refresh(chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Leased).await.map(drop)"),
             ("an answer is cleared only where its masks were asked for",
-             "        read_capture::admit_local_write(head, &self.writes, storage).await.map(Some)",
+             "        read_capture::admit_local_write(head, self.writes.as_ref(), storage).await.map(Some)",
              "        crate::delivery::cleared::Cleared::checked(head, region)"),
             ("the region's evidence is asked for only beside a mask check",
              "let (mut pool, mut left) = (through.clone(), MORE_LOOKS);",
@@ -5596,6 +5596,10 @@ class ControlPlaneShellTests(ShellCase):
         self.check_rejected_replacements(
             "answer-guard", "The writer binds the same custody used to return followed answers",
             "        writer.bind_answer_holds(Arc::new(self.answers.clone()));\n", ("",),
+        )
+        self.check_rejected_replacements(
+            "answer-guard", "the read port binds the supplied answer holds on its own writer",
+            "WriterHandle::bind_answer_holds(self, holds);", ("drop(holds);",),
         )
 
     def test_idle_owner_time_floor_mutants(self):

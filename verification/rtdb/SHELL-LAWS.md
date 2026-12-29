@@ -439,6 +439,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Read admission through the seated writer
+
+After `883bf2a4f0`, `captured-erasure` follows `ReadWriter::committed_masks` through the writer's region-checked `read_masks`.
+`owner-family-admission` checks that the same writer supplies the local head and the masks used to open it when the database has predecessors.
+`view-cache` and `answer-guard` follow the seat's token binding through the port to the writer that holds the answers.
+
+`read-consistency` checks that speculative admission forwards the generation, epoch and pool and rejects a position below the floor read from database standing.
+The writer checks the published place, confirms that the seat is current and uses its epoch to check the latest grant for the same generation.
+`scoped-delivery` follows the unchanged suspend adjustment in `HeldSince::until` to the clock crate.
+
 ## Receipts at the parked end
 
 The writer now parks the log on the stored image digest at the settled end.
