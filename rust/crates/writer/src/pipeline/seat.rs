@@ -463,7 +463,7 @@ impl WriterCore {
         };
         let damaged = Anomaly::from_code(crate::errors::ROOT_DAMAGED, detail);
         match object {
-            Some(key) => damaged.with_context("object", key),
+            Some(key) => damaged.with_context("object", key.into()),
             None => damaged,
         }
     }
