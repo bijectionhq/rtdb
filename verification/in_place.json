@@ -133031,6 +133031,195 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "storage_index_key_bound_extension_is_not_before": {
+          "function": "rtdb_storage_encoding::index_key::bound::extension_is_not_before",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
+          "find": "ensures !lex::before(key, prefix),",
+          "replace": "ensures lex::before(prefix, key),",
+          "defect": "Requires a strict extension even when the key equals its prefix."
+        },
+        "storage_index_key_bound_below_successor": {
+          "function": "rtdb_storage_encoding::index_key::bound::below_successor",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
+          "find": "== (extends(key, prefix) || lex::before(key, prefix)),",
+          "replace": "== extends(key, prefix),",
+          "defect": "Excludes keys preceding the prefix from the keys below its successor."
+        },
+        "storage_index_key_bound_has_successor": {
+          "function": "rtdb_storage_encoding::index_key::bound::has_successor",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
+          "find": "ensures successor_spec(prefix).len() > 0,",
+          "replace": "ensures successor_spec(prefix).len() == prefix.len(),",
+          "defect": "Assumes a successor retains trailing 255 bytes after a carry."
+        },
+        "storage_index_key_component_run_read": {
+          "function": "rtdb_storage_encoding::index_key::component::run_read",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "ensures component_of(run + key) == after(run, component_of(key)),",
+          "replace": "ensures component_of(run + key) == component_of(key),",
+          "defect": "Drops the leading nonzero run from the decoded component."
+        },
+        "storage_index_key_component_unended": {
+          "function": "rtdb_storage_encoding::index_key::component::unended",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "ensures component_of(key) is None,",
+          "replace": "ensures component_of(key) is Some,",
+          "defect": "Accepts a component without a complete terminator."
+        },
+        "storage_index_key_component_marked_read": {
+          "function": "rtdb_storage_encoding::index_key::component::marked_read",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "ensures component_of(seq![0u8, mark] + rest) == (if mark == 1 {",
+          "replace": "ensures component_of(seq![0u8, mark] + rest) == (if mark == 0 {",
+          "defect": "Treats a double zero as the component terminator."
+        },
+        "storage_index_key_component_component_read_back": {
+          "function": "rtdb_storage_encoding::index_key::component::component_read_back",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "ensures component_of(ordered_spec(component) + rest) == Some((component, rest)),",
+          "replace": "ensures component_of(ordered_spec(component) + rest) == Some((component, Seq::<u8>::empty())),",
+          "defect": "Consumes all following fields when reading one component."
+        },
+        "storage_index_key_component_component_is_its_form": {
+          "function": "rtdb_storage_encoding::index_key::component::component_is_its_form",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "ensures component_of(key) matches Some((component, rest)) ==> key == ordered_spec(component) + rest,",
+          "replace": "ensures component_of(key) matches Some((component, rest)) ==> key == component + rest,",
+          "defect": "Reconstructs the key from unescaped bytes without the terminator."
+        },
+        "storage_index_key_component_marked_words": {
+          "function": "rtdb_storage_encoding::index_key::component::marked_words",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "ensures marks(little(b)) == 0 <==> whole(b),",
+          "replace": "ensures marks(little(b)) != 0 <==> whole(b),",
+          "defect": "Claims a word free of zero bytes raises a marker."
+        },
+        "storage_index_key_component_first_mark": {
+          "function": "rtdb_storage_encoding::index_key::component::first_mark",
+          "file": "rust/crates/storage-encoding/src/index_key/component.rs",
+          "find": "at / 8 < 8,",
+          "replace": "at / 8 < 7,",
+          "defect": "Excludes a first zero in the last byte of the word."
+        },
+        "storage_index_key_cut_cuts_answer": {
+          "function": "rtdb_storage_encoding::index_key::cut::cuts_answer",
+          "file": "rust/crates/storage-encoding/src/index_key/cut.rs",
+          "find": "(keeps_above(lower_of(relation), order) && keeps_below(upper_of(relation), order)) == holds(relation, order),",
+          "replace": "(keeps_above(lower_of(relation), order) || keeps_below(upper_of(relation), order)) == holds(relation, order),",
+          "defect": "Accepts a key that meets only one of the two range cuts."
+        },
+        "storage_index_key_field_split_extends": {
+          "function": "rtdb_storage_encoding::index_key::field::split_extends",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "splits(prefix + a + x, prefix + b + y, prefix.len() + i, less),",
+          "replace": "splits(prefix + a + x, prefix + b + y, i, less),",
+          "defect": "Leaves the first differing byte at its old position after prepending a shared prefix."
+        },
+        "storage_index_key_field_split_orders": {
+          "function": "rtdb_storage_encoding::index_key::field::split_orders",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "ensures a != b, lex::before(a, b) == less, lex::before(b, a) == !less,",
+          "replace": "ensures a != b, lex::before(a, b) == less, lex::before(b, a) == less,",
+          "defect": "Keeps the comparison direction when swapping unequal strings."
+        },
+        "storage_index_key_field_words_split": {
+          "function": "rtdb_storage_encoding::index_key::field::words_split",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "ensures splits(big_endian::bytes(a), big_endian::bytes(b), i, a < b),",
+          "replace": "ensures splits(big_endian::bytes(a), big_endian::bytes(b), i, a > b),",
+          "defect": "Reverses the unsigned order of big-endian words."
+        },
+        "storage_index_key_field_wide_words": {
+          "function": "rtdb_storage_encoding::index_key::field::wide_words",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "&&& (a == b) == (high == other_high && low == other_low)",
+          "replace": "&&& (a == b) == (high == other_high)",
+          "defect": "Treats wide numbers with equal high words as equal."
+        },
+        "storage_index_key_field_wide_split": {
+          "function": "rtdb_storage_encoding::index_key::field::wide_split",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "ensures splits(wide_bytes(a), wide_bytes(b), i, a < b),",
+          "replace": "ensures splits(wide_bytes(a), wide_bytes(b), i, (a as u128) < (b as u128)),",
+          "defect": "Orders signed wide numbers as unsigned across zero."
+        },
+        "storage_index_key_field_escaped_split": {
+          "function": "rtdb_storage_encoding::index_key::field::escaped_split",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "ensures splits(ordered_spec(a), ordered_spec(b), i, lex::before(a, b)),",
+          "replace": "ensures splits(ordered_spec(a), ordered_spec(b), i, a.len() < b.len()),",
+          "defect": "Orders escaped components by length instead of byte order."
+        },
+        "storage_index_key_field_bodies_split": {
+          "function": "rtdb_storage_encoding::index_key::field::bodies_split",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "ensures splits(body(a), body(b), i, key_before(a, b)),",
+          "replace": "ensures splits(body(a), body(b), i, key_before(b, a)),",
+          "defect": "Reverses the order of bodies sharing a type tag."
+        },
+        "storage_index_key_field_keys_split": {
+          "function": "rtdb_storage_encoding::index_key::field::keys_split",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "ensures splits(code(a), code(b), i, key_before(a, b)),",
+          "replace": "ensures splits(code(a), code(b), i, tag(a) < tag(b)),",
+          "defect": "Uses only the type tags to order distinct keys."
+        },
+        "storage_index_key_field_rows_split": {
+          "function": "rtdb_storage_encoding::index_key::field::rows_split",
+          "file": "rust/crates/storage-encoding/src/index_key/field.rs",
+          "find": "splits(row_code(a, id), row_code(b, other), i, row_before(a, id, b, other)),",
+          "replace": "splits(row_code(a, id), row_code(b, other), i, lex::before(id, other)),",
+          "defect": "Lets the row identifier override differing field values."
+        },
+        "storage_index_key_fields_word_read": {
+          "function": "rtdb_storage_encoding::index_key::fields::word_read",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "(big_endian::bytes(word) + rest).skip(8) == rest,",
+          "replace": "(big_endian::bytes(word) + rest).skip(4) == rest,",
+          "defect": "Consumes only half of a 64-bit word."
+        },
+        "storage_index_key_fields_number_read": {
+          "function": "rtdb_storage_encoding::index_key::fields::number_read",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "(big_endian::bytes(signed_spec(number)) + rest).skip(8) == rest,",
+          "replace": "(big_endian::bytes(signed_spec(number)) + rest).skip(7) == rest,",
+          "defect": "Leaves the last signed integer byte in the suffix."
+        },
+        "storage_index_key_fields_wide_read": {
+          "function": "rtdb_storage_encoding::index_key::fields::wide_read",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "(wide_bytes(number) + rest).skip(16) == rest,",
+          "replace": "(wide_bytes(number) + rest).skip(8) == rest,",
+          "defect": "Leaves the low word of a wide integer unread."
+        },
+        "storage_index_key_fields_number_is_its_bytes": {
+          "function": "rtdb_storage_encoding::index_key::fields::number_is_its_bytes",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "ensures big_endian::bytes(signed_spec(number_of(data))) + data.skip(8) == data,",
+          "replace": "ensures big_endian::bytes(number_of(data) as u64) + data.skip(8) == data,",
+          "defect": "Omits the sign-bit flip when reconstructing an ordered integer."
+        },
+        "storage_index_key_fields_wide_is_its_bytes": {
+          "function": "rtdb_storage_encoding::index_key::fields::wide_is_its_bytes",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "ensures wide_bytes(wide_of(data)) + data.skip(16) == data,",
+          "replace": "ensures wide_bytes(wide_of(data)) + data.skip(15) == data,",
+          "defect": "Duplicates the last byte of a wide integer during reconstruction."
+        },
+        "storage_index_key_fields_field_read_back": {
+          "function": "rtdb_storage_encoding::index_key::fields::field_read_back",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "ensures field_of(code(key) + rest) == Some((key, rest)),",
+          "replace": "ensures field_of(code(key) + rest) == Some((key, code(key) + rest)),",
+          "defect": "Returns the entire input as the unread suffix after decoding a field."
+        },
+        "storage_index_key_fields_field_is_its_code": {
+          "function": "rtdb_storage_encoding::index_key::fields::field_is_its_code",
+          "file": "rust/crates/storage-encoding/src/index_key/fields.rs",
+          "find": "ensures field_of(data) matches Some((key, rest)) ==> data == code(key) + rest,",
+          "replace": "ensures field_of(data) matches Some((key, rest)) ==> data == rest + code(key),",
+          "defect": "Places the unread suffix before the decoded field when rebuilding the input."
+        },
         "storage_position_forgets_difference": {
           "function": "rtdb_storage_encoding::ordered_merge::position::a_difference_stays",
           "file": "rust/crates/storage-encoding/src/ordered_merge/position.rs",
