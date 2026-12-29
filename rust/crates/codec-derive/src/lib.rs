@@ -687,18 +687,18 @@ mod tests {
         }
     }
 
-    fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Ident>> {
+    fn codec_trait(path: &syn::Path, name: &str) -> bool {
+        path.leading_colon.is_some()
+            && path.segments.iter().all(|part| matches!(part.arguments, syn::PathArguments::None))
+            && path.segments.iter().map(|part| &part.ident).eq(["rtdb_value", "codec", name])
+    }
+
+    fn image_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<(Ident, Vec<Ident>, Vec<Ident>)> {
         use syn::ext::IdentExt;
         use syn::{Token, braced};
 
-        let mut names = Vec::new();
-        for _ in 0..2 {
-            input.parse::<Token![impl]>()?;
-            input.parse::<syn::Path>()?;
-            if input.peek(Token![for]) {
-                input.parse::<Token![for]>()?;
-                input.parse::<Ident>()?;
-            }
+        fn ghost_methods(input: syn::parse::ParseStream<'_>) -> syn::Result<Vec<Ident>> {
+            let mut names = Vec::new();
             let methods;
             braced!(methods in input);
             while !methods.is_empty() {
@@ -734,8 +734,33 @@ mod tests {
                 braced!(body in methods);
                 body.parse::<Tokens>()?;
             }
+            Ok(names)
         }
-        Ok(names)
+
+        input.parse::<Token![impl]>()?;
+        let record = input.parse::<Ident>()?;
+        let inherent = ghost_methods(input)?;
+        input.parse::<Token![impl]>()?;
+        let path = input.parse::<syn::Path>()?;
+        if !codec_trait(&path, "Image") {
+            return Err(syn::Error::new_spanned(path, "expected the codec Image trait"));
+        }
+        input.parse::<Token![for]>()?;
+        let target = input.parse::<Ident>()?;
+        if target != record {
+            return Err(syn::Error::new(target.span(), "Image targets another record"));
+        }
+        let image = ghost_methods(input)?;
+        Ok((record, inherent, image))
+    }
+
+    fn implements(block: &syn::ItemImpl, record: &Ident, expected: Option<&str>) -> bool {
+        matches!(&*block.self_ty, Type::Path(target) if target.qself.is_none() && target.path.is_ident(record))
+            && match (&block.trait_, expected) {
+                (None, None) => true,
+                (Some((None, path, _)), Some(name)) => codec_trait(path, name),
+                _ => false,
+            }
     }
 
     #[test]
@@ -752,7 +777,8 @@ mod tests {
             ("enum Act { #[codec(tag = 7)] A }", 1),
             (all_tags.as_str(), 256),
         ] {
-            let tokens = canonical_codec(&syn::parse_str(source).unwrap()).unwrap();
+            let declaration = syn::parse_str::<DeriveInput>(source).unwrap();
+            let tokens = canonical_codec(&declaration).unwrap();
             let file = syn::parse2::<syn::File>(tokens).unwrap_or_else(|error| panic!("{source}: {error}"));
             assert!(file.attrs.is_empty(), "{source}");
             let (first, rest) = file.items.split_first().unwrap();
@@ -761,27 +787,35 @@ mod tests {
             assert_eq!(proof.attrs.len(), 1);
             assert!(proof.attrs[0].path().is_ident("cfg"));
             assert_eq!(proof.attrs[0].parse_args::<Ident>().unwrap(), "verus_keep_ghost");
-            let names = proof.mac.parse_body_with(image_methods).unwrap();
-            assert_eq!(names.len(), if variants == 0 { 7 } else { 9 + 3 * variants });
-            assert_eq!(&names[names.len() - 4..], ["same", "fits", "ahead", "exact"]);
-            let mut executable = Vec::new();
-            for item in rest {
+            let (record, inherent, image) = proof.mac.parse_body_with(image_methods).unwrap();
+            assert_eq!(record, declaration.ident);
+            assert_eq!(inherent.len(), if variants == 0 { 3 } else { 5 + 3 * variants });
+            assert_eq!(image.as_slice(), ["same", "fits", "ahead", "exact"]);
+            let mut expected = Vec::new();
+            if variants > 0 {
+                let mut helpers = Vec::new();
+                for index in 0..variants {
+                    helpers.push(format!("__codec_write_{index}"));
+                    helpers.push(format!("__codec_read_{index}"));
+                }
+                expected.push((None, helpers));
+            }
+            expected.push((Some("Committed"), vec!["commit".to_owned()]));
+            expected.push((Some("CanonicalCodec"), vec!["restore".to_owned()]));
+            assert_eq!(rest.len(), expected.len(), "{source}");
+            for (item, (owner, methods)) in rest.iter().zip(expected) {
                 let syn::Item::Impl(block) = item else { panic!("{source}") };
+                assert!(implements(block, &record, owner), "{source}");
                 let mut check = BuildChoices::default();
                 check.visit_item_impl(block);
                 assert!(!check.conditional, "{source}");
+                let mut executable = Vec::new();
                 for method in &block.items {
                     let syn::ImplItem::Fn(method) = method else { panic!("{source}") };
                     executable.push(method.sig.ident.to_string());
                 }
+                assert_eq!(executable, methods, "{source}");
             }
-            let mut expected = Vec::new();
-            for index in 0..variants {
-                expected.push(format!("__codec_write_{index}"));
-                expected.push(format!("__codec_read_{index}"));
-            }
-            expected.extend(["commit".to_owned(), "restore".to_owned()]);
-            assert_eq!(executable, expected);
         }
     }
 
@@ -814,12 +848,34 @@ mod tests {
     }
 
     #[test]
+    fn proofs_and_executable_methods_must_belong_to_the_same_record() {
+        use syn::parse::Parser;
+
+        for body in [
+            "impl Row {} impl ::rtdb_value::codec::Image for Other {}",
+            "impl Row {} impl ::other::codec::Image for Row {}",
+            "impl Row {} impl Row {}",
+        ] {
+            assert!(image_methods.parse_str(body).is_err(), "{body}");
+        }
+        let record = format_ident!("Row");
+        for body in [
+            "impl ::rtdb_value::codec::Committed for Other { fn commit() {} }",
+            "impl ::other::codec::Committed for Row { fn commit() {} }",
+            "impl Row { fn commit() {} }",
+        ] {
+            let block = syn::parse_str(body).unwrap();
+            assert!(!implements(&block, &record, Some("Committed")), "{body}");
+        }
+    }
+
+    #[test]
     fn neither_ghost_impl_may_contain_an_executable_method() {
         use syn::parse::Parser;
 
         for body in [
-            "impl Row { fn write() {} } impl Image for Row {}",
-            "impl Row {} impl Image for Row { pub fn read() {} }",
+            "impl Row { fn write() {} } impl ::rtdb_value::codec::Image for Row {}",
+            "impl Row {} impl ::rtdb_value::codec::Image for Row { pub fn read() {} }",
         ] {
             let error = image_methods.parse_str(body).unwrap_err();
             assert!(error.to_string().contains("expected a spec or proof method"), "{body}");
@@ -831,8 +887,8 @@ mod tests {
         use syn::parse::Parser;
 
         for body in [
-            "impl Row { spec fn pack(); fn write() {} } impl Image for Row {}",
-            "impl Row {} impl Image for Row { proof fn exact() ensures true; fn read() {} }",
+            "impl Row { spec fn pack(); fn write() {} } impl ::rtdb_value::codec::Image for Row {}",
+            "impl Row {} impl ::rtdb_value::codec::Image for Row { proof fn exact() ensures true; fn read() {} }",
         ] {
             let error = image_methods.parse_str(body).unwrap_err();
             assert!(error.to_string().contains("expected a ghost method body"), "{body}");
@@ -844,9 +900,9 @@ mod tests {
         use syn::parse::Parser;
 
         for body in [
-            "impl Row { #[cfg(test)] spec fn pack() {} } impl Image for Row {}",
-            "impl Row {} impl Image for Row { #[rewrite] proof fn exact() {} }",
-            "impl Row { #[verifier::opaque(extra)] spec fn pack() {} } impl Image for Row {}",
+            "impl Row { #[cfg(test)] spec fn pack() {} } impl ::rtdb_value::codec::Image for Row {}",
+            "impl Row {} impl ::rtdb_value::codec::Image for Row { #[rewrite] proof fn exact() {} }",
+            "impl Row { #[verifier::opaque(extra)] spec fn pack() {} } impl ::rtdb_value::codec::Image for Row {}",
         ] {
             let error = image_methods.parse_str(body).unwrap_err();
             assert!(error.to_string().contains("unexpected Image method attribute"), "{body}");

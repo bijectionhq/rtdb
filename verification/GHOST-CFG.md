@@ -44,6 +44,8 @@ The checker reads the writer and reader templates in `codec-derive` but does not
 That macro emits the two Verus impls shared by tagged and untagged codecs.
 The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses generated methods for plain and tagged records, single and multiple variants, and an enum that uses all 256 tags.
 It requires the conditional impls to come from `::vstd::prelude::verus!`.
+The inherent proofs, `Image` implementation, writers and readers must all target the record being derived.
+It checks each trait's full path and keeps the variant helpers, `Committed::commit` and `CanonicalCodec::restore` in their respective impls.
 It checks that only spec and proof methods appear in the conditional impls and that every expected executable method is unconditional.
 It accepts only `#[verifier::opaque]` on ghost methods and parses each signature before looking for its body.
 A declaration ending in `;` must fail there so the parser cannot take the next executable method's body for the ghost one.
