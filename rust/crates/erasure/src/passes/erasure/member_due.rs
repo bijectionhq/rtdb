@@ -102,7 +102,7 @@ verus! {
 pub(crate) open spec fn earlier(at: int, lead: int) -> int { if at - lead < i64::MIN { i64::MIN as int } else { at - lead } }
 
 impl Due {
-    pub(crate) open spec fn ordered(self) -> bool { self.start <= self.pressing <= self.paging }
+    pub(super) open spec fn ordered(self) -> bool { self.start <= self.pressing <= self.paging }
 }
 
 }

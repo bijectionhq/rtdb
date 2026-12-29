@@ -29,7 +29,7 @@ verus! {
 pub(crate) open spec fn age(earlier: int, now: int) -> int { if now > earlier { now - earlier } else { 0 } }
 
 /// The pass that found the entry so told that it is late.
-pub(crate) open spec fn told(wait: Wait) -> bool { age(wait.due as int, wait.reviewed as int) >= LATE }
+pub(super) open spec fn told(wait: Wait) -> bool { age(wait.due as int, wait.reviewed as int) >= LATE }
 
 }
 

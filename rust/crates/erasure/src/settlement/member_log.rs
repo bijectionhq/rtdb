@@ -36,7 +36,7 @@ pub(super) enum Open<H> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) open spec fn paid(facts: Facts) -> bool {
+pub(super) open spec fn paid(facts: Facts) -> bool {
     facts.logged && facts.frames_destroyed is Some && facts.images_retired is Some
 }
 

@@ -22,7 +22,7 @@ pub(super) struct SwapFloor(u64);
 verus! {
 
 impl SwapFloor {
-    pub(crate) closed spec fn lowest(self) -> u64 { self.0 }
+    pub closed spec fn lowest(self) -> u64 { self.0 }
 }
 
 /// The floor after the generation `closed` is spent.
