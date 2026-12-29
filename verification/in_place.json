@@ -79734,6 +79734,7 @@
         "rtdb_frame_evidence::frame_header::header::ContinuingHeader::idle_tail": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::ContinuingHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::ContinuingHeader::system_time": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::ContinuingHeader::unsegmented": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::address": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::birth": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::coordinates": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -81734,6 +81735,13 @@
           "find": "stream: FrameStream::Home.ordinal(), version",
           "replace": "stream: FrameStream::Control.ordinal(), version",
           "defect": "Addresses the birth of a database on its control stream."
+        },
+        "unsegmented_header_drops_commitment": {
+          "function": "rtdb_frame_evidence::frame_header::header::ContinuingHeader::unsegmented",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "idle_rounds: Vec::new(), time, coordinates, digest, commitment }",
+          "replace": "idle_rounds: Vec::new(), time, coordinates, digest, commitment: None }",
+          "defect": "Discards the supplied commitment when constructing a header on segment zero."
         },
         "a_decision_passes_for_a_restore": {
           "function": "rtdb_frame_evidence::frame_header::header::ContinuingHeader::restore_digest",

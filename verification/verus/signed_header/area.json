@@ -48,6 +48,7 @@
     "proof::local::LocalPlace::tag": "rust/crates/frame-evidence/src/frame_header/local.rs",
     "proof::local::distance": "rust/crates/frame-evidence/src/frame_header/local.rs",
     "proof::local::read": "rust/crates/frame-evidence/src/frame_header/local.rs",
+    "proof::header::ContinuingHeader::unsegmented": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::decision_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::idle_only_commitment": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -121,6 +122,23 @@
         {
           "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
           "function": "streams_have_their_numbers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsegmented_header_on_segment_one": {
+      "defect": "Places a header without segmentation on segment one.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "Self { segment: SegmentId(0), idle_rounds: Vec::new(),",
+          "replace": "Self { segment: SegmentId(1), idle_rounds: Vec::new(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "unsegmented",
           "category": "postcondition not satisfied"
         }
       ]

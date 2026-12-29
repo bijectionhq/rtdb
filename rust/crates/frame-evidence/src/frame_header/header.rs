@@ -68,16 +68,6 @@ pub struct ContinuingHeader {
     pub commitment: Option<HeaderCommitment>,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl ContinuingHeader {
-    /// A continuing header carrying no idle rounds on segment 0, for tests that do not depend on `logkeeper_contract`.
-    pub fn unsegmented(
-        time: ContinuingTime, coordinates: FrameCoordinates, digest: [u8; 32], commitment: Option<HeaderCommitment>,
-    ) -> Self {
-        Self { segment: SegmentId(0), idle_rounds: Vec::new(), time, coordinates, digest, commitment }
-    }
-}
-
 /// Authenticated widening floor and rolled-over predecessor segment headers
 /// attached to an idle Beacon frame (`IDLE_BEACON`).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
@@ -167,6 +157,21 @@ impl FrameHeader {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ContinuingHeader {
+    /// A continuing header carrying no idle rounds on segment 0, for tests that do not depend on `logkeeper_contract`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.segment.0 == 0,
+        out.idle_rounds@.len() == 0,
+        out.time == time,
+        out.coordinates == coordinates,
+        out.digest == digest,
+        out.commitment == commitment,
+    ))]
+    pub fn unsegmented(
+        time: ContinuingTime, coordinates: FrameCoordinates, digest: [u8; 32], commitment: Option<HeaderCommitment>,
+    ) -> Self {
+        Self { segment: SegmentId(0), idle_rounds: Vec::new(), time, coordinates, digest, commitment }
+    }
+
     /// The restore commitment, where the frame is a `Restored` marker's.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == restored(self.commitment)))]
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
