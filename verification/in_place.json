@@ -118709,7 +118709,8 @@
     },
     "rust/crates/query": {
       "features": [
-        "persisted"
+        "persisted",
+        "test-support"
       ],
       "areas_only": [
         "rust/crates/query/src/judge/row_history.rs",

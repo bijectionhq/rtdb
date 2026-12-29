@@ -40,7 +40,7 @@ persisted = [
     "dep:tracing",
 ]
 # Statements whose delivery nothing judges, which only tests start.
-test-support = ["persisted", "dep:rtdb-keys", "rtdb-read/test-support"]
+test-support = ["persisted", "dep:rtdb-keys", "rtdb-read/test-support", "rtdb-fold-persisted/test-support"]
 verus = [
     "rtdb-schema/verus",
     "rtdb-format-keys?/verus",

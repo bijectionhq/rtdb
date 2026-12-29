@@ -15626,6 +15626,1032 @@
         }
       }
     },
+    "rust/crates/query": {
+      "source": "ee974779c3b2954b0b70aa6d2fe8e82f22852437fb7e9f3228cdb28ce9ff8335",
+      "functions": {
+        "rust/crates/query/src/analysis/analysis_step.rs": {
+          "23": "rtdb_query::analysis::analysis_step::peak_bytes",
+          "30": "rtdb_query::analysis::analysis_step::counter_sum",
+          "37": "rtdb_query::analysis::analysis_step::counter_peak",
+          "44": "rtdb_query::analysis::analysis_step::flag_seen",
+          "51": "rtdb_query::analysis::analysis_step::track_headers",
+          "58": "rtdb_query::analysis::analysis_step::display_integer",
+          "65": "rtdb_query::analysis::analysis_step::display_micros",
+          "73": "rtdb_query::analysis::analysis_step::scan_output_bytes",
+          "85": "rtdb_query::analysis::analysis_step::node_output_bytes",
+          "101": "rtdb_query::analysis::analysis_step::scan_node_bytes",
+          "117": "rtdb_query::analysis::analysis_step::subtree_bytes"
+        },
+        "rust/crates/query/src/capture/capture_step.rs": {
+          "20": "rtdb_query::capture::capture_step::chosen"
+        },
+        "rust/crates/query/src/catalog_relation/catalog_relation_step.rs": {
+          "24": "rtdb_query::catalog_relation::catalog_relation_step::trie_scratch",
+          "36": "rtdb_query::catalog_relation::catalog_relation_step::type_scratch",
+          "48": "rtdb_query::catalog_relation::catalog_relation_step::struct_null_bytes",
+          "60": "rtdb_query::catalog_relation::catalog_relation_step::key_scratch",
+          "72": "rtdb_query::catalog_relation::catalog_relation_step::buffer_bound",
+          "83": "rtdb_query::catalog_relation::catalog_relation_step::temporal_min",
+          "90": "rtdb_query::catalog_relation::catalog_relation_step::temporal_max",
+          "97": "rtdb_query::catalog_relation::catalog_relation_step::actual_nullable",
+          "104": "rtdb_query::catalog_relation::catalog_relation_step::keep_logical",
+          "111": "rtdb_query::catalog_relation::catalog_relation_step::widen_logical",
+          "118": "rtdb_query::catalog_relation::catalog_relation_step::fits_reservation",
+          "125": "rtdb_query::catalog_relation::catalog_relation_step::page_full",
+          "132": "rtdb_query::catalog_relation::catalog_relation_step::supply_default",
+          "139": "rtdb_query::catalog_relation::catalog_relation_step::ordinal_number",
+          "146": "rtdb_query::catalog_relation::catalog_relation_step::size_conflict"
+        },
+        "rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs": {
+          "29": "rtdb_query::catalog_relation::catalog_relation_w45_step::supersedes",
+          "34": "rtdb_query::catalog_relation::catalog_relation_w45_step::shown_generation",
+          "40": "rtdb_query::catalog_relation::catalog_relation_w45_step::defines"
+        },
+        "rust/crates/query/src/changes/coverage.rs": {
+          "96": "rtdb_query::changes::coverage::Interval::new",
+          "117": "rtdb_query::changes::coverage::Interval::page",
+          "142": "rtdb_query::changes::coverage::Coverage::through",
+          "145": "rtdb_query::changes::coverage::Coverage::reach"
+        },
+        "rust/crates/query/src/changes/feed_hold_step.rs": {
+          "42": "rtdb_query::changes::feed_hold_step::held",
+          "70": "rtdb_query::changes::feed_hold_step::hold_judged_at"
+        },
+        "rust/crates/query/src/changes/past_restore.rs": {
+          "66": "rtdb_query::changes::past_restore::IntervalErases::whole",
+          "79": "rtdb_query::changes::past_restore::PastRestore::inside",
+          "90": "rtdb_query::changes::past_restore::PastRestore::new",
+          "121": "rtdb_query::changes::past_restore::PastRestore::cap",
+          "124": "rtdb_query::changes::past_restore::PastRestore::at"
+        },
+        "rust/crates/query/src/client_write_step.rs": {
+          "29": "rtdb_query::client_write::client_write_step::definition",
+          "36": "rtdb_query::client_write::client_write_step::drop_table",
+          "43": "rtdb_query::client_write::client_write_step::removal",
+          "50": "rtdb_query::client_write::client_write_step::series",
+          "57": "rtdb_query::client_write::client_write_step::counter",
+          "64": "rtdb_query::client_write::client_write_step::put",
+          "71": "rtdb_query::client_write::client_write_step::maintenance_step",
+          "78": "rtdb_query::client_write::client_write_step::typed_permission",
+          "85": "rtdb_query::client_write::client_write_step::clear"
+        },
+        "rust/crates/query/src/context/admission_step.rs": {
+          "50": "rtdb_query::context::admission::admission_step::options_have_room",
+          "58": "rtdb_query::context::admission::admission_step::instant_check",
+          "69": "rtdb_query::context::admission::admission_step::defaults_agree",
+          "77": "rtdb_query::context::admission::admission_step::range_is_reversed",
+          "88": "rtdb_query::context::admission::admission_step::statement_clock",
+          "99": "rtdb_query::context::admission::admission_step::trace_parent",
+          "110": "rtdb_query::context::admission::admission_step::token_after",
+          "118": "rtdb_query::context::admission::admission_step::query_tracer"
+        },
+        "rust/crates/query/src/context/context_step.rs": {
+          "48": "rtdb_query::context::context_step::operator_evidence_active",
+          "58": "rtdb_query::context::context_step::statement_instant_mode",
+          "72": "rtdb_query::context::context_step::session_budget_bytes",
+          "82": "rtdb_query::context::context_step::application_name_reservation_bytes",
+          "91": "rtdb_query::context::context_step::should_reserve_application_name",
+          "100": "rtdb_query::context::context_step::statement_settings_noop",
+          "110": "rtdb_query::context::context_step::ended_by_action",
+          "123": "rtdb_query::context::context_step::database_needs_open",
+          "132": "rtdb_query::context::context_step::has_tables_to_open",
+          "142": "rtdb_query::context::context_step::delivery_step",
+          "155": "rtdb_query::context::context_step::check_cancelled_due_at",
+          "164": "rtdb_query::context::context_step::cancellation_triggered"
+        },
+        "rust/crates/query/src/context/held_judgement_step.rs": {
+          "30": "rtdb_query::context::held_judgement::held_judgement_step::takes_over",
+          "39": "rtdb_query::context::held_judgement::held_judgement_step::is_past",
+          "48": "rtdb_query::context::held_judgement::held_judgement_step::earlier",
+          "54": "rtdb_query::context::held_judgement::held_judgement_step::served",
+          "63": "rtdb_query::context::held_judgement::held_judgement_step::postponed",
+          "70": "rtdb_query::context::held_judgement::held_judgement_step::is_erased"
+        },
+        "rust/crates/query/src/context/snapshot/snapshot_w39_step.rs": {
+          "14": "rtdb_query::context::snapshot::snapshot_w39_step::sees_externals",
+          "22": "rtdb_query::context::snapshot::snapshot_w39_step::names_external"
+        },
+        "rust/crates/query/src/cursor_step.rs": {
+          "111": "rtdb_query::cursor_step::cursor_pull_begin",
+          "126": "rtdb_query::cursor_step::cursor_pull_settle",
+          "142": "rtdb_query::cursor_step::cursor_release_phase",
+          "156": "rtdb_query::cursor_step::row_batch_mode",
+          "175": "rtdb_query::cursor_step::row_batch_passthrough",
+          "190": "rtdb_query::cursor_step::batch_slice_step",
+          "218": "rtdb_query::cursor_step::column_output_slice_step",
+          "236": "rtdb_query::cursor_step::plan_rows_page_end",
+          "249": "rtdb_query::cursor_step::parameter_projection_eligible",
+          "261": "rtdb_query::cursor_step::parameter_projection_batch_ready",
+          "274": "rtdb_query::cursor_step::parameter_view_allowed",
+          "283": "rtdb_query::cursor_step::parameter_backing_lends_view",
+          "305": "rtdb_query::cursor_step::parameters_sufficient",
+          "314": "rtdb_query::cursor_step::required_parameter_count",
+          "326": "rtdb_query::cursor_step::dependency_verdict",
+          "349": "rtdb_query::cursor_step::checked_plan_reserve_bytes",
+          "368": "rtdb_query::cursor_step::checked_row_inventory_bytes",
+          "388": "rtdb_query::cursor_step::checked_copy_cell_bound",
+          "412": "rtdb_query::cursor_step::checked_param_value_bound",
+          "428": "rtdb_query::cursor_step::checked_param_type_bound",
+          "443": "rtdb_query::cursor_step::owned_rows_fit_reservation"
+        },
+        "rust/crates/query/src/definition_search_step.rs": {
+          "54": "rtdb_query::definition_search_step::opened",
+          "64": "rtdb_query::definition_search_step::unnamed",
+          "73": "rtdb_query::definition_search_step::sole",
+          "81": "rtdb_query::definition_search_step::ordered",
+          "90": "rtdb_query::definition_search_step::shaped",
+          "116": "rtdb_query::definition_search_step::ordinal",
+          "124": "rtdb_query::definition_search_step::definition",
+          "131": "rtdb_query::definition_search_step::lease"
+        },
+        "rust/crates/query/src/definition_step.rs": {
+          "24": "rtdb_query::definition_step::exclusive",
+          "34": "rtdb_query::definition_step::in_bounds",
+          "43": "rtdb_query::definition_step::partition",
+          "51": "rtdb_query::definition_step::successor",
+          "58": "rtdb_query::definition_step::located",
+          "70": "rtdb_query::definition_step::first_match",
+          "98": "rtdb_query::definition_step::ordinal",
+          "111": "rtdb_query::definition_step::first_ordinal"
+        },
+        "rust/crates/query/src/erase/dated_work/earliest_end.rs": {
+          "43": "rtdb_query::erase::dated_work::earliest_end::finite",
+          "48": "rtdb_query::erase::dated_work::earliest_end::fixed_expiry",
+          "61": "rtdb_query::erase::dated_work::earliest_end::request_window",
+          "70": "rtdb_query::erase::dated_work::earliest_end::committed_origin",
+          "87": "rtdb_query::erase::dated_work::earliest_end::earliest_end"
+        },
+        "rust/crates/query/src/erase/open_units.rs": {
+          "97": "rtdb_query::erase::open_units::open_units",
+          "140": "rtdb_query::erase::open_units::open_in_ledger"
+        },
+        "rust/crates/query/src/erase/parts_step.rs": {
+          "24": "rtdb_query::erase::parts::parts_step::posting_bytes",
+          "32": "rtdb_query::erase::parts::parts_step::row_size",
+          "40": "rtdb_query::erase::parts::parts_step::expiry_size",
+          "47": "rtdb_query::erase::parts::parts_step::charge",
+          "54": "rtdb_query::erase::parts::parts_step::repeated",
+          "61": "rtdb_query::erase::parts::parts_step::keep_batch",
+          "68": "rtdb_query::erase::parts::parts_step::more_versions",
+          "76": "rtdb_query::erase::parts::parts_step::shifted",
+          "83": "rtdb_query::erase::parts::parts_step::has_deferred"
+        },
+        "rust/crates/query/src/execution/execution_step.rs": {
+          "22": "rtdb_query::execution::execution_step::width_with",
+          "34": "rtdb_query::execution::execution_step::layout_bytes",
+          "45": "rtdb_query::execution::execution_step::slot_bytes",
+          "56": "rtdb_query::execution::execution_step::owned_bytes",
+          "62": "rtdb_query::execution::execution_step::enters_operator",
+          "72": "rtdb_query::execution::execution_step::page_rows",
+          "81": "rtdb_query::execution::execution_step::gives_no_list",
+          "87": "rtdb_query::execution::execution_step::packed_bytes"
+        },
+        "rust/crates/query/src/external_step.rs": {
+          "63": "rtdb_query::external_step::mirrored",
+          "78": "rtdb_query::external_step::oriented",
+          "84": "rtdb_query::external_step::is_offered",
+          "94": "rtdb_query::external_step::after_batch",
+          "105": "rtdb_query::external_step::is_declared",
+          "120": "rtdb_query::external_step::admitted",
+          "135": "rtdb_query::external_step::removal"
+        },
+        "rust/crates/query/src/index_source/range_scan_step.rs": {
+          "29": "rtdb_query::index_source::range_scan::range_scan_step::can_group",
+          "36": "rtdb_query::index_source::range_scan::range_scan_step::free_bytes",
+          "43": "rtdb_query::index_source::range_scan::range_scan_step::ahead_budget",
+          "51": "rtdb_query::index_source::range_scan::range_scan_step::after_first",
+          "58": "rtdb_query::index_source::range_scan::range_scan_step::span_fits",
+          "66": "rtdb_query::index_source::range_scan::range_scan_step::extend_group",
+          "77": "rtdb_query::index_source::range_scan::range_scan_step::extends_run",
+          "84": "rtdb_query::index_source::range_scan::range_scan_step::scan_failure"
+        },
+        "rust/crates/query/src/index_source_step.rs": {
+          "34": "rtdb_query::index_source::index_source_step::holds_rows",
+          "41": "rtdb_query::index_source::index_source_step::buffer_events",
+          "48": "rtdb_query::index_source::index_source_step::buffer_rows",
+          "55": "rtdb_query::index_source::index_source_step::requires_count",
+          "62": "rtdb_query::index_source::index_source_step::count_matches",
+          "72": "rtdb_query::index_source::index_source_step::within_limit",
+          "80": "rtdb_query::index_source::index_source_step::inspected_rows",
+          "87": "rtdb_query::index_source::index_source_step::matched_put",
+          "94": "rtdb_query::index_source::index_source_step::reuse_page",
+          "101": "rtdb_query::index_source::index_source_step::newest",
+          "114": "rtdb_query::index_source::index_source_step::include_leaf",
+          "124": "rtdb_query::index_source::index_source_step::sort_time",
+          "135": "rtdb_query::index_source::index_source_step::scratch_bytes",
+          "142": "rtdb_query::index_source::index_source_step::retry_serial"
+        },
+        "rust/crates/query/src/join_statistics_step.rs": {
+          "25": "rtdb_query::join_statistics::join_statistics_step::recorded",
+          "32": "rtdb_query::join_statistics::join_statistics_step::needs_sketch",
+          "42": "rtdb_query::join_statistics::join_statistics_step::has_table",
+          "49": "rtdb_query::join_statistics::join_statistics_step::flushed_rows",
+          "59": "rtdb_query::join_statistics::join_statistics_step::row_count",
+          "67": "rtdb_query::join_statistics::join_statistics_step::add_partition",
+          "77": "rtdb_query::join_statistics::join_statistics_step::at_least_one",
+          "84": "rtdb_query::join_statistics::join_statistics_step::distinct_count"
+        },
+        "rust/crates/query/src/join_step.rs": {
+          "53": "rtdb_query::join::join_step::build_side",
+          "66": "rtdb_query::join::join_step::left_has_fewer",
+          "74": "rtdb_query::join::join_step::literal_rows",
+          "82": "rtdb_query::join::join_step::before_partitions",
+          "89": "rtdb_query::join::join_step::added",
+          "101": "rtdb_query::join::join_step::after_flushed",
+          "119": "rtdb_query::join::join_step::after_partition"
+        },
+        "rust/crates/query/src/judge/arm.rs": {
+          "53": "rtdb_query::judge::arm::mandatory"
+        },
+        "rust/crates/query/src/judge/atomic_add.rs": {
+          "28": "rtdb_query::judge::atomic_add::checked",
+          "39": "rtdb_query::judge::atomic_add::may_reach"
+        },
+        "rust/crates/query/src/judge/bounds/bounds_step.rs": {
+          "38": "rtdb_query::judge::bounds::bounds_step::block_row_identity_matches",
+          "46": "rtdb_query::judge::bounds::bounds_step::stays_charged_applies",
+          "54": "rtdb_query::judge::bounds::bounds_step::goes_uncounted_applicable",
+          "62": "rtdb_query::judge::bounds::bounds_step::write_affects_total",
+          "70": "rtdb_query::judge::bounds::bounds_step::seed_from_earlier_batch",
+          "81": "rtdb_query::judge::bounds::bounds_step::close_precheck",
+          "95": "rtdb_query::judge::bounds::bounds_step::reclaims_should_seed",
+          "103": "rtdb_query::judge::bounds::bounds_step::account_lease_active",
+          "114": "rtdb_query::judge::bounds::bounds_step::credit_update_action",
+          "128": "rtdb_query::judge::bounds::bounds_step::group_ended_in_table",
+          "136": "rtdb_query::judge::bounds::bounds_step::timeline_denial_is_full"
+        },
+        "rust/crates/query/src/judge/bounds/charges.rs": {
+          "61": "rtdb_query::judge::bounds::charges::Charges::new",
+          "71": "rtdb_query::judge::bounds::charges::Charges::find",
+          "95": "rtdb_query::judge::bounds::charges::Charges::open",
+          "109": "rtdb_query::judge::bounds::charges::signed_rows"
+        },
+        "rust/crates/query/src/judge/bounds/debits.rs": {
+          "303": "rtdb_query::judge::bounds::debits::Changes::new",
+          "315": "rtdb_query::judge::bounds::debits::Changes::replace",
+          "362": "rtdb_query::judge::bounds::debits::Changes::add",
+          "379": "rtdb_query::judge::bounds::debits::Changes::debits",
+          "463": "rtdb_query::judge::bounds::debits::charge",
+          "487": "rtdb_query::judge::bounds::debits::Histories::new",
+          "499": "rtdb_query::judge::bounds::debits::Histories::open",
+          "513": "rtdb_query::judge::bounds::debits::Histories::record",
+          "591": "rtdb_query::judge::bounds::debits::Histories::settled",
+          "614": "rtdb_query::judge::bounds::debits::Histories::first"
+        },
+        "rust/crates/query/src/judge/bounds/moved.rs": {
+          "81": "rtdb_query::judge::bounds::moved::Moved::read",
+          "86": "rtdb_query::judge::bounds::moved::Moved::parent",
+          "89": "rtdb_query::judge::bounds::moved::Moved::blocks",
+          "92": "rtdb_query::judge::bounds::moved::Moved::is_parent_moved",
+          "102": "rtdb_query::judge::bounds::moved::Moved::read_parent",
+          "128": "rtdb_query::judge::bounds::moved::Moved::read_block",
+          "151": "rtdb_query::judge::bounds::moved::Moved::move_parent",
+          "175": "rtdb_query::judge::bounds::moved::Moved::move_block",
+          "203": "rtdb_query::judge::bounds::moved::Moved::settle_block",
+          "234": "rtdb_query::judge::bounds::moved::Moved::written",
+          "277": "rtdb_query::judge::bounds::moved::Moved::ended",
+          "345": "rtdb_query::judge::bounds::moved::is_same"
+        },
+        "rust/crates/query/src/judge/bounds/movement.rs": {
+          "87": "rtdb_query::judge::bounds::movement::rises",
+          "135": "rtdb_query::judge::bounds::movement::ends",
+          "151": "rtdb_query::judge::bounds::movement::generation",
+          "162": "rtdb_query::judge::bounds::movement::lent",
+          "171": "rtdb_query::judge::bounds::movement::counted",
+          "184": "rtdb_query::judge::bounds::movement::agrees",
+          "190": "rtdb_query::judge::bounds::movement::is_abandoned",
+          "196": "rtdb_query::judge::bounds::movement::page_counts"
+        },
+        "rust/crates/query/src/judge/bounds/prefix.rs": {
+          "257": "rtdb_query::judge::bounds::prefix::Prefix::new",
+          "272": "rtdb_query::judge::bounds::prefix::Prefix::record",
+          "301": "rtdb_query::judge::bounds::prefix::Prefix::total",
+          "315": "rtdb_query::judge::bounds::prefix::Prefix::first",
+          "353": "rtdb_query::judge::bounds::prefix::is_stored"
+        },
+        "rust/crates/query/src/judge/bounds/rows.rs": {
+          "25": "rtdb_query::judge::bounds::rows::sole",
+          "53": "rtdb_query::judge::bounds::rows::amount",
+          "106": "rtdb_query::judge::bounds::rows::Groups::new",
+          "114": "rtdb_query::judge::bounds::rows::Groups::find",
+          "136": "rtdb_query::judge::bounds::rows::Groups::enter",
+          "185": "rtdb_query::judge::bounds::rows::Groups::end"
+        },
+        "rust/crates/query/src/judge/bounds/shifts.rs": {
+          "39": "rtdb_query::judge::bounds::shifts::Shifts::new",
+          "56": "rtdb_query::judge::bounds::shifts::Shifts::over",
+          "73": "rtdb_query::judge::bounds::shifts::Shifts::add"
+        },
+        "rust/crates/query/src/judge/bounds/verdict.rs": {
+          "112": "rtdb_query::judge::bounds::verdict::gathered",
+          "186": "rtdb_query::judge::bounds::verdict::earliest",
+          "235": "rtdb_query::judge::bounds::verdict::netted"
+        },
+        "rust/crates/query/src/judge/decision_step.rs": {
+          "47": "rtdb_query::judge::decision_step::log_position_advance_ok",
+          "58": "rtdb_query::judge::decision_step::overlay_table_slices_source",
+          "76": "rtdb_query::judge::decision_step::overlay_define_clears_rows",
+          "85": "rtdb_query::judge::decision_step::overlay_searchable_refuses",
+          "94": "rtdb_query::judge::decision_step::guard_table_admitted",
+          "106": "rtdb_query::judge::decision_step::int64_column_verdict",
+          "123": "rtdb_query::judge::decision_step::unique_tuple_admitted",
+          "132": "rtdb_query::judge::decision_step::overlay_replace_reads_prior",
+          "141": "rtdb_query::judge::decision_step::removal_units_valid",
+          "150": "rtdb_query::judge::decision_step::folded_expiry_write_included",
+          "170": "rtdb_query::judge::decision_step::owner_counter_add_valid",
+          "179": "rtdb_query::judge::decision_step::owner_counter_settle_valid",
+          "191": "rtdb_query::judge::decision_step::set_global_key_valid",
+          "207": "rtdb_query::judge::decision_step::retract_args_valid"
+        },
+        "rust/crates/query/src/judge/evidence.rs": {
+          "52": "rtdb_query::judge::evidence::is_of_window",
+          "61": "rtdb_query::judge::evidence::tells_of_an_erase",
+          "72": "rtdb_query::judge::evidence::holds_once"
+        },
+        "rust/crates/query/src/judge/guard_reads.rs": {
+          "79": "rtdb_query::judge::guard_reads::generation_holds",
+          "85": "rtdb_query::judge::guard_reads::registry_at",
+          "102": "rtdb_query::judge::guard_reads::reads"
+        },
+        "rust/crates/query/src/judge/judge_step.rs": {
+          "91": "rtdb_query::judge::judge_step::retry_route",
+          "127": "rtdb_query::judge::judge_step::same_commitment",
+          "141": "rtdb_query::judge::judge_step::decide_receipt",
+          "171": "rtdb_query::judge::judge_step::next_position",
+          "207": "rtdb_query::judge::judge_step::check_unchanged_basis",
+          "227": "rtdb_query::judge::judge_step::counter_expiry",
+          "245": "rtdb_query::judge::judge_step::image_in_window",
+          "259": "rtdb_query::judge::judge_step::any_matches",
+          "294": "rtdb_query::judge::judge_step::earliest_conflict",
+          "329": "rtdb_query::judge::judge_step::fold_guards",
+          "378": "rtdb_query::judge::judge_step::retired_basis"
+        },
+        "rust/crates/query/src/judge/judge_w29_step.rs": {
+          "22": "rtdb_query::judge::judge_w29_step::operation_ordinal",
+          "28": "rtdb_query::judge::judge_w29_step::moves_unnamed"
+        },
+        "rust/crates/query/src/judge/judge_w30_step.rs": {
+          "13": "rtdb_query::judge::judge_w30_step::misses_unit_length"
+        },
+        "rust/crates/query/src/judge/judge_w32_step.rs": {
+          "25": "rtdb_query::judge::judge_w32_step::governing_label",
+          "32": "rtdb_query::judge::judge_w32_step::series_label_admitted",
+          "41": "rtdb_query::judge::judge_w32_step::column_label_admitted",
+          "47": "rtdb_query::judge::judge_w32_step::redefines",
+          "53": "rtdb_query::judge::judge_w32_step::adds_behind_put",
+          "59": "rtdb_query::judge::judge_w32_step::series_label_strays",
+          "65": "rtdb_query::judge::judge_w32_step::undeclared_end",
+          "74": "rtdb_query::judge::judge_w32_step::born_over"
+        },
+        "rust/crates/query/src/judge/judge_w50_step.rs": {
+          "26": "rtdb_query::judge::judge_w50_step::reuse_stage",
+          "33": "rtdb_query::judge::judge_w50_step::generation",
+          "38": "rtdb_query::judge::judge_w50_step::erase_allowed",
+          "48": "rtdb_query::judge::judge_w50_step::delta_limits"
+        },
+        "rust/crates/query/src/judge/mutation_policy.rs": {
+          "7": "rtdb_query::judge::mutation_policy::regresses_position",
+          "12": "rtdb_query::judge::mutation_policy::system_definition",
+          "17": "rtdb_query::judge::mutation_policy::may_validate_without_append",
+          "22": "rtdb_query::judge::mutation_policy::invalid_series_edit",
+          "27": "rtdb_query::judge::mutation_policy::invalid_delta_address",
+          "46": "rtdb_query::judge::mutation_policy::publication",
+          "55": "rtdb_query::judge::mutation_policy::splits_erase"
+        },
+        "rust/crates/query/src/judge/removals.rs": {
+          "17": "rtdb_query::judge::removals::expired_at",
+          "28": "rtdb_query::judge::removals::all_due"
+        },
+        "rust/crates/query/src/judge/removals_step.rs": {
+          "19": "rtdb_query::judge::removals::removals_step::due",
+          "26": "rtdb_query::judge::removals::removals_step::single_deadline",
+          "33": "rtdb_query::judge::removals::removals_step::empty_sweep",
+          "42": "rtdb_query::judge::removals::removals_step::short_sweep",
+          "52": "rtdb_query::judge::removals::removals_step::pending",
+          "60": "rtdb_query::judge::removals::removals_step::advance"
+        },
+        "rust/crates/query/src/judge/sweep_page.rs": {
+          "151": "rtdb_query::judge::sweep_page::names_one_row",
+          "167": "rtdb_query::judge::sweep_page::runs"
+        },
+        "rust/crates/query/src/judge/unchanged.rs": {
+          "103": "rtdb_query::judge::unchanged::Question::at",
+          "115": "rtdb_query::judge::unchanged::Question::asks",
+          "265": "rtdb_query::judge::unchanged::earlier",
+          "279": "rtdb_query::judge::unchanged::Observed::first_conflict",
+          "307": "rtdb_query::judge::unchanged::unchanged_conflict"
+        },
+        "rust/crates/query/src/judge/unique.rs": {
+          "21": "rtdb_query::judge::unique::counted"
+        },
+        "rust/crates/query/src/judge/unique_read.rs": {
+          "39": "rtdb_query::judge::unique_read::counts"
+        },
+        "rust/crates/query/src/judge/woken.rs": {
+          "48": "rtdb_query::judge::woken::first_woken"
+        },
+        "rust/crates/query/src/limit_bounds.rs": {
+          "11": "rtdb_query::limit_bounds::checked_row_count",
+          "28": "rtdb_query::limit_bounds::sort_prefix_len"
+        },
+        "rust/crates/query/src/operators/operators_step.rs": {
+          "13": "rtdb_query::operators::operators_step::reports_itself",
+          "21": "rtdb_query::operators::operators_step::reserves_state",
+          "38": "rtdb_query::operators::operators_step::reference_step",
+          "54": "rtdb_query::operators::operators_step::computes_keys",
+          "65": "rtdb_query::operators::operators_step::planned_swap",
+          "75": "rtdb_query::operators::operators_step::sides",
+          "83": "rtdb_query::operators::operators_step::counts_rows",
+          "91": "rtdb_query::operators::operators_step::needs_count_alone",
+          "101": "rtdb_query::operators::operators_step::id_after",
+          "108": "rtdb_query::operators::operators_step::greater_id",
+          "116": "rtdb_query::operators::operators_step::is_empty_limit",
+          "126": "rtdb_query::operators::operators_step::rows_after",
+          "136": "rtdb_query::operators::operators_step::state_with",
+          "144": "rtdb_query::operators::operators_step::keeps_duplicates"
+        },
+        "rust/crates/query/src/operators/operators_w41_step.rs": {
+          "21": "rtdb_query::operators::operators_w41_step::starts_node"
+        },
+        "rust/crates/query/src/point_read/access_path_step.rs": {
+          "24": "rtdb_query::point_read::access_path::access_path_step::infers",
+          "30": "rtdb_query::point_read::access_path::access_path_step::path_with",
+          "36": "rtdb_query::point_read::access_path::access_path_step::reads_points",
+          "42": "rtdb_query::point_read::access_path::access_path_step::gathers"
+        },
+        "rust/crates/query/src/point_read/entity_history_step.rs": {
+          "25": "rtdb_query::point_read::entity_history::entity_history_step::bounded",
+          "31": "rtdb_query::point_read::entity_history::entity_history_step::answers",
+          "38": "rtdb_query::point_read::entity_history::entity_history_step::reads_again",
+          "44": "rtdb_query::point_read::entity_history::entity_history_step::awaits_reads",
+          "50": "rtdb_query::point_read::entity_history::entity_history_step::opens_more",
+          "56": "rtdb_query::point_read::entity_history::entity_history_step::sum",
+          "62": "rtdb_query::point_read::entity_history::entity_history_step::keys_charge",
+          "68": "rtdb_query::point_read::entity_history::entity_history_step::versions_charge",
+          "74": "rtdb_query::point_read::entity_history::entity_history_step::directory_charge",
+          "80": "rtdb_query::point_read::entity_history::entity_history_step::page_charge",
+          "90": "rtdb_query::point_read::entity_history::entity_history_step::grown"
+        },
+        "rust/crates/query/src/point_read/gather_step.rs": {
+          "28": "rtdb_query::point_read::gather::gather_step::scratch_bytes",
+          "38": "rtdb_query::point_read::gather::gather_step::reads_file",
+          "46": "rtdb_query::point_read::gather::gather_step::reads_origin",
+          "54": "rtdb_query::point_read::gather::gather_step::names_row"
+        },
+        "rust/crates/query/src/point_read/point_read_step.rs": {
+          "38": "rtdb_query::point_read::point_read_step::leaves_archive",
+          "49": "rtdb_query::point_read::point_read_step::keeps_pages",
+          "57": "rtdb_query::point_read::point_read_step::gathers_again",
+          "64": "rtdb_query::point_read::point_read_step::is_ambiguous"
+        },
+        "rust/crates/query/src/query_cpu_step.rs": {
+          "27": "rtdb_query::query_cpu::query_cpu_step::window_elapsed",
+          "35": "rtdb_query::query_cpu::query_cpu_step::allowance_nanos",
+          "43": "rtdb_query::query_cpu::query_cpu_step::recent_millis",
+          "50": "rtdb_query::query_cpu::query_cpu_step::exhausted",
+          "57": "rtdb_query::query_cpu::query_cpu_step::charge",
+          "64": "rtdb_query::query_cpu::query_cpu_step::sample_nanos",
+          "71": "rtdb_query::query_cpu::query_cpu_step::delta",
+          "81": "rtdb_query::query_cpu::query_cpu_step::elapsed"
+        },
+        "rust/crates/query/src/registry_step.rs": {
+          "42": "rtdb_query::registry_step::nonempty",
+          "49": "rtdb_query::registry_step::search",
+          "56": "rtdb_query::registry_step::failed",
+          "63": "rtdb_query::registry_step::missing",
+          "70": "rtdb_query::registry_step::defined",
+          "77": "rtdb_query::registry_step::resolved",
+          "87": "rtdb_query::registry_step::answer",
+          "98": "rtdb_query::registry_step::complete"
+        },
+        "rust/crates/query/src/scan/filter_step.rs": {
+          "62": "rtdb_query::scan::filter_step::unseen",
+          "72": "rtdb_query::scan::filter_step::after",
+          "83": "rtdb_query::scan::filter_step::may_push",
+          "89": "rtdb_query::scan::filter_step::narrows",
+          "95": "rtdb_query::scan::filter_step::is_testable",
+          "105": "rtdb_query::scan::filter_step::filter_bytes",
+          "122": "rtdb_query::scan::filter_step::goes_unfiltered",
+          "128": "rtdb_query::scan::filter_step::is_total_instant",
+          "139": "rtdb_query::scan::filter_step::with_file",
+          "149": "rtdb_query::scan::filter_step::is_open_bound"
+        },
+        "rust/crates/query/src/scan/open/open_step.rs": {
+          "25": "rtdb_query::scan::open::open_step::lower",
+          "32": "rtdb_query::scan::open::open_step::upper",
+          "39": "rtdb_query::scan::open::open_step::intersection",
+          "52": "rtdb_query::scan::open::open_step::confine",
+          "66": "rtdb_query::scan::open::open_step::window_has_room",
+          "73": "rtdb_query::scan::open::open_step::prefetch",
+          "80": "rtdb_query::scan::open::open_step::keep_pending",
+          "87": "rtdb_query::scan::open::open_step::exhausted"
+        },
+        "rust/crates/query/src/scan/open/open_w51_step.rs": {
+          "33": "rtdb_query::scan::open::open_w51_step::accelerate",
+          "40": "rtdb_query::scan::open::open_w51_step::can_claim",
+          "48": "rtdb_query::scan::open::open_w51_step::residual",
+          "57": "rtdb_query::scan::open::open_w51_step::can_split",
+          "66": "rtdb_query::scan::open::open_w51_step::scan_bytes"
+        },
+        "rust/crates/query/src/scan_admission_step.rs": {
+          "44": "rtdb_query::scan_admission::scan_admission_step::id_source",
+          "61": "rtdb_query::scan_admission::scan_admission_step::array_source",
+          "73": "rtdb_query::scan_admission::scan_admission_step::metered",
+          "80": "rtdb_query::scan_admission::scan_admission_step::unmetered",
+          "87": "rtdb_query::scan_admission::scan_admission_step::should_infer",
+          "94": "rtdb_query::scan_admission::scan_admission_step::inference_source",
+          "101": "rtdb_query::scan_admission::scan_admission_step::known_rows",
+          "108": "rtdb_query::scan_admission::scan_admission_step::has_points"
+        },
+        "rust/crates/query/src/scan_budget_step.rs": {
+          "20": "rtdb_query::scan_budget_step::deadline_live",
+          "27": "rtdb_query::scan_budget_step::deadline_result"
+        },
+        "rust/crates/query/src/sections/batch/batch_step.rs": {
+          "9": "rtdb_query::sections::batch::batch_step::independent_query",
+          "16": "rtdb_query::sections::batch::batch_step::record_direct"
+        },
+        "rust/crates/query/src/sections/covered/covered_step.rs": {
+          "17": "rtdb_query::sections::covered::covered_step::covered_column",
+          "25": "rtdb_query::sections::covered::covered_step::covered_term"
+        },
+        "rust/crates/query/src/sections/filter/cells/cells_step.rs": {
+          "17": "rtdb_query::sections::filter::cells::cells_step::is_settled",
+          "28": "rtdb_query::sections::filter::cells::cells_step::member_span",
+          "37": "rtdb_query::sections::filter::cells::cells_step::arrow_scale"
+        },
+        "rust/crates/query/src/sections/index_seek/choices.rs": {
+          "64": "rtdb_query::sections::index_seek::choices::extended",
+          "148": "rtdb_query::sections::index_seek::choices::choices"
+        },
+        "rust/crates/query/src/sections/index_seek/seek_step.rs": {
+          "44": "rtdb_query::sections::index_seek::seek_step::place_label_count_verdict",
+          "67": "rtdb_query::sections::index_seek::seek_step::sought_column_role",
+          "85": "rtdb_query::sections::index_seek::seek_step::next_range_bounded",
+          "95": "rtdb_query::sections::index_seek::seek_step::ordered_window_range_count",
+          "107": "rtdb_query::sections::index_seek::seek_step::ordered_window_restricted",
+          "124": "rtdb_query::sections::index_seek::seek_step::prefix_product_step",
+          "136": "rtdb_query::sections::index_seek::seek_step::aggregate_summary_needs_id",
+          "144": "rtdb_query::sections::index_seek::seek_step::has_single_id_run",
+          "156": "rtdb_query::sections::index_seek::seek_step::candidate_row_admitted",
+          "174": "rtdb_query::sections::index_seek::seek_step::histories_cover_batch",
+          "182": "rtdb_query::sections::index_seek::seek_step::ordered_page_refinement_admitted",
+          "194": "rtdb_query::sections::index_seek::seek_step::ordered_page_sets_admitted",
+          "207": "rtdb_query::sections::index_seek::seek_step::read_seek_score_admitted"
+        },
+        "rust/crates/query/src/sections/index_seek/seek_w35_step.rs": {
+          "45": "rtdb_query::sections::index_seek::seek_w35_step::course",
+          "57": "rtdb_query::sections::index_seek::seek_w35_step::range_rank",
+          "64": "rtdb_query::sections::index_seek::seek_w35_step::leading_fields"
+        },
+        "rust/crates/query/src/sections/key_walk.rs": {
+          "122": "rtdb_query::sections::key_walk::open",
+          "134": "rtdb_query::sections::key_walk::reports",
+          "146": "rtdb_query::sections::key_walk::settled",
+          "156": "rtdb_query::sections::key_walk::after",
+          "197": "rtdb_query::sections::key_walk::narrow",
+          "224": "rtdb_query::sections::key_walk::compared",
+          "252": "rtdb_query::sections::key_walk::begun",
+          "272": "rtdb_query::sections::key_walk::leaves_keys",
+          "297": "rtdb_query::sections::key_walk::window_end"
+        },
+        "rust/crates/query/src/sections/ordered_merge/candidate.rs": {
+          "16": "rtdb_query::sections::ordered_merge::candidate::suffix",
+          "36": "rtdb_query::sections::ordered_merge::candidate::offered",
+          "47": "rtdb_query::sections::ordered_merge::candidate::head_seat",
+          "55": "rtdb_query::sections::ordered_merge::candidate::position_of",
+          "62": "rtdb_query::sections::ordered_merge::candidate::range_of",
+          "68": "rtdb_query::sections::ordered_merge::candidate::entry_count",
+          "77": "rtdb_query::sections::ordered_merge::candidate::tied",
+          "93": "rtdb_query::sections::ordered_merge::candidate::first_of_key"
+        },
+        "rust/crates/query/src/sections/ordered_merge/observed.rs": {
+          "53": "rtdb_query::sections::ordered_merge::observed::copied",
+          "67": "rtdb_query::sections::ordered_merge::observed::part",
+          "87": "rtdb_query::sections::ordered_merge::observed::observed"
+        },
+        "rust/crates/query/src/sections/ordered_merge/page.rs": {
+          "66": "rtdb_query::sections::ordered_merge::page::later",
+          "86": "rtdb_query::sections::ordered_merge::page::earlier",
+          "109": "rtdb_query::sections::ordered_merge::page::clip",
+          "153": "rtdb_query::sections::ordered_merge::page::position_key",
+          "169": "rtdb_query::sections::ordered_merge::page::after",
+          "203": "rtdb_query::sections::ordered_merge::page::through",
+          "231": "rtdb_query::sections::ordered_merge::page::stops_short"
+        },
+        "rust/crates/query/src/sections/ordered_merge/selection.rs": {
+          "137": "rtdb_query::sections::ordered_merge::selection::ordered_position",
+          "151": "rtdb_query::sections::ordered_merge::selection::precedes",
+          "166": "rtdb_query::sections::ordered_merge::selection::arrange",
+          "199": "rtdb_query::sections::ordered_merge::selection::advance"
+        },
+        "rust/crates/query/src/sections/ordered_merge/step_parts.rs": {
+          "61": "rtdb_query::sections::ordered_merge::step_parts::nearest",
+          "117": "rtdb_query::sections::ordered_merge::step_parts::unless_empty",
+          "146": "rtdb_query::sections::ordered_merge::step_parts::parts",
+          "186": "rtdb_query::sections::ordered_merge::step_parts::initial_keys",
+          "192": "rtdb_query::sections::ordered_merge::step_parts::paired",
+          "205": "rtdb_query::sections::ordered_merge::step_parts::share",
+          "221": "rtdb_query::sections::ordered_merge::step_parts::grown"
+        },
+        "rust/crates/query/src/sections/page_note_step.rs": {
+          "25": "rtdb_query::sections::page_note::page_note_step::has_work",
+          "32": "rtdb_query::sections::page_note::page_note_step::boundary",
+          "39": "rtdb_query::sections::page_note::page_note_step::run_end",
+          "46": "rtdb_query::sections::page_note::page_note_step::single",
+          "53": "rtdb_query::sections::page_note::page_note_step::fully_covered",
+          "60": "rtdb_query::sections::page_note::page_note_step::last_leaf",
+          "67": "rtdb_query::sections::page_note::page_note_step::nonempty",
+          "74": "rtdb_query::sections::page_note::page_note_step::intersection"
+        },
+        "rust/crates/query/src/sections/query/fuse/fuse_w34_step.rs": {
+          "42": "rtdb_query::sections::query::fuse::fuse_w34_step::footprint_step",
+          "50": "rtdb_query::sections::query::fuse::fuse_w34_step::ranks_rows",
+          "56": "rtdb_query::sections::query::fuse::fuse_w34_step::summed",
+          "65": "rtdb_query::sections::query::fuse::fuse_w34_step::charged"
+        },
+        "rust/crates/query/src/sections/query/leaf_walk.rs": {
+          "137": "rtdb_query::sections::query::leaf_walk::leaf_ahead",
+          "147": "rtdb_query::sections::query::leaf_walk::stands_ahead",
+          "156": "rtdb_query::sections::query::leaf_walk::behind_page",
+          "162": "rtdb_query::sections::query::leaf_walk::same_leaf",
+          "168": "rtdb_query::sections::query::leaf_walk::sooner",
+          "184": "rtdb_query::sections::query::leaf_walk::begin_walk",
+          "212": "rtdb_query::sections::query::leaf_walk::first_entry",
+          "250": "rtdb_query::sections::query::leaf_walk::take_entry"
+        },
+        "rust/crates/query/src/sections/query/rank_windows/rank_windows_w40_step.rs": {
+          "19": "rtdb_query::sections::query::rank_windows::rank_windows_w40_step::resumes_at_version"
+        },
+        "rust/crates/query/src/sections/query/region_end.rs": {
+          "22": "rtdb_query::sections::query::region_end::depends_through",
+          "63": "rtdb_query::sections::query::region_end::next_entry"
+        },
+        "rust/crates/query/src/sections/query/vector/vector_step.rs": {
+          "58": "rtdb_query::sections::query::vector::vector_step::inspected_total",
+          "67": "rtdb_query::sections::query::vector::vector_step::covered_count",
+          "75": "rtdb_query::sections::query::vector::vector_step::source_kept",
+          "83": "rtdb_query::sections::query::vector::vector_step::code_bytes",
+          "91": "rtdb_query::sections::query::vector::vector_step::id_start",
+          "99": "rtdb_query::sections::query::vector::vector_step::entry_named",
+          "108": "rtdb_query::sections::query::vector::vector_step::covered_end",
+          "116": "rtdb_query::sections::query::vector::vector_step::population_full",
+          "123": "rtdb_query::sections::query::vector::vector_step::past_limit",
+          "132": "rtdb_query::sections::query::vector::vector_step::flat_place_limit",
+          "140": "rtdb_query::sections::query::vector::vector_step::may_certify",
+          "147": "rtdb_query::sections::query::vector::vector_step::finish"
+        },
+        "rust/crates/query/src/sections/query_witness/registry_reads.rs": {
+          "54": "rtdb_query::sections::query_witness::registry_reads::same",
+          "57": "rtdb_query::sections::query_witness::registry_reads::reads_what_is_named"
+        },
+        "rust/crates/query/src/sections/read/after_window.rs": {
+          "33": "rtdb_query::sections::read::after_window::after_window"
+        },
+        "rust/crates/query/src/sections/read/aggregate_stop.rs": {
+          "28": "rtdb_query::sections::read::aggregate_stop::next_start",
+          "76": "rtdb_query::sections::read::aggregate_stop::stopped",
+          "81": "rtdb_query::sections::read::aggregate_stop::copied",
+          "105": "rtdb_query::sections::read::aggregate_stop::group_part"
+        },
+        "rust/crates/query/src/sections/read/analytics_step.rs": {
+          "31": "rtdb_query::sections::read::analytics::analytics_step::plus",
+          "38": "rtdb_query::sections::read::analytics::analytics_step::triple",
+          "45": "rtdb_query::sections::read::analytics::analytics_step::widest",
+          "52": "rtdb_query::sections::read::analytics::analytics_step::range_charge",
+          "61": "rtdb_query::sections::read::analytics::analytics_step::ceiling",
+          "70": "rtdb_query::sections::read::analytics::analytics_step::field_charge",
+          "77": "rtdb_query::sections::read::analytics::analytics_step::projectable",
+          "84": "rtdb_query::sections::read::analytics::analytics_step::append_column",
+          "91": "rtdb_query::sections::read::analytics::analytics_step::scalar",
+          "98": "rtdb_query::sections::read::analytics::analytics_step::bitmap_bytes"
+        },
+        "rust/crates/query/src/sections/read/answer_step.rs": {
+          "27": "rtdb_query::sections::read::answer_step::admits_spatial_row",
+          "35": "rtdb_query::sections::read::answer_step::capture_step",
+          "42": "rtdb_query::sections::read::answer_step::addition_step",
+          "51": "rtdb_query::sections::read::answer_step::batch_rows",
+          "61": "rtdb_query::sections::read::answer_step::selector_fits",
+          "69": "rtdb_query::sections::read::answer_step::column_admits",
+          "77": "rtdb_query::sections::read::answer_step::is_narrowed",
+          "85": "rtdb_query::sections::read::answer_step::points_at_fact",
+          "93": "rtdb_query::sections::read::answer_step::router_fits",
+          "101": "rtdb_query::sections::read::answer_step::ignores_routers",
+          "109": "rtdb_query::sections::read::answer_step::required_cells",
+          "118": "rtdb_query::sections::read::answer_step::cells_left",
+          "127": "rtdb_query::sections::read::answer_step::statistics_bytes",
+          "138": "rtdb_query::sections::read::answer_step::window_loses",
+          "146": "rtdb_query::sections::read::answer_step::reported",
+          "154": "rtdb_query::sections::read::answer_step::may_order",
+          "161": "rtdb_query::sections::read::answer_step::registry_matches",
+          "182": "rtdb_query::sections::read::answer_step::can_resume",
+          "187": "rtdb_query::sections::read::answer_step::charge",
+          "196": "rtdb_query::sections::read::answer_step::first_live",
+          "202": "rtdb_query::sections::read::answer_step::needs_batch",
+          "208": "rtdb_query::sections::read::answer_step::posting_belongs",
+          "214": "rtdb_query::sections::read::answer_step::visible",
+          "222": "rtdb_query::sections::read::answer_step::needs_logical_id",
+          "232": "rtdb_query::sections::read::answer_step::logical_id_cell"
+        },
+        "rust/crates/query/src/sections/read/arrow_answer_step.rs": {
+          "23": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::reserved",
+          "30": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::layout_width",
+          "37": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::declared_name",
+          "44": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::address_width",
+          "51": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::address",
+          "58": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::valid_from",
+          "66": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::complete_scores",
+          "73": "rtdb_query::sections::read::arrow_answer::arrow_answer_step::valid_score"
+        },
+        "rust/crates/query/src/sections/read/bound_step.rs": {
+          "19": "rtdb_query::sections::read::bound_step::is_full",
+          "25": "rtdb_query::sections::read::bound_step::raised_by",
+          "31": "rtdb_query::sections::read::bound_step::range_bytes",
+          "38": "rtdb_query::sections::read::bound_step::may_end_ranking",
+          "44": "rtdb_query::sections::read::bound_step::awaits_calibration",
+          "50": "rtdb_query::sections::read::bound_step::ranks_without_router",
+          "56": "rtdb_query::sections::read::bound_step::is_fragment",
+          "62": "rtdb_query::sections::read::bound_step::counts_whole_ranges",
+          "71": "rtdb_query::sections::read::bound_step::add_mass",
+          "93": "rtdb_query::sections::read::bound_step::mass_left",
+          "99": "rtdb_query::sections::read::bound_step::reports_parts",
+          "105": "rtdb_query::sections::read::bound_step::read_entries",
+          "111": "rtdb_query::sections::read::bound_step::unit_exhausted",
+          "117": "rtdb_query::sections::read::bound_step::current_slice"
+        },
+        "rust/crates/query/src/sections/read/cost_step.rs": {
+          "69": "rtdb_query::sections::read::cost::cost_step::Choice::complete_zero",
+          "83": "rtdb_query::sections::read::cost::cost_step::Choice::uncosted",
+          "135": "rtdb_query::sections::read::cost::cost_step::narrowed",
+          "142": "rtdb_query::sections::read::cost::cost_step::seek_cost",
+          "153": "rtdb_query::sections::read::cost::cost_step::may_cost",
+          "168": "rtdb_query::sections::read::cost::cost_step::scan_receipt",
+          "185": "rtdb_query::sections::read::cost::cost_step::ranges_after",
+          "192": "rtdb_query::sections::read::cost::cost_step::ceiling",
+          "199": "rtdb_query::sections::read::cost::cost_step::without",
+          "210": "rtdb_query::sections::read::cost::cost_step::ended"
+        },
+        "rust/crates/query/src/sections/read/ended_page.rs": {
+          "45": "rtdb_query::sections::read::ended_page::page_told"
+        },
+        "rust/crates/query/src/sections/read/held/held_step.rs": {
+          "29": "rtdb_query::sections::read::held::held_step::last_start"
+        },
+        "rust/crates/query/src/sections/read/held_windows.rs": {
+          "123": "rtdb_query::sections::read::held_windows::place_reach",
+          "133": "rtdb_query::sections::read::held_windows::range_reach",
+          "138": "rtdb_query::sections::read::held_windows::copied",
+          "148": "rtdb_query::sections::read::held_windows::contains",
+          "157": "rtdb_query::sections::read::held_windows::joins",
+          "183": "rtdb_query::sections::read::held_windows::widened",
+          "209": "rtdb_query::sections::read::held_windows::windows_of"
+        },
+        "rust/crates/query/src/sections/read/operator_cases_step.rs": {
+          "31": "rtdb_query::sections::read::operator_cases::operator_cases_step::is_text",
+          "38": "rtdb_query::sections::read::operator_cases::operator_cases_step::index_column",
+          "45": "rtdb_query::sections::read::operator_cases::operator_cases_step::scalar_group",
+          "52": "rtdb_query::sections::read::operator_cases::operator_cases_step::table_modes",
+          "59": "rtdb_query::sections::read::operator_cases::operator_cases_step::page_limit",
+          "66": "rtdb_query::sections::read::operator_cases::operator_cases_step::count_predicate",
+          "73": "rtdb_query::sections::read::operator_cases::operator_cases_step::selection",
+          "80": "rtdb_query::sections::read::operator_cases::operator_cases_step::spatial_filter"
+        },
+        "rust/crates/query/src/sections/read/page_policy.rs": {
+          "7": "rtdb_query::sections::read::page_policy::output_limit",
+          "12": "rtdb_query::sections::read::page_policy::considers_seek",
+          "17": "rtdb_query::sections::read::page_policy::needs_families",
+          "22": "rtdb_query::sections::read::page_policy::opens_places",
+          "27": "rtdb_query::sections::read::page_policy::whole_table",
+          "32": "rtdb_query::sections::read::page_policy::indexed_input",
+          "37": "rtdb_query::sections::read::page_policy::reports_section",
+          "42": "rtdb_query::sections::read::page_policy::aggregate_stops",
+          "47": "rtdb_query::sections::read::page_policy::takes_group",
+          "52": "rtdb_query::sections::read::page_policy::batch_has_room",
+          "57": "rtdb_query::sections::read::page_policy::empty_replay",
+          "62": "rtdb_query::sections::read::page_policy::loads_routers",
+          "67": "rtdb_query::sections::read::page_policy::samples_text",
+          "72": "rtdb_query::sections::read::page_policy::wrong_posting",
+          "77": "rtdb_query::sections::read::page_policy::reads_group_carry",
+          "103": "rtdb_query::sections::read::page_policy::region_boundary",
+          "111": "rtdb_query::sections::read::page_policy::region_cell",
+          "137": "rtdb_query::sections::read::page_policy::batch_mode",
+          "152": "rtdb_query::sections::read::page_policy::cost_alternatives",
+          "159": "rtdb_query::sections::read::page_policy::scan_costs",
+          "164": "rtdb_query::sections::read::page_policy::compare_seeks",
+          "169": "rtdb_query::sections::read::page_policy::primary_families",
+          "179": "rtdb_query::sections::read::page_policy::family_probe",
+          "185": "rtdb_query::sections::read::page_policy::count_input",
+          "203": "rtdb_query::sections::read::page_policy::scalar_path",
+          "230": "rtdb_query::sections::read::page_policy::scalar_receipt",
+          "240": "rtdb_query::sections::read::page_policy::needs_point",
+          "248": "rtdb_query::sections::read::page_policy::membership_deadline",
+          "253": "rtdb_query::sections::read::page_policy::unit_candidate",
+          "270": "rtdb_query::sections::read::page_policy::table_route",
+          "277": "rtdb_query::sections::read::page_policy::discovered_place",
+          "292": "rtdb_query::sections::read::page_policy::expiry_floor",
+          "299": "rtdb_query::sections::read::page_policy::page_time",
+          "304": "rtdb_query::sections::read::page_policy::opens_units",
+          "309": "rtdb_query::sections::read::page_policy::disclosed"
+        },
+        "rust/crates/query/src/sections/read/page_room.rs": {
+          "25": "rtdb_query::sections::read::page_room::window_stop",
+          "77": "rtdb_query::sections::read::page_room::WalkCount::new",
+          "80": "rtdb_query::sections::read::page_room::WalkCount::next",
+          "83": "rtdb_query::sections::read::page_room::WalkCount::candidates",
+          "93": "rtdb_query::sections::read::page_room::WalkCount::wants",
+          "108": "rtdb_query::sections::read::page_room::WalkCount::hold",
+          "122": "rtdb_query::sections::read::page_room::WalkCount::advance",
+          "135": "rtdb_query::sections::read::page_room::most_edits",
+          "145": "rtdb_query::sections::read::page_room::history_cost"
+        },
+        "rust/crates/query/src/sections/read/read_w29_step.rs": {
+          "32": "rtdb_query::sections::read::read_w29_step::page_lookahead",
+          "41": "rtdb_query::sections::read::read_w29_step::reads_epochs",
+          "50": "rtdb_query::sections::read::read_w29_step::cell_is_required",
+          "59": "rtdb_query::sections::read::read_w29_step::refuses_uncalibrated",
+          "68": "rtdb_query::sections::read::read_w29_step::seek_candidates",
+          "77": "rtdb_query::sections::read::read_w29_step::window_is_contradictory",
+          "86": "rtdb_query::sections::read::read_w29_step::seek_total",
+          "98": "rtdb_query::sections::read::read_w29_step::stops_measuring",
+          "104": "rtdb_query::sections::read::read_w29_step::counts_addition",
+          "110": "rtdb_query::sections::read::read_w29_step::cosine_bound",
+          "127": "rtdb_query::sections::read::read_w29_step::text_score",
+          "133": "rtdb_query::sections::read::read_w29_step::ranks_slices"
+        },
+        "rust/crates/query/src/sections/read/read_w30_step.rs": {
+          "38": "rtdb_query::sections::read::read_w30_step::turn",
+          "52": "rtdb_query::sections::read::read_w30_step::charged_since"
+        },
+        "rust/crates/query/src/sections/read/read_w31_step.rs": {
+          "21": "rtdb_query::sections::read::read_w31_step::next_left",
+          "37": "rtdb_query::sections::read::read_w31_step::stopped_probe_step",
+          "54": "rtdb_query::sections::read::read_w31_step::moving_boundary",
+          "68": "rtdb_query::sections::read::read_w31_step::reads_group"
+        },
+        "rust/crates/query/src/sections/read/read_w32_step.rs": {
+          "16": "rtdb_query::sections::read::read_w32_step::told_ceiling",
+          "28": "rtdb_query::sections::read::read_w32_step::resumed_fact"
+        },
+        "rust/crates/query/src/sections/read/read_w42_step.rs": {
+          "38": "rtdb_query::sections::read::read_w42_step::access_flags",
+          "50": "rtdb_query::sections::read::read_w42_step::empty_replay",
+          "62": "rtdb_query::sections::read::read_w42_step::spatial_scan"
+        },
+        "rust/crates/query/src/sections/read/read_w43_step.rs": {
+          "62": "rtdb_query::sections::read::read_w43_step::ordered_access",
+          "72": "rtdb_query::sections::read::read_w43_step::resolve",
+          "81": "rtdb_query::sections::read::read_w43_step::may_filter_spatial",
+          "88": "rtdb_query::sections::read::read_w43_step::may_order_expiry"
+        },
+        "rust/crates/query/src/sections/read/row_page.rs": {
+          "38": "rtdb_query::sections::read::row_page::RowPage::new",
+          "44": "rtdb_query::sections::read::row_page::RowPage::is_full",
+          "58": "rtdb_query::sections::read::row_page::RowPage::push",
+          "69": "rtdb_query::sections::read::row_page::RowPage::rows",
+          "73": "rtdb_query::sections::read::row_page::RowPage::into_parts"
+        },
+        "rust/crates/query/src/sections/read/select_step.rs": {
+          "26": "rtdb_query::sections::read::select_step::is_passed",
+          "39": "rtdb_query::sections::read::select_step::with_next",
+          "47": "rtdb_query::sections::read::select_step::together",
+          "55": "rtdb_query::sections::read::select_step::membership_bytes",
+          "65": "rtdb_query::sections::read::select_step::goes_on",
+          "73": "rtdb_query::sections::read::select_step::is_whole_key",
+          "81": "rtdb_query::sections::read::select_step::ends_fit",
+          "93": "rtdb_query::sections::read::select_step::pairs_left",
+          "105": "rtdb_query::sections::read::select_step::sooner",
+          "119": "rtdb_query::sections::read::select_step::shortfall",
+          "127": "rtdb_query::sections::read::select_step::seek_ranges",
+          "140": "rtdb_query::sections::read::select_step::uncounted"
+        },
+        "rust/crates/query/src/sections/read/work/work_step.rs": {
+          "19": "rtdb_query::sections::read::work::work_step::added",
+          "25": "rtdb_query::sections::read::work::work_step::counted_nanos",
+          "31": "rtdb_query::sections::read::work::work_step::entries_of",
+          "40": "rtdb_query::sections::read::work::work_step::retained_choice",
+          "50": "rtdb_query::sections::read::work::work_step::examined_totals",
+          "60": "rtdb_query::sections::read::work::work_step::join_rows",
+          "66": "rtdb_query::sections::read::work::work_step::first_named",
+          "75": "rtdb_query::sections::read::work::work_step::disagree_after",
+          "84": "rtdb_query::sections::read::work::work_step::reason_stands"
+        },
+        "rust/crates/query/src/sections/text/chunk_step.rs": {
+          "56": "rtdb_query::sections::text::chunk_step::step"
+        },
+        "rust/crates/query/src/sections/text/text_step.rs": {
+          "32": "rtdb_query::sections::text::text_step::digest_limb",
+          "41": "rtdb_query::sections::text::text_step::key_only",
+          "48": "rtdb_query::sections::text::text_step::extend_coverage",
+          "56": "rtdb_query::sections::text::text_step::prefix_length",
+          "64": "rtdb_query::sections::text::text_step::term_bytes",
+          "72": "rtdb_query::sections::text::text_step::range_bytes",
+          "79": "rtdb_query::sections::text::text_step::place_endpoints",
+          "86": "rtdb_query::sections::text::text_step::scoring_union",
+          "93": "rtdb_query::sections::text::text_step::score_term",
+          "101": "rtdb_query::sections::text::text_step::posting_fields",
+          "108": "rtdb_query::sections::text::text_step::staged_order"
+        },
+        "rust/crates/query/src/sections/text/text_w35_step.rs": {
+          "16": "rtdb_query::sections::text::text_w35_step::document_length",
+          "26": "rtdb_query::sections::text::text_w35_step::lookup_charge"
+        },
+        "rust/crates/query/src/sections/total_basis_step.rs": {
+          "13": "rtdb_query::sections::total_basis::total_basis_step::is_measured",
+          "22": "rtdb_query::sections::total_basis::total_basis_step::clock_of",
+          "31": "rtdb_query::sections::total_basis::total_basis_step::is_open"
+        },
+        "rust/crates/query/src/sections/total_rule.rs": {
+          "29": "rtdb_query::sections::total_rule::carry",
+          "40": "rtdb_query::sections::total_rule::reaches",
+          "50": "rtdb_query::sections::total_rule::counts",
+          "64": "rtdb_query::sections::total_rule::moved"
+        },
+        "rust/crates/query/src/side_indexes_step.rs": {
+          "35": "rtdb_query::side_indexes::side_indexes_step::ports_agree",
+          "47": "rtdb_query::side_indexes::side_indexes_step::registration",
+          "63": "rtdb_query::side_indexes::side_indexes_step::serves_scan"
+        },
+        "rust/crates/query/src/snapshot_step.rs": {
+          "55": "rtdb_query::snapshot_step::merge_partition_oid",
+          "76": "rtdb_query::snapshot_step::awaits_definition_step",
+          "89": "rtdb_query::snapshot_step::awaits_definition_verdict",
+          "98": "rtdb_query::snapshot_step::table_name_entry_bytes",
+          "118": "rtdb_query::snapshot_step::binding_base_bytes",
+          "139": "rtdb_query::snapshot_step::defined_type_entry_bytes",
+          "167": "rtdb_query::snapshot_step::defined_backfill_entry_bytes",
+          "194": "rtdb_query::snapshot_step::stored_relation_permitted",
+          "206": "rtdb_query::snapshot_step::system_family_permitted",
+          "214": "rtdb_query::snapshot_step::declared_schema_restricted",
+          "223": "rtdb_query::snapshot_step::relation_listed_decision",
+          "243": "rtdb_query::snapshot_step::relation_writable",
+          "253": "rtdb_query::snapshot_step::stored_binding_mode",
+          "271": "rtdb_query::snapshot_step::column_retained_at_cut",
+          "282": "rtdb_query::snapshot_step::relation_oid_lookup_bytes"
+        },
+        "rust/crates/query/src/sort/sort_step.rs": {
+          "28": "rtdb_query::sort::sort_step::with_part",
+          "38": "rtdb_query::sort::sort_step::workspace_bytes"
+        },
+        "rust/crates/query/src/submit/distinct.rs": {
+          "34": "rtdb_query::submit::distinct::index"
+        },
+        "rust/crates/query/src/temporal_join_step.rs": {
+          "27": "rtdb_query::temporal_join::temporal_join_step::indexable",
+          "34": "rtdb_query::temporal_join::temporal_join_step::non_null",
+          "41": "rtdb_query::temporal_join::temporal_join_step::tolerance_limit",
+          "48": "rtdb_query::temporal_join::temporal_join_step::past_end",
+          "55": "rtdb_query::temporal_join::temporal_join_step::in_order",
+          "62": "rtdb_query::temporal_join::temporal_join_step::overlaps",
+          "69": "rtdb_query::temporal_join::temporal_join_step::consume",
+          "77": "rtdb_query::temporal_join::temporal_join_step::nearest",
+          "84": "rtdb_query::temporal_join::temporal_join_step::within",
+          "91": "rtdb_query::temporal_join::temporal_join_step::emit",
+          "98": "rtdb_query::temporal_join::temporal_join_step::predecessor"
+        },
+        "rust/crates/query/src/text_score_admission/score_step.rs": {
+          "29": "rtdb_query::text_score_admission::score_step::aliases_left",
+          "35": "rtdb_query::text_score_admission::score_step::is_alias",
+          "40": "rtdb_query::text_score_admission::score_step::scorer_bytes",
+          "45": "rtdb_query::text_score_admission::score_step::entry_bytes",
+          "54": "rtdb_query::text_score_admission::score_step::reads_epoch",
+          "63": "rtdb_query::text_score_admission::score_step::reads_sections_first",
+          "69": "rtdb_query::text_score_admission::score_step::admits_each",
+          "75": "rtdb_query::text_score_admission::score_step::joins_query",
+          "87": "rtdb_query::text_score_admission::score_step::are_counts"
+        },
+        "rust/crates/query/src/text_scores_step.rs": {
+          "27": "rtdb_query::text_scores::text_scores_step::singleton",
+          "34": "rtdb_query::text_scores::text_scores_step::lookup",
+          "41": "rtdb_query::text_scores::text_scores_step::same_column",
+          "48": "rtdb_query::text_scores::text_scores_step::binding_matches",
+          "55": "rtdb_query::text_scores::text_scores_step::same_probe",
+          "62": "rtdb_query::text_scores::text_scores_step::select",
+          "70": "rtdb_query::text_scores::text_scores_step::binding",
+          "77": "rtdb_query::text_scores::text_scores_step::probe"
+        },
+        "rust/crates/query/src/trace/cursor_metrics_step.rs": {
+          "42": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::added",
+          "48": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::counted",
+          "57": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::unpulled",
+          "63": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::first_pull",
+          "72": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::told_millis",
+          "80": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::first_name",
+          "88": "rtdb_query::trace::cursor_metrics::cursor_metrics_step::count_name"
+        },
+        "rust/crates/query/src/trace_step.rs": {
+          "27": "rtdb_query::trace::trace_step::cursor_bytes",
+          "34": "rtdb_query::trace::trace_step::scan_bytes",
+          "41": "rtdb_query::trace::trace_step::name_bytes",
+          "48": "rtdb_query::trace::trace_step::start_span",
+          "55": "rtdb_query::trace::trace_step::peak",
+          "62": "rtdb_query::trace::trace_step::operator_budget",
+          "69": "rtdb_query::trace::trace_step::build_side",
+          "76": "rtdb_query::trace::trace_step::attribute_target",
+          "86": "rtdb_query::trace::trace_step::pull_rows",
+          "93": "rtdb_query::trace::trace_step::estimates"
+        }
+      }
+    },
     "rust/crates/query-operators": {
       "source": "f2c998ddc538c6adcd3b24f857ba054065c2ad9722b6dad5ba6fea11ceb2c221",
       "functions": {
