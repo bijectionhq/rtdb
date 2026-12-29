@@ -14,6 +14,8 @@
     "proof::timestamp::Timestamp::epoch_micros": "rust/crates/scalar/src/timestamp.rs",
     "proof::timestamp::Timestamp::epoch_parts": "rust/crates/scalar/src/timestamp.rs",
     "proof::laws::epoch_parts_read_back": "verification/verus/event_time/laws.rs",
+    "proof::interval_step::intersect": "rust/crates/value/src/interval_step.rs",
+    "proof::interval_step::admit_fragment": "rust/crates/value/src/interval_step.rs",
     "proof::interval::Interval::default": "rust/crates/value/src/time/interval.rs",
     "proof::interval::TemporalBounds::default": "rust/crates/value/src/time/interval.rs",
     "proof::interval::Interval::ordered": "rust/crates/value/src/time/interval.rs",
@@ -28,6 +30,14 @@
     "proof::interval::TemporalBounds::admit_fragment": "rust/crates/value/src/time/interval.rs",
     "proof::event_position::EventPosition::coordinates": "rust/crates/storage-encoding/src/time/event_position.rs",
     "proof::event_position::EventPosition::written_in": "rust/crates/storage-encoding/src/time/event_position.rs",
+    "proof::position_bytes::encode": "rust/crates/storage-encoding/src/time/position_bytes.rs",
+    "proof::position_bytes::decode": "rust/crates/storage-encoding/src/time/position_bytes.rs",
+    "proof::event_order::precedence": "rust/crates/storage-encoding/src/time/event_order.rs",
+    "proof::event_order::transaction_version": "rust/crates/storage-encoding/src/time/event_order.rs",
+    "proof::time_step::read_iid": "rust/crates/storage-encoding/src/time_step.rs",
+    "proof::time_step::row_rank": "rust/crates/storage-encoding/src/time_step.rs",
+    "proof::row_rank::precedes": "rust/crates/storage-encoding/src/time/row_rank.rs",
+    "proof::row_rank::one_order": "rust/crates/storage-encoding/src/time/row_rank.rs",
     "proof::origin_bytes::encode": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
     "proof::origin_bytes::ordinal": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
     "proof::origin_bytes::source": "rust/crates/storage-encoding/src/time/origin_bytes.rs",
@@ -58,6 +68,96 @@
     "proof::header::EventHeader::rank": "rust/crates/storage-encoding/src/time/header.rs"
   },
   "controls": {
+    "touching_intervals_produce_a_fragment": {
+      "defect": "Two intervals that only touch produce an empty intersection instead of no intersection.",
+      "mutate": [{
+        "file": "rust/crates/value/src/interval_step.rs",
+        "find": "if upper > lower { Some((lower, upper)) }",
+        "replace": "if upper >= lower { Some((lower, upper)) }"
+      }],
+      "expect": [{"file": "rust/crates/value/src/interval_step.rs", "function": "intersect", "category": "postcondition not satisfied"}]
+    },
+    "fragment_admission_checks_the_wrong_axis": {
+      "defect": "A fragment passes the system time check using its valid time.",
+      "mutate": [{
+        "file": "rust/crates/value/src/interval_step.rs",
+        "find": "intersect(system, requested_system)?;",
+        "replace": "intersect(valid, requested_system)?;"
+      }],
+      "expect": [{"file": "rust/crates/value/src/interval_step.rs", "function": "admit_fragment", "category": "postcondition not satisfied"}]
+    },
+    "position_encoding_repeats_the_transaction": {
+      "defect": "The last byte of the transaction overwrites the first byte of the ordinal.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
+        "find": "n[0], n[1], n[2], n[3],",
+        "replace": "t[7], n[1], n[2], n[3],"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/position_bytes.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "position_decoding_swaps_the_words": {
+      "defect": "The reader treats the ordinal as the transaction and the transaction as the ordinal.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time/position_bytes.rs",
+        "find": "    (t as i64, n)",
+        "replace": "    (n as i64, t)"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/position_bytes.rs", "function": "decode", "category": "postcondition not satisfied"}]
+    },
+    "minimum_transaction_shares_the_unpositioned_bucket": {
+      "defect": "The minimum signed transaction collides with an unpositioned commit.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+        "find": "(transaction as i128 - i64::MIN as i128 + 1) as u128",
+        "replace": "(transaction as i128 - i64::MIN as i128) as u128"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "function": "precedence", "category": "postcondition not satisfied"}]
+    },
+    "negative_transaction_becomes_a_receipt_version": {
+      "defect": "A negative transaction becomes a large positive version.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time/event_order.rs",
+        "find": "Some(t) if t >= 0 => t as u64,",
+        "replace": "Some(t) => t as u64,"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/event_order.rs", "function": "transaction_version", "category": "postcondition not satisfied"}]
+    },
+    "row_identity_repeats_its_high_half": {
+      "defect": "Rows sharing the first eight identity bytes collapse to one rank prefix.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time_step.rs",
+        "find": "    join_iid(high, low)",
+        "replace": "    join_iid(high, high)"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time_step.rs", "function": "read_iid", "category": "postcondition not satisfied"}]
+    },
+    "row_rank_swaps_source_and_page": {
+      "defect": "A page number takes precedence over the source rank.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time_step.rs",
+        "find": "(read_iid(iid), time, order, source, row, page)",
+        "replace": "(read_iid(iid), time, order, page, row, source)"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time_step.rs", "function": "row_rank", "category": "postcondition not satisfied"}]
+    },
+    "older_ordinal_wins_a_transaction_tie": {
+      "defect": "Within one transaction the earlier ordinal is read first.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
+        "find": "return left.2.1 > right.2.1;",
+        "replace": "return left.2.1 < right.2.1;"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
+    "a_row_precedes_itself": {
+      "defect": "Two equal ranks compare strictly before one another.",
+      "mutate": [{
+        "file": "rust/crates/storage-encoding/src/time/row_rank.rs",
+        "find": "    left.5 < right.5\n}",
+        "replace": "    left.5 <= right.5\n}"
+      }],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "function": "precedes", "category": "postcondition not satisfied"}]
+    },
     "default_interval_starts_at_epoch": {
       "defect": "The default interval excludes times before the epoch.",
       "mutate": [{

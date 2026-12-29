@@ -49,9 +49,9 @@ pub mod time_step;
 pub mod header;
 
 pub mod id { pub use crate::iid::Iid; }
+pub mod time { pub use crate::interval::Interval; }
 pub use event_op::EventOp;
 pub use event_position::EventPosition;
-pub use interval::Interval;
 
 mod laws;
 
