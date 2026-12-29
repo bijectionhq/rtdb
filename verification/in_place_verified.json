@@ -5598,13 +5598,26 @@
       }
     },
     "rust/crates/client": {
-      "source": "71928d2cbd75e2c36d6679c6e0fb605ba24c5dbcfdce713b1e11ac16afc72a5c",
+      "source": "deca35f2b8f588b37debc62906100c08bff696a3b234549abecebe84ee182e10",
       "functions": {
         "rust/crates/client/src/admin/admin_step.rs": {
           "26": "rtdb_client::admin::admin_step::account_fits",
           "32": "rtdb_client::admin::admin_step::key_fits",
           "43": "rtdb_client::admin::admin_step::key_millis",
-          "55": "rtdb_client::admin::admin_step::key_dated"
+          "55": "rtdb_client::admin::admin_step::key_dated",
+          "65": "rtdb_client::admin::admin_step::terminal_cut",
+          "72": "rtdb_client::admin::admin_step::lineage_bounds",
+          "83": "rtdb_client::admin::admin_step::create_refusal",
+          "96": "rtdb_client::admin::admin_step::fork_refusal",
+          "105": "rtdb_client::admin::admin_step::lineage_identity",
+          "110": "rtdb_client::admin::admin_step::birth_matches",
+          "115": "rtdb_client::admin::admin_step::freeze_epoch",
+          "122": "rtdb_client::admin::admin_step::ended_epoch",
+          "129": "rtdb_client::admin::admin_step::freeze_scope",
+          "138": "rtdb_client::admin::admin_step::freeze_cut",
+          "149": "rtdb_client::admin::admin_step::fence_record",
+          "161": "rtdb_client::admin::admin_step::terminal_seal",
+          "177": "rtdb_client::admin::admin_step::terminal_action"
         },
         "rust/crates/client/src/admin/messages/messages_w40_step.rs": {
           "36": "rtdb_client::admin::messages::messages_w40_step::is_same",
@@ -5670,7 +5683,9 @@
           "45": "rtdb_client::database::database_w40_step::judge",
           "57": "rtdb_client::database::database_w40_step::makes_room",
           "65": "rtdb_client::database::database_w40_step::pin_receipt",
-          "73": "rtdb_client::database::database_w40_step::pin_advances"
+          "73": "rtdb_client::database::database_w40_step::pin_advances",
+          "81": "rtdb_client::database::database_w40_step::settled_erasure",
+          "86": "rtdb_client::database::database_w40_step::lineage_challenge"
         },
         "rust/crates/client/src/database/database_w45_step.rs": {
           "34": "rtdb_client::database::database_w45_step::keeper_quorum",

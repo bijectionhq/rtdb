@@ -14,6 +14,7 @@ test-support = []
 verus = [
     "rtdb-adapter-api/verus",
     "rtdb-changes/verus",
+    "rtdb-client-api/verus",
     "rtdb-crypto/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
