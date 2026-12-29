@@ -163017,6 +163017,195 @@
         "rtdb_typed_plan::planning::scope_admitted::is_public_clear": "rust/crates/typed-plan/src/planning/scope_admitted.rs"
       },
       "controls": {
+        "anonymous_pair": {
+          "function": "rtdb_typed_plan::algebra::properties::Identity::is_stable",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "!matches!(self, Self::Anonymous)",
+          "replace": "!matches!(self, Self::Anonymous | Self::Pair)",
+          "defect": "Treat a paired identity as anonymous."
+        },
+        "fixed_instant_ticks": {
+          "function": "rtdb_typed_plan::algebra::properties::ValidTime::requires_clock_invalidation",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "matches!(self, Self::MovingPresent)",
+          "replace": "matches!(self, Self::MovingPresent | Self::FixedInstant)",
+          "defect": "Invalidate a fixed instant when the clock advances."
+        },
+        "one_closed_interval_suffices": {
+          "function": "rtdb_typed_plan::algebra::properties::ValidTime::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Self::Interval { closed: closed && too }",
+          "replace": "Self::Interval { closed: closed || too }",
+          "defect": "Close the joined interval when only one input is closed."
+        },
+        "expiry_requires_both_inputs": {
+          "function": "rtdb_typed_plan::algebra::properties::AccessPredicate::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "expiry_enforced: self.expiry_enforced || other.expiry_enforced,",
+          "replace": "expiry_enforced: self.expiry_enforced && other.expiry_enforced,",
+          "defect": "Drop expiry enforcement when only one input expires."
+        },
+        "delta_overrides_snapshot": {
+          "function": "rtdb_typed_plan::algebra::properties::Maintenance::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Self::DeltaMaintained => other,",
+          "replace": "Self::DeltaMaintained => self,",
+          "defect": "Keep delta maintenance even when the right input requires snapshots."
+        },
+        "join_loses_right_erasure": {
+          "function": "rtdb_typed_plan::algebra::properties::Dependency::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "erasure_bound: self.erasure_bound || other.erasure_bound,",
+          "replace": "erasure_bound: self.erasure_bound,",
+          "defect": "Ignore the right input's erasure dependency."
+        },
+        "exclusion_needs_prior_erasure": {
+          "function": "rtdb_typed_plan::algebra::properties::Dependency::resting_on",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "erasure_bound: self.erasure_bound || access_predicate.row_exclusion_sensitive,",
+          "replace": "erasure_bound: self.erasure_bound && access_predicate.row_exclusion_sensitive,",
+          "defect": "Require both an existing erasure dependency and sensitivity to row exclusion."
+        },
+        "fallback_is_approximate": {
+          "function": "rtdb_typed_plan::algebra::properties::Approximation::is_exact",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "matches!(self, Self::Exact | Self::ExactFallback(_))",
+          "replace": "matches!(self, Self::Exact)",
+          "defect": "Classify an exact fallback as approximate."
+        },
+        "recall_requires_truncation": {
+          "function": "rtdb_typed_plan::algebra::properties::Approximation::is_recall_bounded",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "matches!(self, Self::RecallBounded { .. })",
+          "replace": "matches!(self, Self::RecallBounded { truncated: true })",
+          "defect": "Recognize recall bounds only when the ranking dropped candidates."
+        },
+        "fallback_blames_scope": {
+          "function": "rtdb_typed_plan::algebra::properties::Approximation::exact_fallback",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Self::ExactFallback(reason) => Some(reason),",
+          "replace": "Self::ExactFallback(_) => Some(ExactFallback::ReaderScope),",
+          "defect": "Report reader scope even when no router was active."
+        },
+        "exact_masks_right_approximation": {
+          "function": "rtdb_typed_plan::algebra::properties::Approximation::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Self::Exact => other,",
+          "replace": "Self::Exact => self,",
+          "defect": "Let an exact left input hide a recall bound on the right."
+        },
+        "seek_recomputes": {
+          "function": "rtdb_typed_plan::algebra::properties::Continuation::recomputes_per_page",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "matches!(self, Self::RecomputesPerPage { .. })",
+          "replace": "matches!(self, Self::RecomputesPerPage { .. } | Self::OrderedSeek { .. })",
+          "defect": "Count an ordered seek as full recomputation."
+        },
+        "one_workspace_charge_suffices": {
+          "function": "rtdb_typed_plan::algebra::properties::Bounds::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "workspace_charged: self.workspace_charged && other.workspace_charged,",
+          "replace": "workspace_charged: self.workspace_charged || other.workspace_charged,",
+          "defect": "Report workspace charging when only one input pays for it."
+        },
+        "basis_ignores_left_dependency": {
+          "function": "rtdb_typed_plan::algebra::properties::Basis::join",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "dependency: self.dependency.join(other.dependency),",
+          "replace": "dependency: other.dependency,",
+          "defect": "Discard the left input's clock and erasure dependencies."
+        },
+        "basis_erases_time": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::basis",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "valid_time: self.valid_time,",
+          "replace": "valid_time: ValidTime::Atemporal,",
+          "defect": "Give temporal properties an atemporal basis."
+        },
+        "identity_requirement_reversed": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::satisfies",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "if req.requires_identity && !self.identity.is_stable() {",
+          "replace": "if req.requires_identity && self.identity.is_stable() {",
+          "defect": "Reject stable identities and admit anonymous rows when identity is required."
+        },
+        "retained_pages_allow_clock": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::can_use_retained_pages",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "if self.dependency.clock_bound {\n            return Err(FastPathRefusal::ClockBound);\n        }\n        if matches!(self.continuation, Continuation::Forbidden) {\n            return Err(FastPathRefusal::ContinuationForbidden);\n        }\n        Ok(())",
+          "replace": "if matches!(self.continuation, Continuation::Forbidden) {\n            return Err(FastPathRefusal::ContinuationForbidden);\n        }\n        Ok(())",
+          "defect": "Allow retained pages even when the answer changes with the clock."
+        },
+        "scope_ignores_row_filter": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::check_scoped_maintained_structure",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "let requires_scoped_evidence = self.access_predicate.row_filtered\n            || requires_unit_exclusion",
+          "replace": "let requires_scoped_evidence = requires_unit_exclusion",
+          "defect": "Omit scoped evidence when row filtering is the only obligation."
+        },
+        "seek_requires_ties": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::can_use_ordered_seek",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "if !self.order.is_tie_broken() {",
+          "replace": "if self.order.is_tie_broken() {",
+          "defect": "Refuse deterministic order and allow unresolved ties for ordered seek."
+        },
+        "existence_ignores_filter": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::can_use_existence_access",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "        self.access_predicate.clear_fields_only && !self.access_predicate.row_filtered\n",
+          "replace": "        self.access_predicate.clear_fields_only\n",
+          "defect": "Allow existence probes on filtered rows with clear fields."
+        },
+        "rank_accepts_unbroken_ties": {
+          "function": "rtdb_typed_plan::algebra::properties::Properties::can_use_ranked_top_k_maintenance",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Order::Rank { tie_broken, .. } => *tie_broken,",
+          "replace": "Order::Rank { .. } => true,",
+          "defect": "Maintain a ranked top-k result with unresolved ties."
+        },
+        "tie_refusal_blames_scope": {
+          "function": "rtdb_typed_plan::algebra::properties::FastPathRefusal::into_composition_refusal",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "Self::OrderNotTieBroken => CompositionRefusal::OrderNotTieBroken,",
+          "replace": "Self::OrderNotTieBroken => CompositionRefusal::ScopeUnsatisfied,",
+          "defect": "Report an ordering failure as a scope failure."
+        },
+        "full_receipt_refused": {
+          "function": "rtdb_typed_plan::planning::checked::may_list",
+          "file": "rust/crates/typed-plan/src/planning/checked.rs",
+          "find": "if items.len() > most {",
+          "replace": "if items.len() >= most {",
+          "defect": "Reject a valid list at the inclusive receipt limit."
+        },
+        "cost_overrides_filter": {
+          "function": "rtdb_typed_plan::planning::scope_admitted::is_public_clear",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+          "find": "    allow_cost_alternatives\n        && !access_predicate.row_filtered",
+          "replace": "    allow_cost_alternatives",
+          "defect": "Treat a row-filtered input as public when cost alternatives are enabled."
+        },
+        "clear_receipt_hides_basis": {
+          "function": "rtdb_typed_plan::planning::scope_admitted::SelectionBasis::shown",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+          "find": "if clear { return self; }",
+          "replace": "if clear { return Self::DeterministicFallback; }",
+          "defect": "Replace the actual selection basis on a clear receipt."
+        },
+        "stale_statistics_public": {
+          "function": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_data_dependent",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+          "find": "| Self::StatisticsUnavailable\n            | Self::StatisticsStale => true,",
+          "replace": "| Self::StatisticsUnavailable => true,\n            Self::StatisticsStale => false,",
+          "defect": "Treat stale statistics as independent of data."
+        },
+        "restricted_receipt_reveals_cost": {
+          "function": "rtdb_typed_plan::planning::scope_admitted::RejectionReason::is_shown",
+          "file": "rust/crates/typed-plan/src/planning/scope_admitted.rs",
+          "find": "clear || !self.is_data_dependent()",
+          "replace": "clear || self.is_data_dependent()",
+          "defect": "Expose data-dependent reasons on restricted receipts."
+        },
         "plain_view_denies_maintenance": {
           "function": "rtdb_typed_plan::algebra::properties::a_view_without_evidence_is_plain",
           "file": "rust/crates/typed-plan/src/algebra/properties.rs",
