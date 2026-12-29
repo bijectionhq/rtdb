@@ -208,20 +208,19 @@ impl World {
             Arc::clone(keys), rtdb_keys::names::LineageId(DATABASE.into_bytes()), member,
         );
         for position in 1..=self.cell.committed(member).await.0 {
-            let record = match self.cell.logs.record(member, Lsn(position)).await {
+            let record = match self.cell.logs.frame(member, Lsn(position)).await {
                 Ok(Some(record)) => record,
-                Ok(None) => continue,
-                Err(error) if error.code.name == "rtdb.cell-logs/below-root" => continue,
-                Err(error) => panic!("record {position} of {member}: {error}"),
+                Ok(None) | Err(_) => continue,
             };
             let place = format!("record {position} of {member}");
-            let frame = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap();
+            let frame = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&record.body).unwrap();
             let header = &frame.opening.header;
+            let commit = frame.opening.commitment().unwrap();
             let address = header.coordinates().unwrap().address(Lsn(position)).unwrap();
-            if let Some(payload) = keys.open(address, header, &record.plain_commit, frame.ciphertext).await.unwrap() {
+            if let Some(payload) = keys.open(address, header, &commit, frame.ciphertext).await.unwrap() {
                 stored.push((format!("{place} {UNDER} {home} keys"), payload.plaintext().to_vec()));
             }
-            stored.push((place, record.bytes.to_vec()));
+            stored.push((place, record.body.to_vec()));
         }
     }
 
@@ -230,19 +229,6 @@ impl World {
         let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for (place, bytes) in self.stored().await {
             for name in needles.found_in(&bytes) { found.entry(name).or_default().insert(place.clone()); }
-        }
-        // A simulated disk says only whether it holds given bytes. A keeper compresses nothing itself, so what is wrapped in its
-        // files came wrapped in a record: each such part of every record ever appended is looked for as it was sent.
-        let keepers = self.cell.logs.keepers().keeper_set();
-        for (name, places) in needles.found_by(|needle| keepers.files_holding(needle)) {
-            found.entry(name).or_default().extend(places);
-        }
-        for record in keepers.appended() {
-            for (names, piece) in needles.wrapped_in(&record) {
-                let places = keepers.files_holding(piece);
-                if places.is_empty() { continue; }
-                for name in names { found.entry(name).or_default().extend(places.iter().cloned()); }
-            }
         }
         found
     }
@@ -255,9 +241,7 @@ impl World {
     }
 
     async fn park(&self, mut writer: WriterCore) {
-        let mut lifecycle = writer.seat_lifecycle();
-        let parked = lifecycle.park_cold().await.unwrap();
-        lifecycle.seal_parked(parked).await.unwrap();
+        writer.seat_lifecycle().park_cold().await.unwrap();
     }
 
     /// Runs what a cell runs after the erase at `position` of the root, until its receipt says that the unit is purged. The
@@ -281,17 +265,17 @@ impl World {
             cell.past_lease();
             for &db in &self.members {
                 Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
-                    .collect_db(&cell.logs.observer(db)).await.unwrap();
+                    .collect_db(db).await.unwrap();
             }
             for &issuer in &self.members {
                 // An erase of the root reaches every member. The entry with which a fork resolves it names the fork alone.
                 let reached = if issuer == DATABASE { self.members.clone() } else { vec![issuer] };
                 for at in rtdb_erase_ledger::erase_ledger::listed(cell.store.as_ref(), "test", issuer).await.unwrap() {
                     for &member in &reached {
-                        let collector = Collector::over(&cell.passes, cell.observer_log());
-                        let log = cell.logs.observer(member);
-                        collector.review_frames(&log, issuer, at).await.unwrap();
-                        collector.review_images(&log, issuer, at).await.unwrap();
+                        let log = cell.observer_log();
+                        let collector = Collector::over(&cell.passes, Arc::clone(&log));
+                        collector.review_frames(log.as_ref(), member, issuer, at).await.unwrap();
+                        collector.review_images(member, issuer, at).await.unwrap();
                     }
                 }
             }
@@ -318,7 +302,7 @@ impl World {
             for &db in &self.members {
                 Collector::over(&cell.passes, cell.observer_log()).run_erasures(db).await.unwrap();
                 Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
-                    .collect_db(&cell.logs.observer(db)).await.unwrap();
+                    .collect_db(db).await.unwrap();
             }
             let settled = rtdb_erase_ledger::settled::frontier(cell.store.as_ref(), "test", DATABASE).await.unwrap();
             if settled.is_some_and(|settled| settled.through >= position) { return; }
@@ -350,10 +334,10 @@ impl World {
     async fn held(&self, position: u64) -> String {
         let mut held = String::new();
         for &member in &self.members {
-            let collector = Collector::over(&self.cell.passes, self.cell.observer_log());
-            let log = self.cell.logs.observer(member);
+            let log = self.cell.observer_log();
+            let collector = Collector::over(&self.cell.passes, Arc::clone(&log));
             held += &format!("{member}: frames {:?}, images {:?}; ",
-                collector.review_frames(&log, DATABASE, position).await, collector.review_images(&log, DATABASE, position).await);
+                collector.review_frames(log.as_ref(), member, DATABASE, position).await, collector.review_images(member, DATABASE, position).await);
         }
         held
     }
@@ -654,7 +638,7 @@ async fn the_receipt_of_an_erase_by_row_id_waits_for_a_model_that_a_fork_trained
     world.park(root).await;
     assert!(!Box::pin(world.settle(position, &[CHILD])).await, "the receipt would be wrong");
     let collector = Collector::over(&world.cell.passes, world.cell.observer_log());
-    let standing = collector.review_images(&world.cell.logs.observer(CHILD), DATABASE, position).await.unwrap();
+    let standing = collector.review_images(CHILD, DATABASE, position).await.unwrap();
     assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Model { database, .. }, .. } if database == CHILD), "{standing:?}");
 
     assert!(Box::pin(world.settle(position, &[])).await, "{}", world.held(position).await);

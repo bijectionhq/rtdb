@@ -706,8 +706,7 @@ mod bitemporal_o1_tests {
         assert_eq!(decoded.valid_time(), Some(Timestamp(200)));
         assert!(decoded.shared.is_none(), "bitemporal fork must be zero-copy O(1) without CappedFork projection");
 
-        put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-        cell.logs.observer(CHILD).create(forked.root).await.unwrap();
+        cell.logs.bear(CHILD, &forked).await.unwrap();
 
         let mut child = cell.writer(CHILD, 1).await;
         assert_eq!(
@@ -761,8 +760,7 @@ mod bitemporal_o1_tests {
 
         let basis = parent.forks().fork_root(CHILD, ForkFrom::Position(first.basis.position())).await.unwrap();
         let forked = parent.forks().shared_birth(CHILD, &basis, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-        put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-        cell.logs.observer(CHILD).create(forked.root).await.unwrap();
+        cell.logs.bear(CHILD, &forked).await.unwrap();
         let unwritten = cell.reader(CHILD).await;
         assert_eq!(unwritten.recorded_census(None).await.unwrap().total().unwrap().values(), inherited);
 
@@ -815,8 +813,7 @@ mod bitemporal_o1_tests {
         assert!(decoded.shared.is_none(), "no O(N) CappedFork catalog rewrite");
         assert!(matches!(decoded.cut, ForkCut::Exact { position, .. } if position == first.basis.position()));
 
-        put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
-        cell.logs.observer(CHILD).create(forked.root).await.unwrap();
+        cell.logs.bear(CHILD, &forked).await.unwrap();
         let child = cell.reader(CHILD).await;
         assert_eq!(child.head().meta.census_fold().time(), first.system_time);
         assert_eq!(read_all_events(&child).await, vec![(1, Interval::from_micros(0, 1000).unwrap())]);

@@ -3,9 +3,7 @@ use rtdb_storage_encoding::coord::HOME_OWNER;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_domain::scope::DecisionScope;
 use bytes::Bytes;
-use rtdb_log::physical::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
-use crate::recovery::Won;
 use rtdb_schema::model::COUNT;
 use rtdb_submit::submit::{self as adapter, AddResult, Evidence, Guard, Key, Refusal};
 use rtdb_tx_contract::receipt::Receipt;
@@ -134,7 +132,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     let above = submission(&cell, &lost, 2, vec![], vec![add(5)]);
     assert!(matches!(submit(&mut lost, epoch, above).await.adapter, Some(Evidence::Applied { .. })));
     assert_eq!(owed(DATABASE, &lost.head().meta)[0].amount, 12, "the lost database can have delivered this");
-    cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
 
     assert!(owed(fork, &cell.reader(fork).await.head().meta).is_empty(), "the parent of a fork delivers its own");
 
@@ -151,7 +149,7 @@ async fn the_successors_of_a_loss_take_over_each_owed_counter_and_a_fork_takes_n
     let holder = crate::cut_evidence::PositionHolder::Ancestor(Some(DatabaseId::from_uuid(DATABASE)));
     assert_eq!(successor.write_view().position_holder(at).await.unwrap(), holder, "an erase at the cut was the lost database's");
     let births = successor.write_view().births_from(DatabaseId::from_uuid(DATABASE)).await.unwrap().unwrap();
-    let born = births.iter().map(|birth| birth.forked(successor.db_log.facts()).unwrap().unwrap()).collect::<Vec<_>>();
+    let born = births.iter().map(|birth| crate::pipeline::cut_evidence::forked(birth).unwrap().unwrap()).collect::<Vec<_>>();
     assert_eq!(born.iter().map(|birth| birth.child()).collect::<Vec<_>>(), [DatabaseId::from_uuid(CHILD)], "one signed birth leads there");
     assert_eq!(born[0].point().unwrap().cut.basis.database_id(), DATABASE.into_bytes());
     assert!(successor.write_view().births_from(DatabaseId::from_uuid(OTHER)).await.unwrap().is_none(), "no stranger is an ancestor");
@@ -1323,7 +1321,6 @@ async fn a_row_expiry_sweep_decides_nothing_and_the_next_write_does() {
 #[tokio::test]
 async fn a_linked_child_holds_the_closing_cut_until_the_parent_decides_again() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_log::restorable_floor::RestorableFloor;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -1342,12 +1339,11 @@ async fn a_linked_child_holds_the_closing_cut_until_the_parent_decides_again() {
     assert!(at >= closing);
     cell.child(DATABASE, at, root).await;
 
-    let log = cell.logs.observer(DATABASE);
     for now in [2_000, 3_000] {
         cell.at(now);
         assert!(parent.sweep_row_expiry_page().await.unwrap());
         parent.flush_writer().flush().await.unwrap();
-        let floor = RestorableFloor::from_head(&log.head().await.unwrap()).unwrap();
+        let floor = cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default();
         assert!(floor.position <= at, "the child's birth cut holds the automatic floor: {floor:?}");
     }
     parent.forks().fork_root(SIBLING, ForkFrom::Position(closing)).await.unwrap();
@@ -1382,8 +1378,7 @@ async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
     submit(&mut parent, epoch, later).await;
     let origin = parent.forks().fork_root(CHILD, ForkFrom::Position(cap)).await.unwrap();
     let birth = parent.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-    cell.logs.observer(CHILD).create(birth.root).await.unwrap();
+    cell.logs.bear(CHILD, &birth).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     assert_eq!(child.row_expiry_due(), Some(4_000));
@@ -1824,9 +1819,9 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
-    // A keeper that lost its media witnesses 20_000 while the first batch is still in flight; the second staged batch
+    // A keeper round witnessing 20_000 while the first batch is still in flight; the second staged batch
     // must clamp to 50_000.
-    cell.logs.replace_keeper(rtdb_log::physical::KeeperId(1), 20_000);
+    cell.logs.set_time(20_000);
     let second_req = put(2, 2, "staged-two");
     let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, TransactionOrder::Local, &claims, None, rtdb_tx_contract::premises::FreshPremises::NONE).await.unwrap()
         else { panic!("expected append plan") };
@@ -2081,9 +2076,12 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
         let retried = submit(&mut writer, epoch, erase).await;
         if withheld {
             assert_eq!(retried.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: first.basis.version() })));
-            let (_, frame) = writer.write_view().submit_seal(retried, CommitRequirement::Standard).await.unwrap();
-            assert!(frame.as_ref().is_some_and(|frame| frame.signs_decision() && frame.shows_commit()));
-            frame_sealed_exactly(frame, first.basis.position());
+            let (_, frame) = writer.write_view().submit_packet(retried, CommitRequirement::Standard).await.unwrap();
+            let packet = frame.expect("an erased decision keeps its packet");
+            let entry = packet.frame(Lsn(first.basis.position())).unwrap();
+            let opening = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&entry.body).unwrap().opening;
+            assert!(opening.header.decision_digest().is_some());
+            packet_sealed_exactly(Some(packet), cell.observer_log().as_ref(), first.basis.position());
         } else {
             assert_eq!((retried.basis, retried.adapter), (first.basis, first.adapter));
         }
@@ -2091,7 +2089,7 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
     }
 }
 
-type SubmitReply = (Receipt, Option<rtdb_log::sealed_frame::SealedFrame>);
+type SubmitReply = (Receipt, Option<rtdb_log::CommittedPacket>);
 
 fn queued_submit(
     epoch: u64, submit: adapter::Submit,
@@ -2118,7 +2116,7 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     pipeline.inspect(|_| ()).await;
 
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), None, DecisionScope::unrestricted()).await.unwrap();
-    frame_sealed_exactly(seal, retried.basis.position());
+    packet_sealed_exactly(seal, cell.observer_log().as_ref(), retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert!(retried.system_time > before);
     assert!(matches!(retried.adapter, Some(Evidence::Applied { .. })));
@@ -2418,8 +2416,7 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "every lapsed turn left, not one");
     assert!(!writer.root_holds_lapsed_turn().unwrap());
     assert_eq!(writer.flush_writer().flush().await.unwrap(), None, "one root suffices");
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    writer.seat_lifecycle().park_cold().await.unwrap();
     drop(writer);
 
     let mut writer = cell.writer(DATABASE, 2).await;
@@ -2439,11 +2436,11 @@ async fn a_root_holds_no_lapsed_turn_and_a_writer_opened_from_it_still_refuses_a
 
 /// Three collections, each after the claims of the uploads before it have lapsed. A replaced file goes only then, since its
 /// writer lives.
-async fn collect_past_uploads(cell: &Cell, log: &rtdb_log::DatabaseLog) {
+async fn collect_past_uploads(cell: &Cell, db: Uuid) {
     let lapse = i64::try_from(crate::pipeline::flush::WRITER_UPLOAD_LEASE.as_micros()).unwrap() + CLOCK_BOUND;
     for _ in 0..3 {
         cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + lapse);
-        Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(log).await.unwrap();
+        Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(db).await.unwrap();
     }
 }
 
@@ -2468,24 +2465,21 @@ async fn an_erase_waits_for_a_root_without_a_turn_from_before_it_on_a_quiet_data
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert!(writer.head().meta.reservation_register().holds_turn_from(position));
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    writer.seat_lifecycle().park_cold().await.unwrap();
     drop(writer);
 
-    let log = cell.logs.observer(DATABASE);
-    let collect = async || collect_past_uploads(&cell, &log).await;
+    let collect = async || collect_past_uploads(&cell, DATABASE).await;
     collect().await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) > grant.lapse.0);
-    let standing = collector().review_images(&log, DATABASE, position).await.unwrap();
+    let standing = collector().review_images(DATABASE, DATABASE, position).await.unwrap();
     assert!(matches!(standing, ImageStanding::Owed { held: ImagesHeld::Turns { current: true }, .. }), "{standing:?}");
 
     // What the review's driver does: a wake, a park, and collection.
     let mut woken = cell.writer(DATABASE, 2).await;
-    let parked = woken.seat_lifecycle().park_cold().await.unwrap();
-    woken.seat_lifecycle().seal_parked(parked).await.unwrap();
+    woken.seat_lifecycle().park_cold().await.unwrap();
     assert_eq!(woken.head().meta.reservation_register().reservations().count(), 0, "a park records the lapse too");
     collect().await;
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert_eq!(collector().review_images(DATABASE, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
 fn suspended_at(writer_epoch: u64, position: u64) -> crate::SeatGrant {
@@ -2527,7 +2521,6 @@ async fn a_suspended_database_leaves_a_lapsed_turn_for_the_first_flush_after_its
     assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "no other path records it either");
     let parked = suspended.seat_lifecycle().park_cold().await.unwrap();
     assert_eq!(parked.non_erase_at, None);
-    suspended.seat_lifecycle().seal_parked(parked).await.unwrap();
     drop(suspended);
 
     let mut resumed = cell.writer(DATABASE, 3).await;
@@ -2568,8 +2561,7 @@ async fn an_erase_under_a_dedicated_turn_passes_a_suspension_and_leaves_the_turn
     assert_eq!(suspended.apply_transaction(&write).await.unwrap_err().code.name, rtdb_value::error::SUSPENDED);
     let head = suspended.require_prefix().unwrap().head;
     assert_eq!(suspended.write_view().non_erase_through(head).await.unwrap(), None);
-    let parked = suspended.seat_lifecycle().park_cold().await.unwrap();
-    suspended.seat_lifecycle().seal_parked(parked).await.unwrap();
+    suspended.seat_lifecycle().park_cold().await.unwrap();
     drop(suspended);
 
     let mut resumed = cell.writer(DATABASE, 3).await;
@@ -2606,15 +2598,13 @@ async fn a_live_pin_from_before_an_erase_does_not_hold_its_review() {
     writer.forks().retained_root(None).await.unwrap();
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
-    collect_past_uploads(&cell, &log).await;
+    writer.seat_lifecycle().park_cold().await.unwrap();
+    collect_past_uploads(&cell, DATABASE).await;
 
     let now = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(writer.head().meta.live_pins(Some(rtdb_domain::lapse::WitnessedLower::from_persisted_widened(now))).count(), 1, "the pin still stands");
     assert_eq!(collector().root_holders(DATABASE, DATABASE, position).await.unwrap(), Default::default());
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert_eq!(collector().review_images(DATABASE, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 }
 
 /// Two conflicts over an erased row, one decided just below the erase and one at it. The first is redeemed after the erase
@@ -2656,14 +2646,13 @@ async fn a_conflict_from_before_an_erase_redeems_for_a_turn_that_names_no_key() 
         .with_turn(Turn { attempt: Some(grant.ticket.clone()) });
 
     writer.forks().retained_root(None).await.unwrap();
-    let log = cell.logs.observer(DATABASE);
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
     assert_eq!(position, erased);
-    collect_past_uploads(&cell, &log).await;
+    collect_past_uploads(&cell, DATABASE).await;
     assert!(cell.time.load(std::sync::atomic::Ordering::SeqCst) < grant.lapse.0);
     assert!(!writer.head().meta.reservation_register().holds_turn_from(position));
-    assert_eq!(collector().review_images(&log, DATABASE, position).await.unwrap(), ImageStanding::Settled);
+    assert_eq!(collector().review_images(DATABASE, DATABASE, position).await.unwrap(), ImageStanding::Settled);
 
     writer.apply_transaction(&own).await.unwrap();
     let exact = writer.redeem_local_conflict(epoch, at, deadline).await.unwrap();
@@ -2793,8 +2782,8 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
             let answer = submit(&mut writer, epoch, request.clone()).await;
             assert_eq!(answer.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: recorded.basis.version() })),
                 "rewritten: {rewritten}");
-            let (_, frame) = writer.write_view().submit_seal(answer, CommitRequirement::Standard).await.unwrap();
-            frame_sealed_exactly(frame, recorded.basis.position());
+            let (_, frame) = writer.write_view().submit_packet(answer, CommitRequirement::Standard).await.unwrap();
+            packet_sealed_exactly(frame, cell.observer_log().as_ref(), recorded.basis.position());
         }
         let kept = submit(&mut writer, epoch, requests[0].clone()).await;
         assert!(kept.replayed);
@@ -3098,9 +3087,9 @@ async fn a_retry_returns_the_frame_its_submit_returned() {
     let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, write, None, DecisionScope::unrestricted()).await.unwrap();
     assert!(retried.replayed);
     assert_eq!(retried.basis, receipt.basis);
-    let seal = seal.expect("a retry has the original frame");
-    assert_eq!(seal.frame, first.frame);
-    seals_exactly(Some(seal.witness), receipt.basis.position());
+    let seal = seal.expect("a retry has the original packet");
+    assert_eq!(seal, first);
+    packet_sealed_exactly(Some(seal), cell.observer_log().as_ref(), receipt.basis.position());
 }
 
 #[tokio::test]
@@ -3127,8 +3116,8 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
     let (retried, again) = submit(sent, Some([7; 32])).await.unwrap();
     assert!(retried.replayed);
     assert_eq!((retried.basis, retried.decision), (refused.basis, refused.decision));
-    assert_eq!(again.unwrap().frame, first.frame, "only the seal's commit and signature can move");
-    seals_exactly(Some(first.witness), refused.basis.position());
+    assert_eq!(again.unwrap(), first);
+    packet_sealed_exactly(Some(first), cell.observer_log().as_ref(), refused.basis.position());
 
     let (unproved, frame) = submit(unnamed, None).await.unwrap();
     assert!(matches!(unproved.adapter, Some(Evidence::Refused(_))));
@@ -3136,248 +3125,25 @@ async fn an_exact_submit_proves_its_recorded_refusal_first_and_on_retry() {
 }
 
 #[tokio::test]
-async fn a_quorum_request_reaches_past_writer_commits_and_refuses_a_missing_ledger() {
-    use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-    use rtdb_value::error::Anomaly;
-
-    for scoped in [false, true] {
-        let cell = Cell::new();
-        let (mut writer, epoch) = if scoped {
-            let (_, mut writer, _) = super::seated::restorable(&cell).await;
-            let epoch = define_rows(&cell, &mut writer).await;
-            (writer, epoch)
-        } else {
-            cell.create(DATABASE).await;
-            writer_with_history(&cell).await
-        };
-        let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-        let receipt = submit(&mut writer, epoch, request.clone()).await;
-        let check = |frame: rtdb_log::sealed_frame::SealedFrame| {
-            let seal = frame.witness.seal.unwrap();
-            let at = frame.position().unwrap();
-            assert_eq!(frame.commit.verify(
-                &frame.witness.genesis, &seal, at, cell.logs.verifier().as_ref(),
-            ).unwrap(), CommitEvidence::KeeperQuorum);
-        };
-        let exact = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::KeeperQuorum).await.unwrap().unwrap();
-        assert!(exact.witness.seal.unwrap().commit >= exact.position().unwrap());
-        assert!(exact.commit.links.is_empty());
-        check(exact);
-
-        let next = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"later")]);
-        submit(&mut writer, epoch, next).await;
-        let retry = submit(&mut writer, epoch, request).await;
-        assert!(retry.replayed);
-        let linked = writer.write_view().adapter_exact_seal(&retry, CommitRequirement::KeeperQuorum).await.unwrap().unwrap();
-        assert!(!linked.commit.links.is_empty());
-        check(linked);
-
-        assert!(matches!(writer.seat_lifecycle().roll_past_cut().await.unwrap(), crate::Roll::InPlace(_)));
-        let retained = writer.write_view().adapter_exact_seal(&retry, CommitRequirement::KeeperQuorum).await;
-        if scoped {
-            check(retained.unwrap().unwrap());
-        } else {
-            let error = Anomaly::from(retained.unwrap_err());
-            assert!(error.prior_use_unknown());
-            assert_eq!(error.code, crate::errors::SEAL_UNAVAILABLE);
-            assert!(writer.write_view().adapter_exact_seal(&retry, CommitRequirement::Standard).await.unwrap().is_some());
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_short_page_reaches_live_votes_and_its_prefix_can_prove_stored_votes_during_an_outage() {
-    use rtdb_log::physical::Cause;
-    use logkeeper_testkit::FaultLog;
-    use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-
-    let cell = Cell::new();
-    let (inner, registers) = cell.logs.scoped_handle(1);
-    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
-    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
-    let (_, mut writer, _) = super::seated::restorable_on(&cell, log).await;
-    let epoch = define_rows(&cell, &mut writer).await;
-    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"first")]);
-    let receipt = submit(&mut writer, epoch, request.clone()).await;
-    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
-    let middle = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"middle")]);
-    submit(&mut writer, epoch, middle).await;
-    writer.db_log.seat().unwrap().writer.keep_votes().await;
-    let stored = writer.db_log.seat().unwrap().stand().latest_votes().unwrap().last;
-    let last = submission(&cell, &writer, 3, vec![], vec![put_value(b"k", b"last")]);
-    submit(&mut writer, epoch, last).await;
-    let retry = submit(&mut writer, epoch, request).await;
-    assert!(retry.replayed);
-    let live = writer.db_log.seat().unwrap().stand().latest_votes().unwrap().last;
-    assert!(live > stored && stored > frame.witness.seal.unwrap().last);
-
-    let requirement = CommitRequirement::KeeperQuorum;
-    let check = |proved: &rtdb_log::sealed_frame::SealedFrame, end| {
-        assert_eq!(proved.commit.links.last().unwrap().last, end);
-        assert_eq!(proved.commit.verify(
-            &frame.witness.genesis, &frame.witness.seal.unwrap(), frame.position().unwrap(), cell.logs.verifier().as_ref(),
-        ).unwrap(), CommitEvidence::KeeperQuorum);
-    };
-    faults.plan_seal_page(Ok(1));
-    let proved = writer.write_view().adapter_exact_seal(&retry, requirement).await.unwrap().unwrap();
-    check(&proved, live);
-    let prefix = proved.commit.links.iter().position(|link| link.last == stored).unwrap() + 1;
-    faults.plan_seal_page(Ok(prefix));
-    faults.plan_seal_page(Err(Cause::Unreachable));
-    let retained = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
-    check(&retained, stored);
-    for (failure, code) in [
-        (Cause::Corrupted, rtdb_log::errors::REFUSED_FAULT),
-        (Cause::NotInScope, rtdb_log::errors::LOG_SCOPE),
-    ] {
-        faults.plan_seal_page(Ok(prefix));
-        faults.plan_seal_page(Err(failure));
-        let error = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap_err();
-        assert_eq!(error.code, code);
-    }
-}
-
-#[tokio::test]
-async fn a_quorum_retry_reads_its_archived_segment_without_opening_a_damaged_successor_pack() {
-    use rtdb_log::physical::{Lsn, Cause};
-    use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_frame_evidence::{commit_proof::MAX_LINKS, writer_evidence::CommitEvidence};
-    use rtdb_reclaim_ledger::seal_archive::Archive;
-
-    let cell = Cell::new();
-    let (inner, registers) = cell.logs.scoped_handle(1);
-    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
-    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
-    let (_, mut writer, _) = super::seated::restorable_on(&cell, log).await;
-    let epoch = define_rows(&cell, &mut writer).await;
-    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"first")]);
-    let receipt = submit(&mut writer, epoch, request).await;
-    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
-    let seal = frame.witness.seal.unwrap();
-    let later = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"last")]);
-    submit(&mut writer, epoch, later).await;
-    let crate::Roll::InPlace(voted) = writer.seat_lifecycle().roll_past_cut().await.unwrap() else { panic!("first roll") };
-    let authority = writer.authority().unwrap();
-    writer.writes().append_control(authority, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await.unwrap();
-    let crate::Roll::InPlace(head) = writer.seat_lifecycle().roll_past_cut().await.unwrap() else { panic!("second roll") };
-    assert!(seal.last < voted && voted < head);
-
-    let units = cell.units();
-    let archive = Archive::new(units.as_ref(), "test", DATABASE, rtdb_log::physical::Replication::Standard);
-    let successor = archive.retired(Lsn(u64::MAX)).await.unwrap().pop().unwrap();
-    cell.plant(&successor, Bytes::from_static(b"damaged")).await;
-    assert!(archive.seals_after(seal.last, head, MAX_LINKS).await.is_err());
-
-    let requirement = CommitRequirement::KeeperQuorum;
-    faults.inject(LogCall::Read, Cause::Unreachable.into());
-    let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
-    assert_eq!(faults.pending(LogCall::Read), 0);
-    assert_eq!(proved.commit.links.last().unwrap().last, voted);
-    assert_eq!(proved.commit.verify(
-        &frame.witness.genesis, &seal, frame.position().unwrap(), cell.logs.verifier().as_ref(),
-    ).unwrap(), CommitEvidence::KeeperQuorum);
-
-    faults.inject(LogCall::Read, Cause::NotInScope.into());
-    let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
-    assert_eq!(error.code, rtdb_log::errors::LOG_SCOPE);
-}
-
-#[tokio::test]
-async fn a_short_page_does_not_restart_the_quorum_link_budget() {
-    use logkeeper_testkit::FaultLog;
-    use rtdb_frame_evidence::commit_proof::MAX_LINKS;
+async fn an_exact_submit_opens_the_original_frame_from_memory_without_reading_the_log() {
+    use crate::pipeline::test_support::watched::Watched;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
-    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
-    let epoch = define_rows(&cell, &mut writer).await;
-    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"first")]);
-    let receipt = submit(&mut writer, epoch, request).await;
-    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
-    for retry in 2..=u8::try_from(MAX_LINKS + 2).unwrap() {
-        let next = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", &[retry])]);
-        submit(&mut writer, epoch, next).await;
-    }
-    faults.plan_seal_page(Ok(1));
-    let error = writer.write_view().commit_shown(frame, CommitRequirement::KeeperQuorum).await.unwrap_err();
-    assert_eq!(error.code, crate::errors::SEAL_UNAVAILABLE);
-}
-
-#[tokio::test]
-async fn unavailable_links_allow_only_independently_verified_votes_at_the_original_batch() {
-    use rtdb_log::physical::{Cause, WriteFailure};
-    use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_frame_evidence::writer_evidence::CommitEvidence;
-
-    let cell = Cell::new();
-    let (inner, registers) = cell.logs.scoped_handle(1);
-    let faults = Arc::new(FaultLog::new(inner.as_ref().clone()));
-    let log = cell.logs.pool_log(Arc::clone(&faults)).with_scoped_heads(registers).database(DATABASE);
-    let (_, mut writer, _) = super::seated::restorable_on(&cell, log).await;
-    let epoch = define_rows(&cell, &mut writer).await;
-    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    let receipt = submit(&mut writer, epoch, request).await;
-    let frame = writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap().unwrap();
-    let seal = frame.witness.seal.unwrap();
-    writer.db_log.seat().unwrap().writer.keep_votes().await;
-    let later = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"later")]);
-    submit(&mut writer, epoch, later).await;
-
-    let requirement = CommitRequirement::KeeperQuorum;
-    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
-    let proved = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap();
-    assert_eq!(faults.pending(LogCall::Read), 0);
-    assert!(proved.commit.links.is_empty());
-    assert_eq!(proved.commit.verify(
-        &frame.witness.genesis, &seal, frame.position().unwrap(), cell.logs.verifier().as_ref(),
-    ).unwrap(), CommitEvidence::KeeperQuorum);
-
-    for (failure, code) in [
-        (Cause::Corrupted, rtdb_log::errors::REFUSED_FAULT),
-        (Cause::NotInScope, rtdb_log::errors::LOG_SCOPE),
-    ] {
-        faults.inject(LogCall::Read, WriteFailure::Definite(failure));
-        let error = writer.write_view().commit_shown(frame.clone(), requirement).await.unwrap_err();
-        assert_eq!(error.code, code);
-    }
-
-    writer.db_log.seat().unwrap().writer.keep_votes().await;
-    faults.inject(LogCall::Read, WriteFailure::Definite(Cause::Unreachable));
-    let error = writer.write_view().commit_shown(frame, requirement).await.unwrap_err();
-    assert_eq!(error.code, rtdb_log::errors::REFUSED_UNAVAILABLE);
-    assert_eq!(faults.pending(LogCall::Read), 0);
-}
-
-#[tokio::test]
-async fn an_exact_submit_opens_the_original_frame_after_the_commit_beacon() {
-    use rtdb_log::physical::WriteFailure;
-    use logkeeper_testkit::{FaultLog, LogCall};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
+    let watched = Watched::new(cell.logs.keepers().log(1));
+    let mut writer = cell.logs.writer_of(cell.storage.over_log(Arc::clone(&watched) as Arc<dyn rtdb_log::RtdbLog>), DATABASE).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let receipt = submit(&mut writer, epoch, write).await;
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
-    // The writer proves its own acknowledged record from memory, so the keepers' refusal waits for the read below.
-    faults.inject(LogCall::Read, WriteFailure::Definite(rtdb_log::physical::Cause::NotFound));
-    let (receipt, recent) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
+    // The writer proves its own acknowledged record from memory, without reading the log.
+    watched.refused_reads.lock().unwrap().push(rtdb_log::StorageRefusal::NotFound);
+    let (receipt, recent) = writer.write_view().submit_packet(receipt, CommitRequirement::Standard).await.unwrap();
     let recent = recent.unwrap();
-    assert_eq!(faults.pending(LogCall::Read), 1, "a fresh reply reads no keeper");
-    recent.verify().unwrap();
-    let seal = recent.witness.seal.unwrap();
-    assert!(seal.commit >= seal.last, "the writer signs a fresh reply only once its commit covers the batch");
-
-    // An evicted record costs a keeper read and changes no answer.
-    writer.recent_frames.clear();
-    let (receipt, sealed) = writer.write_view().submit_seal(receipt, CommitRequirement::Standard).await.unwrap();
-    assert_eq!(faults.pending(LogCall::Read), 0);
-    assert_eq!(sealed.as_ref().unwrap().frame, recent.frame);
-    assert_eq!(sealed, writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap());
+    assert_eq!(watched.refused_reads.lock().unwrap().len(), 1, "a fresh reply reads no keeper");
+    recent.verify(cell.observer_log().as_ref()).unwrap();
+    assert_eq!(Some(recent), writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap());
 }
 
 #[tokio::test]
@@ -3399,7 +3165,7 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     assert_eq!((first.key.clone(), second.key.clone()), keys);
     assert_eq!(second.basis.position(), first.basis.position() + 1, "decided in arrival order at consecutive positions");
     let reopened = pipeline.reopen_adapter_frame(first.clone(), CommitRequirement::Standard).await.unwrap().unwrap();
-    assert_eq!(reopened.frame, first_seal.as_ref().unwrap().frame);
+    assert_eq!(reopened, first_seal.clone().unwrap());
     for wrong in [
         Receipt { key: second.key.clone(), ..first.clone() },
         Receipt { adapter: second.adapter.clone(), ..first.clone() },
@@ -3408,12 +3174,11 @@ async fn queued_typed_submits_share_one_batch_and_each_keeps_its_receipt_and_exa
     ] {
         assert!(pipeline.reopen_adapter_frame(wrong, CommitRequirement::Standard).await.unwrap_err().prior_use_unknown());
     }
-    let (first_frame, second_frame) = (first_seal.clone().unwrap().frame, second_seal.clone().unwrap().frame);
-    assert_eq!(second_frame.path.index, first_frame.path.index + 1, "each reply proves its own frame of the batch");
-    let first_seal = frame_sealed_exactly(first_seal, first.basis.position());
-    let second_seal = frame_sealed_exactly(second_seal, second.basis.position());
-    assert_eq!(first_seal, second_seal, "both frames are one group's batch, so one seal holds both");
-    assert_eq!(first_seal.last.0, second.basis.position(), "the batch ends at the last submit of the group");
+    let (first_start, first_end) = packet_sealed_exactly(first_seal.clone(), cell.observer_log().as_ref(), first.basis.position());
+    let (second_start, second_end) = packet_sealed_exactly(second_seal.clone(), cell.observer_log().as_ref(), second.basis.position());
+    assert_eq!(first_seal, second_seal, "both frames are one group's batch, so one packet holds both");
+    assert_eq!((first_start, first_end), (second_start, second_end));
+    assert_eq!(first_end.0, second.basis.position(), "the batch ends at the last submit of the group");
 }
 
 #[tokio::test]
@@ -3750,7 +3515,7 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
     assert_eq!((stale.code.name, stale.effect()), (ADAPTER_FENCED, OutcomeEffect::MayHaveApplied));
     let (current, seal) = current.unwrap();
     assert!(matches!(current.adapter, Some(Evidence::Applied { .. })));
-    frame_sealed_exactly(seal, current.basis.position());
+    packet_sealed_exactly(seal, cell.observer_log().as_ref(), current.basis.position());
 }
 
 #[tokio::test]
@@ -3768,8 +3533,8 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let plain = plain.await.unwrap().unwrap();
     let (typed, seal) = typed.await.unwrap().unwrap();
     assert_eq!(typed.basis.position(), plain.basis.position() + 1, "the typed submit follows the write queued before it");
-    let seal = frame_sealed_exactly(seal, typed.basis.position());
-    assert!(seal.holds(rtdb_storage_encoding::coord::Lsn(plain.basis.position())), "one batch holds both frames");
+    let (start, end) = packet_sealed_exactly(seal, cell.observer_log().as_ref(), typed.basis.position());
+    assert!(start.0 <= plain.basis.position() && plain.basis.position() <= end.0, "one batch holds both frames");
 }
 
 #[tokio::test]
@@ -4127,7 +3892,9 @@ async fn a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss() {
 }
 
 #[tokio::test]
-async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() {
+async fn a_handoff_closes_the_old_writer_so_a_successor_takes_over() {
+    use rtdb_storage_encoding::coord::DatabaseId;
+
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
@@ -4135,89 +3902,32 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(writer_epoch));
 
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
+    assert_eq!(handed.epoch, epoch);
     assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff);
-    let head = cell.logs.head(DATABASE).await.unwrap();
-    assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
-    let segment = head.value.segment().expect("awake");
-    assert!(cell.logs.handle(1).query(&segment).await.unwrap().fenced, "the old writer fenced its own segment");
     assert!(writer.apply_transaction(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
     let again = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
     assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat never says that the epoch was not handed off");
 
-    let claimed = cell.logs.handle(2)
-        .seal(rtdb_log::physical::SealEnvelope::new(&segment.genesis.log_ref, HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await
-        .expect("the successor's seal does not wait for the keepers to find the old writer silent");
-    assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
-    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff, "a successor's seal elsewhere leaves this database handed off");
-}
-
-#[tokio::test]
-async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
-    use rtdb_log::physical::{Cause, WriteFailure};
-    use logkeeper_testkit::{FaultLog, LogCall};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
-    writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
-    let epoch = define_rows(&cell, &mut writer).await;
-
-    let elsewhere = writer.seat_lifecycle().adapter_handoff(Some(epoch + 1)).await.unwrap_err();
-    assert_eq!(elsewhere.effect(), OutcomeEffect::NotApplied, "nothing is fenced for another epoch");
-    faults.inject(LogCall::Fence, WriteFailure::Definite(Cause::Unreachable));
-    let open = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
-    assert_eq!(faults.pending(LogCall::Fence), 0);
-    assert_eq!(open.effect(), OutcomeEffect::MayHaveApplied);
-    let again = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
-    assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat does not say that the first fence did not land");
-    assert!(writer.apply_transaction(&put(2, 2, "after the fence")).await.is_err());
+    let won = cell.logs.opener(2).log().open_writer(DatabaseId::from_uuid(DATABASE)).await.unwrap();
+    assert!(won.generation().epoch().0 > handed.epoch);
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::HandedOff, "a successor's open elsewhere leaves this database handed off");
 }
 
 #[tokio::test]
 async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off() {
+    use rtdb_storage_encoding::coord::DatabaseId;
+
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
-    let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
-    let Sealed::Hot { head: sealed, writer: keeper_writer } = log.heads().seal(rtdb_log::physical::SealEnvelope::new(&log.log_ref(), HeadVersion(handed.version), Next::Open { checkpoint: None, last_allowed: None })).await.unwrap()
-    else { panic!("a seal to Hot returns the writer") };
-    let won = Won::failover(log, keeper_writer, cell.store.as_ref(), sealed).await.unwrap();
+    let won = cell.logs.opener(1).log().open_writer(DatabaseId::from_uuid(DATABASE)).await.unwrap();
+    let next_epoch = won.generation().epoch();
+    assert!(next_epoch.0 > handed.epoch);
     writer.seat_lifecycle().open_writer(won).await.unwrap();
-    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(rtdb_storage_encoding::coord::WriterEpoch(handed.version + 1)));
-    assert_eq!(writer.role(), Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(handed.version + 1)));
-}
-
-#[tokio::test]
-async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
-    use rtdb_log::physical::{UnknownCause, WriteFailure};
-    use logkeeper_testkit::{FaultLog, LogCall};
-    use rtdb_value::error::{AnomalyCategory, WRITER_QUARANTINED};
-
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let faults = Arc::new(FaultLog::new(cell.logs.handle(1)));
-    let mut writer = cell.logs.writer_on(DATABASE, 1, Arc::clone(&faults)).await.unwrap();
-    writer.apply_transaction(&put(1, 1, "history")).await.unwrap();
-    let epoch = define_rows(&cell, &mut writer).await;
-    let seal = writer.write_view().tip_seal().await.unwrap().and_then(|tip| tip.seal).expect("a committed batch");
-    let before = cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL);
-
-    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
-    faults.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Equivocated { held: Some(Box::new(seal)), sent: Box::new(seal) }));
-    let interrupted = writer.writes().adapter_submit(epoch, PRINCIPAL, write.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!((interrupted.category(), interrupted.code.name), (AnomalyCategory::Interrupted, rtdb_log::errors::WRITER_EQUIVOCATED.name),
-        "{interrupted:?}");
-    assert!(cell.incidents.count(crate::incidents::WRITER_EQUIVOCATED_TOTAL) > before, "the incident is counted");
-    assert!(writer.seat.phase.writer().is_none(), "the writer is withdrawn");
-    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write, rtdb_domain::scope::DecisionScope::unrestricted()).await.unwrap_err();
-    assert_eq!((refused.category(), refused.code.name), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
-    let report = writer.seat.equivocation.take().expect("the writer reports equivocation to the acting cell");
-    assert!(!report.genesis.is_empty());
-    assert!(report.held.is_some());
-    assert!(!report.sent.is_empty());
+    assert_eq!(writer.seat_status().occupancy(), crate::SeatOccupancy::Occupied(next_epoch));
+    assert_eq!(writer.role(), Role::Writer(next_epoch));
 }
 
 #[tokio::test]
@@ -4275,38 +3985,29 @@ async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
 }
 
 #[tokio::test]
-async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_commit() {
+async fn the_writers_tip_packet_verifies_and_covers_its_last_commit() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let applied = submit(&mut writer, epoch, write).await;
-    let tip = writer.write_view().tip_seal().await.unwrap().expect("the writer holds its seat");
-    let seal = tip.seal.expect("the writer appended to its segment");
-    assert!(seal.verifies_batch(&tip.genesis.header()), "signed by the segment's writer key");
-    assert!(seal.last.0 >= applied.basis.position() && seal.commit >= seal.last, "a committed batch end at or above the cut");
-    let again = writer.write_view().tip_seal().await.unwrap().unwrap().seal.unwrap();
-    assert_eq!((again.last, again.chain, again.previous), (seal.last, seal.chain, seal.previous), "the same tip, sealed again");
+    let tip = writer.write_view().committed_tip().await.unwrap().expect("the writer holds its last packet");
+    tip.verify(cell.observer_log().as_ref()).expect("verified by the log");
+    assert!(tip.last().0 >= applied.basis.position(), "a committed packet at or above the cut");
+    let again = writer.write_view().committed_tip().await.unwrap().unwrap();
+    assert_eq!(again, tip, "the same tip packet");
 }
 
-/// `exact`, checked: signed under its genesis, and of the batch that holds `position`; its seal.
-fn seals_exactly(exact: Option<rtdb_log::writer_seal::WriterSeal>, position: u64) -> rtdb_log::physical::BatchSeal {
-    let exact = exact.expect("the seal of the batch holding the cut");
-    let seal = exact.seal.expect("an exact seal");
-    assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
-    assert!(seal.span_valid(exact.genesis.base), "a batch of its segment");
-    assert!(seal.holds(rtdb_storage_encoding::coord::Lsn(position)), "the batch holds the cut");
-    seal
-}
-
-/// The seal of a submit's Exact evidence, after checking that its frame proof opens the submit's own frame, at
-/// `position`, under that seal.
-fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, position: u64) -> rtdb_log::physical::BatchSeal {
-    let exact = exact.expect("the submit's own frame under the seal of the batch holding it");
-    exact.verify().expect("the frame opens under its batch's seal");
-    let at = exact.position().unwrap();
-    assert_eq!(exact.frame.opening.header.coordinates().unwrap().version(at).unwrap().0, position, "the submit's own frame");
-    seals_exactly(Some(exact.witness), position)
+/// Checks that `exact` is a committed packet verified by `log` holding a frame at `position`, returning `(first, last)`.
+fn packet_sealed_exactly(
+    exact: Option<rtdb_log::CommittedPacket>, log: &dyn rtdb_log::RtdbLog, position: u64,
+) -> (Lsn, Lsn) {
+    let packet = exact.expect("the packet holding the cut");
+    packet.verify(log).expect("the packet verifies against the log");
+    let frame = packet.frame(Lsn(position)).expect("the packet holds the cut");
+    let opening = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body).unwrap().opening;
+    assert_eq!(opening.header.coordinates().unwrap().version(Lsn(position)).unwrap().0, position, "the submit's own frame");
+    (packet.first(), packet.last())
 }
 
 #[tokio::test]
@@ -4373,8 +4074,11 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
         let receipt = submit(&mut writer, epoch, write).await;
-        let seal = frame_sealed_exactly(writer.write_view().adapter_exact_seal(&receipt, CommitRequirement::Standard).await.unwrap(), receipt.basis.position());
-        assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
+        let (_, end) = packet_sealed_exactly(
+            writer.write_view().adapter_cut_evidence(receipt.basis.position()).await.unwrap(),
+            cell.observer_log().as_ref(), receipt.basis.position(),
+        );
+        assert_eq!(end.0, receipt.basis.position(), "the original packet of the batch it ends");
     }
 }
 
@@ -4386,11 +4090,12 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
     let writer_epoch = writer.authority().unwrap();
     let beacon = rtdb_format_keys::log_record::ContinuingRecord::Beacon;
     let end = writer.writes().append_group(writer_epoch, vec![beacon.clone(), beacon]).await.unwrap().0;
-    let inside = seals_exactly(writer.write_view().exact_seal(end - 1).await.unwrap(), end - 1);
-    let at_end = seals_exactly(writer.write_view().exact_seal(end).await.unwrap(), end);
-    assert_eq!(inside.last.0, end, "the cut inside the batch is held by the batch ending at its end");
-    assert_eq!((inside.previous_last, inside.previous, inside.chain), (at_end.previous_last, at_end.previous, at_end.chain), "one batch");
-    assert!(inside.commit >= inside.last, "the writer still holds the batch end, so it signs the seal as committed");
+    let inside = writer.write_view().adapter_cut_evidence(end - 1).await.unwrap().unwrap();
+    let at_end = writer.write_view().adapter_cut_evidence(end).await.unwrap().unwrap();
+    inside.verify(cell.observer_log().as_ref()).unwrap();
+    at_end.verify(cell.observer_log().as_ref()).unwrap();
+    assert_eq!(inside.last().0, end, "the cut inside the batch is held by the batch ending at its end");
+    assert_eq!(inside, at_end, "one batch");
 }
 
 #[tokio::test]
@@ -4416,13 +4121,13 @@ async fn a_submit_and_a_read_at_its_cut_get_the_exact_seal_of_its_batch_while_th
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let first = submit(&mut writer, epoch, write).await.basis.position();
-    assert_eq!(seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first).last.0, first);
+    assert_eq!(packet_sealed_exactly(writer.write_view().adapter_cut_evidence(first).await.unwrap(), cell.observer_log().as_ref(), first).1.0, first);
     let write = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
     let second = submit(&mut writer, epoch, write).await.basis.position();
-    seals_exactly(writer.write_view().exact_seal(first).await.unwrap(), first);
-    let covering = writer.write_view().tip_seal().await.unwrap().unwrap().seal.unwrap();
-    assert!(covering.last.0 >= second && covering.last.0 > first, "the tip seal covers the earlier cut without being its batch's");
-    assert!(writer.write_view().exact_seal(second + 1).await.unwrap().is_none(), "no seal of a batch not yet written");
+    packet_sealed_exactly(writer.write_view().adapter_cut_evidence(first).await.unwrap(), cell.observer_log().as_ref(), first);
+    let covering = writer.write_view().committed_tip().await.unwrap().unwrap();
+    assert!(covering.last().0 >= second && covering.last().0 > first, "the tip packet covers the earlier cut without being its batch's");
+    assert!(writer.write_view().adapter_cut_evidence(second + 1).await.is_err(), "no packet of a batch not yet applied");
 }
 
 #[tokio::test]
@@ -4432,27 +4137,27 @@ async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exac
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let applied = submit(&mut writer, epoch, write.clone()).await;
-    let first = writer.write_view().adapter_exact_seal(&applied, CommitRequirement::Standard).await.unwrap().expect("a fresh submit is sealed");
+    let first = writer.write_view().reopen_adapter_frame(&applied, CommitRequirement::Standard).await.unwrap().expect("a fresh submit is sealed");
     let mut changed = applied.clone();
     changed.system_time.0 += 1;
     let Some(Evidence::Applied { head, .. }) = &mut changed.adapter else { panic!("applied submit") };
     head.time = Some(changed.system_time);
-    assert!(Anomaly::from(writer.write_view().adapter_exact_seal(&changed, CommitRequirement::Standard).await.unwrap_err()).prior_use_unknown());
+    assert!(writer.write_view().reopen_adapter_frame(&changed, CommitRequirement::Standard).await.is_err());
     let mut changed = applied.clone();
     let Some(Evidence::Applied { batch_digest, .. }) = &mut changed.adapter else { panic!("applied submit") };
     batch_digest[0] ^= 1;
     assert!(writer.write_view().reopen_adapter_frame(&changed, CommitRequirement::Standard).await.is_err());
 
+    writer.flush_writer().flush().await.unwrap();
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let stored = seals_exactly(writer.write_view().exact_seal(applied.basis.position()).await.unwrap(), applied.basis.position());
-    let signed = first.witness.seal.unwrap();
-    assert_eq!((stored.last, stored.previous_last, stored.previous, stored.chain), (signed.last, signed.previous_last, signed.previous, signed.chain),
-        "the reopened writer no longer holds the batch, and the keepers serve the seal stored with it");
+    let stored = writer.write_view().adapter_cut_evidence(applied.basis.position()).await.unwrap().unwrap();
+    stored.verify(cell.observer_log().as_ref()).unwrap();
+    assert_eq!(stored, first, "the reopened writer no longer holds the batch, and the archive serves the packet stored with it");
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    assert_eq!(writer.write_view().reopen_adapter_frame(&resent, CommitRequirement::Standard).await.unwrap(), Some(first), "the kept seal answers");
+    assert_eq!(writer.write_view().reopen_adapter_frame(&resent, CommitRequirement::Standard).await.unwrap(), Some(first), "the kept packet answers");
 }
 
 #[tokio::test]
@@ -4463,7 +4168,7 @@ async fn a_deposed_writer_reopens_no_frame_once_its_lease_lapses() {
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let applied = submit(&mut writer, epoch, write).await;
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    assert!(!writer.db_log.seat().unwrap().has_head_lease());
+    assert!(!writer.db_log.seat().unwrap().leads());
     assert!(writer.write_view().reopen_adapter_frame(&applied, CommitRequirement::Standard).await.unwrap().is_some(), "the register still names the writer");
 
     let _successor = cell.writer(DATABASE, 2).await;
@@ -4520,82 +4225,17 @@ async fn a_resend_after_a_rolled_submit_recovers_the_original_batch_seal() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
     let applied = submit(&mut writer, epoch, write.clone()).await;
+    writer.flush_writer().flush().await.unwrap();
 
     drop(writer);
     let mut writer = cell.writer(DATABASE, 1).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
     let resent = submit(&mut writer, epoch, write).await;
     assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
-    let taken = writer.write_view().adapter_exact_seal(&resent, CommitRequirement::Standard).await.unwrap();
-    let seal = frame_sealed_exactly(taken.clone(), applied.basis.position());
-    assert_eq!(seal.last.0, applied.basis.position(), "the batch the submit ended");
-    assert_eq!(writer.write_view().adapter_exact_seal(&resent, CommitRequirement::Standard).await.unwrap(), taken, "every resend returns the original batch seal");
-}
-
-/// The first automatic expiry of the restored head lies before the one that the parked base had armed. A restore that stops
-/// before its head is public has armed it, so whoever shows that head later owes no timer.
-#[tokio::test]
-async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() {
-    use rtdb_fold_persisted::obligations::DueReporter;
-    use rtdb_history::attachment::due::{DueKey, DuePurpose, DueSet, ReportPosition};
-    use rtdb_history::lineage::restore::RestoreScopeChange;
-    use rtdb_storage_encoding::coord::TerminalCut;
-
-    #[derive(Default)]
-    struct Expiries(std::sync::Mutex<Vec<i64>>, std::sync::atomic::AtomicUsize);
-
-    impl DueReporter for Expiries {
-        fn arm_restore(&self, _: Uuid, _: i64) -> futures::future::BoxFuture<'_, Result<()>> {
-            self.1.fetch_add(1, Ordering::SeqCst);
-            Box::pin(async { Ok(()) })
-        }
-
-        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, set: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
-            if let Some(DuePurpose::RowExpiry { at_micros }) = set.by_key().get(&DueKey::RowExpiry) {
-                self.0.lock().unwrap().push(*at_micros);
-            }
-            Box::pin(async { Ok(()) })
-        }
-    }
-
-    let cell = Cell::new();
-    let (log, mut writer, _) = super::seated::restorable(&cell).await;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    cell.at(1_000);
-    let mut definition = adapter_definition();
-    definition.expires = true;
-    let request = submission(&cell, &writer, 1, vec![], vec![
-        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"seat", 2_000),
-    ]);
-    let kept = submit(&mut writer, epoch, request).await;
-    assert!(matches!(kept.adapter, Some(Evidence::Applied { .. })));
-    cell.at(1_100);
-    let request = submission(&cell, &writer, 2, vec![], vec![expiring_put(ADAPTER_PLACE, b"seat", 9_000)]);
-    assert!(matches!(submit(&mut writer, epoch, request).await.adapter, Some(Evidence::Applied { .. })));
-    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
-    let base = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    drop(writer);
-
-    let observed = log.observe_head().await.unwrap();
-    let scope = RestoreScopeChange {
-        database: DATABASE.into_bytes(), retry_digest: [7; 32],
-        predecessor_epoch: observed.writer_epoch.0, successor_epoch: base.version.0 + 1,
-        pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None,
-    };
-    let to = TerminalCut { position: kept.basis.position(), time_micros: Some(kept.system_time.0) };
-    let armed = Arc::new(Expiries::default());
-    let mut restorer = cell.storage.recorded_reader_state_at_head(log.clone(), base.clone()).await.unwrap();
-    restorer.options.due_reporter = Some(armed.clone());
-    // The parked root's object is written between the private park and the exposure.
-    cell.faults.fail_next_write(&format!("{ROOTS_OF}{DATABASE}/roots/"));
-    restorer.forks().restore_cold_cut(&log, to, base.version, scope, None).await.unwrap_err();
-    drop(restorer);
-    assert!(log.head().await.is_err(), "the restored head is still hidden");
-    assert_eq!(*armed.0.lock().unwrap(), [2_000]);
-    assert_eq!(armed.1.load(Ordering::SeqCst), 1, "the mark has a due that finishes the restore without a caller");
-
-    let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
-    assert!(later.forks().settle_standing_restore(&log, None).await.unwrap().is_some());
+    let taken = writer.write_view().reopen_adapter_frame(&resent, CommitRequirement::Standard).await.unwrap();
+    let (_, end) = packet_sealed_exactly(taken.clone(), cell.observer_log().as_ref(), applied.basis.position());
+    assert_eq!(end.0, applied.basis.position(), "the batch the submit ended");
+    assert_eq!(writer.write_view().reopen_adapter_frame(&resent, CommitRequirement::Standard).await.unwrap(), taken, "every resend returns the original batch packet");
 }
 
 /// Takes every timer and keeps none.
@@ -4797,11 +4437,10 @@ async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
 
 /// Creates `child` as a fork of `parent`, parked.
 async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root};
+    use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
-    put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
-    cell.logs.observer(child).create(birth.root).await.unwrap();
+    cell.logs.bear(child, &birth).await.unwrap();
 }
 
 /// Whether a typed put of a row carrying `unit` on `writer` is refused `Erased` naming it; a put that applies answers
@@ -5224,8 +4863,7 @@ async fn a_pass_leaves_the_posting_until_a_sleeping_fork_has_named_its_own_versi
     let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let again = submission(&cell, &fork, 2, vec![], vec![put_in_family(b"ada", b"again", &[UNIT])]);
     let again = submit(&mut fork, fork_epoch, again).await;
-    let parked = fork.seat_lifecycle().park_cold().await.unwrap();
-    fork.seat_lifecycle().seal_parked(parked).await.unwrap();
+    fork.seat_lifecycle().park_cold().await.unwrap();
     drop(fork);
     let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
@@ -5265,14 +4903,13 @@ async fn a_pass_for_an_ended_successor_leaves_the_posting_for_a_fork_from_before
     let (mut fork, fork_epoch) = forked_writer(&cell, &mut lost, FORK, ForkFrom::Head).await;
     let again = submission(&cell, &fork, 2, vec![], vec![put_in_family(b"ada", b"again", &[UNIT])]);
     let again = submit(&mut fork, fork_epoch, again).await;
-    let parked = fork.seat_lifecycle().park_cold().await.unwrap();
-    fork.seat_lifecycle().seal_parked(parked).await.unwrap();
+    fork.seat_lifecycle().park_cold().await.unwrap();
     drop(fork);
 
     let (at, root) = lost.forks().retained_root(None).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(lost);
-    cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
     let mut successor = cell.writer(CHILD, 1).await;
     let epoch = successor.writes().adapter_writer().await.unwrap().epoch;
     let erase = submission(&cell, &successor, 3, vec![], vec![erase_unit(UNIT)]);
@@ -5281,7 +4918,7 @@ async fn a_pass_for_an_ended_successor_leaves_the_posting_for_a_fork_from_before
     let domain = successor.options.domain.clone();
     drop(successor);
     let collector = || rtdb_erasure::Collector::over(&cell.passes, cell.observer_log());
-    collector().dispose(&cell.key_retirement, &cell.logs.observer(CHILD), cell.end(CHILD).await).await.unwrap();
+    collector().dispose(&cell.key_retirement, cell.end(CHILD).await).await.unwrap();
     let roots = rtdb_fold_persisted::durable_roots::roots_prefix_key(CHILD).unwrap();
     assert!(cell.store.list(Some(&roots)).await.unwrap().is_empty(), "the pass runs without an image of the issuer");
 
@@ -5351,8 +4988,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let cell_ref = &cell;
         let birth_ref = &birth;
         let be_born = || async {
-            put_birth_root(cell_ref.store.as_ref(), CHILD, birth_ref, None).await.unwrap();
-            cell_ref.logs.observer(CHILD).create(birth_ref.root.clone()).await.unwrap();
+            cell_ref.logs.bear(CHILD, birth_ref).await.unwrap();
         };
         if !under_way { be_born().await; }
 
@@ -5564,8 +5200,7 @@ async fn a_section_beside_a_version_that_a_fork_ended_before_its_mask_is_punctur
 /// fork's next writer when the loss is refused, and by the successor's when it is declared. A redacted row would leave
 /// both resolutions empty, and a follower that resumes past one would keep the row.
 #[tokio::test(start_paused = true)]
-async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_must_name() {
-    use rtdb_log::physical::SealEnvelope;
+async fn a_boundary_root_keeps_the_row_a_pending_family_erase_must_name() {
     use rtdb_fold_persisted::{durable_roots::ColdRoot, persisted::history::ForkFrom};
 
     for declared in [false, true] {
@@ -5581,16 +5216,12 @@ async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_
         let position = newest_erase(&root, DATABASE).await;
         drop(fork);
 
-        let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), CHILD);
-        let version = log.head().await.unwrap().version;
-        let next = Next::Open { checkpoint: None, last_allowed: None };
-        let Sealed::Hot { writer, .. } = log.heads().seal(SealEnvelope::new(&log.log_ref(), version, next)).await.unwrap()
-        else { panic!("a seal to Hot installs a writer") };
-        drop(writer);
-        let observed = log.observe_head().await.unwrap();
-        let recovered = cell.storage.writerless_boundary(log.clone(), &observed).await.unwrap();
-        assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None, "a recovery appends no resolution");
-        let reader = cell.storage.recorded_reader_state_at_head(log.clone(), observed.into_head()).await.unwrap();
+        let mut boundary = cell.writer(CHILD, 2).await;
+        boundary.flush_writer().flush().await.unwrap();
+        let durable = cell.logs.durable_root(CHILD).await.unwrap().expect("the boundary flush installed a durable root");
+        drop(boundary);
+        assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None, "a boundary flush appends no resolution");
+        let reader = cell.reader(CHILD).await;
         assert!(!adapter_rows(&reader).await.iter().any(|(id, _)| id == b"bob"), "the recovered root hides the row");
         drop(reader);
 
@@ -5598,11 +5229,11 @@ async fn a_root_recovered_without_a_writer_keeps_the_row_a_pending_family_erase_
             let object = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), CHILD).await.unwrap().unwrap();
             let ColdRoot::Root(image) = object.decode().unwrap() else { panic!("a root of the fork's own") };
             cell.logs.bear_fork(
-                OTHER, CHILD, recovered.through.0, image.root_publish.root,
+                OTHER, CHILD, durable.cursor().through().0, image.root_publish.root,
                 rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost: CHILD, inherited: None },
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
             ).await.unwrap();
-            cell.logs.declare_loss(CHILD, OTHER, recovered.through.0).await.unwrap();
+            cell.logs.declare_loss(CHILD, OTHER).await.unwrap();
             OTHER
         } else {
             CHILD
@@ -6138,8 +5769,7 @@ async fn a_parked_member_resolves_the_family_erase_when_it_wakes() {
     let (mut root, root_epoch) = writer_with_history(&cell).await;
     let (mut fork, fork_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
-    let parked = fork.seat_lifecycle().park_cold().await.unwrap();
-    fork.seat_lifecycle().seal_parked(parked).await.unwrap();
+    fork.seat_lifecycle().park_cold().await.unwrap();
     drop(fork);
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
