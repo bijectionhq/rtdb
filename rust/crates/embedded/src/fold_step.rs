@@ -10,6 +10,39 @@ pub(crate) fn retained(position: u64, floor: u64) -> bool {
     position >= floor
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.atHead
+pub(crate) open spec fn at_head_spec(recorded: u64, head: u64) -> bool {
+    recorded == head
+}
+
+// lean-link: embedded_wal = RTDB.Recovery.EmbeddedWal.carriesErase
+pub(crate) open spec fn carries_erase(position: u64, floor: u64, units: usize) -> bool {
+    floor <= position || units > 0
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> at_head_spec(recorded, head)))]
+pub(crate) fn at_head(recorded: u64, head: u64) -> bool {
+    head == recorded
+}
+
+pub(crate) enum EraseImage { Full, UnitsOnly, Omit }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Full) <==> floor <= position,
+    (out is UnitsOnly) <==> (position < floor && units > 0),
+    (out is Omit) <==> !carries_erase(position, floor, units),
+))]
+pub(crate) fn erase_image(position: u64, floor: u64, units: usize) -> EraseImage {
+    if retained(position, floor) { EraseImage::Full }
+    else if units == 0 { EraseImage::Omit }
+    else { EraseImage::UnitsOnly }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (sequence == expected && ordinal == slot)))]
 pub(crate) fn image_tip(sequence: u64, ordinal: u32, expected: u64, slot: u32) -> bool {
     sequence == expected && ordinal == slot

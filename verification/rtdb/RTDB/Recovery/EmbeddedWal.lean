@@ -15,6 +15,24 @@ def covered (number checkpoint : Nat) : Prop := number ≤ checkpoint
 A planned floor cannot discharge work before the checkpoint is published. -/
 def eraseOutstanding (position floor : Nat) : Prop := floor < position
 
+/-- A notice or definition belongs to the decision being installed. -/
+def atHead (recorded head : Nat) : Prop := recorded = head
+
+/-- Row masks survive through the inclusive floor.
+Unit closures survive every later checkpoint. -/
+def carriesErase (position floor units : Nat) : Prop := floor ≤ position ∨ 0 < units
+
+theorem erase_after_advance {position head floor units : Nat}
+    (collected : position < floor) (installed : floor ≤ head) :
+    ¬ atHead position head ∧ (carriesErase position floor units ↔ units ≠ 0) := by
+  unfold atHead carriesErase
+  omega
+
+theorem settled_erase_at_floor (position units : Nat) :
+    ¬ eraseOutstanding position position ∧ carriesErase position position units := by
+  unfold eraseOutstanding carriesErase
+  omega
+
 theorem checkpoint_finishes_erase {position floor next : Nat} (advance : floor ≤ next) :
     (eraseOutstanding position floor ∧ ¬ eraseOutstanding position next ↔
       floor < position ∧ position ≤ next) ∧

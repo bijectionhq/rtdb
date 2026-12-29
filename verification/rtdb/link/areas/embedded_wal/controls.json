@@ -47,5 +47,19 @@
     "find": "Some(lower) => lower < offered",
     "replace": "Some(lower) => lower <= offered",
     "theorem": "link_advances_clock"
+  },
+  {
+    "name": "reapply_prior_decision",
+    "file": "rust/crates/embedded/src/fold_step.rs",
+    "find": "    recorded == head\n",
+    "replace": "    recorded <= head\n",
+    "theorem": "link_at_head_spec"
+  },
+  {
+    "name": "drop_settled_erase_at_floor",
+    "file": "rust/crates/embedded/src/fold_step.rs",
+    "find": "floor <= position || units > 0",
+    "replace": "floor < position || units > 0",
+    "theorem": "link_carries_erase"
   }
 ]

@@ -6,6 +6,14 @@ namespace RTDB.Link.embedded_wal
 
 open RTDB.Recovery
 
+theorem link_at_head_spec (recorded head : Nat) :
+    at_head_spec recorded head ↔ EmbeddedWal.atHead recorded head := by
+  simp [at_head_spec, EmbeddedWal.atHead]
+
+theorem link_carries_erase (position floor units : Nat) :
+    carries_erase position floor units ↔ EmbeddedWal.carriesErase position floor units := by
+  simp [carries_erase, EmbeddedWal.carriesErase]
+
 theorem link_erase_outstanding (position floor : Nat) :
     erase_outstanding position floor ↔ EmbeddedWal.eraseOutstanding position floor := by
   simp [erase_outstanding, EmbeddedWal.eraseOutstanding]
@@ -41,6 +49,10 @@ theorem link_clock_move_spec (prior : Option Int) (offered : Int) :
     clock_move_spec prior offered = EmbeddedWal.clockRecord prior offered := by
   cases prior <;> rfl
 
+#print axioms link_at_head_spec
+#print axioms link_carries_erase
+#print axioms EmbeddedWal.erase_after_advance
+#print axioms EmbeddedWal.settled_erase_at_floor
 #print axioms link_erase_outstanding
 #print axioms link_supports_destruction
 #print axioms link_removal_time

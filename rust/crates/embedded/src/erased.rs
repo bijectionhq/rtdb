@@ -8,6 +8,8 @@ use rtdb_storage_encoding::id::{Iid, TableRef};
 use rtdb_value::timestamp::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::fold_step::{self, EraseImage};
+
 /// One erase: the rows that it ended, each through its event, the versions that it named one by one, and the units that it
 /// closed. It names rows and units by their digests alone.
 #[derive(Clone, Serialize, Deserialize)]
@@ -27,9 +29,15 @@ impl Erased {
         }
     }
 
-    /// The part that stays once nothing stored is older than the erase. A closed unit takes no version again.
-    pub fn closure(&self) -> Option<Self> {
-        (!self.units.is_empty()).then(|| Self { rows: Vec::new(), versions: Vec::new(), ..self.clone() })
+    /// Below the retained floor only closed units can still affect later versions.
+    pub fn in_image(&self, position: u64, floor: u64) -> Option<Self> {
+        match fold_step::erase_image(position, floor, self.units.len()) {
+            EraseImage::Full => Some(self.clone()),
+            EraseImage::UnitsOnly => Some(Self {
+                time: self.time, due: self.due, rows: Vec::new(), versions: Vec::new(), units: self.units.clone(),
+            }),
+            EraseImage::Omit => None,
+        }
     }
 
     /// Adds the erase that `issuer`, whose own history `masks` serve, decided at `position`. It is the newest one.

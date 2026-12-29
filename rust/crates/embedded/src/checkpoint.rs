@@ -65,10 +65,7 @@ impl Image {
         let floor = db.retained_floor().0;
         let commits = db.commits.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, &commit)| (at, commit)).collect();
         let answers = db.held.iter().filter(|(at, _)| fold_step::retained(**at, floor)).map(|(&at, bodies)| (at, bodies.clone())).collect();
-        let erased = db.erased.iter().filter_map(|(&at, erased)| {
-            let kept = if fold_step::retained(at, floor) { Some(erased.clone()) } else { erased.closure() };
-            kept.map(|erased| (at, erased))
-        }).collect();
+        let erased = db.erased.iter().filter_map(|(&at, erased)| erased.in_image(at, floor).map(|kept| (at, kept))).collect();
         Ok(Self {
             sequence: tip.sequence, ordinal: tip.ordinal, registers, batches, tables, commits, erases: db.erases.clone(), erased, answers,
         })

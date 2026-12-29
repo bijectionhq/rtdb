@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/embedded/src/checkpoint.rs",
     "rust/crates/embedded/src/engine.rs",
+    "rust/crates/embedded/src/erased.rs",
     "rust/crates/embedded/src/feeds.rs",
     "rust/crates/embedded/src/local.rs",
     "rust/crates/embedded/src/reference.rs",
@@ -49,7 +50,9 @@
     "proof::fold_step::write_times": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::sweeps_fewer": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::fewer_rows": "rust/crates/embedded/src/fold_step.rs",
-    "proof::fold_step::starts_over": "rust/crates/embedded/src/fold_step.rs"
+    "proof::fold_step::starts_over": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::at_head": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::erase_image": "rust/crates/embedded/src/fold_step.rs"
   },
   "controls": {
     "embedded_retained": {
@@ -660,6 +663,57 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "starts_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_prior_notice": {
+      "defect": "Applies an older notice as if the newest decision had issued it.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "    head == recorded\n",
+          "replace": "    head >= recorded\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "at_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_forget_units": {
+      "defect": "Drops a closed unit when its erase falls below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "else if units == 0 { EraseImage::Omit }",
+          "replace": "else if units > 0 { EraseImage::Omit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "erase_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_early_mask_retirement": {
+      "defect": "Retires row masks at the first retained position.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "if retained(position, floor) { EraseImage::Full }",
+          "replace": "if position > floor { EraseImage::Full }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "erase_image",
           "category": "postcondition not satisfied"
         }
       ]

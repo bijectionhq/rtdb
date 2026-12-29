@@ -255,7 +255,7 @@ impl Engine {
     /// Masks what the newest decision erased, before anything reads the head or decides on it.
     fn hide_erased(&mut self) -> Result<()> {
         let position = self.cut().basis.position();
-        let Some(notice) = self.state.owed_notice().filter(|notice| notice.at().0 == position) else { return Ok(()) };
+        let Some(notice) = self.state.owed_notice().filter(|notice| fold_step::at_head(notice.at().0, position)) else { return Ok(()) };
         let erased = Erased::of(notice);
         let mut masks = LineageErasures::clone(self.head().snapshot().lineage_erasures());
         erased.mask(&mut masks, self.id().0, position);
