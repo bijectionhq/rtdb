@@ -670,6 +670,16 @@ The seated writer must recheck the standing and last commit before submitting th
 `restore-order` follows both requests into the same writer and checks the selected version, retained root and marker position.
 For an exact request at the head the writer first appends a beacon so the marker can point back to the requested cut.
 
+## Writer takeover and replay
+
+`group-commit` follows the census fence from the configured cell and database through the leased opening into writer startup.
+The writer checks that the seat is still current after giving up the parked state and before serving.
+Until the first record lands, a fork must also show the parent object named by its basis and the publication it inherited.
+
+`multi-replay` follows the installed root and sampled tip of the leased database through replay and the epoch check.
+A warmed prefix above the root must match the log through its codec, and a record above the root rules out relying on preloaded erase ledgers.
+The controls change the replay target, bypass branch verification, reorder history recovery and drop the seat check.
+
 ## Receipt refresh and replay failures
 
 `multi-replay` requires a serving writer to check the latest tip against the database log and codec before it can reuse an applied prefix.

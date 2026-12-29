@@ -2012,10 +2012,20 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             ("the first record of a continuing segment is its boundary cut or a fork's genesis",
              "matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked))", "first.genesis.is_some()"),
-            ("a birth's basis is checked at every open until its first record lands",
-             "if through == opened {\n            self.check_root_basis", "if clean_cold {\n            self.check_root_basis"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
+    def test_an_unwritten_fork_checks_the_named_parent_publication(self):
+        for original, mutant in (
+            ("if seat_step::at_opening_root(lease.through.0, opened.0) {", "if false {"),
+            ("self.check_root_basis(cold, &root.basis).await?;", "self.check_root_basis(cold, &root.basis).await.ok();"),
+            ("if parent.database != fork.parent { return refused(OTHER); }", ""),
+            ("RootNamed::Object(parent.digest)", "RootNamed::Object(fork.root)"),
+            ("root.root_publish.frontier.0, fork.frontier.0, root.root_publish.root == fork.root",
+             "root.root_publish.frontier.0, fork.frontier.0, true"),
+        ):
+            self.check_rejected_replacements(
+                "group-commit", "a birth's basis is checked at every open until its first record lands", original, (mutant,))
 
     def test_a_writer_that_waits_for_room_hears_the_command_that_ends_it(self):
         waits = "a wait for room ends when the writer is asked to leave, and an append that finds room goes on"
@@ -2238,9 +2248,6 @@ class WriterShellTests(ShellCase):
             "group-commit", "a waiting family resolution closes intake until the writer is settled",
             "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), self.settled_prefix().is_ok(),",
             ("false, self.settled_prefix().is_ok(),", "self.erasure_reader.reading().is_none_or(|read| read.erasures().has_unresolved()), true,"))
-        self.check_rejected_replacements(
-            "group-commit", "a writer reads the census fence only after the head names it",
-            "Seat::leased(&log, &observed, writer, tail,", ("Seat::new(writer, tail,",))
         self.check_rejected_replacements(
             "group-commit", "every census moment that a writer grants lies at or above the fence",
             "Ok(witnessed.max(writer.census_floor()))", ("Ok(witnessed)", "Ok(witnessed.max(writer.pipeline.meta().census_floor()))"))
@@ -3211,7 +3218,8 @@ class WriterShellTests(ShellCase):
             (publication, "roots::journals(root.at.0, root_publish.through.0,", "roots::journals(root.at.0, root_publish.through.0 - 1,"),
             (publication, "&root.root_publish == root_publish", "root.names_root_of(root_publish)"),
             (branch, "prewarmed_root.filter(|opening| opening.last_masking == root.last_masking)", "prewarmed_root.filter(|_| true)"),
-            (branch, "prefix.verify_branch_prefix(&self.database.db_log).await?", "true"),
+            (branch, "prefix.head == root.through", "prefix.head == lease.through"),
+            (branch, "prefix.verify_branch_prefix(log.log().as_ref(), log.codec()).await?", "true"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!root.owed.is_empty()"),
             (debt, "!previous.owed().is_empty() || !root.owed.is_empty()", "!previous.owed().is_empty()"),
             (debt, "prefix.contains_root_publish(&root.root_publish)", "true"),
@@ -3815,6 +3823,32 @@ class WriterShellTests(ShellCase):
             ("true.then_some(epoch)", settled.replace("writer.pipeline.in_flight()", "0"), settled.replace("writer.next", "next(state.head)?")),
         )
 
+    def test_writer_start_uses_the_census_fence_read_after_takeover(self):
+        for original, mutant in (
+            ("let lease = self.lease_writer(writer).await?;", "let lease = self.previous_lease()?;"),
+            ("options.restore_time_fence_reader.clone(),", "None,"),
+            ("reader.read(&cell, db).await?", "reader.read(&cell, db).await.unwrap_or(None)"),
+            ("lease.seat.require_current().await.map_err(StorageRefusal::anomaly)?;", ""),
+            ("self.database.start_writer(writer_epoch, serving, restore_time_fence, first).await?;",
+             "self.database.start_writer(writer_epoch, serving, Timestamp::MIN, first).await?;"),
+        ):
+            self.check_rejected_replacements(
+                "group-commit", "a writer reads the census fence after takeover and starts only with the current seat",
+                original, (mutant,))
+
+    def test_opening_requires_the_current_seat_of_this_database(self):
+        for original, mutant in (
+            ("if writer.database() != self.database.db_log.database_id() {", "if false {"),
+            ("let writer_epoch = seat.authority();", "let writer_epoch = previous;"),
+            ("let ((installed, root), through) = (root?, tip?);",
+             "let ((installed, root), through) = (root?, Lsn(0));"),
+            ("if opened.is_err() { lease.seat.close(); }", ""),
+            ("lease.seat.require_current().await.map_err(StorageRefusal::anomaly)?;", ""),
+        ):
+            self.check_rejected_replacements(
+                "multi-replay", "opening checks the writer database and rechecks the leased seat before serving",
+                original, (mutant,))
+
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
@@ -3822,18 +3856,23 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "let start = opened_from(&log, &oldest, &root)?;", ("", "let start = opened_from(&log, &segment, &root)?;"),
+            "Tip::read(self.database.db_log.database_id(), writer_epoch.epoch, lease.through.0).opens(opened.0)",
+            ("Tip::read(self.database.db_log.database_id(), writer_epoch.epoch, opened.0).opens(opened.0)",
+             "Tip::read(self.database.db_log.database_id(), writer_epoch.epoch, lease.through.0).opens(0)"),
         )
-        catch_up = "self.database.catch_up(through).await?;"
+        catch_up = "self.database.catch_up(lease.through).await?;"
         refresh = "self.database.erasure_work().refresh_ledgers_as(writer_epoch).await?;"
-        leave = "self.database.leave_settled_rows(cold).await?;\n            "
+        leave = "self.database.leave_settled_rows(lease.base.root()).await?;\n            "
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
-            ("", "self.database.start_writer(writer_epoch, serving, restore_time_fence, first, birth_at).await?;\n        " + catch_up),
+            ("", "self.database.catch_up(lease.root.through).await?;",
+             "self.database.start_writer(writer_epoch, serving, restore_time_fence, first).await?;\n        " + catch_up),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "self.database.require_replay_from(opened)?;", ("", "self.database.require_replay_from(opened).ok();"),
+            "self.replay_opening(lease, work).await?;\n        self.resume_history(lease).await?;",
+            ("self.resume_history(lease).await?;", "self.replay_opening(lease, work).await?;",
+             "self.resume_history(lease).await?;\n        self.replay_opening(lease, work).await?;"),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", "} else {\n            " + leave + refresh,
@@ -3846,11 +3885,11 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            "if !opening_step::epoch_admitted(self.database.require_prefix()?.epoch.0, writer_epoch.epoch.0) {", ("if false {",),
+            "if !opening_step::epoch_admitted(replayed.epoch.0, lease.writer_epoch.epoch.0) {", ("if false {",),
         )
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check",
-            ".and_then(|replayed| claim.opens(start)?.serving(replayed))", (".and_then(|_| claim.reset())",),
+            ".and_then(|replayed| kept.serving(replayed))", (".and_then(|_| kept.reset())",),
         )
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
@@ -4904,9 +4943,12 @@ class WriterShellTests(ShellCase):
     def test_a_loaded_mirror_is_exact_only_at_the_position_it_opened(self):
         for law, original, mutants in (
             ("writer activation follows replay and an epoch check",
-             "through: through.0, preloaded: ledgers_preloaded, founder,",
-             ("through: opened.0, preloaded: ledgers_preloaded, founder,",
-              "through: through.0, preloaded: ledgers_preloaded, founder: true,",)),
+             "through: lease.through.0, preloaded: ledgers_preloaded, founder }",
+             ("through: opened.0, preloaded: ledgers_preloaded, founder }",
+              "through: lease.through.0, preloaded: ledgers_preloaded, founder: true }")),
+            ("writer activation follows replay and an epoch check",
+             "if !opening_step::preload_at_root(lease.through.0, lease.root.through.0) { return Ok(false); }",
+             ("",)),
         ):
             self.check_rejected_replacements("multi-replay", law, original, mutants)
 
