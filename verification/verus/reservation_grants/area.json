@@ -18,6 +18,8 @@
     "proof::grants::is_fenced": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
     "proof::grants::fold": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
     "proof::grants::same_redeemed": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::checked_from_empty": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+    "proof::grants::checked_from_step": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
     "proof::grants::rebuilt": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
     "proof::grants::saved_turn": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
     "proof::grants::reopened": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
@@ -28,6 +30,78 @@
     "proof::laws::a_grant_stands": "verification/verus/reservation_grants/laws.rs"
   },
   "controls": {
+    "ended-turn-remains-live": {
+      "defect": "Advance the sequence floor without releasing the ended turn.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "            book = (ops.end)(book, sequence);\n",
+        "replace": ""
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "fold", "category": "assertion failed"}]
+    },
+    "redemption-revives-a-fenced-turn": {
+      "defect": "Record a live turn for a redemption even when a restore has already ended it.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "let ended = is_fenced(fence, sequence);",
+        "replace": "let ended = is_fenced(None, sequence);"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "fold", "category": "assertion failed"}]
+    },
+    "zero-charge-grant": {
+      "defect": "Accept a new redemption with a zero lease charge during replay.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "if lease_micros == 0 || (ops.turn)(&book, sequence).is_some()",
+        "replace": "if (ops.turn)(&book, sequence).is_some()"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "fold", "category": "assertion failed"}]
+    },
+    "image-rejects-newest-turn": {
+      "defect": "Refuse a valid image whose newest live turn is exactly at the sequence floor.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "sequence > through || is_fenced(fence, sequence)",
+        "replace": "sequence >= through || is_fenced(fence, sequence)"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "reopened", "category": "assertion failed"}]
+    },
+    "image-receipt-above-floor": {
+      "defect": "Restore a receipt for a sequence beyond the last recorded turn.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "sequence > through || receipt.lease_micros == 0",
+        "replace": "receipt.lease_micros == 0"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "reopened", "category": "precondition not satisfied"}]
+    },
+    "image-receipt-without-charge": {
+      "defect": "Accept an uncharged receipt even for a turn that has already ended.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "if sequence == 0 || sequence > through || receipt.lease_micros == 0 {",
+        "replace": "if sequence == 0 || sequence > through {"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "reopened", "category": "precondition not satisfied"}]
+    },
+    "image-ignores-lapse": {
+      "defect": "Charge a live turn from a receipt with a different lapse.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "let kept = turn_lapse == receipt.lapse && match &receipt.principal",
+        "replace": "let kept = match &receipt.principal"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "reopened", "category": "assertion failed"}]
+    },
+    "image-ignores-holder": {
+      "defect": "Charge a live turn from another principal's receipt.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/history/reservation/grants.rs",
+        "find": "Some(holder) => same(holder, &turn_principal),",
+        "replace": "Some(_) => true,"
+      }],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "reopened", "category": "assertion failed"}]
+    },
     "one-turn-two-conflicts": {
       "defect": "A second conflict redeems a turn that an earlier one redeemed, so no reader opens the next image.",
       "mutate": [
