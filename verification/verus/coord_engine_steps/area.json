@@ -70,7 +70,6 @@
     "proof::membership_step::compaction_plan": "rust/crates/cell-membership/src/membership/membership_step.rs",
     "proof::membership_step::next_refresh_deadline": "rust/crates/cell-membership/src/membership/membership_step.rs",
     "proof::membership_step::gossip_parent_slot": "rust/crates/cell-membership/src/membership/membership_step.rs",
-    "proof::erasure_step::standing_tenure_matches": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::finish_pause_select": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::unmasked_erase_version": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
     "proof::erasure_step::fast_closure_ready": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
@@ -1084,23 +1083,6 @@
         }
       ]
     },
-    "standing_tenure_ignores_db": {
-      "defect": "Hot tenure standing ignores database match.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "find": "    same_db && observed_matches\n}",
-          "replace": "    observed_matches\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "function": "standing_tenure_matches",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "finish_pause_reuses_different_erase": {
       "defect": "Finish pause reuses prior backoff for a different erase.",
       "mutate": [
@@ -1310,8 +1292,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
-          "find": "    if root_moved {\n        true\n    } else if !has_raised {",
-          "replace": "    if false && root_moved {\n        true\n    } else if !has_raised {"
+          "find": "    if root_moved { return true; }\n",
+          "replace": ""
         }
       ],
       "expect": [

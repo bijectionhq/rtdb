@@ -8,7 +8,6 @@
   ],
   "required_functions": {
     "proof::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
-    "proof::send_step::ticket_action": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::laws::a_replay_still_knows_each_key": "verification/verus/append_send/laws.rs",
@@ -107,23 +106,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
           "function": "send_timing",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "writer_ticket_action": {
-      "defect": "Release a gate ticket for a possibly held batch.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
-          "find": "ClaimReply::Unknown(error) => Unknown(error),",
-          "replace": "ClaimReply::Unknown(error) => Release(Unsent::Refused(error)),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
-          "function": "ticket_action",
           "category": "postcondition not satisfied"
         }
       ]

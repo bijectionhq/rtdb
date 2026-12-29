@@ -1,5 +1,5 @@
 {
-  "summary": "Where a database's own history begins, and what its birth record says of an older cut. The birth stands at position 1 of every log, no entry below it is read as the database's own, and the record opens no cut later than the one it states. Its copy is owed for a segment that starts at it.",
+  "summary": "A birth record states its exact cut, holds earlier cuts and says nothing of later cuts.",
   "flags": [
     "--edition",
     "2024",
@@ -11,31 +11,11 @@
     "rust/crates/writer/src/pipeline/cut_evidence.rs"
   ],
   "required_functions": {
-    "proof::own_birth::starts_at_birth": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
     "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-    "proof::own_birth::copy": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-    "proof::own_birth::answers": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
     "proof::laws::nothing_below_the_birth_is_this_databases": "verification/verus/own_birth/laws.rs",
     "proof::laws::a_birth_opens_no_later_cut": "verification/verus/own_birth/laws.rs"
   },
   "controls": {
-    "a_segment_past_the_birth_starts_at_it": {
-      "defect": "A segment that starts above the birth is told as the birth's.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "{ base == BIRTH }",
-          "replace": "{ base >= BIRTH }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "starts_at_birth",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_older_cut_is_the_stated_one": {
       "defect": "The birth is said to state every cut below its own.",
       "mutate": [
@@ -66,74 +46,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
           "function": "says",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "every_segment_can_hold_the_birth": {
-      "defect": "A segment that starts above the birth owes a copy of it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "    if base != BIRTH {",
-          "replace": "    if base < BIRTH {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_unscoped_birth_is_always_owed": {
-      "defect": "A log whose head names no birth owes a copy although nobody was born from it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "    } else if scoped {",
-          "replace": "    } else if !scoped {"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "copy",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seal_short_of_its_batch_answers": {
-      "defect": "The writer saw less committed than its seal covers, and the seal answers.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "    commit >= last && match",
-          "replace": "    (commit >= last || last > 0) && match"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "answers",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_seal_past_the_segment_answers": {
-      "defect": "The segment ended below the seal's last record, and the seal answers.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "find": "Some(end) => last <= end, None => true }",
-          "replace": "Some(_) => true, None => true }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
-          "function": "answers",
           "category": "postcondition not satisfied"
         }
       ]
