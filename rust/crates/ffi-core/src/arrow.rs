@@ -15,7 +15,10 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use {arrow_array::{RecordBatch, RecordBatchOptions, make_array}, rtdb_columnar::{FundedColumn, to_field}, rtdb_storage_encoding::logical::LogicalType};
 #[cfg(feature = "ephemeral")]
 use rtdb_session::{ReadableSqlArgumentSchema, Schema as SqlSchema, UploadedSqlArguments};
-use rtdb_value::error::{Anomaly, Result};
+#[cfg(feature = "ephemeral")]
+use rtdb_value::error::Anomaly;
+use rtdb_value::error::Result;
+use crate::errors::arrow_error;
 use super::boundary::Output;
 
 #[cfg(feature = "ephemeral")]
@@ -1131,7 +1134,6 @@ fn foreign_carrier<'a>(
     Ok(carrier)
 }
 fn reserved_decimal_key(key: &str) -> bool { matches!(key, rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_PRECISION_KEY | rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY) }
-pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(crate::errors::ARROW, error.to_string()) }
 
 #[cfg(test)]
 #[test]

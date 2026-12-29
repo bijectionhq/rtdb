@@ -418,17 +418,6 @@ impl fmt::Display for Keyword {
 }
 
 impl EntityId {
-    #[cfg(feature = "owned")]
-    pub fn as_value(&self) -> crate::value::Value {
-        match self {
-            Self::String(value) => crate::value::Value::Utf8(value.clone()),
-            Self::Keyword(value) => crate::value::Value::Keyword(value.clone()),
-            Self::Integer(value) => crate::value::Value::I64(*value),
-            Self::Uuid(value) => crate::value::Value::Uuid(*value),
-            Self::Binary(value) => crate::value::Value::Binary(value.clone()),
-        }
-    }
-
     pub fn from_handle_bytes(handle: &[u8]) -> Result<Self> {
         let invalid = || Anomaly::from_code(rtdb_value::errors::INVALID_HANDLE, "Invalid complete typed identity");
         let text = |bytes| std::str::from_utf8(bytes).map(str::to_owned).map_err(|_| invalid());

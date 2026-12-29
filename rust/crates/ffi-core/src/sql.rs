@@ -11,8 +11,8 @@ mod settings;
 use std::{mem::MaybeUninit, sync::Arc};
 use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
-use crate::{RtdbSlice, arrow, boundary::Rows, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
-use crate::slots::{Four, Slot, Three};
+use crate::{RtdbSlice, arrow, boundary::{Argument, Rows}, calls::Running, fault::Answer, handles::{Handle, Handles}, invalid, statement, text};
+use crate::slots::{Four, HandleSlot, Slot, Three};
 
 pub(super) enum OpenSession {}
 impl<'a> Slot<Four<'a, u64, RtdbSlice, RtdbSlice, *mut u64>> for OpenSession {
@@ -69,14 +69,18 @@ fn with_statement(
     work: impl FnOnce(&Arc<statement::StatementHandle>, &Running) -> Answer<()>,
 ) -> Answer<()> {
     let statement = handles.statement(statement)?;
-    let running = statement.enter(operation)?;
+    let token = handles.cancellation(operation, &statement.session)?;
+    let running = statement.session.region.calls().enter(&token, &statement.session, Some(&statement));
     work(&statement, &running)
 }
 
-pub(super) fn statement_prepare(handles: &'static Handles, statement: u64, operation: u64) -> Answer<()> {
-    with_statement(handles, statement, operation, |statement, running| {
-        statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
-    })
+pub(super) enum Prepare {}
+impl HandleSlot<u64> for Prepare {
+    fn invoke(handles: &'static Handles, statement: u64, operation: Argument<'_, u64>) -> Answer<()> {
+        with_statement(handles, statement, operation.value(), |statement, running| {
+            statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
+        })
+    }
 }
 
 fn bind(handles: &'static Handles, (statement, inputs): (u64, Rows<'_, '_>)) -> Answer<()> {

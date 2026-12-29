@@ -14043,3 +14043,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Include feed `writer` and persisted `key-home` and `parquet` configurations.
   - [ ] Exercise capture, retained batches and cursor visibility, transaction frame decoding and fenced follower replay, persisted catalog roots, row evidence, section repair and definition history with targeted crate tests.
   - [ ] Replay affected Verus areas, in-place proofs and mutation controls, check Lean links including fenced replay, run shell controls and regenerate the verification census after the moves.
+
+- [ ] Pure-DAG Phase 1A production module cuts in nine crates (unverified).
+  - [ ] Compile and run targeted tests for invalid entity IDs in `rtdb-value`, contended and ambiguous register writes in `rtdb-store`, and write ownership in `rtdb-bounds`.
+  - [ ] Check `rtdb-storage-encoding` with default, owned and arrow features, exercising calendar and timestamp admission, packed lists, scalar tables and zone conversions.
+    Compile and test zone-map caching and pruning in `rtdb-index-section`.
+  - [ ] Compile and test binary and text float arrays and output in `rtdb-pg-codec`, startup and cancellation in `rtdb-pgwire`, and session lease lifetimes in `rtdb-flight-sql`.
+    Check `rtdb-ffi-core` with base, sql and ephemeral features and exercise prepare, cancellation, cursor release and durable handle and reply reservations.
+  - [ ] Replay applicable in-place and standalone Verus checks and mutation controls for all nine crates and refresh the proof census.
+    Include client_write, write_licence, w22_c16_steps, w41_c10_steps, scalar_table, key_kind, operator_row, coercion, period_relation, index_zone, w25_c15_steps, protocol_parser_steps and w36_c06_steps.

@@ -9,6 +9,10 @@ pub(crate) fn protocol(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(PROTOCOL_VIOLATION, message)
 }
 
+pub(crate) fn over_capacity() -> Anomaly {
+    Anomaly::from_code(crate::errors::TOO_MANY_CONNECTIONS, "Too many client connections")
+}
+
 pub(crate) fn network(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(CONNECTION_ERROR, error.to_string())
 }

@@ -1,3 +1,5 @@
+pub use crate::cell::{ListValue, TimeBins};
+use crate::cell::Storage;
 use std::{borrow::Cow, fmt, ops::Range};
 #[cfg(feature = "arrow")]
 use std::sync::Arc;
@@ -8,28 +10,9 @@ use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, UnionArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use {rtdb_value::error::{Anomaly, Result}, crate::{list_value_step, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, value::Value}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{list_value_step, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, cell::Value}};
 #[cfg(feature = "arrow")]
 use crate::{scalar_list::ScalarList, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
-
-#[derive(Clone)]
-pub struct ListValue(Storage);
-
-#[derive(Clone, Debug)]
-enum Storage {
-    Values(Vec<Value>),
-    #[cfg(feature = "arrow")]
-    F32(Arc<Float32Array>),
-    #[cfg(feature = "arrow")]
-    F64(Arc<Float64Array>),
-    #[cfg(feature = "arrow")]
-    Union(Arc<UnionArray>),
-    #[cfg(feature = "arrow")]
-    Numeric(NumericList),
-    #[cfg(feature = "arrow")]
-    Scalars(ScalarList),
-    TimeBins(TimeBins),
-}
 
 #[derive(Clone, Copy)]
 pub enum ListView<'a> {
@@ -45,19 +28,6 @@ pub enum ListView<'a> {
     #[cfg(feature = "arrow")]
     Scalars(&'a ScalarList),
     TimeBins(&'a TimeBins),
-}
-
-/// Fixed-width bins over a half-open range of UTC instants. A bin starts and ends at a whole microsecond. A bound of the
-/// range is a microsecond and the nanoseconds past it.
-#[derive(Clone, Copy, Debug)]
-pub struct TimeBins {
-    lower: i64,
-    upper: i64,
-    first: i64,
-    width: i64,
-    length: u32,
-    past_lower: u16,
-    past_upper: u16,
 }
 
 const NANOS: i128 = 1_000;

@@ -193,6 +193,23 @@ impl SignedEntry {
     fn order(&self) -> (&[u8], VersionId, u64, Sign) { (&self.key, self.version, self.at, self.sign) }
 }
 
+impl crate::zone_map::SectionZoneMap {
+    /// Summarizes every one of `entries`, which are in key order, under `zone_map_salt`.
+    pub fn from_entries(entries: &[SignedEntry], zone_map_salt: &[u8; 32]) -> Self {
+        Self::from_keys(entries.iter().map(|entry| {
+            let slice = entry.temporal_bounds().map(|(slice, _)| crate::zone_map::interval(slice.from, slice.to));
+            (entry.key.as_slice(), slice)
+        }), zone_map_salt)
+    }
+
+    /// Returns `true` iff this section may contain entries matching `scope_mask` and `valid_window`.
+    ///
+    /// Guarantees zero false negatives.
+    pub fn may_match(&self, scope_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
+        self.may_count(scope_mask, valid_window.map(|window| crate::zone_map::interval(window.from, window.to)))
+    }
+}
+
 /// A fixed-width, additive fingerprint of the admitted summary occurrences.
 /// The immutable version identifies the write, including its release and unit attachments.
 /// Retractions name the original version and subtract its contribution.

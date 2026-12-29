@@ -5,11 +5,81 @@
 //! and never storing it as a GUC), and forwards all other startup parameters—including `rtdb.*` session GUCs
 //! such as `rtdb.traffic_lane`—to `SessionSettings::set` (`session/src/settings/known.rs`) as the single owner.
 
-use std::collections::BTreeMap;
-
+use std::{collections::BTreeMap, sync::Arc};
+use rtdb_auth::admission::ActorShare;
+use rtdb_budget::memory::MemoryReservation;
+use rtdb_session::{session::Session, settings::SessionSettings};
 use rtdb_value::error::Result;
+use tokio::{io::AsyncWrite, sync::OwnedSemaphorePermit};
+use crate::{error::{Step, protocol}, wire::Writer};
 
-use crate::error::protocol;
+pub(crate) struct Startup {
+    pub parameters: BTreeMap<String, String>,
+    pub _reservation: Arc<MemoryReservation>,
+    /// The session's place among `maximum_connections`, held until the session closes.
+    pub(crate) _place: OwnedSemaphorePermit,
+    /// The principal's fair-share place among `maximum_connections`, held until the session closes.
+    pub(crate) _share: ActorShare,
+}
+
+pub(crate) fn configure_startup(
+    session: &mut Session,
+    parameters: &BTreeMap<String, String>,
+) -> Result<Vec<(String, String)>> {
+    let mut announced = Vec::with_capacity(parameters.len() + 1);
+    let preserve_application_name = session.state().settings().application_name().is_some();
+    if !preserve_application_name && !parameters.contains_key("application_name") {
+        session.state_mut().set_application_name("RTDB PGWire")?;
+        announced.push(("application_name".into(), "RTDB PGWire".into()));
+    }
+    for (key, value) in parameters {
+        match key.as_str() {
+            "timezone" => {
+                session.state_mut().set_timezone(value)?;
+                announced.push(("TimeZone".into(), session.state().effective_timezone().to_owned()));
+                continue;
+            }
+            "application_name" => {
+                if !preserve_application_name {
+                    session.state_mut().set_application_name(value.clone())?;
+                }
+                let current = session.state().settings().application_name().unwrap_or(value);
+                announced.push(("application_name".into(), current.to_owned()));
+                continue;
+            }
+            name if SessionSettings::is_fact(name) => session.state_mut().set_fact(name, value)?,
+            _ => session.state_mut().set_parameter(key, Some(value.clone()))?,
+        }
+        let told = session.state().settings().told(key, value.clone());
+        announced.push((display_parameter(key).to_owned(), wire_value(key, &told).to_owned()));
+    }
+    Ok(announced)
+}
+
+pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
+    session: &mut Session,
+    parameters: &BTreeMap<String, String>,
+    writer: &mut Writer<W>,
+) -> Step<()> {
+    for (name, value) in configure_startup(session, parameters)? {
+        writer.parameter(&name, &value).await?;
+    }
+    Ok(())
+}
+
+pub(crate) fn display_parameter(key: &str) -> &str {
+    match key {
+        "timezone" => "TimeZone",
+        "datestyle" => "DateStyle",
+        "intervalstyle" => "IntervalStyle",
+        key => key,
+    }
+}
+
+/// The value of a setting as a client is told it. Strings always conform, whatever a client set.
+pub(crate) fn wire_value<'a>(key: &str, value: &'a str) -> &'a str {
+    if key == "standard_conforming_strings" { "on" } else { value }
+}
 
 /// Startup setting name for narrowing the expected deployment installation.
 pub const REQUIRE_INSTALLATION_PARAMETER: &str = "rtdb.require_installation";

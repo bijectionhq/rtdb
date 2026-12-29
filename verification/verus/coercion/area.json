@@ -10,7 +10,7 @@
     "rust/crates/columnar/src/values.rs",
     "rust/crates/storage-encoding/src/scalar_list.rs",
     "rust/crates/storage-encoding/src/numeric.rs",
-    "rust/crates/storage-encoding/src/value.rs"
+    "rust/crates/storage-encoding/src/cell.rs"
   ],
   "flags": [
     "--no-external-by-default"

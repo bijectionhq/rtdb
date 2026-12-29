@@ -3,6 +3,7 @@
   "caller_sources": [
     "rust/crates/domain/src/claim/footprint.rs",
     "rust/crates/cell/src/lifecycle/desk/reads.rs",
+    "rust/crates/index-section/src/section.rs",
     "rust/crates/index-section/src/zone_map.rs",
     "rust/crates/pg-codec/src/errors.rs",
     "rust/crates/writer-retention/src/parked_floor.rs"

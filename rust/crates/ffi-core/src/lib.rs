@@ -256,7 +256,7 @@ static ABI: RtdbAbi = RtdbAbi {
     operation_new: handle_slot::<RtdbAbi, sql::NewOperation, _>,
     statement_new: slot_four::<RtdbAbi, sql::NewStatement, _, _, _, _>,
     statement_set_sql: handle_slot::<RtdbAbi, slots::SetSql, _>,
-    statement_prepare: handle_slot::<RtdbAbi, slots::Prepare, _>,
+    statement_prepare: handle_slot::<RtdbAbi, sql::Prepare, _>,
     statement_bind: slot_three::<RtdbAbi, sql::Bind, u64, *const FFI_ArrowArray, *const FFI_ArrowSchema>,
     statement_bind_retained: slot_three::<RtdbAbi, sql::Bind, u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
     statement_schema: slot_four::<RtdbAbi, sql::Describe, _, _, _, _>,

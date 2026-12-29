@@ -11,7 +11,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::client_write::gate::Owner;
+use crate::gate::Owner;
 
 /// A table whose rows the judge puts on its own account.
 #[derive(Clone, Copy)]

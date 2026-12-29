@@ -13,7 +13,7 @@ use rtdb_read::query::{Answer as Rows, Projection, Query, Shape};
 use rtdb_client_api::{ReadAt, ReadRequest};
 use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::Anomaly;
-use crate::{arrow::arrow_error, errors, fault::{Answer, Fault, Status}, wire};
+use crate::{errors::{self, arrow_error}, fault::{Answer, Fault, Status}, wire};
 use super::{Durable, malformed};
 
 /// The most that one page decodes to, where the allocation limit does not say less.

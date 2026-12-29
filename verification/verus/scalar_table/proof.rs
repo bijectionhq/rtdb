@@ -33,7 +33,7 @@ mod declared;
 #[path = "../../../rust/crates/storage-encoding/src/column_type.rs"]
 pub mod column_type;
 
-#[path = "../../../rust/crates/storage-encoding/src/scalar_table.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/scalar_table.rs"]
 mod scalar_table;
 
 mod laws;

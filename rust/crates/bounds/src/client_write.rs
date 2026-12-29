@@ -8,8 +8,7 @@ use rtdb_storage_encoding::id::TableRef;
 
 use rtdb_schema::model::{OWN, TableName, typed_table};
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod gate;
+pub use crate::gate;
 use gate::{owner_of, Named, Owner};
 
 /// Who writes the rows of `schema.name`.

@@ -12,6 +12,9 @@ mod time_unit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scalar_type;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod scalar_table;
+
 pub use logical_step::RunEndWidth;
 pub use scalar_type::{IntervalUnit, ScalarType};
 pub use time_unit::TimeUnit;

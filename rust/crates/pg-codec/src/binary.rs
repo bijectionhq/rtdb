@@ -15,7 +15,7 @@ use crate::errors::{
     temporal_overflow,
 };
 use crate::numeric::Numeric;
-use crate::output::write_bytes;
+use crate::wire::write_bytes;
 use binary_step::{self as step, Leading, Rescale};
 
 pub(crate) fn read(ty: PgType, bytes: &[u8]) -> Result<Value> {
@@ -65,7 +65,7 @@ fn interval_value((months, days, nanoseconds): (i32, i32, i64)) -> Value {
 
 fn read_list(ty: PgType, bytes: &[u8]) -> Result<Value> {
     match ty {
-        PgType::Float4s | PgType::Float8s => crate::float_array::read_value(ty, crate::Format::Binary, bytes),
+        PgType::Float4s | PgType::Float8s => crate::text::float_array::read_value(ty, crate::Format::Binary, bytes),
         _ => {
             let element = ty.descriptor().element_oid.and_then(PgType::from_oid)
                 .ok_or_else(|| invalid("Unsupported binary array element type"))?;

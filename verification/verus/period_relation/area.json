@@ -7,7 +7,7 @@
     "rust/crates/pg-codec/src/text.rs",
     "rust/crates/pg-codec/src/transit/codec.rs",
     "rust/crates/xtql/src/literal.rs",
-    "rust/crates/storage-encoding/src/value.rs",
+    "rust/crates/storage-encoding/src/cell.rs",
     "rust/crates/columnar/src/values.rs",
     "rust/crates/tx-derive/src/family.rs"
   ],

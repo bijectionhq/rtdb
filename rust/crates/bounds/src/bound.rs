@@ -59,7 +59,7 @@ use sha2::{Digest as _, Sha256};
 pub use addresses::{BoundId, block_key_of, parent_key_of};
 pub use bound_key::BoundKey;
 
-use crate::client_write::gate::Owner;
+use crate::gate::Owner;
 use rtdb_schema::model::{ColumnDef, ColumnType, KEY_PREFIX, Row, TableDef, TableName, TotalBound, ValidTime, Value};
 
 use own_write::OwnTable;

@@ -2,33 +2,22 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_auth::{
     AuthChallenge, Authenticator, ConnectionAuth, ListenerAuth, MethodOutcome,
-    admission::{ActorShare, ActorShares, LoginPlace},
+    admission::{ActorShares, LoginPlace},
 };
 use rtdb_net::NetStream;
-use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{session::Session, settings::SessionSettings};
 use rtdb_session::host::SessionHost;
 use rtdb_storage_encoding::pg_type::PgType;
 use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
-use tokio::io::AsyncWrite;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
-    error::{Failure, Step, delivery, protocol},
-    server::CancellationRegistry,
-    startup::PgStartup,
+    error::{Failure, delivery, protocol},
+    cancellation::CancellationRegistry,
+    startup::{PgStartup, Startup, configure_startup},
     wire::{Input, Offered, Reader, Unread, Writer, STARTUP_LIMIT, UNREAD, UNREAD_AFTER_REFUSAL},
 };
-
-pub(crate) struct Startup {
-    pub parameters: BTreeMap<String, String>,
-    pub _reservation: Arc<MemoryReservation>,
-    /// The session's place among `maximum_connections`, held until the session closes.
-    _place: OwnedSemaphorePermit,
-    /// The principal's fair-share place among `maximum_connections`, held until the session closes.
-    _share: ActorShare,
-}
 
 pub(crate) struct ConnectionDriver {
     process: i32,
@@ -332,11 +321,11 @@ async fn startup(
                 };
                 let share = shares
                     .take(principal.receipt_owner().into_bytes())
-                    .ok_or_else(crate::server::over_capacity)?;
+                    .ok_or_else(crate::error::over_capacity)?;
                 let place = rtdb_net::timeout(host.monotonic().as_ref(), config.session_wait, Arc::clone(sessions).acquire_owned())
                     .await
                     .and_then(|place| place.ok())
-                    .ok_or_else(crate::server::over_capacity)?;
+                    .ok_or_else(crate::error::over_capacity)?;
                 drop(login_place);
                 let mut session = host.node().session(database, principal)?;
                 let database_id = session.database_id()?;
@@ -409,65 +398,6 @@ fn installation_changed() -> Anomaly {
         crate::errors::INSTALLATION,
         "The node does not hold the requested installation",
     )
-}
-
-fn configure_startup(
-    session: &mut Session,
-    parameters: &BTreeMap<String, String>,
-) -> Result<Vec<(String, String)>> {
-    let mut announced = Vec::with_capacity(parameters.len() + 1);
-    let preserve_application_name = session.state().settings().application_name().is_some();
-    if !preserve_application_name && !parameters.contains_key("application_name") {
-        session.state_mut().set_application_name("RTDB PGWire")?;
-        announced.push(("application_name".into(), "RTDB PGWire".into()));
-    }
-    for (key, value) in parameters {
-        match key.as_str() {
-            "timezone" => {
-                session.state_mut().set_timezone(value)?;
-                announced.push(("TimeZone".into(), session.state().effective_timezone().to_owned()));
-                continue;
-            }
-            "application_name" => {
-                if !preserve_application_name {
-                    session.state_mut().set_application_name(value.clone())?;
-                }
-                let current = session.state().settings().application_name().unwrap_or(value);
-                announced.push(("application_name".into(), current.to_owned()));
-                continue;
-            }
-            name if SessionSettings::is_fact(name) => session.state_mut().set_fact(name, value)?,
-            _ => session.state_mut().set_parameter(key, Some(value.clone()))?,
-        }
-        let told = session.state().settings().told(key, value.clone());
-        announced.push((display_parameter(key).to_owned(), wire_value(key, &told).to_owned()));
-    }
-    Ok(announced)
-}
-
-pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
-    session: &mut Session,
-    parameters: &BTreeMap<String, String>,
-    writer: &mut Writer<W>,
-) -> Step<()> {
-    for (name, value) in configure_startup(session, parameters)? {
-        writer.parameter(&name, &value).await?;
-    }
-    Ok(())
-}
-
-pub(crate) fn display_parameter(key: &str) -> &str {
-    match key {
-        "timezone" => "TimeZone",
-        "datestyle" => "DateStyle",
-        "intervalstyle" => "IntervalStyle",
-        key => key,
-    }
-}
-
-/// The value of a setting as a client is told it. Strings always conform, whatever a client set.
-pub(crate) fn wire_value<'a>(key: &str, value: &'a str) -> &'a str {
-    if key == "standard_conforming_strings" { "on" } else { value }
 }
 
 fn client_credentials(value: &str) -> Result<(&str, &str)> {

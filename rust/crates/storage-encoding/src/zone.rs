@@ -1,6 +1,6 @@
 use std::{fmt, sync::OnceLock};
 use rtdb_value::error::{Anomaly, Result};
-use crate::{calendar::{CivilDate, CivilDateTime}, instant_text::Instant};
+use crate::calendar::CivilDate;
 use crate::tzdb::{self, Database, Rules};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -191,17 +191,14 @@ impl ZoneId {
         offsets::moved(|second| self.seconds_at(second), second, months, days)
     }
 
-    /// Resolves a local date-time to an instant, moving readings in a gap forward by the gap length.
-    /// Nanoseconds are preserved; an overlap honors a valid preferred offset.
-    pub fn resolve_local(self, local: CivilDateTime, preferred: Option<FixedOffset>) -> Result<Instant> {
-        let offset = self.offset_for_local(local.epoch_second(), preferred)?;
-        Instant::new(zone_step::instant_of(local.epoch_second(), offset.0).ok_or_else(overflow)?, local.nano())
+    pub(crate) fn instant_second(self, local: i64, preferred: Option<FixedOffset>) -> Result<i64> {
+        let offset = self.offset_for_local(local, preferred)?;
+        zone_step::instant_of(local, offset.0).ok_or_else(overflow)
     }
 
-    /// Converts an instant to the zone's local date-time, failing beyond the calendar range.
-    pub fn local_datetime(self, instant: Instant) -> Result<CivilDateTime> {
-        let offset = self.offset_at(instant.seconds())?;
-        CivilDateTime::from_epoch_second(zone_step::clock_at(instant.seconds(), offset.0).ok_or_else(overflow)?, instant.nanos())
+    pub(crate) fn local_second(self, second: i64) -> Result<i64> {
+        let offset = self.offset_at(second)?;
+        zone_step::clock_at(second, offset.0).ok_or_else(overflow)
     }
 
     /// The offset at which a local-clock second resolves and, if no clock in the zone showed it, the transition that skipped it.

@@ -20567,7 +20567,7 @@ rust/crates/index/src/total.rs	kept_total	shell	folds admitted counts and pendin
 rust/crates/index/src/total.rs	observed_sum	shell	projects the wide value and policy into the signed boundary step
 rust/crates/index/src/total.rs	partial	shell	projects the wide partial without its evidence
 rust/crates/index/src/total.rs	partial_with_contributors	shell	folds each range summary together with its contributor evidence
-rust/crates/index-section/src/zone_map.rs	from_entries	shell	decodes consecutive place prefixes and feeds place bits and intervals to the zone map
+rust/crates/index-section/src/zone_map.rs	from_keys	shell	decodes consecutive place prefixes and feeds place bits and intervals to the zone map
 rust/crates/ipc/src/admission.rs	add_block	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	addressable	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
 rust/crates/ipc/src/admission.rs	allocation_add	shell	thin Arrow IPC admission wrapper delegating pure footer/block/body bounds, null-batch fast path, stream termination, codec workspace, and checked allocation to admission_step/allocation/buffer_layout
@@ -22723,9 +22723,9 @@ rust/crates/pg-codec/src/errors.rs	kind	shell	translates the codec class to the 
 rust/crates/pg-codec/src/errors.rs	numeric_overflow	shell	forwards wording to the numeric overflow diagnostic
 rust/crates/pg-codec/src/errors.rs	size_error	shell	supplies the allocation refusal wording
 rust/crates/pg-codec/src/errors.rs	temporal_overflow	shell	forwards wording to the temporal overflow diagnostic
-rust/crates/pg-codec/src/float_array.rs	read	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/float_array.rs	read_list	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/float_array.rs	read_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/text/float_array.rs	read	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/text/float_array.rs	read_list	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/text/float_array.rs	read_value	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/lib.rs	array_argument	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/lib.rs	build_column	shell	builds a column from the decoded value within the reservation that argument_step::overdrawn checks
 rust/crates/pg-codec/src/lib.rs	decode	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
@@ -22752,7 +22752,7 @@ rust/crates/pg-codec/src/output.rs	array_element_type	shell	thin PostgreSQL wire
 rust/crates/pg-codec/src/output.rs	array_payload	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	array_write	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	bytes_payload	shell	copies bytes or writes them as hex
-rust/crates/pg-codec/src/output.rs	code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/wire.rs	code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	date_binary	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	date_payload	shell	writes a date in the asked format
 rust/crates/pg-codec/src/output.rs	decimal_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
@@ -22767,7 +22767,7 @@ rust/crates/pg-codec/src/output.rs	fallback_for	shell	thin PostgreSQL wire-codec
 rust/crates/pg-codec/src/output.rs	float4_payload	shell	writes a single float in the asked format
 rust/crates/pg-codec/src/output.rs	float8_payload	shell	writes a double float in the asked format
 rust/crates/pg-codec/src/output.rs	float_text	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	from_code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/wire.rs	from_code	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	holds_floats	shell	names the two array types of floats
 rust/crates/pg-codec/src/output.rs	incompatible	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	integer_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
@@ -22809,8 +22809,8 @@ rust/crates/pg-codec/src/output.rs	write_array_header	shell	omits_dimension and 
 rust/crates/pg-codec/src/output.rs	write_array_payload	shell	is_separated decides; writes the header and each element in order
 rust/crates/pg-codec/src/output.rs	write_binary_array_element	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	write_binary_cell	shell	selects the binary writer of one element
-rust/crates/pg-codec/src/output.rs	write_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
-rust/crates/pg-codec/src/output.rs	write_error	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/wire.rs	write_bytes	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
+rust/crates/pg-codec/src/wire.rs	write_error	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	write_float_cell	shell	writes the text of one float over the shared scratch
 rust/crates/pg-codec/src/output.rs	write_integer	shell	thin PostgreSQL wire-codec shell delegating format, epoch, numeric and length checks to verified codec_step
 rust/crates/pg-codec/src/output.rs	write_integer_cell	shell	integer_in_range and integer_cell decide; writes one integer element
@@ -29365,7 +29365,7 @@ rust/crates/storage-encoding/src/hll.rs	estimate	shell	Accumulates floating-poin
 rust/crates/storage-encoding/src/hll.rs	insert_hash	shell	Loads and stores the big-endian register selected by register_step::place and updated by raise.
 rust/crates/storage-encoding/src/hll.rs	invalid	shell	Formats the invalid sketch anomaly with its caller-supplied message.
 rust/crates/storage-encoding/src/hll.rs	new	shell	Allocates zero registers after index_bits and sketch_length validate the count.
-rust/crates/storage-encoding/src/id.rs	as_value	shell	maps each kind of id to its value
+rust/crates/storage-encoding/src/value.rs	as_value	shell	maps each kind of id to its value
 rust/crates/storage-encoding/src/id.rs	at	shell	passes the requested place and the home IID to row_address::of_row
 rust/crates/storage-encoding/src/id.rs	cell	shell	reads the first eight bytes of the iid as a big-endian number (shells/one-placer.json)
 rust/crates/storage-encoding/src/id.rs	derived	shell	joins the cell of the base row and eight bytes of the digest (shells/one-placer.json)
@@ -29941,7 +29941,7 @@ rust/crates/storage-encoding/src/value.rs	admit_list_expression_dates	shell	walk
 rust/crates/storage-encoding/src/value.rs	admit_object_dates	shell	walks the members; the calendar decides over each date
 rust/crates/storage-encoding/src/value.rs	calendar_date	shell	physical_value decides whether the date is lossless
 rust/crates/storage-encoding/src/value.rs	date_days	shell	exhaustive read of the date kinds; value_step::utc_day finds the day
-rust/crates/storage-encoding/src/value.rs	deserialize	shell	reads the float from its bits
+rust/crates/storage-encoding/src/cell.rs	deserialize	shell	reads the float from its bits
 rust/crates/storage-encoding/src/value.rs	document_retained_bytes	shell	projected_document_retained_bytes for every field
 rust/crates/storage-encoding/src/value.rs	entity_id	shell	exhaustive map of the id kinds; names the refusal
 rust/crates/storage-encoding/src/value.rs	entry_has_calendar_object	shell	asks the key and the value
@@ -29953,7 +29953,7 @@ rust/crates/storage-encoding/src/value.rs	heap_bytes	shell	value_step::inline_by
 rust/crates/storage-encoding/src/value.rs	identify	shell	same_value::identify writes the flattened value
 rust/crates/storage-encoding/src/value.rs	is_null	shell	names one variant
 rust/crates/storage-encoding/src/value.rs	is_same	shell	same_value::same decides over the flattened values
-rust/crates/storage-encoding/src/value.rs	judge_local	shell	the calendar decides over a local time; names the refusal
+rust/crates/storage-encoding/src/cell.rs	judge_local	shell	the calendar decides over a local time; names the refusal
 rust/crates/storage-encoding/src/value.rs	leaf_type	shell	Copies the owned timestamp zone and uses value_w44_step::plain_scalar for the scalar or null head.
 rust/crates/storage-encoding/src/value.rs	list	shell	wraps the values
 rust/crates/storage-encoding/src/value.rs	list_has_calendar_object	shell	walks the members of a list
@@ -29967,15 +29967,15 @@ rust/crates/storage-encoding/src/value.rs	owned_entity_id	shell	adds the binary 
 rust/crates/storage-encoding/src/value.rs	payload_bytes	shell	exhaustive read of the capacity of a value without members
 rust/crates/storage-encoding/src/value.rs	projected_document_retained_bytes	shell	value_step::table_bytes and pair_bytes sum the kept fields
 rust/crates/storage-encoding/src/value.rs	retained_bytes	shell	adds the inline size to heap_bytes
-rust/crates/storage-encoding/src/value.rs	serialize	shell	writes the bits of the float
+rust/crates/storage-encoding/src/cell.rs	serialize	shell	writes the bits of the float
 rust/crates/storage-encoding/src/value.rs	set	shell	the set of identities keeps the first of equal members
 rust/crates/storage-encoding/src/value.rs	set_type	shell	Joins the logical types of the set members.
 rust/crates/storage-encoding/src/value.rs	signed_integer	shell	exhaustive read of the signed integers
 rust/crates/storage-encoding/src/value.rs	size_overflow	shell	constructs the error
 rust/crates/storage-encoding/src/value.rs	text_allocation_bound	shell	value_step::text_base and member_bytes sum the bounds of the members
 rust/crates/storage-encoding/src/value.rs	text_size_overflow	shell	constructs the error
-rust/crates/storage-encoding/src/value.rs	timestamp	shell	judge_local decides; puts each value in its field
-rust/crates/storage-encoding/src/value.rs	timestamp_fields	shell	deserializes the fields; judge_local decides
+rust/crates/storage-encoding/src/cell.rs	timestamp	shell	judge_local decides; puts each value in its field
+rust/crates/storage-encoding/src/cell.rs	timestamp_fields	shell	deserializes the fields; judge_local decides
 rust/crates/storage-encoding/src/value/opened.rs	count	shell	the length of each kind that has members; pairs::members counts those of pairs
 rust/crates/storage-encoding/src/value/opened.rs	head	shell	the head of the value, or the bytes of the name
 rust/crates/storage-encoding/src/value/opened.rs	held	shell	Dispatches each Value variant to its family of borrowed head projections.
@@ -29999,7 +29999,7 @@ rust/crates/storage-encoding/src/zone.rs	eq	shell	compares the names
 rust/crates/storage-encoding/src/zone.rs	fixed_offset	shell	reads the offset of a zone that has only one
 rust/crates/storage-encoding/src/zone.rs	fmt	shell	certified: clock_of and shows_offset decide; writes the parts
 rust/crates/storage-encoding/src/zone.rs	hash	shell	hashes the name
-rust/crates/storage-encoding/src/zone.rs	local_datetime	shell	certified: clock_at decides
+rust/crates/storage-encoding/src/zone.rs	local_second	shell	certified: clock_at decides
 rust/crates/storage-encoding/src/zone.rs	locate	shell	the proved located decides
 rust/crates/storage-encoding/src/zone.rs	moved	shell	passes the call on to the proved moved
 rust/crates/storage-encoding/src/zone.rs	number	shell	certified: colon_stands and pair_value decide; reads the units
@@ -30010,7 +30010,7 @@ rust/crates/storage-encoding/src/zone.rs	prefixed	shell	certified: suffix_of dec
 rust/crates/storage-encoding/src/zone.rs	read	shell	copies the units; pads an hour of one digit
 rust/crates/storage-encoding/src/zone.rs	refused	shell	builds one refusal with the spelling
 rust/crates/storage-encoding/src/zone.rs	region	shell	one binary search by name
-rust/crates/storage-encoding/src/zone.rs	resolve_local	shell	certified: instant_of decides
+rust/crates/storage-encoding/src/zone.rs	instant_second	shell	certified: instant_of decides
 rust/crates/storage-encoding/src/zone.rs	seconds_at	shell	passes the instant on to offset_at
 rust/crates/storage-encoding/src/zone.rs	start_of_day	shell	certified: day_start decides
 rust/crates/storage-encoding/src/zone.rs	text	shell	maps each prefix to its text

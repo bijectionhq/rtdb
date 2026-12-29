@@ -891,7 +891,7 @@ The table says what is registered. A run record says what passed.
 | [`claim_step`](../verus/claim_step/area.json) | 17 | 13 | `rust/crates/domain/src/liveness.rs`, `rust/crates/tx-derive/src/claim_step.rs` |
 | [`clear_run`](../verus/clear_run/area.json) | 8 | 10 | `rust/crates/cell/src/lifecycle/acts/clear_run.rs` |
 | [`client_watch`](../verus/client_watch/area.json) | 22 | 19 | `rust/crates/client/src/watch.rs` |
-| [`client_write`](../verus/client_write/area.json) | 19 | 12 | `rust/crates/bounds/src/client_write/gate.rs` |
+| [`client_write`](../verus/client_write/area.json) | 19 | 12 | `rust/crates/bounds/src/gate.rs` |
 | [`clock_policy`](../verus/clock_policy/area.json) | 60 | 54 | `rust/crates/domain/src/lapse/clock_bounds.rs`, `rust/crates/domain/src/lapse/deadline.rs`, `rust/crates/domain/src/lapse/stamp.rs`, `rust/crates/domain/src/lapse/witnessed.rs`, `rust/crates/domain/src/time/window.rs` |
 | [`closed_bounds`](../verus/closed_bounds/area.json) | 9 | 12 | `rust/crates/fold-core/src/erasure/closed_bounds.rs` |
 | [`closed_mark_gate`](../verus/closed_mark_gate/area.json) | 20 | 18 | `rust/crates/erase-ledger/src/masking_mark/register_step.rs`, `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
@@ -1571,7 +1571,7 @@ The table says what is registered. A run record says what passed.
 | [`run_starts`](../verus/run_starts/area.json) | 7 | 5 | `rust/crates/query-operators/src/run_starts.rs` |
 | [`run_topology`](../verus/run_topology/area.json) | 13 | 6 | `rust/crates/format/src/run_index/topology.rs` |
 | [`scalar_order`](../verus/scalar_order/area.json) | 33 | 21 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/scalar_order.rs` |
-| [`scalar_table`](../verus/scalar_table/area.json) | 32 | 39 | `rust/crates/format-keys/src/ordered_index_key/declared.rs`, `rust/crates/format-keys/src/ordered_index_key/family.rs`, `rust/crates/ipc/src/decimal/patch.rs`, `rust/crates/storage-encoding/src/decimal_storage.rs`, `rust/crates/storage-encoding/src/scalar_table.rs` |
+| [`scalar_table`](../verus/scalar_table/area.json) | 32 | 39 | `rust/crates/format-keys/src/ordered_index_key/declared.rs`, `rust/crates/format-keys/src/ordered_index_key/family.rs`, `rust/crates/ipc/src/decimal/patch.rs`, `rust/crates/storage-encoding/src/decimal_storage.rs`, `rust/crates/storage-encoding/src/logical/scalar_table.rs` |
 | [`schema_text`](../verus/schema_text/area.json) | 24 | 24 | `rust/crates/format/src/batch_ipc/schema_text.rs` |
 | [`scope_ceiling`](../verus/scope_ceiling/area.json) | 4 | 2 | `rust/crates/submit/src/submit/scope_ceiling.rs` |
 | [`scope_verdict`](../verus/scope_verdict/area.json) | 24 | 21 | `rust/crates/cell-bridge/src/standing_admission/step.rs`, `rust/crates/tx-contract/src/writer_admission/scope_step.rs`, `rust/crates/tx-contract/src/writer_admission/seat_grant.rs` |

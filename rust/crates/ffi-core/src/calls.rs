@@ -7,10 +7,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
-use crate::statement::{SessionHandle, StatementHandle};
 
 /// Which object a call was made on, by its address. The call holds the object, so no other one has the address meanwhile.
-struct Site { session: usize, statement: Option<usize> }
+pub(crate) struct Site { pub session: usize, pub statement: Option<usize> }
 
 struct Entry { site: Site, token: CancellationToken }
 
@@ -29,17 +28,8 @@ impl Running {
 }
 impl Drop for Running { fn drop(&mut self) { self.calls.0.lock().running.remove(&self.id); } }
 
-fn address<T>(object: &T) -> usize { std::ptr::from_ref(object).addr() }
-
 impl Calls {
-    /// Begins a call under `operation`.
-    pub(crate) fn enter(
-        self: &Arc<Self>, operation: &CancellationToken, session: &SessionHandle, statement: Option<&StatementHandle>,
-    ) -> Running {
-        self.begin(operation, Site { session: address(session), statement: statement.map(address) })
-    }
-
-    fn begin(self: &Arc<Self>, operation: &CancellationToken, site: Site) -> Running {
+    pub(crate) fn begin(self: &Arc<Self>, operation: &CancellationToken, site: Site) -> Running {
         let token = operation.child_token();
         let mut table = self.0.lock();
         let id = table.next;
@@ -49,16 +39,10 @@ impl Calls {
     }
 
     pub(crate) fn cancel_all(&self) { self.cancel(|_| true); }
-    /// Ends the calls on a session and on its statements.
-    pub(crate) fn cancel_of_session(&self, session: &SessionHandle) { self.cancel(|site| site.session == address(session)); }
-    pub(crate) fn cancel_of_statement(&self, statement: &StatementHandle) {
-        self.cancel(|site| site.statement == Some(address(statement)));
-    }
-
     #[cfg(test)]
     pub(crate) fn running(&self) -> usize { self.0.lock().running.len() }
 
-    fn cancel(&self, named: impl Fn(&Site) -> bool) {
+    pub(crate) fn cancel(&self, named: impl Fn(&Site) -> bool) {
         let tokens: Vec<_> = self.0.lock().running.values().filter(|call| named(&call.site)).map(|call| call.token.clone()).collect();
         // Outside the lock: a token wakes whoever waits for it.
         for token in tokens { token.cancel(); }

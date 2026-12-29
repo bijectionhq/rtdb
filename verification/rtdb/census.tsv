@@ -500,7 +500,7 @@ rust/crates/bounds/src/bound/timeline/scan.rs	rust/crates/bounds	kernel	6	6	0	0	
 rust/crates/bounds/src/bound/timeline/span.rs	rust/crates/bounds	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	adapter_submit_judge;named_keys;timeline_scan;timeline_tree
 rust/crates/bounds/src/bound/timeline/tree.rs	rust/crates/bounds	kernel	31	29	0	0	0	0	0	0	0	2	29	0	timeline_tree
 rust/crates/bounds/src/client_write.rs	rust/crates/bounds	kernel+test	5	0	0	0	0	0	0	3	2	0	0	0	-
-rust/crates/bounds/src/client_write/gate.rs	rust/crates/bounds	kernel	9	5	0	0	0	0	0	0	0	4	5	0	client_write;w22_c16_steps;w41_c10_steps;write_licence
+rust/crates/bounds/src/gate.rs	rust/crates/bounds	kernel	9	5	0	0	0	0	0	0	0	4	5	0	client_write;w22_c16_steps;w41_c10_steps;write_licence
 rust/crates/bounds/src/client_write_w41_step.rs	rust/crates/bounds	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w41_c10_steps
 rust/crates/bounds/src/owner_counter.rs	rust/crates/bounds	kernel+test	8	0	0	2	0	0	0	3	2	1	0	0	-
 rust/crates/bounds/src/owner_counter/actor.rs	rust/crates/bounds	kernel	5	3	2	0	0	0	0	0	0	0	5	0	w21_c07_steps
@@ -3918,7 +3918,7 @@ rust/crates/pg-codec/src/copy_input_step.rs	rust/crates/pg-codec	kernel+test	7	3
 rust/crates/pg-codec/src/copy_stream.rs	rust/crates/pg-codec	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
 rust/crates/pg-codec/src/errors.rs	rust/crates/pg-codec	kernel+test	8	0	0	0	0	0	0	7	1	0	0	0	-
 rust/crates/pg-codec/src/errors_step.rs	rust/crates/pg-codec	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w25_c15_steps
-rust/crates/pg-codec/src/float_array.rs	rust/crates/pg-codec	kernel+test	5	0	0	0	0	0	0	3	2	0	0	0	-
+rust/crates/pg-codec/src/text/float_array.rs	rust/crates/pg-codec	kernel+test	5	0	0	0	0	0	0	3	2	0	0	0	-
 rust/crates/pg-codec/src/float_array_step.rs	rust/crates/pg-codec	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w36_c06_steps
 rust/crates/pg-codec/src/lib.rs	rust/crates/pg-codec	kernel	18	0	0	3	0	0	0	15	0	0	0	0	-
 rust/crates/pg-codec/src/numeric.rs	rust/crates/pg-codec	kernel	8	0	0	0	0	0	0	7	0	1	0	0	-
@@ -5398,7 +5398,7 @@ rust/crates/storage-encoding/src/same_value.rs	rust/crates/storage-encoding	kern
 rust/crates/storage-encoding/src/scalar_list.rs	rust/crates/storage-encoding	kernel+test	31	0	0	2	0	0	0	25	4	0	0	0	-
 rust/crates/storage-encoding/src/scalar_list/scalar_list_step.rs	rust/crates/storage-encoding	kernel	12	9	0	0	0	0	0	0	0	3	9	0	w20_c08_steps
 rust/crates/storage-encoding/src/scalar_list_w29_step.rs	rust/crates/storage-encoding	kernel	3	1	0	0	0	0	0	0	0	2	1	0	w29_c02_steps
-rust/crates/storage-encoding/src/scalar_table.rs	rust/crates/storage-encoding	kernel	15	15	0	0	0	0	0	0	0	0	15	0	key_kind;operator_row;scalar_table
+rust/crates/storage-encoding/src/logical/scalar_table.rs	rust/crates/storage-encoding	kernel	15	15	0	0	0	0	0	0	0	0	15	0	key_kind;operator_row;scalar_table
 rust/crates/storage-encoding/src/schema.rs	rust/crates/storage-encoding	kernel+test	8	0	0	1	0	0	0	2	5	0	0	0	-
 rust/crates/storage-encoding/src/schema/frame.rs	rust/crates/storage-encoding	kernel	6	5	0	0	0	0	0	0	0	1	5	0	codec;entry;own_cut
 rust/crates/storage-encoding/src/scratch.rs	rust/crates/storage-encoding	kernel+test	2	0	0	0	0	0	0	1	1	0	0	0	-

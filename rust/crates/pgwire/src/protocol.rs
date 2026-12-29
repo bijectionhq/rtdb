@@ -27,9 +27,9 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     ServerConfig,
     compat::{SimpleQueryMarker, normalized_simple_text, simple_query_marker},
-    connection::{Startup, apply_startup, display_parameter, wire_value},
+    startup::{Startup, apply_startup, display_parameter, wire_value},
     error::{Failure, Step, cancelled, protocol, write_unsettled},
-    server::CancellationSlot,
+    cancellation::CancellationSlot,
     wire::{Column, Frame, Input, Writer},
 };
 

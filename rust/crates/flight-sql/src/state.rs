@@ -1,15 +1,25 @@
 use std::sync::{Arc, Mutex, Weak, atomic::{AtomicBool, Ordering}};
 use bytes::Bytes;
 use rtdb_budget::memory::MemoryReservation;
+use rtdb_grpc::admission::ActorShare;
 use rtdb_session::caller::CallerOwner;
 use rtdb_session::node_runtime::{Database, registry::Leased};
 use rtdb_session::{session::Session, settings::ToldSettings};
 use rtdb_session::{HeldWatch, PreparedSql};
+use tokio::sync::OwnedSemaphorePermit;
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
 use rtdb_grpc_flight::arrow::BoundParameters;
 use crate::flight_step;
-use crate::service::LeasePlace;
+
+/// One leased handle's place among the service's leases and in its caller's share of them.
+pub(crate) struct LeasePlace { _share: ActorShare, _permit: OwnedSemaphorePermit }
+
+impl LeasePlace {
+    pub(crate) fn new(share: ActorShare, permit: OwnedSemaphorePermit) -> Self {
+        Self { _share: share, _permit: permit }
+    }
+}
 
 pub(crate) struct ConnectionResource {
     native: tokio::sync::Mutex<Option<Session>>,

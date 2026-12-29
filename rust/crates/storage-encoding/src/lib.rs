@@ -101,6 +101,8 @@ pub mod byte_reader;
 pub mod byte_sum;
 pub mod calendar;
 #[cfg(feature = "owned")]
+mod cell;
+#[cfg(feature = "owned")]
 pub mod calendar_value;
 #[cfg(feature = "arrow")]
 pub mod canonical_size;
@@ -178,8 +180,7 @@ pub mod needed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod same_value;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod scalar_table;
+pub use logical::scalar_table;
 #[cfg(feature = "arrow")]
 pub mod scalar_list;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

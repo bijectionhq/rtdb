@@ -1,7 +1,6 @@
 rtdb-adapter-api: evidence, status, typed
 rtdb-arrow-ipc: compression, convert, reader, writer
 rtdb-blob: error, key
-rtdb-bounds: bound, client_write
 rtdb-catalog: cold_manifest, derived, publication, publish, publish_record, taint, trie_catalog, unit_filter, unit_set
 rtdb-cell: decide, lifecycle, maintenance, peer
 rtdb-cell-ingress: front, ingress
@@ -9,9 +8,6 @@ rtdb-embedded: checkpoint, database, engine, local, replica, session
 rtdb-embedded: simulation, site
 rtdb-erase-ledger: carried, closed_units, erase_ledger, looked_up, masking_mark, purge_archive, retirement, settled
 rtdb-eval: program, selection
-rtdb-ffi-core: arrow, calls, durable, handles, held, region, statement
-rtdb-ffi-core: slots, sql
-rtdb-flight-sql: auth, service, sessions, state
 rtdb-format: alp, dod, series_pack, timeseries
 rtdb-format: batch, event
 rtdb-format: ipc, page_directory
@@ -28,8 +24,6 @@ rtdb-index: derive, encoding, generation, kept_total, projection, router
 rtdb-ipc: admission, file, funded, read, write
 rtdb-keys: bucket, keyrings
 rtdb-maintenance: key_tables, merge
-rtdb-pg-codec: binary, float_array, output, text
-rtdb-pgwire: connection, protocol, server
 rtdb-query-operators: aggregate, group_table, vectorized_agg
 rtdb-query-operators: batch_join, join_spill
 rtdb-query-operators: compiled, runtime_schema
@@ -38,10 +32,6 @@ rtdb-query-scan: partition, point_settling, source
 rtdb-read: count_contributors, filter, query, query_witness, read, summary_witness
 rtdb-recovery-proof: cell, verified
 rtdb-series: series_buckets, series_frames
-rtdb-storage-encoding: calendar_value, id, list_value, numeric, numeric_list, scalar_list, value
-rtdb-storage-encoding: exact_ticks, instant_text, logical, scalar_table, zone
-rtdb-store: errors, register
 rtdb-tx-contract: values, write_intent
 rtdb-tx-derive: family, model, publication
-rtdb-value: error, errors
 rtdb-wire: grpc, status

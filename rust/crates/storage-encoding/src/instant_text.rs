@@ -1,6 +1,6 @@
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, crate::{exact_ticks::exact_ticks, logical::TimeUnit}};
 
-use crate::{calendar::{CivilDate, calendar_step::{self, YearForm}, clock_fraction, two_digits}, zone::FixedOffset};
+use crate::{calendar::{CivilDate, CivilDateTime, calendar_step::{self, YearForm}, clock_fraction, two_digits}, zone::{FixedOffset, ZoneId}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
@@ -23,6 +23,19 @@ impl Instant {
         })
     }
     pub fn as_micros(self) -> Result<Timestamp> { rtdb_value::epoch_timestamp::from_epoch_parts(self.seconds, iso_step::signed_nanos(self.nanos)) }
+}
+
+impl ZoneId {
+    /// Resolves a local date-time to an instant, moving readings in a gap forward by the gap length.
+    /// Nanoseconds are preserved; an overlap honors a valid preferred offset.
+    pub fn resolve_local(self, local: CivilDateTime, preferred: Option<FixedOffset>) -> Result<Instant> {
+        Instant::new(self.instant_second(local.epoch_second(), preferred)?, local.nano())
+    }
+
+    /// Converts an instant to the zone's local date-time, failing beyond the calendar range.
+    pub fn local_datetime(self, instant: Instant) -> Result<CivilDateTime> {
+        CivilDateTime::from_epoch_second(self.local_second(instant.seconds())?, instant.nanos())
+    }
 }
 
 impl TryFrom<InstantParts> for Instant {

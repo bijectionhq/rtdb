@@ -1,3 +1,5 @@
+pub use crate::cell::Value;
+#[cfg(test)]
 use crate::decimal_text::DecimalValue;
 use crate::ordered::StructFields;
 use crate::calendar_value::CalendarValue;
@@ -5,11 +7,9 @@ use crate::calendar_value::CalendarValue;
 use crate::numeric_list::NumericCell;
 #[cfg(feature = "arrow")]
 use arrow_array::Array;
-use {rtdb_value::error::{Anomaly, Result}, crate::{id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}}};
+use {rtdb_value::error::{Anomaly, Result}, crate::{id::EntityId, list_value::{ListValue, ListView}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
-use crate::coercion::{Entering, refusal};
-use crate::{identity::Identity, period_relation::Period, same_value};
-use serde::{Deserialize, Serialize};
+use crate::{identity::Identity, same_value};
 
 mod opened;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -22,74 +22,25 @@ mod value_w44_step;
 
 use opened::Flattened;
 
-/// A value of a cell, a parameter or an expression.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Value {
-    Undefined, Null, Bool(bool),
-    I8(i8), I16(i16), I32(i32), I64(i64),
-    U8(u8), U16(u16), U32(u32), U64(u64),
-    F16(u16), F32(#[serde(with = "float32_bits")] f32), F64(#[serde(with = "float64_bits")] f64),
-    Utf8(String), Binary(Vec<u8>), FixedSizeBinary(Vec<u8>), Decimal(DecimalValue),
-    Date(CalendarDate), DateDay(i32), DateMilli(i64),
-    Time { value: i64, unit: TimeUnit, bit_width: u8 },
-    /// An instant, or a local time where it has no zone. A local one lies in the calendar, so that no comparison meets one
-    /// outside. Only [`Value::timestamp`] and [`Value::instant`] make it, and other crates can only read it.
-    /// Code of another crate that holds a `&mut Value` could still write into the fields. None does, and none may.
-    #[non_exhaustive]
-    #[serde(deserialize_with = "timestamp_fields")]
-    Timestamp { value: i64, unit: TimeUnit, timezone: Option<String> },
-    Duration { value: i64, unit: TimeUnit },
-    IntervalYearMonth(i32),
-    IntervalDayTime { days: i32, milliseconds: i32 },
-    IntervalMonthDayNano { months: i32, days: i32, nanoseconds: i64 },
-    IntervalMonthDayMicro { months: i32, days: i32, nanoseconds: i64 },
-    Keyword(Keyword), Uuid([u8; 16]), Uri(String), Oid(i32), RegClass(i32), RegProc(i32),
-    List(ListValue), Set(Vec<Value>), Map { entries: Vec<(Value, Value)>, sorted: bool },
-    FixedSizeList(ListValue), TimestampTzRange(Period),
-    Struct(StructFields<Value>),
-}
-
 #[cfg(feature = "arrow")]
 fn float_bound(len: usize, nulls: usize, present: &Value) -> Result<usize> {
     let (absent, present) = (Value::Null.text_allocation_bound()?, present.text_allocation_bound()?);
     value_step::packed_bound(len, nulls, absent, present).ok_or_else(text_size_overflow)
 }
 
-/// A stored or received timestamp passes the same judge as a computed one.
-fn timestamp_fields<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<(i64, TimeUnit, Option<String>), D::Error> {
-    #[derive(Deserialize)]
-    struct Fields { value: i64, unit: TimeUnit, timezone: Option<String> }
-    let Fields { value, unit, timezone } = Fields::deserialize(deserializer)?;
-    judge_local(value, unit, timezone.as_deref()).map_err(serde::de::Error::custom)?;
-    Ok((value, unit, timezone))
-}
-
-fn judge_local(value: i64, unit: TimeUnit, timezone: Option<&str>) -> Result<()> {
-    if timezone.is_none() && let Some(refused) = refusal(Entering::LocalTime { ticks: value, unit }) { return Err(refused.into()); }
-    Ok(())
-}
-
 fn text_size_overflow() -> Anomaly {
     Anomaly::from_code(rtdb_value::errors::OVERFLOW_ERROR, "data exception - overflow error")
 }
 
-mod float32_bits {
-    use serde::{Deserialize, Deserializer, Serializer};
-    pub fn serialize<S: Serializer>(value: &f32, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_u32(value.to_bits())
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<f32, D::Error> {
-        u32::deserialize(deserializer).map(f32::from_bits)
-    }
-}
-
-mod float64_bits {
-    use serde::{Deserialize, Deserializer, Serializer};
-    pub fn serialize<S: Serializer>(value: &f64, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_u64(value.to_bits())
-    }
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> std::result::Result<f64, D::Error> {
-        u64::deserialize(deserializer).map(f64::from_bits)
+impl EntityId {
+    pub fn as_value(&self) -> Value {
+        match self {
+            Self::String(value) => Value::Utf8(value.clone()),
+            Self::Keyword(value) => Value::Keyword(value.clone()),
+            Self::Integer(value) => Value::I64(*value),
+            Self::Uuid(value) => Value::Uuid(*value),
+            Self::Binary(value) => Value::Binary(value.clone()),
+        }
     }
 }
 
@@ -120,17 +71,6 @@ impl Value {
             member.identify(&mut identity);
             held.insert(identity.into_bytes())
         }).collect())
-    }
-
-    /// A timestamp. A local one outside the calendar is refused.
-    pub fn timestamp(value: i64, unit: TimeUnit, timezone: Option<String>) -> Result<Self> {
-        judge_local(value, unit, timezone.as_deref())?;
-        Ok(Self::Timestamp { value, unit, timezone })
-    }
-
-    /// A timestamp in a zone. An instant is never refused here: the count alone names it.
-    pub fn instant(value: i64, unit: TimeUnit, zone: impl rtdb_value::error::Wording) -> Self {
-        Self::Timestamp { value, unit, timezone: Some(zone.worded()) }
     }
 
     /// Preserves calendar days and unit, using physical storage only when that representation is lossless.

@@ -283,6 +283,18 @@ impl Reply {
     }
 }
 
+impl crate::durable::Publisher for Handles {
+    fn database_room(&'static self, memory: &Arc<MemoryBudget>) -> Result<impl FnOnce(Durable) -> Result<u64>> {
+        let room = Room::take(self, memory)?;
+        Ok(move |database| room.fill(Handle::Durable(Arc::new(DurableHandle(Arc::new(database))))))
+    }
+
+    fn reply<M: prost::Message>(&'static self, bytes: usize, database: &Durable) -> Result<impl FnOnce(&M) -> Result<u64>> {
+        let reply = Reply::reserve(self, bytes, database.memory(), database.standing())?;
+        Ok(move |message: &M| reply.give(message))
+    }
+}
+
 /// An error as the caller reads it.
 pub(crate) fn told(status: Status, anomaly: &Anomaly, detail: crate::fault::Detail) -> wire::Error {
     wire::Error {

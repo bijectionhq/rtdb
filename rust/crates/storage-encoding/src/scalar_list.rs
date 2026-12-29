@@ -1,3 +1,4 @@
+pub use crate::cell::ScalarList;
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, cast::AsArray, types::{Date32Type, Date64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType}};
@@ -10,7 +11,7 @@ use {crate::{
     id::Keyword,
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric_list::{NumericSpan, self},
-    value::Value,
+    cell::Value,
     walks,
 }, rtdb_value::error::Result};
 
@@ -21,13 +22,6 @@ mod scalar_list_step;
 mod scalar_list_w29_step;
 use scalar_list_step::{JudgedRows, Leaf, Observed, day_number, judged_rows, judges_row, leaf_storage, lends_cell, observed, plain_mixture, row_end, takes_storage};
 use scalar_list_w29_step::{Precision, TimeArray, time_array};
-
-#[derive(Clone, Debug)]
-pub struct ScalarList {
-    field: Arc<Field>,
-    array: ArrayRef,
-    scalar: Option<ScalarType>,
-}
 
 impl ScalarList {
     /// The list, or nothing where another storage has to hold it. A local time outside the calendar is refused.

@@ -1,3 +1,4 @@
+use crate::cell::NumericList;
 use std::{ops::Range, sync::Arc};
 
 use arrow_array::{Array, ArrayRef, Decimal32Array, Decimal64Array, Decimal128Array, Decimal256Array, Float16Array, Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Int64Array, UInt8Array, UInt16Array, UInt32Array, UInt64Array, UnionArray, cast::AsArray, types::{Int16Type, Int32Type, Int64Type}, builder::{ArrayBuilder, Decimal32Builder, Decimal64Builder, Decimal128Builder, Decimal256Builder, Float16Builder, Float32Builder, Float64Builder, Int8Builder, Int16Builder, Int32Builder, Int64Builder, UInt8Builder, UInt16Builder, UInt32Builder, UInt64Builder, NullBuilder, make_builder}};
@@ -7,13 +8,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use super::{NumericCell, extend_coefficient};
 #[cfg(test)]
 use crate::decimal_text::DecimalValue;
-use crate::{column_scalar::column_scalar, logical::{LogicalType, ScalarType}, numeric_list_step, value::Value, decimal_arrow::{DecimalParameters, decimal_field_parameters, decimal_storage_precision, decimal_storage_scale, with_decimal_parameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY}};
-
-#[derive(Clone, Debug)]
-pub struct NumericList {
-    field: Arc<Field>,
-    array: ArrayRef,
-}
+use crate::{column_scalar::column_scalar, logical::{LogicalType, ScalarType}, numeric_list_step, cell::Value, decimal_arrow::{DecimalParameters, decimal_field_parameters, decimal_storage_precision, decimal_storage_scale, with_decimal_parameters, INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY}};
 
 impl NumericList {
     pub(crate) fn new(field: Arc<Field>, array: ArrayRef) -> Option<Self> {

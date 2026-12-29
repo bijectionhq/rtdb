@@ -6,36 +6,29 @@
 #[path = "zone_map_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zone_map_step;
+pub(crate) use zone_map_step::interval;
 use zone_map_step as step;
 
 use rtdb_storage_encoding::{index_key::split_ordered_component, zone_label::label_bit};
 
-use crate::section::{SignedEntry, ValidSlice};
-
 pub use crate::zone_rules::SectionZoneMap;
 
 impl SectionZoneMap {
-    /// Summarizes every one of `entries`, which are in key order, under `zone_map_salt`.
-    pub fn from_entries(entries: &[SignedEntry], zone_map_salt: &[u8; 32]) -> Self {
+    pub(crate) fn from_keys<'a>(
+        entries: impl Iterator<Item = (&'a [u8], Option<(i64, i64)>)>,
+        zone_map_salt: &[u8; 32],
+    ) -> Self {
         // Entries are sorted by key (which begins with a prefix-free encoded place).
         // Avoid re-decoding and re-hashing the same place on consecutive entries.
         let mut last_place: Option<(&[u8], u64)> = None;
-        entries.iter().fold(Self::empty(), |map, entry| {
-            let same_place = last_place.is_some_and(|(prefix, _)| entry.key.starts_with(prefix));
+        entries.fold(Self::empty(), |map, (key, slice)| {
+            let same_place = last_place.is_some_and(|(prefix, _)| key.starts_with(prefix));
             last_place = step::reuse(last_place, same_place).or_else(|| {
-                let (place, rest) = split_ordered_component(&entry.key).filter(|(place, _)| step::placed(place.len()))?;
-                Some((entry.key.strip_suffix(rest)?, label_bit(zone_map_salt, &place)))
+                let (place, rest) = split_ordered_component(key).filter(|(place, _)| step::placed(place.len()))?;
+                Some((key.strip_suffix(rest)?, label_bit(zone_map_salt, &place)))
             });
-            let slice = entry.temporal_bounds().map(|(slice, _)| step::interval(slice.from, slice.to));
             map.with(last_place.map(|(_, bit)| bit), slice)
         })
-    }
-
-    /// Returns `true` iff this section may contain entries matching `scope_mask` and `valid_window`.
-    ///
-    /// Guarantees zero false negatives.
-    pub fn may_match(&self, scope_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
-        self.may_count(scope_mask, valid_window.map(|window| step::interval(window.from, window.to)))
     }
 }
 
@@ -45,7 +38,7 @@ mod tests {
 
     use crate::{
         version::VersionId,
-        section::{Section, Sign, Summary},
+        section::{Section, Sign, SignedEntry, Summary, ValidSlice},
     };
 
     use super::*;

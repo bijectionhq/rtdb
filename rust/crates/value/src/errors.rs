@@ -9,6 +9,7 @@ mod temporal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
 
+pub use crate::error::INVALID_ENTITY_ID;
 pub use admission::{INVALID_KEY_RANGE, OVERFLOW_ERROR, UNSIGNED_RANGE};
 pub use temporal::{
     INVALID_DATE, INVALID_INSTANT, INVALID_TEMPORAL_RANGE, INVALID_TIME, INVALID_TIMESTAMP,
@@ -44,7 +45,6 @@ pub const INVALID_DATE_TIME: Code = Code::new("rtdb.sql/invalid-date-time", Kind
 pub const INVALID_DECIMAL: Code = Code::new("rtdb.value/invalid-decimal", Kind::Incorrect(IncorrectKind::Invalid));
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const INVALID_DOMAIN_NAME: Code = Code { detail: None, name: "rtdb/invalid-domain-name", kind: Kind::Incorrect(IncorrectKind::Invalid) };
-pub const INVALID_ENTITY_ID: Code = public::INVALID_ENTITY_ID.named("rtdb.value/invalid-id");
 pub const INVALID_GEOMETRY: Code = Code::new("rtdb.spatial/invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_HANDLE: Code = Code::new("rtdb.owned/invalid-handle", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_IID: Code = Code::new("rtdb.value/invalid-iid", Kind::Incorrect(IncorrectKind::Invalid));

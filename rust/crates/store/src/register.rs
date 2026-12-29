@@ -55,10 +55,10 @@ pub use tag::{Expected, Tag};
 pub const DEFAULT_CAS_BUDGET: usize = 16;
 
 /// Anomaly code returned when a register write's transport outcome is unknown: re-read before acting.
-pub const OUTCOME_UNKNOWN: &str = "rtdb.directory/outcome-unknown";
+pub const OUTCOME_UNKNOWN: &str = crate::errors::OUTCOME_UNKNOWN.name;
 
 /// Anomaly code returned when a bounded CAS update exhausts its retry budget.
-pub const CONTENDED: &str = "rtdb.register/contended";
+pub const CONTENDED: &str = crate::errors::CONTENDED.name;
 
 /// Milliseconds since the Unix epoch, by the writer's or the reader's clock.
 pub type Millis = i64;

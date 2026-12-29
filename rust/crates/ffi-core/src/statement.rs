@@ -6,13 +6,30 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::{DeclaredBatch, DeclaredSchema};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_session::{
-    AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions, StatementRead,
+    AdmittedSqlControl, IngestDocuments, PreparedSql, PutDocuments, ResultCursor, StatementOptions,
     StatementTime, connection::{ControlExecutionOptions, ControlResult},
     restart::{Snapshot, judged_loss, on_newest_root}, session::Session, session_control::ControlKind,
 };
 use {rtdb_value::{ending::WriteState, error::{Anomaly, Result}}, rtdb_storage_encoding::{logical::LogicalType, id::TableRef}};
 use tokio_util::sync::CancellationToken;
-use crate::{arrow::BoundArguments, calls::Running, fault::Answer, handles, held::{CursorCell, SessionState}, region::EmbeddedRegion};
+use crate::{arrow::BoundArguments, calls::{Calls, Running, Site}, held::{CursorCell, CursorState, SessionState}, region::EmbeddedRegion};
+
+fn address<T>(object: &T) -> usize { std::ptr::from_ref(object).addr() }
+
+impl Calls {
+    /// Begins a call under `operation`.
+    pub(crate) fn enter(
+        self: &Arc<Self>, operation: &CancellationToken, session: &SessionHandle, statement: Option<&StatementHandle>,
+    ) -> Running {
+        self.begin(operation, Site { session: address(session), statement: statement.map(address) })
+    }
+
+    /// Ends the calls on a session and on its statements.
+    pub(crate) fn cancel_of_session(&self, session: &SessionHandle) { self.cancel(|site| site.session == address(session)); }
+    pub(crate) fn cancel_of_statement(&self, statement: &StatementHandle) {
+        self.cancel(|site| site.statement == Some(address(statement)));
+    }
+}
 
 pub(crate) struct SessionHandle {
     pub(crate) region: Arc<EmbeddedRegion>,
@@ -110,11 +127,6 @@ impl StatementHandle {
         let initial = Self::source_state(&session, source, bulk)?;
         let statement = Self { session, creation_database, state: Mutex::new(Some(initial)), _reservation: reservation };
         Ok(Arc::new(statement))
-    }
-    /// Begins a call on the statement under the operation of that handle.
-    pub(crate) fn enter(&self, operation: u64) -> Answer<Running> {
-        let token = handles::EPHEMERAL.cancellation(operation, &self.session)?;
-        Ok(self.session.region.calls().enter(&token, &self.session, Some(self)))
     }
     pub(crate) fn replace_source(&self, text: &str, bulk: bool) -> Result<()> {
         self.session.ensure_open()?;
@@ -366,27 +378,6 @@ pub(crate) struct CursorHandle {
     schema: DeclaredSchema,
     pull: parking_lot::Mutex<()>,
     state: Arc<CursorCell>,
-}
-/// What an open cursor holds. One that has ended answers the error in its place.
-pub(crate) struct CursorState {
-    pub(crate) read: StatementRead,
-    /// Whether an open transaction keeps what the cursor reads from.
-    snapshot: Snapshot,
-    positioned: Option<ResultCursor>,
-}
-impl CursorState {
-    pub(crate) fn open(cursor: ResultCursor, snapshot: Snapshot) -> Arc<CursorCell> {
-        Arc::new(parking_lot::Mutex::new(Ok(Self { read: cursor.statement_read(), snapshot, positioned: Some(cursor) })))
-    }
-    /// Ends the cursor of `state` for `reason`, unless it has ended. The cursor of a transaction whose snapshot is lost asks
-    /// for a new transaction, as a statement of it does.
-    pub(crate) fn end(state: &CursorCell, reason: Anomaly) {
-        let mut state = state.lock();
-        let reason = match &*state { Ok(open) => open.snapshot.told(reason), Err(_) => return };
-        let ended = std::mem::replace(&mut *state, Err(reason));
-        drop(state);
-        if let Ok(Self { positioned: Some(mut cursor), .. }) = ended { cursor.cancel(); }
-    }
 }
 impl CursorHandle {
     pub(crate) fn new(

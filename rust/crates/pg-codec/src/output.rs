@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::io::{self, Write};
+use std::io::Write;
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_storage_encoding::temporal_text::{
@@ -9,7 +9,8 @@ use rtdb_storage_encoding::temporal_text::{
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{logical::TimeUnit, period_relation::Period, value::Value}};
 use crate::{
     EncodedValue, PgType,
-    codec_step::{self, WireFormat},
+    codec_step,
+    wire::{Format, write_bytes, write_error},
     errors::{
         DATE_OUT_OF_RANGE, INCOMPATIBLE_VALUE, INTEGER_OUT_OF_RANGE, JSON_ENCODE,
         UNSUPPORTED_VALUE_OPERATION, invalid, size_error, temporal_overflow,
@@ -22,21 +23,6 @@ mod output_w29_step;
 use output_w29_step::{IntegerCell, NullCell};
 mod arrow;
 pub use arrow::{ArrowWrite, CellEncoder, encode_arrow, write_arrow_cell};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Format { Text, Binary }
-impl Format {
-    pub fn from_code(code: i16) -> Result<Self> {
-        match codec_step::format_from_code(code) {
-            Some(WireFormat::Text) => Ok(Self::Text),
-            Some(WireFormat::Binary) => Ok(Self::Binary),
-            None => Err(invalid("PostgreSQL format code must be zero or one")),
-        }
-    }
-    pub fn code(self) -> i16 {
-        codec_step::format_to_code(match self { Self::Text => WireFormat::Text, Self::Binary => WireFormat::Binary })
-    }
-}
 
 #[derive(Debug, Default)]
 pub struct SessionEnvironment { parameters: BTreeMap<String, Option<String>>, _reservation: Option<Arc<MemoryReservation>> }
@@ -274,17 +260,6 @@ fn write_range(period: Period, output: &mut impl Write) -> Result<()> {
     let lower = bound(period.lower(), i64::MIN)?;
     let upper = bound(period.upper(), i64::MAX)?;
     write!(output, "[{lower},{upper})").map_err(write_error)
-}
-
-pub(super) fn write_bytes(output: &mut impl Write, bytes: &[u8]) -> Result<()> {
-    output.write_all(bytes).map_err(write_error)
-}
-
-fn write_error(error: io::Error) -> Anomaly {
-    match error.downcast::<Anomaly>() {
-        Ok(anomaly) => anomaly,
-        Err(error) => invalid(error),
-    }
 }
 
 fn write_json(output: &mut impl Write, value: &impl serde::Serialize) -> Result<()> {

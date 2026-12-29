@@ -68,6 +68,8 @@ pub use names::{GONE, MOVED, NOT_HELD, ROW_PAGE_UNBOUNDED};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod report;
 
+pub const INVALID_ENTITY_ID: Code = public::INVALID_ENTITY_ID.named("rtdb.value/invalid-id");
+
 /// The database's head cut does not match the caller's expected head.
 pub const HEAD_MOVED: &str = "rtdb/head-moved";
 
@@ -241,7 +243,7 @@ impl Anomaly {
     }
 
     pub fn invalid_entity_id(message: impl Wording) -> Self {
-        Self::from_code(crate::errors::INVALID_ENTITY_ID, message)
+        Self::from_code(INVALID_ENTITY_ID, message)
     }
 
     pub fn ended() -> Self {

@@ -16,13 +16,14 @@ mod copy_input_step;
 pub mod copy_stream;
 pub mod errors;
 mod arrays;
-mod float_array;
+mod wire;
 mod numeric;
 mod output;
 mod text;
 pub mod transit;
 
-pub use output::{ArrowWrite, CellEncoder, Format, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
+pub use wire::Format;
+pub use output::{ArrowWrite, CellEncoder, SessionEnvironment, encode, encode_arrow, encode_error, encode_timestamp, encode_value, integer_in_range, write_arrow_cell};
 use rtdb_storage_encoding::pg_type::PgType;
 pub use text::{read_text, read_text_column};
 pub use text::{read_tstzrange, text_value_reader, tstzrange_field};
@@ -138,7 +139,7 @@ fn read_cell(
 
 fn read_floats(ty: PgType, layout: &arrow_schema::DataType, format: Format, bytes: &[u8]) -> Result<arrow_array::ArrayRef> {
     let arrow_schema::DataType::List(item) = layout else { return Err(invalid("A float array needs a list layout")) };
-    Ok(Arc::new(float_array::read(ty, format, bytes, Arc::clone(item))?))
+    Ok(Arc::new(text::float_array::read(ty, format, bytes, Arc::clone(item))?))
 }
 
 fn read_fixed(fixed: argument_step::Fixed, bytes: &[u8]) -> Result<arrow_array::ArrayRef> {

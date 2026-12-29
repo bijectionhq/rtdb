@@ -5,13 +5,34 @@
 
 use std::sync::{Arc, Weak};
 use parking_lot::Mutex;
-use rtdb_session::{HeldWatch, session::Session};
+use rtdb_session::{HeldWatch, ResultCursor, StatementRead, restart::Snapshot, session::Session};
+use rtdb_value::error::Anomaly;
 use tokio_util::sync::CancellationToken;
-
-use crate::statement::CursorState;
 
 pub(crate) type SessionState = tokio::sync::Mutex<Option<Session>>;
 pub(crate) type CursorCell = Mutex<rtdb_value::error::Result<CursorState>>;
+
+/// What an open cursor holds. One that has ended answers the error in its place.
+pub(crate) struct CursorState {
+    pub(crate) read: StatementRead,
+    /// Whether an open transaction keeps what the cursor reads from.
+    snapshot: Snapshot,
+    pub(crate) positioned: Option<ResultCursor>,
+}
+impl CursorState {
+    pub(crate) fn open(cursor: ResultCursor, snapshot: Snapshot) -> Arc<CursorCell> {
+        Arc::new(parking_lot::Mutex::new(Ok(Self { read: cursor.statement_read(), snapshot, positioned: Some(cursor) })))
+    }
+    /// Ends the cursor of `state` for `reason`, unless it has ended. The cursor of a transaction whose snapshot is lost asks
+    /// for a new transaction, as a statement of it does.
+    pub(crate) fn end(state: &CursorCell, reason: Anomaly) {
+        let mut state = state.lock();
+        let reason = match &*state { Ok(open) => open.snapshot.told(reason), Err(_) => return };
+        let ended = std::mem::replace(&mut *state, Err(reason));
+        drop(state);
+        if let Ok(Self { positioned: Some(mut cursor), .. }) = ended { cursor.cancel(); }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct HeldReads(Mutex<Vec<Held>>);
@@ -82,7 +103,7 @@ mod tests {
 
     use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
     use rtdb_trust::principal::Principal;
-    use rtdb_session::{HeldJudgement, StatementOptions, restart::Snapshot, session::TransactionStatus};
+    use rtdb_session::{HeldJudgement, StatementOptions, session::TransactionStatus};
 
     use super::*;
 

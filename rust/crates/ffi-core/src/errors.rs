@@ -95,3 +95,5 @@ pub(crate) const TASK: Code = Code::new(
     "rtdb.ffi/task",
     Kind::Fault(FaultKind::Internal),
 );
+
+pub(crate) fn arrow_error(error: arrow_schema::ArrowError) -> rtdb_value::error::Anomaly { rtdb_value::error::Anomaly::from_code(ARROW, error.to_string()) }

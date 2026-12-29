@@ -8,8 +8,9 @@ use arrow_array::{
 use arrow_schema::FieldRef;
 use {rtdb_storage_encoding::{list_value::ListValue, value::Value}, rtdb_value::error::Result};
 
+use super::{float32, float};
 use crate::{
-    Format, PgType, arrays::{visit_array, visit_binary}, text::{float32, float}, invalid,
+    Format, PgType, arrays::{visit_array, visit_binary}, invalid,
 };
 
 pub(crate) fn read(ty: PgType, format: Format, bytes: &[u8], item: FieldRef) -> Result<ListArray> {

@@ -17,8 +17,7 @@ use zeroize::Zeroizing;
 
 use rtdb_wire::grpc::anomaly as status;
 use crate::flight_step::{self, RouteVerdict};
-use crate::service::LeasePlace;
-use crate::state::{ConnectionResource, PlacementOwner, ResourceOwner, placement_changed};
+use crate::state::{ConnectionResource, LeasePlace, PlacementOwner, ResourceOwner, placement_changed};
 
 /// The node's pool-scoped session-state keyring (its `SessionHost`'s), which seals Flight SQL tickets, and the key
 /// that fingerprints the credentials a session was authenticated with. Sessions are leased on one server and never

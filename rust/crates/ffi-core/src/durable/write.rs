@@ -13,8 +13,8 @@ use rtdb_embedded::EmbeddedDatabase;
 use rtdb_submit::submit::{ColumnarSubmitBatch, EraseScope, Mutation, Submit};
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_value::error::{public, BusyKind, Kind};
-use crate::{errors, fault::{Answer, Fault, Status}, handles::Reply, wire::{self, receipt::Outcome}};
-use super::{Durable, malformed, ready};
+use crate::{errors, fault::{Answer, Fault, Status}, wire::{self, receipt::Outcome}};
+use super::{Durable, Publisher, malformed, ready};
 
 struct Draft {
     request: Submit,
@@ -78,16 +78,16 @@ impl Write {
     }
 
     /// Decides the request, once however often it is called, and gives the handle of its receipt.
-    pub(crate) fn commit(&self) -> Answer<u64> {
-        self.receive(|durable, database, request| {
+    pub(crate) fn commit(&self, publisher: &'static impl Publisher) -> Answer<u64> {
+        self.receive(publisher, |durable, database, request| {
             let decision = ready(database.submit(request))?.map_err(failure)?;
             receipt(durable, database, decision)
         })
     }
 
     /// Tells what became of a request that an earlier opening may have decided. It decides nothing.
-    pub(crate) fn settle(&self) -> Answer<u64> {
-        self.receive(|durable, database, request| match database.lookup(request) {
+    pub(crate) fn settle(&self, publisher: &'static impl Publisher) -> Answer<u64> {
+        self.receive(publisher, |durable, database, request| match database.lookup(request) {
             Ok(None) => Ok(ended(Outcome::Excluded)),
             Ok(Some(decision)) => receipt(durable, database, decision),
             Err(SubmitError::Forgotten(_)) => Ok(ended(Outcome::HistoryEnded)),
@@ -95,18 +95,18 @@ impl Write {
         })
     }
 
-    fn receive(&self, decide: impl FnOnce(&Durable, &mut EmbeddedDatabase, &Submit) -> Answer<wire::Receipt>) -> Answer<u64> {
+    fn receive(&self, publisher: &'static impl Publisher, decide: impl FnOnce(&Durable, &mut EmbeddedDatabase, &Submit) -> Answer<wire::Receipt>) -> Answer<u64> {
         let mut draft = self.draft.lock();
         let draft = draft.as_mut().ok_or_else(crate::closed)?;
         // Everything that the receipt needs is there before the decision. None is lost for want of room.
         let erases = draft.request.ops.iter().filter(|op| matches!(op, Mutation::Erase(_))).count();
-        let memory = self.durable.memory();
-        let reply = Reply::reserve(self.durable.handles, crate::add(1024, crate::mul(erases, 64)?)?, memory, self.durable.standing())?;
+        let bytes = crate::add(1024, crate::mul(erases, 64)?)?;
+        let reply = publisher.reply::<wire::Receipt>(bytes, &self.durable)?;
         draft.sealed = true;
         let key = &draft.request.retry_key;
         let answer = self.durable.writes(|database| {
             let receipt = decide(&self.durable, database, &draft.request)?;
-            reply.give(&receipt).map_err(|error| Fault::unknown(errors::COMMIT_UNKNOWN, format!("The write was decided and its receipt was lost: {error}")))
+            reply(&receipt).map_err(|error| Fault::unknown(errors::COMMIT_UNKNOWN, format!("The write was decided and its receipt was lost: {error}")))
         });
         answer.map_err(|fault| if fault.status == Status::Unknown { fault.settled_by(key) } else { fault })
     }

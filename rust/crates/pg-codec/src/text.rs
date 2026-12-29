@@ -6,6 +6,7 @@ use crate::{arrays::visit_array, PgType, errors::iso_refused};
 
 mod column;
 pub use column::{read_text_column, tstzrange_field};
+pub(crate) mod float_array;
 mod json_input;
 use json_input::read_json;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -88,8 +89,8 @@ fn array_reader(kind: ArrayInput) -> TextReader {
         ArrayInput::Int4s => |text| read_value_array(PgType::Int4, text),
         ArrayInput::Int8s => |text| read_value_array(PgType::Int8, text),
         ArrayInput::Texts => |text| read_value_array(PgType::Text, text),
-        ArrayInput::Float4s => |text| crate::float_array::read_value(PgType::Float4s, crate::Format::Text, text.as_bytes()),
-        ArrayInput::Float8s => |text| crate::float_array::read_value(PgType::Float8s, crate::Format::Text, text.as_bytes()),
+        ArrayInput::Float4s => |text| float_array::read_value(PgType::Float4s, crate::Format::Text, text.as_bytes()),
+        ArrayInput::Float8s => |text| float_array::read_value(PgType::Float8s, crate::Format::Text, text.as_bytes()),
     }
 }
 

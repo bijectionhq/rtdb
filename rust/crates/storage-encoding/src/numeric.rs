@@ -2,7 +2,7 @@ use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive};
 
 use {
-    crate::{coercion::{Width, narrowed, unsigned}, decimal_text::DecimalValue, numeric_list::NumericCell, logical::ScalarType, value::Value},
+    crate::{coercion::{Width, narrowed, unsigned}, decimal_text::DecimalValue, numeric_list::NumericCell, logical::ScalarType, cell::Value},
     rtdb_value::error::{Anomaly, Result},
     rtdb_scalar::truth::Order,
     rtdb_scalar::{nearest_integer::{Tie, takes_next}, whole_float, whole_part::{WholePart, nearest_whole, truncated_whole, whole_part}},

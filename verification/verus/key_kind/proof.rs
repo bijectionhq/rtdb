@@ -40,7 +40,7 @@ pub mod decimal_storage;
 #[path = "../../../rust/crates/storage-encoding/src/column_type.rs"]
 pub mod column_type;
 
-#[path = "../../../rust/crates/storage-encoding/src/scalar_table.rs"]
+#[path = "../../../rust/crates/storage-encoding/src/logical/scalar_table.rs"]
 pub mod scalar_table;
 
 #[path = "../../../rust/crates/query-operators/src/key_kind.rs"]

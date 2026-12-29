@@ -3,7 +3,7 @@
 extern crate self as rtdb_read;
 extern crate self as rtdb_bounds;
 
-#[path = "../../../rust/crates/bounds/src/client_write/gate.rs"]
+#[path = "../../../rust/crates/bounds/src/gate.rs"]
 mod gate;
 #[path = "../../../rust/crates/query/src/client_write_step.rs"]
 mod client_write_step;

@@ -31,7 +31,7 @@ use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::caller::Caller;
 use crate::drain_gate::{DrainGate, GateEntry};
 use crate::service_step::{self, ActionStreamStep, ResponseCookieAction, SessionErrorKind};
-use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
+use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, SessionPlacement}, state::{ConnectionResource, LeasePlace, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
 
@@ -104,9 +104,6 @@ impl Calls {
     }
     pub(crate) fn report_stopped(&self) { self.status.send_modify(|status| status.stopped = true); }
 }
-
-/// One leased handle's place among the service's leases and in its caller's share of them.
-pub(crate) struct LeasePlace { _share: ActorShare, _permit: OwnedSemaphorePermit }
 
 /// Whether a call closes its session, which a closed session still admits.
 #[derive(Clone, Copy)]
@@ -243,7 +240,7 @@ impl Service {
             .ok_or_else(|| Status::resource_exhausted("The caller's share of the Flight sessions, transactions and prepared statements is in use"))?;
         let permit = Arc::clone(&self.0.leases).try_acquire_owned()
             .map_err(|_| Status::resource_exhausted("The Flight session, transaction and prepared statement limit is reached"))?;
-        Ok(LeasePlace { _share: share, _permit: permit })
+        Ok(LeasePlace::new(share, permit))
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
     pub(crate) fn is_stateless_analytical(&self) -> bool {

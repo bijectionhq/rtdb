@@ -1,9 +1,11 @@
-use crate::{decimal_storage::DecimalParameters, decimal_text::DecimalValue, logical::ScalarType, numeric_list_step, value::Value};
+use crate::{decimal_storage::DecimalParameters, decimal_text::DecimalValue, logical::ScalarType, numeric_list_step, cell::Value};
 
 #[cfg(feature = "arrow")]
 mod packed;
 #[cfg(feature = "arrow")]
-pub use packed::{NumericList, NumericSpan};
+pub use crate::cell::NumericList;
+#[cfg(feature = "arrow")]
+pub use packed::NumericSpan;
 #[cfg(feature = "arrow")]
 pub(crate) use packed::{
     NumericListBuilder, numeric_input, observed_numeric_type, observed_type_in, observed_union_type,

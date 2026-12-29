@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for the header, bounds and elements of a binary float array.",
   "caller_sources": [
-    "rust/crates/pg-codec/src/float_array.rs"
+    "rust/crates/pg-codec/src/text/float_array.rs"
   ],
   "flags": [
     "--edition",

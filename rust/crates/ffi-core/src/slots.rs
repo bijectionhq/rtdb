@@ -97,10 +97,10 @@ impl<'a> Slot<ArrayArgs<'a>> for CursorNext {
 
 pub(super) enum Drive {}
 impl DatabaseRequest for Drive {
-    const RUN: Request = |_, database, bytes| {
+    const RUN: Request = |handles, database, bytes| {
         let request = wire::DriveRequest::decode(bytes)
             .map_err(|cause| invalid(format!("Malformed DriveRequest: {cause}")))?;
-        database.drive(&request)
+        database.drive(handles, &request)
     };
 }
 
@@ -148,15 +148,6 @@ impl HandleSlot<RtdbSlice> for SetSql {
     fn invoke(handles: &'static Handles, statement: u64, span: Argument<'_, RtdbSlice>) -> Answer<()> {
         let statement = handles.statement(statement)?;
         statement.session.region.reads(|| Ok(statement.replace_source(crate::text(span.bytes()?)?, false)?))
-    }
-}
-
-#[cfg(feature = "ephemeral")]
-pub(super) enum Prepare {}
-#[cfg(feature = "ephemeral")]
-impl HandleSlot<u64> for Prepare {
-    fn invoke(handles: &'static Handles, statement: u64, operation: Argument<'_, u64>) -> Answer<()> {
-        crate::sql::statement_prepare(handles, statement, operation.value())
     }
 }
 
@@ -249,12 +240,12 @@ impl HandleCall<u64> for Retain {
 
 pub(super) enum WriteCommit {}
 impl HandleCall<u64> for WriteCommit {
-    const RUN: Operation<u64> = |handles, write| handles.write(write)?.commit();
+    const RUN: Operation<u64> = |handles, write| handles.write(write)?.commit(handles);
 }
 
 pub(super) enum CommitSettle {}
 impl HandleCall<u64> for CommitSettle {
-    const RUN: Operation<u64> = |handles, write| handles.write(write)?.settle();
+    const RUN: Operation<u64> = |handles, write| handles.write(write)?.settle(handles);
 }
 
 pub(super) enum DatabaseStatus {}
