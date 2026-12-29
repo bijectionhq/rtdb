@@ -1341,7 +1341,7 @@ pub proof fn one_timeline(left: Seq<(int, int)>, right: Seq<(int, int)>)
 pub fn timeline_refusal(before: i128, inside: Vec<i128>, rise: i128, max: u64) {
     let ghost changes = inside@.map_values(|change: i128| change as int);
     let mut level = before;
-    proof { assert(crate::span::net(changes.take(0)) == 0); }
+    proof { assert(crate::span::net(changes.take(0)) == 0) by { reveal(crate::span::net); } }
     if inside.len() > 0 {
         let mut span = crate::span::Span::one(inside[0]);
         let mut i: usize = 1;

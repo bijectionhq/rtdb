@@ -643,7 +643,10 @@ proof fn moved_from_nothing(point: Point)
     ensures moved_by(Seq::empty(), seq![point], point),
 {
     assert forall|t: u64| #[trigger] quantity(seq![point], t)
-        == quantity(Seq::empty(), t) + if point.at.0 <= t { point.change as int } else { 0 } by { quantity_of_one(point, t); }
+        == quantity(Seq::empty(), t) + if point.at.0 <= t { point.change as int } else { 0 } by {
+        assert(quantity(Seq::empty(), t) == 0) by { reveal(quantity); }
+        quantity_of_one(point, t);
+    }
 }
 
 proof fn only_in_wider(before: Disk, middle: Disk, after: Disk, depth: int, deeper: int, at: u64, other: u64)

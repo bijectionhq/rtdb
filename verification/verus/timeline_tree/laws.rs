@@ -20,6 +20,7 @@ proof fn nothing_moves_between(run: Seq<Point>, t: u64, u: u64)
     ensures quantity(run, t) == quantity(run, u),
     decreases run.len(),
 {
+    reveal(quantity);
     if run.len() > 0 {
         let fewer = run.drop_last();
         assert forall|i: int| 0 <= i < fewer.len() implies ((#[trigger] fewer[i]).at.0 <= t <==> fewer[i].at.0 <= u) by {
@@ -38,6 +39,7 @@ proof fn the_last_step(run: Seq<Point>, t: u64)
     requires canonical(run), run.len() > 0 ==> run.last().at.0 <= t,
     ensures step(run, t) == if run.len() > 0 && run.last().at.0 == t { run.last().change as int } else { 0 },
 {
+    reveal(quantity);
     if run.len() > 0 {
         let fewer = run.drop_last();
         assert(run.last() == run[run.len() - 1]);
@@ -73,6 +75,7 @@ proof fn one_list(left: Seq<Point>, right: Seq<Point>)
         assert(canonical(one)) by { assert forall|i: int| 0 <= i < one.len() implies one[i] == left[i] by {} }
         assert(canonical(other)) by { assert forall|i: int| 0 <= i < other.len() implies other[i] == right[i] by {} }
         assert forall|t: u64| #[trigger] quantity(one, t) == quantity(other, t) by {
+            reveal(quantity);
             assert(quantity(left, t) == quantity(right, t));
         }
         one_list(one, other);

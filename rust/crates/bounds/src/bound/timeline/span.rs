@@ -20,12 +20,14 @@ pub struct Span {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+    #[verifier::opaque]
     pub open spec fn net(changes: Seq<int>) -> int
         decreases changes.len()
     {
         if changes.len() == 0 { 0 } else { net(changes.drop_last()) + changes.last() }
     }
 
+    #[verifier::opaque]
     pub open spec fn high(changes: Seq<int>) -> int
         decreases changes.len()
     {
@@ -52,6 +54,8 @@ verus! {
             high(left + right) == if high(left) >= net(left) + high(right) { high(left) } else { net(left) + high(right) },
         decreases right.len(),
     {
+        reveal(net);
+        reveal(high);
         let both = left + right;
         let (fewer, last) = (right.drop_last(), right.last());
         assert(both.last() == last);
@@ -77,6 +81,7 @@ verus! {
             exists|n: int| 0 < n <= changes.len() && net(#[trigger] changes.take(n)) == high(changes),
         decreases changes.len(),
     {
+        reveal(high);
         let len = changes.len() as int;
         assert(changes.take(len) =~= changes);
         if len > 1 {
@@ -109,8 +114,10 @@ impl Span {
         proof! {
             let changes = seq![change as int];
             assert(changes.drop_last() =~= Seq::<int>::empty());
-            assert(net(changes.drop_last()) == 0);
+            assert(net(changes.drop_last()) == 0) by { reveal(net); }
             assert(changes.last() == change);
+            assert(net(changes) == change) by { reveal(net); }
+            assert(high(changes) == change) by { reveal(high); }
         }
         Self { points: 1, net: change, high: change }
     }

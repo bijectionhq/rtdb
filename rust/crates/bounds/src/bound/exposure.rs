@@ -51,6 +51,7 @@ verus! {
         &&& item.block matches Err(why) ==> (why matches Unread::Keys(keys) && keys@.len() > 0)
     }
 
+    #[verifier::opaque]
     pub open spec fn held<K, R>(listed: Seq<Listed<K, R>>) -> int
         decreases listed.len()
     {
@@ -59,6 +60,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     pub open spec fn missing<K, R>(listed: Seq<Listed<K, R>>) -> Seq<K>
         decreases listed.len()
     {
@@ -81,7 +83,9 @@ verus! {
         requires 0 <= n <= listed.len(),
         ensures 0 <= held(listed.take(n)) <= held(listed),
     {
-        assert forall|rows: Seq<Listed<K, R>>| #[trigger] fold::folds_at(holding(), fold::adding(), spent_of(), rows) by {}
+        assert forall|rows: Seq<Listed<K, R>>| #[trigger] fold::folds_at(holding(), fold::adding(), spent_of(), rows) by {
+            reveal(held);
+        }
         fold::a_part_fits(holding(), spent_of(), listed, n);
     }
 
@@ -90,6 +94,7 @@ verus! {
         ensures missing(listed).len() > 0,
         decreases listed.len(),
     {
+        reveal(missing);
         if i < listed.len() - 1 {
             assert forall|j: int| 0 <= j < listed.drop_last().len() implies usable(#[trigger] listed.drop_last()[j]) by {
                 assert(usable(listed[j]));
@@ -112,6 +117,11 @@ pub fn spent<K, R>(listed: Vec<Listed<K, R>>, contradiction: R) -> Result<u64, U
     proof_decl! { let ghost all = listed@; }
     let mut spent = 0u64;
     let mut unread: Vec<K> = Vec::new();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(held(all.take(0)) == 0) by { reveal(held); }
+        assert(missing(all.take(0)) == Seq::<K>::empty()) by { reveal(missing); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
             iter.seq() == all, all == listed@,
@@ -125,6 +135,11 @@ pub fn spent<K, R>(listed: Vec<Listed<K, R>>, contradiction: R) -> Result<u64, U
             let i = iter.index@;
             assert(all.take(i + 1).drop_last() == all.take(i));
             assert(all.take(i + 1).last() == all[i] && item == all[i]);
+            assert(held(all.take(i + 1)) == spent + spent_of()(item)) by { reveal(held); }
+            assert(missing(all.take(i + 1)) == unread@ + match item.block {
+                Err(Unread::Keys(keys)) => keys@,
+                _ => Seq::empty(),
+            }) by { reveal(missing); }
             held_prefix(all, i + 1);
         }
         match item.block {

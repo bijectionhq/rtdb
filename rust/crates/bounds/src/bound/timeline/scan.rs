@@ -47,6 +47,7 @@ pub open spec fn changes(run: Seq<Point>) -> Seq<int> {
 }
 
 /// The quantity at the instant `t`: every change at or before it.
+#[verifier::opaque]
 pub open spec fn quantity(run: Seq<Point>, t: u64) -> int
     decreases run.len(),
 {
@@ -130,6 +131,7 @@ pub(super) proof fn quantity_joined(left: Seq<Point>, right: Seq<Point>, t: u64)
     ensures quantity(left + right, t) == quantity(left, t) + quantity(right, t),
     decreases right.len(),
 {
+    reveal(quantity);
     if right.len() == 0 {
         assert(left + right =~= left);
     } else {
@@ -142,6 +144,7 @@ pub(super) proof fn quantity_joined(left: Seq<Point>, right: Seq<Point>, t: u64)
 pub(super) proof fn quantity_of_one(point: Point, t: u64)
     ensures quantity(seq![point], t) == if point.at.0 <= t { point.change as int } else { 0 },
 {
+    reveal(quantity);
     assert(seq![point].drop_last() =~= Seq::<Point>::empty());
     assert(quantity(seq![point].drop_last(), t) == 0);
     assert(seq![point].last() == point);
@@ -153,6 +156,8 @@ pub(super) proof fn quantity_is_net(run: Seq<Point>, t: u64, cut: int)
     ensures quantity(run, t) == net(changes(run).take(cut)),
     decreases run.len(),
 {
+    reveal(quantity);
+    reveal(net);
     let all = changes(run);
     if run.len() == 0 {
         assert(all.take(cut) =~= Seq::<int>::empty());
@@ -191,7 +196,7 @@ proof fn passed_more(before: Scan, after: Scan, span: Span, run: Seq<Point>, mor
     if run.len() == 0 {
         assert(left =~= Seq::<int>::empty());
         assert(left + right =~= right);
-        assert(net(left) == 0);
+        assert(net(left) == 0) by { reveal(net); }
     } else {
         joined(left, right);
     }
@@ -291,7 +296,7 @@ pub(super) proof fn no_instant_stands_higher(scan: Scan, run: Seq<Point>, rest: 
     quantity_joined(run, rest, t);
     assert(cuts(rest, t, 0));
     quantity_is_net(rest, t, 0);
-    assert(changes(rest).take(0) =~= Seq::<int>::empty());
+    assert(net(changes(rest).take(0)) == 0) by { reveal(net); }
     let n = every_instant_cuts_a_run(run, t);
     quantity_is_net(run, t, n);
     let cut = choose|cut: int| #[trigger] cuts(run, scan.from.0, cut) && (scan.high_is_none() <==> cut == run.len())
@@ -342,7 +347,7 @@ pub(super) proof fn scanned(scan: Scan, list: Seq<Point>)
     quantity_joined(run, rest, t);
     assert(cuts(rest, t, 0));
     quantity_is_net(rest, t, 0);
-    assert(changes(rest).take(0) =~= Seq::<int>::empty());
+    assert(net(changes(rest).take(0)) == 0) by { reveal(net); }
     assert(quantity(list, t) == scan.answers() && inside(scan.from, scan.to, t));
 }
 
@@ -404,6 +409,7 @@ impl Scan {
             let none = Seq::<Point>::empty();
             assert(changes(none).take(0) =~= Seq::<int>::empty());
             assert(changes(none) =~= Seq::<int>::empty());
+            assert(net(changes(none)) == 0) by { reveal(net); }
             assert(cuts(none, scan.from.0, 0));
             assert(peaks(none, 0, 0));
         }
@@ -581,6 +587,7 @@ pub(super) fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflo
             proof! {
                 assert(points@ =~= left + none + right);
                 assert forall|t: u64| #[trigger] quantity(none, t) == quantity(seq![held], t) + quantity(seq![point], t) by {
+                    assert(quantity(none, t) == 0) by { reveal(quantity); }
                     quantity_of_one(held, t);
                     quantity_of_one(point, t);
                 }
@@ -610,7 +617,9 @@ pub(super) fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Overflo
             assert forall|i: int| at <= i < before.len() implies (#[trigger] before[i]).at.0 > point.at.0 by {
                 if i > at { assert(before[at as int].at.0 < before[i].at.0); }
             }
-            assert forall|t: u64| #[trigger] quantity(seq![point], t) == quantity(none, t) + quantity(seq![point], t) by {}
+            assert forall|t: u64| #[trigger] quantity(seq![point], t) == quantity(none, t) + quantity(seq![point], t) by {
+                reveal(quantity);
+            }
             quantity_moved(left, none, seq![point], right, point);
         }
     }
