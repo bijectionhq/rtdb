@@ -9,6 +9,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::write_then_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::take_then_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slots_after_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slots_after_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::paired_removals": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::paired_membership": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::paired_changes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::standard_members": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fresh_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_tail": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::slot_payload": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::complete_slot_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::slot_cases": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::slot_keys": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::slot_cuts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -596,6 +608,66 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_write_then_take": {
+      "defect": "Removes the written key instead of the selected key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn write_then_take<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {\n    map.set(put, value);\n    map.take(&take)\n}", "replace": "pub(super) fn write_then_take<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {\n    map.set(put, value);\n    map.take(&put)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_then_take", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_take_then_write": {
+      "defect": "Restores the removed key instead of writing the destination.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn take_then_write<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {\n    let removed = map.take(&take);\n    map.set(put, value);\n    removed\n}", "replace": "pub(super) fn take_then_write<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {\n    let removed = map.take(&take);\n    map.set(take, value);\n    removed\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_then_write", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slots_after_take": {
+      "defect": "Clears the write destination even for distinct keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slots_after_take(rows: Slots, put: u32, take: u32, value: u32) -> Slots {\n    slot_edit(slot_edit(rows, put, Some(value)), take, None)\n}", "replace": "pub(super) fn slots_after_take(rows: Slots, put: u32, take: u32, value: u32) -> Slots {\n    slot_edit(slot_edit(rows, put, Some(value)), put, None)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slots_after_take", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slots_after_write": {
+      "defect": "Predicts a write at the removal position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slots_after_write(rows: Slots, put: u32, take: u32, value: u32) -> Slots {\n    slot_edit(slot_edit(rows, take, None), put, Some(value))\n}", "replace": "pub(super) fn slots_after_write(rows: Slots, put: u32, take: u32, value: u32) -> Slots {\n    slot_edit(slot_edit(rows, take, None), take, Some(value))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slots_after_write", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_paired_removals": {
+      "defect": "Loses the new value when the two keys coincide.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn paired_removals(put: u32, take: u32, value: u32, prior: Option<u32>) -> (Option<u32>, Option<u32>) {\n    (value_after(take, put, prior, Some(value)), prior)\n}", "replace": "pub(super) fn paired_removals(put: u32, take: u32, value: u32, prior: Option<u32>) -> (Option<u32>, Option<u32>) {\n    (value_after(take, put, prior, None), prior)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "paired_removals", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_paired_membership": {
+      "defect": "Repeats the first operation on the second key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn paired_membership<S: Members<u32>>(set: &mut S, first: (u32, bool), second: (u32, bool)) -> (bool, bool) {\n    let changed = apply_membership(set, first.0, first.1);\n    (changed, apply_membership(set, second.0, second.1))\n}", "replace": "pub(super) fn paired_membership<S: Members<u32>>(set: &mut S, first: (u32, bool), second: (u32, bool)) -> (bool, bool) {\n    let changed = apply_membership(set, first.0, first.1);\n    (changed, apply_membership(set, second.0, first.1))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "paired_membership", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_paired_changes": {
+      "defect": "Reverses the effect of the first edit on the second probe.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn paired_changes(present: (bool, bool), first: (u32, bool), second: (u32, bool)) -> (bool, bool) {\n    let before_second = member_after(second.0, first.0, present.1, first.1);\n    (membership_changes(present.0, first.1), membership_changes(before_second, second.1))\n}", "replace": "pub(super) fn paired_changes(present: (bool, bool), first: (u32, bool), second: (u32, bool)) -> (bool, bool) {\n    let before_second = member_after(second.0, first.0, present.1, !first.1);\n    (membership_changes(present.0, first.1), membership_changes(before_second, second.1))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "paired_changes", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_standard_members": {
+      "defect": "Rejects the correct standard set cardinality.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn standard_members<S: super::Asked<u32>>(set: &S, rows: Slots, size: usize) -> bool {\n    held_slots(set) == slot_members(rows) && size == slot_count(rows)\n}", "replace": "pub(super) fn standard_members<S: super::Asked<u32>>(set: &S, rows: Slots, size: usize) -> bool {\n    held_slots(set) == slot_members(rows) && size != slot_count(rows)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "standard_members", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_fresh_slots": {
+      "defect": "Reverses the initial emptiness observation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn fresh_slots(size: usize, empty: bool, members: (bool, bool, bool)) -> bool {\n    slot_group((None, None, None), size, members, empty)\n}", "replace": "pub(super) fn fresh_slots(size: usize, empty: bool, members: (bool, bool, bool)) -> bool {\n    slot_group((None, None, None), size, members, !empty)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fresh_slots", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_tail": {
+      "defect": "Resumes at the first hit instead of skipping it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_tail(page: SlotHits) -> SlotHits {\n    (page.1, page.2, None)\n}", "replace": "pub(super) fn slot_tail(page: SlotHits) -> SlotHits {\n    (page.0, page.2, None)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_tail", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_slot_payload": {
+      "defect": "Accepts a mismatched payload at the returned key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_payload<M: Tables<u32, u32>>(map: &M, hit: SlotHit) -> bool {\n    match hit {\n        Some((key, value)) => read_value(map, key) == Some(value),\n        None => true,\n    }\n}", "replace": "pub(super) fn slot_payload<M: Tables<u32, u32>>(map: &M, hit: SlotHit) -> bool {\n    match hit {\n        Some((key, value)) => read_value(map, key) != Some(value),\n        None => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "slot_payload", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_complete_slot_page": {
+      "defect": "Requires an extra hit after the three possible keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn complete_slot_page(expected: SlotHits, actual: SlotHits, fourth: SlotHit) -> bool {\n    actual == expected && fourth.is_none()\n        && (actual.0.is_some() || actual.1.is_none()) && (actual.1.is_some() || actual.2.is_none())\n}", "replace": "pub(super) fn complete_slot_page(expected: SlotHits, actual: SlotHits, fourth: SlotHit) -> bool {\n    actual == expected && fourth.is_some()\n        && (actual.0.is_some() || actual.1.is_none()) && (actual.1.is_some() || actual.2.is_none())\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "complete_slot_page", "category": "postcondition not satisfied"}]
+    },
     "incorrect_slot_cases": {
       "defect": "Omits the subset with both extremes.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn slot_cases() -> [Slots; 8] {\n    [\n        (None, None, None),\n        (Some(7), None, None),\n        (None, Some(8), None),\n        (None, None, Some(9)),\n        (Some(7), Some(8), None),\n        (Some(7), None, Some(9)),\n        (None, Some(8), Some(9)),\n        (Some(7), Some(8), Some(9)),\n    ]\n}", "replace": "pub(super) fn slot_cases() -> [Slots; 8] {\n    [\n        (None, None, None),\n        (Some(7), None, None),\n        (None, Some(8), None),\n        (None, None, Some(9)),\n        (Some(7), Some(8), None),\n        (Some(7), None, None),\n        (None, Some(8), Some(9)),\n        (Some(7), Some(8), Some(9)),\n    ]\n}"}],

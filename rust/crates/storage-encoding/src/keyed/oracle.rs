@@ -7181,3 +7181,114 @@ pub(super) fn slot_member_plan(rows: Slots, key: u32, removing: bool) -> (Slots,
 pub(super) fn slot_set_result(changed: bool, standard: (bool, bool), shared: (bool, bool)) -> bool {
     standard == (changed, true) && shared == (changed, true)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if put == take { Some(value) } else { old(map).held(take) }),
+        forall|k: u32| #[trigger] final(map).held(k) == (if k == take { None }
+            else if k == put { Some(value) } else { old(map).held(k) }),
+))]
+pub(super) fn write_then_take<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {
+    map.set(put, value);
+    map.take(&take)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == old(map).held(take),
+        forall|k: u32| #[trigger] final(map).held(k) == (if k == put { Some(value) }
+            else if k == take { None } else { old(map).held(k) }),
+))]
+pub(super) fn take_then_write<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {
+    let removed = map.take(&take);
+    map.set(put, value);
+    removed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if take == 0 { None } else if put == 0 { Some(value) } else { rows.0 }),
+        out.1 == (if take == 1 { None } else if put == 1 { Some(value) } else { rows.1 }),
+        out.2 == (if take == u32::MAX { None } else if put == u32::MAX { Some(value) } else { rows.2 }),
+))]
+pub(super) fn slots_after_take(rows: Slots, put: u32, take: u32, value: u32) -> Slots {
+    slot_edit(slot_edit(rows, put, Some(value)), take, None)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if put == 0 { Some(value) } else if take == 0 { None } else { rows.0 }),
+        out.1 == (if put == 1 { Some(value) } else if take == 1 { None } else { rows.1 }),
+        out.2 == (if put == u32::MAX { Some(value) } else if take == u32::MAX { None } else { rows.2 }),
+))]
+pub(super) fn slots_after_write(rows: Slots, put: u32, take: u32, value: u32) -> Slots {
+    slot_edit(slot_edit(rows, take, None), put, Some(value))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if put == take { Some(value) } else { prior }, prior),
+))]
+pub(super) fn paired_removals(put: u32, take: u32, value: u32, prior: Option<u32>) -> (Option<u32>, Option<u32>) {
+    (value_after(take, put, prior, Some(value)), prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (old(set).has(first.0) == first.1),
+        out.1 == ((if first.0 == second.0 { !first.1 } else { old(set).has(second.0) }) == second.1),
+        forall|k: u32| #[trigger] final(set).has(k) == (if k == second.0 { !second.1 }
+            else if k == first.0 { !first.1 } else { old(set).has(k) }),
+))]
+pub(super) fn paired_membership<S: Members<u32>>(set: &mut S, first: (u32, bool), second: (u32, bool)) -> (bool, bool) {
+    let changed = apply_membership(set, first.0, first.1);
+    (changed, apply_membership(set, second.0, second.1))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (present.0 == first.1),
+        out.1 == ((if first.0 == second.0 { !first.1 } else { present.1 }) == second.1),
+))]
+pub(super) fn paired_changes(present: (bool, bool), first: (u32, bool), second: (u32, bool)) -> (bool, bool) {
+    let before_second = member_after(second.0, first.0, present.1, first.1);
+    (membership_changes(present.0, first.1), membership_changes(before_second, second.1))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((set.has(0), set.has(1), set.has(u32::MAX)) == (rows.0 is Some, rows.1 is Some, rows.2 is Some)
+        && size == (if rows.0 is Some { 1int } else { 0int })
+            + (if rows.1 is Some { 1int } else { 0int }) + (if rows.2 is Some { 1int } else { 0int })),
+))]
+pub(super) fn standard_members<S: super::Asked<u32>>(set: &S, rows: Slots, size: usize) -> bool {
+    held_slots(set) == slot_members(rows) && size == slot_count(rows)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 0 && empty && !members.0 && !members.1 && !members.2),
+))]
+pub(super) fn fresh_slots(size: usize, empty: bool, members: (bool, bool, bool)) -> bool {
+    slot_group((None, None, None), size, members, empty)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (page.1, page.2, None),
+))]
+pub(super) fn slot_tail(page: SlotHits) -> SlotHits {
+    (page.1, page.2, None)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some(pair) => map.held(pair.0) == Some(pair.1),
+        None => true,
+    }),
+))]
+pub(super) fn slot_payload<M: Tables<u32, u32>>(map: &M, hit: SlotHit) -> bool {
+    match hit {
+        Some((key, value)) => read_value(map, key) == Some(value),
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (expected.0 == actual.0 && expected.1 == actual.1 && expected.2 == actual.2
+        && fourth is None && (actual.0 is None ==> actual.1 is None) && (actual.1 is None ==> actual.2 is None)),
+))]
+pub(super) fn complete_slot_page(expected: SlotHits, actual: SlotHits, fourth: SlotHit) -> bool {
+    actual == expected && fourth.is_none()
+        && (actual.0.is_some() || actual.1.is_none()) && (actual.1.is_some() || actual.2.is_none())
+}
