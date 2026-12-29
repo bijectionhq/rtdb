@@ -91,8 +91,7 @@ enum IssuedRows {
 
 /// The version of `image`, including any folded lineage-mask control entry (`decided_through`).
 pub(super) fn image_version(image: &DbHead) -> u64 {
-    let cut = image.head().basis.version().0;
-    image.decided_through().map_or(cut, |at| cut.max(at.0))
+    step::version_through(image.head().basis.version().0, image.decided_through().map(|at| at.0))
 }
 
 impl Resolutions {
@@ -958,6 +957,14 @@ mod tests {
     use rtdb_storage_encoding::coord::WriterEpoch;
 
     const DATABASE: Uuid = Uuid::from_u128(1);
+
+    #[test]
+    fn only_a_later_folded_decision_advances_the_image_version() {
+        assert_eq!(step::version_through(7, None), 7);
+        assert_eq!(step::version_through(7, Some(6)), 7);
+        assert_eq!(step::version_through(7, Some(7)), 7);
+        assert_eq!(step::version_through(7, Some(8)), 8);
+    }
 
     #[test]
     fn equal_cut_and_count_do_not_identify_a_restored_image() {

@@ -23,6 +23,21 @@ pub(super) fn owes_no_resolution(units: usize, resolves: bool) -> bool {
     units == 0 || resolves
 }
 
+/// A folded lineage mask can advance the image version beyond the catalog cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out >= cut,
+        decided is None ==> out == cut,
+        decided is Some ==> out >= decided->Some_0,
+        out > cut ==> decided == Some(out),
+))]
+pub(super) fn version_through(cut: u64, decided: Option<u64>) -> u64 {
+    match decided {
+        Some(at) => if at > cut { at } else { cut },
+        None => cut,
+    }
+}
+
 /// Whether the frames and the images that an erase covers are both gone.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (frames && images),

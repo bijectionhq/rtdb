@@ -62,6 +62,7 @@
     "proof::fold_step::earlier_table": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::fold_step::counts_any": "rust/crates/fold-persisted/src/census/fold_step.rs",
     "proof::images_step::owes_no_resolution": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+    "proof::images_step::version_through": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::state_destroyed": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::asks_collection": "rust/crates/erasure/src/passes/erasure/images_step.rs",
     "proof::images_step::late_so_far": "rust/crates/erasure/src/passes/erasure/images_step.rs",
@@ -938,6 +939,23 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
           "function": "owes_no_resolution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c01_images_version_through": {
+      "defect": "Ignores a folded lineage mask beyond the catalog cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+          "find": "Some(at) => if at > cut { at } else { cut },",
+          "replace": "Some(_) => cut,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/images_step.rs",
+          "function": "version_through",
           "category": "postcondition not satisfied"
         }
       ]

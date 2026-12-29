@@ -11685,6 +11685,7 @@ rust/crates/erasure/src/passes/erasure/images.rs	holder	shell	Reads ledgers, roo
 rust/crates/erasure/src/passes/erasure/images.rs	holds_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	image_awaits_writer	shell	Reads the resolution before the turn at its exact version and sends missing evidence to retained::needs_writer
 rust/crates/erasure/src/passes/erasure/images.rs	image_inventory	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
+rust/crates/erasure/src/passes/erasure/images.rs	image_version	shell	Projects the catalog cut and optional folded decision into images_step::version_through
 rust/crates/erasure/src/passes/erasure/images.rs	images_through	shell	runs the readings in order and returns the first that holds the erase
 rust/crates/erasure/src/passes/erasure/images.rs	inherited_entries	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
 rust/crates/erasure/src/passes/erasure/images.rs	issued_rows	shell	Reads ledgers, roots and records for the image review; images_step, frame_bound, retained, joins and upload_claim judge them
