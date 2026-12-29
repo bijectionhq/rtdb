@@ -7,6 +7,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tens::tens_add": "rust/crates/scalar/src/tens.rs",
+    "proof::exact_sum::top_bit_is_sign": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::written_same_low": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::exact_sum_when_fits": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::only_zeros_write_zero": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::size_of_a_multiple": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::first_places_go": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::last_places_go": "rust/crates/storage-encoding/src/exact_sum.rs",
+    "proof::exact_sum::both_places_went": "rust/crates/storage-encoding/src/exact_sum.rs",
     "proof::counts::counted": "rust/crates/read/src/query/group_total/counts.rs",
     "proof::counts::next_count": "rust/crates/read/src/query/group_total/counts.rs",
     "proof::counts::count_patch": "rust/crates/read/src/query/group_total/counts.rs",
@@ -37,6 +46,66 @@
     "proof::exact_sum::signed_size": "rust/crates/storage-encoding/src/exact_sum.rs"
   },
   "controls": {
+    "exclude_zero_limbs": {
+      "defect": "Exclude zero from the range of a limb prefix.",
+      "mutate": [{"file": "rust/crates/scalar/src/limbs.rs", "find": "ensures 0 <= low(limbs, n) < place(n),", "replace": "ensures 0 < low(limbs, n) < place(n),"}],
+      "expect": [{"file": "rust/crates/scalar/src/limbs.rs", "function": "low_is_below_its_place", "category": "postcondition not satisfied"}]
+    },
+    "equal_prefix_requires_equal_width": {
+      "defect": "Require equal buffer lengths for equal low limbs.",
+      "mutate": [{"file": "rust/crates/scalar/src/limbs.rs", "find": "ensures low(left, n) == low(right, n),", "replace": "ensures low(left, n) == low(right, n), left.len() == right.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/limbs.rs", "function": "low_reads_its_limbs", "category": "postcondition not satisfied"}]
+    },
+    "require_strict_scale_growth": {
+      "defect": "Require a larger multiplier even when both scales are equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/tens.rs", "find": "ensures 1 <= tens(low) <= tens(high),", "replace": "ensures 1 <= tens(low) < tens(high),"}],
+      "expect": [{"file": "rust/crates/scalar/src/tens.rs", "function": "tens_rise", "category": "postcondition not satisfied"}]
+    },
+    "add_scale_factors": {
+      "defect": "Add the two scale factors when composing shifts.",
+      "mutate": [{"file": "rust/crates/scalar/src/tens.rs", "find": "ensures tens(a + b) == tens(a) * tens(b),", "replace": "ensures tens(a + b) == tens(a) + tens(b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/tens.rs", "function": "tens_add", "category": "postcondition not satisfied"}]
+    },
+    "zero_has_negative_sign": {
+      "defect": "Classify zero as having its sign bit set.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "sum_step::below_zero(limbs[5]) <==> coefficients::written(limbs, 6) < 0,", "replace": "sum_step::below_zero(limbs[5]) <==> coefficients::written(limbs, 6) <= 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "top_bit_is_sign", "category": "postcondition not satisfied"}]
+    },
+    "read_residue_as_signed_value": {
+      "defect": "Read the unsigned residue directly as the signed coefficient.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "ensures state::same(coefficients::written(limbs, 6), rtdb_scalar::limbs::low(limbs, 6), rtdb_scalar::limbs::place(6)),", "replace": "ensures coefficients::written(limbs, 6) == rtdb_scalar::limbs::low(limbs, 6),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "written_same_low", "category": "postcondition not satisfied"}]
+    },
+    "subtract_second_coefficient": {
+      "defect": "Subtract the second signed coefficient after a successful addition.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "coefficients::written(c, 6) == coefficients::written(a, 6) + coefficients::written(b, 6),", "replace": "coefficients::written(c, 6) == coefficients::written(a, 6) - coefficients::written(b, 6),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "exact_sum_when_fits", "category": "postcondition not satisfied"}]
+    },
+    "zero_prefix_clears_high_limbs": {
+      "defect": "Infer that the unchecked high limbs vanish from a zero low prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "ensures forall|i: int| 0 <= i < n ==> #[trigger] limbs[i] == 0,", "replace": "ensures forall|i: int| 0 <= i < limbs.len() ==> #[trigger] limbs[i] == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "only_zeros_write_zero", "category": "postcondition not satisfied"}]
+    },
+    "omit_last_factor": {
+      "defect": "Reconstruct the original magnitude with only the first scale factor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "ensures size == (times * rtdb_scalar::tens::tens(last)) * rtdb_scalar::tens::tens(first),", "replace": "ensures size == times * rtdb_scalar::tens::tens(first),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "size_of_a_multiple", "category": "postcondition not satisfied"}]
+    },
+    "consume_extra_first_digit": {
+      "defect": "Assume the first division can always remove another digit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "ensures size % rtdb_scalar::tens::tens(first) == 0,", "replace": "ensures size % rtdb_scalar::tens::tens(first + 1) == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "first_places_go", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_shift": {
+      "defect": "Reuse the first shift width in the second divisibility check.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "ensures once % rtdb_scalar::tens::tens(last) == 0,", "replace": "ensures once % rtdb_scalar::tens::tens(first) == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "last_places_go", "category": "postcondition not satisfied"}]
+    },
+    "zero_shift_shrinks_value": {
+      "defect": "Require a strictly smaller magnitude even when both shifts are zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "find": "0 < twice <= size,", "replace": "0 < twice < size,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_sum.rs", "function": "both_places_went", "category": "postcondition not satisfied"}]
+    },
     "a_last_dependency_lingers": {
       "defect": "The last removal leaves the previous multiplicity in the dependency map.",
       "mutate": [

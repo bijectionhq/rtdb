@@ -40,6 +40,61 @@
     "proof::exact_sum::DecimalSum::is_empty": "rust/crates/storage-encoding/src/exact_sum.rs"
   },
   "controls": {
+    "add_without_replacing": {
+      "defect": "Keep the old scale count when installing the new one.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "ensures together(rows.update(at, next)) == together(rows) - rows[at] + next,", "replace": "ensures together(rows.update(at, next)) == together(rows) + next,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "one_changes", "category": "postcondition not satisfied"}]
+    },
+    "empty_table_has_contributors": {
+      "defect": "Require a positive total even for an all-zero table.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "together(rows) >= 0,", "replace": "together(rows) > 0,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "nothing_together_is_nothing_apart", "category": "postcondition not satisfied"}]
+    },
+    "discard_one_live_scale": {
+      "defect": "Drop the last retained scale along with the empty suffix.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "ensures together(rows.take(len)) == together(rows),", "replace": "ensures together(rows.take(len)) == together(rows), len > 0 ==> together(rows.take(len - 1)) == together(rows),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "nothing_above", "category": "postcondition not satisfied"}]
+    },
+    "clear_the_only_scale": {
+      "defect": "Require the scale holding all rows to be empty too.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "ensures forall|i: int| 0 <= i < rows.len() && i != at ==> #[trigger] rows[i] == 0,", "replace": "ensures forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i] == 0,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "one_scale_holds_all", "category": "postcondition not satisfied"}]
+    },
+    "count_scales_as_rows": {
+      "defect": "Count one contributor per scale regardless of multiplicity.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "together(state.table(len)) == state.held(),", "replace": "together(state.table(len)) == len,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "the_table_holds_the_rows", "category": "postcondition not satisfied"}]
+    },
+    "changed_scale_is_the_total": {
+      "defect": "Forget contributors at all other scales after an update.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "together(state.after(len, scale, next)) == contributors,", "replace": "together(state.after(len, scale, next)) == next,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "the_table_after_a_change", "category": "postcondition not satisfied"}]
+    },
+    "keep_vacated_top": {
+      "defect": "Keep the working scale even after its final row leaves.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "&&& rows.len() == top + 1", "replace": "&&& rows.len() == work + 1"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "the_new_rows_stand", "category": "postcondition not satisfied"}]
+    },
+    "last_removal_is_one_copy": {
+      "defect": "Allow only a single copy in the group before its last removal.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "forall|at: int| #[trigger] state.rows_at(at) == if at == scale { state.held() as int } else { 0 },", "replace": "forall|at: int| #[trigger] state.rows_at(at) == if at == scale { 1int } else { 0 },"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "nobody_is_left", "category": "postcondition not satisfied"}]
+    },
+    "zero_delta_clears_total": {
+      "defect": "Treat a zero-weight update as evidence that the sum is zero.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "state.held() == 0 ==> state.sum() == 0,", "replace": "delta == 0 ==> state.sum() == 0,"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "nothing_changes", "category": "postcondition not satisfied"}]
+    },
+    "equal_rows_imply_equal_storage": {
+      "defect": "Require identical allocation for compact and expanded representations of the same rows.",
+      "mutate": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "find": "one.at_scale() == other.at_scale(),", "replace": "one.at_scale() == other.at_scale(), one.extra() == other.extra(),"}],
+      "expect": [{"file": "rust/crates/read/src/query/group_total/decimal_sum.rs", "function": "the_rows_decide_the_answer", "category": "postcondition not satisfied"}]
+    },
+    "retract_with_positive_sign": {
+      "defect": "Keep the contribution sign when taking a term back.",
+      "mutate": [{"file": "verification/verus/decimal_sum/laws.rs", "find": "ensures in_finest(-term, scale) == -in_finest(term, scale),", "replace": "ensures in_finest(-term, scale) == in_finest(term, scale),"}],
+      "expect": [{"file": "verification/verus/decimal_sum/laws.rs", "function": "taken_back", "category": "postcondition not satisfied"}]
+    },
     "read_decimal_group_clone": {
       "defect": "Cloning discards the accumulated sum and scale counts.",
       "mutate": [

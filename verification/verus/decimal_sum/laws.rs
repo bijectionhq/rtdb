@@ -60,7 +60,7 @@ fn a_row_that_leaves_leaves_nothing(before: &DecimalGroup, sum: &mut DecimalGrou
 proof fn taken_back(term: int, scale: u8)
     ensures in_finest(-term, scale) == -in_finest(term, scale),
 {
-    let unit = crate::tens::tens((u8::MAX - scale) as nat);
+    let unit = crate::tens::tens((crate::model::MAX_DECIMAL_PRECISION - scale) as nat);
     assert((-term) * unit == -(term * unit)) by (nonlinear_arith);
 }
 

@@ -958,7 +958,7 @@ The table says what is registered. A run record says what passed.
 | [`decimal_order`](../verus/decimal_order/area.json) | 27 | 31 | `rust/crates/scalar/src/decimal_order.rs` |
 | [`decimal_row`](../verus/decimal_row/area.json) | 41 | 47 | `rust/crates/lang/src/decimal_bytes.rs`, `rust/crates/lang/src/decimal_digits.rs`, `rust/crates/scalar/src/decimal_row.rs`, `rust/crates/scalar/src/wide.rs` |
 | [`decimal_shape`](../verus/decimal_shape/area.json) | 3 | 11 | `rust/crates/scalar/src/decimal_shape.rs` |
-| [`decimal_sum`](../verus/decimal_sum/area.json) | 31 | 20 | `rust/crates/read/src/query/group_total/decimal_sum.rs`, `rust/crates/storage-encoding/src/exact_sum.rs` |
+| [`decimal_sum`](../verus/decimal_sum/area.json) | 31 | 31 | `rust/crates/read/src/query/group_total/decimal_sum.rs`, `rust/crates/storage-encoding/src/exact_sum.rs` |
 | [`decimal_total`](../verus/decimal_total/area.json) | 23 | 26 | `rust/crates/storage-encoding/src/exact_sum/coefficients.rs`, `rust/crates/storage-encoding/src/exact_sum/decimal_words.rs`, `rust/crates/storage-encoding/src/exact_sum/state.rs` |
 | [`decision_encoding`](../verus/decision_encoding/area.json) | 27 | 17 | `rust/crates/scalar/src/big_endian.rs`, `rust/crates/submit/src/submit/decision/layout.rs`, `rust/crates/value/src/framing.rs` |
 | [`decision_support`](../verus/decision_support/area.json) | 5 | 4 | `rust/crates/read/src/filter/places.rs` |
@@ -1258,7 +1258,7 @@ The table says what is registered. A run record says what passed.
 | [`loss_run`](../verus/loss_run/area.json) | 13 | 15 | `rust/crates/cell/src/lifecycle/acts/loss_run.rs`, `rust/crates/cell/src/lifecycle/succession.rs` |
 | [`loss_told`](../verus/loss_told/area.json) | 5 | 7 | `rust/crates/session/src/restart/told_step.rs` |
 | [`lost_cut`](../verus/lost_cut/area.json) | 12 | 15 | `rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs` |
-| [`maintained_total`](../verus/maintained_total/area.json) | 28 | 25 | `rust/crates/read/src/query/group_total/counts.rs`, `rust/crates/scalar/src/limbs.rs`, `rust/crates/scalar/src/tens.rs`, `rust/crates/storage-encoding/src/exact_sum.rs`, `rust/crates/storage-encoding/src/exact_sum/decimal_words.rs` |
+| [`maintained_total`](../verus/maintained_total/area.json) | 37 | 37 | `rust/crates/read/src/query/group_total/counts.rs`, `rust/crates/scalar/src/limbs.rs`, `rust/crates/scalar/src/tens.rs`, `rust/crates/storage-encoding/src/exact_sum.rs`, `rust/crates/storage-encoding/src/exact_sum/decimal_words.rs` |
 | [`make_run`](../verus/make_run/area.json) | 3 | 6 | `rust/crates/keys/src/bucket/make_run.rs` |
 | [`map_lookup`](../verus/map_lookup/area.json) | 3 | 4 | `rust/crates/scalar/src/lookup.rs` |
 | [`mark_age`](../verus/mark_age/area.json) | 3 | 4 | `rust/crates/erase-ledger/src/mark_age.rs` |
