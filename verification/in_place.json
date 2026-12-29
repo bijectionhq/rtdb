@@ -140819,6 +140819,188 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "take_returns_tail": {
+          "function": "rtdb_storage_encoding::field::take",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "*input = rest;\n            Some(head)",
+          "replace": "*input = rest;\n            Some(rest)",
+          "defect": "Return the unconsumed suffix as the field."
+        },
+        "array_zeroes_input": {
+          "function": "rtdb_storage_encoding::field::array",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "field.copy_from_slice(head);\n            Some(field)",
+          "replace": "field.copy_from_slice(head);\n            Some([0u8; N])",
+          "defect": "Return zero bytes for every complete field."
+        },
+        "short_repeats_low_byte": {
+          "function": "rtdb_storage_encoding::field::u16_le",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "((b[1] as u16) << 8u16)",
+          "replace": "((b[0] as u16) << 8u16)",
+          "defect": "Repeat the low byte in the high byte of a little-endian short."
+        },
+        "word_loses_top_byte": {
+          "function": "rtdb_storage_encoding::field::u32_le",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "((b[3] as u32) << 24u32)",
+          "replace": "0u32",
+          "defect": "Discard the most significant byte of a little-endian word."
+        },
+        "long_flips_sign_bit": {
+          "function": "rtdb_storage_encoding::field::u64_le",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "Some(u64::from_le_bytes(field))",
+          "replace": "Some(u64::from_le_bytes(field) ^ (1u64 << 63u32))",
+          "defect": "Flip the highest bit of a decoded 64-bit field."
+        },
+        "prefix_replays_payload": {
+          "function": "rtdb_storage_encoding::field::prefixed",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "*input = ahead;",
+          "replace": "*input = field;",
+          "defect": "Leave the payload in the cursor in place of the trailing bytes."
+        },
+        "append_doubles_part": {
+          "function": "rtdb_storage_encoding::field::put",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "proof! { assert(out@ =~= old(out)@ + part@); }",
+          "replace": "proof! { assert(out@ =~= old(out)@ + part@); }\n    out.extend_from_slice(part);",
+          "defect": "Append each byte slice twice."
+        },
+        "short_writes_low_only": {
+          "function": "rtdb_storage_encoding::field::put_u16",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "proof! { assert(bytes@ =~= bytes16(n)); }\n    put(out, &bytes);",
+          "replace": "proof! { assert(bytes@ =~= bytes16(n)); }\n    put(out, &[bytes[0], 0u8]);",
+          "defect": "Zero the high byte when writing a short."
+        },
+        "word_swaps_low_pair": {
+          "function": "rtdb_storage_encoding::field::put_u32",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "proof! { assert(bytes@ =~= bytes32(n)); }\n    put(out, &bytes);",
+          "replace": "proof! { assert(bytes@ =~= bytes32(n)); }\n    put(out, &[bytes[1], bytes[0], bytes[2], bytes[3]]);",
+          "defect": "Swap the two least significant bytes of a stored word."
+        },
+        "long_duplicates_top_byte": {
+          "function": "rtdb_storage_encoding::field::put_u64",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "assert(bytes@ =~= spec_u64_to_le_bytes_open(n));\n    }\n    put(out, &bytes);",
+          "replace": "assert(bytes@ =~= spec_u64_to_le_bytes_open(n));\n    }\n    put(out, &[bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[7], bytes[7]]);",
+          "defect": "Write the highest byte twice and lose bits 48 through 55."
+        },
+        "span_overflow_as_outside": {
+          "function": "rtdb_storage_encoding::field::span",
+          "file": "rust/crates/storage-encoding/src/field.rs",
+          "find": "None => Err(Misfit::Overflow),",
+          "replace": "None => Err(Misfit::Outside),",
+          "defect": "Classify an overflowing endpoint as a representable out-of-bounds offset."
+        },
+        "sketch_zero_based_rank": {
+          "function": "rtdb_storage_encoding::hll::register_step::place",
+          "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
+          "find": "(low.leading_zeros() + 1 - bits) as i32",
+          "replace": "(low.leading_zeros() - bits) as i32",
+          "defect": "Start observed ranks at zero, colliding with an unseen register."
+        },
+        "sketch_overwrites_peak": {
+          "function": "rtdb_storage_encoding::hll::register_step::raise",
+          "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
+          "find": "if held < rank { rank } else { held }\n}",
+          "replace": "rank\n}",
+          "defect": "Overwrite a higher stored rank with a lower observation."
+        },
+        "sketch_rejects_empty": {
+          "function": "rtdb_storage_encoding::hll::register_step::is_register",
+          "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
+          "find": "0 <= register && register <= MAX_RANK",
+          "replace": "0 < register && register <= MAX_RANK",
+          "defect": "Reject an unseen register with rank zero."
+        },
+        "sketch_excludes_largest": {
+          "function": "rtdb_storage_encoding::hll::register_step::index_bits",
+          "file": "rust/crates/storage-encoding/src/hll/register_step.rs",
+          "find": "while bits <= 20 {",
+          "replace": "while bits < 20 {",
+          "defect": "Reject a sketch with exactly 2^20 registers."
+        },
+        "sketch_drops_units": {
+          "function": "rtdb_storage_encoding::hll::registers::register_at",
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "find": "| bytes[start + 3] as u32) as i32",
+          "replace": "| bytes[start + 2] as u32) as i32",
+          "defect": "Repeat the penultimate byte in the low position of a stored rank."
+        },
+        "sketch_accepts_empty": {
+          "function": "rtdb_storage_encoding::hll::registers::check",
+          "file": "rust/crates/storage-encoding/src/hll/registers.rs",
+          "find": "if bytes.len() % 4 != 0 { return Err(Unsound::Shape); }",
+          "replace": "if bytes.len() == 0 { return Ok(()); }\n    if bytes.len() % 4 != 0 { return Err(Unsound::Shape); }",
+          "defect": "Accept an empty sketch despite the minimum register count."
+        },
+        "cut_accepts_older_position": {
+          "function": "rtdb_storage_encoding::coord::cut::Cut::is_at",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "let same = self.version.0 == position",
+          "replace": "let same = self.version.0 >= position",
+          "defect": "Treat any earlier position on the same database as the exact cut."
+        },
+        "cut_truncates_version": {
+          "function": "rtdb_storage_encoding::coord::cut::Cut::position",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "pub fn position(self) -> u64 {\n        self.version.0",
+          "replace": "pub fn position(self) -> u64 {\n        self.version.0 & 0xffff_ffffu64",
+          "defect": "Truncate a cut position to its low 32 bits."
+        },
+        "cut_rejects_equal_time": {
+          "function": "rtdb_storage_encoding::coord::cut::TimedCut::follows",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "Some(last) => last.0 <= self.system_time.0,",
+          "replace": "Some(last) => last.0 < self.system_time.0,",
+          "defect": "Reject a later decision at the same system time."
+        },
+        "cut_earliest_frontier": {
+          "function": "rtdb_storage_encoding::coord::cut::TimedCut::frontier",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "Version(self.basis.position().max(applied.0))",
+          "replace": "Version(self.basis.position().min(applied.0))",
+          "defect": "Report the earlier of the decision and applied control versions."
+        },
+        "cut_loses_first_time": {
+          "function": "rtdb_storage_encoding::coord::cut::TimedCut::predecessor_time",
+          "file": "rust/crates/storage-encoding/src/coord/cut.rs",
+          "find": "if self.basis.position() == 0 { None }",
+          "replace": "if self.basis.position() <= 1 { None }",
+          "defect": "Treat the first real decision as a genesis placeholder."
+        },
+        "line_rejects_identical_logs": {
+          "function": "rtdb_storage_encoding::coord::cut_line::same_log",
+          "file": "rust/crates/storage-encoding/src/coord/cut_line.rs",
+          "find": "    same\n}",
+          "replace": "    !same\n}",
+          "defect": "Reverse the result of comparing log identities."
+        },
+        "line_orders_ties_first": {
+          "function": "rtdb_storage_encoding::coord::cut_line::order",
+          "file": "rust/crates/storage-encoding/src/coord/cut_line.rs",
+          "find": "if !one_log { return None; }\n    if left < right",
+          "replace": "if !one_log { return None; }\n    if left <= right",
+          "defect": "Order equal positions on one log strictly before each other."
+        },
+        "line_duplicates_database_byte": {
+          "function": "rtdb_storage_encoding::coord::cut_line::encode",
+          "file": "rust/crates/storage-encoding/src/coord/cut_line.rs",
+          "find": "d[12], d[13], d[14], d[15],",
+          "replace": "d[12], d[13], d[14], d[14],",
+          "defect": "Replace the final database identifier byte with its neighbour."
+        },
+        "line_rounds_version_down": {
+          "function": "rtdb_storage_encoding::coord::cut_line::decode",
+          "file": "rust/crates/storage-encoding/src/coord/cut_line.rs",
+          "find": "Ok((database, version))",
+          "replace": "Ok((database, version & !1u64))",
+          "defect": "Round odd basis versions down to the preceding even version."
+        },
         "accepted_epoch_needs_trailer": {
           "function": "rtdb_storage_encoding::aligned::layout::accepted_row",
           "file": "rust/crates/storage-encoding/src/aligned/layout.rs",
