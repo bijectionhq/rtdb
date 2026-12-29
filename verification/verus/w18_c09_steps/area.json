@@ -47,6 +47,8 @@
     "proof::seating_step::admission_floor": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::quarantine_fault": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::remaining_retries": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+    "proof::seating_step::held_answer": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+    "proof::seating_step::seat_write": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
     "proof::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs"
   },
   "controls": {
@@ -556,6 +558,40 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
           "function": "remaining_retries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unheld_writer_answers": {
+      "defect": "Returns a writer even when the observed tenure is no longer held.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "find": "Some(false) | None => None",
+          "replace": "Some(false) => writer, None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "function": "held_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_becomes_serve": {
+      "defect": "Treats a resumed seat as an ordinary serving seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "find": "if resuming { SeatWrite::Resume }",
+          "replace": "if resuming { SeatWrite::Serve }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
+          "function": "seat_write",
           "category": "postcondition not satisfied"
         }
       ]

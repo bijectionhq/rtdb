@@ -23,8 +23,8 @@ mod join_key_step;
 mod batch_join_step;
 #[path = "../../../rust/crates/session/src/capture/capture_step.rs"]
 mod capture_step;
-#[path = "../../../rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs"]
-mod parking_step;
+// is_of_end restricts visibility to crate::lifecycle::seats.
+mod lifecycle;
 
 mod laws;
 
