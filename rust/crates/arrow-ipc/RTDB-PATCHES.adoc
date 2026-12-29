@@ -29,6 +29,8 @@ Replace this crate with `arrow-ipc` when the pinned Arrow release offers the che
 `reader::BufferAllocator`, `read_record_batch_funded` and `read_dictionary_values_funded` direct IPC buffer decompression (`lz4_flex` / `zstd`), alignment copies, and synthetic empty dictionary buffers through a caller-supplied funded allocator instead of the global heap.
 The module `compression` is public. `CompressionCodec::compress`, `CompressionCodec::decompress_into_room` and `Lz4Blocks` give one compressed buffer to a caller that reads a message without building its arrays, so no other crate decodes an Arrow buffer with a codec of its own.
 Generated FlatBuffers wrappers keep their tables private so safe code cannot substitute a table verified for a different type.
+The generated modules omit unchecked root readers and expose table constructors only within the generated code for union dispatch.
+`MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
 Fixed structs and enum scalars use safe little-endian byte conversions and bounded slice copies.

@@ -160,12 +160,6 @@ impl<'a> Footer<'a> {
     pub const VT_RECORDBATCHES: flatbuffers::VOffsetT = 10;
     pub const VT_CUSTOM_METADATA: flatbuffers::VOffsetT = 12;
 
-    /// # Safety
-    /// `table` must satisfy the `Footer` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Footer { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -362,30 +356,18 @@ impl core::fmt::Debug for Footer<'_> {
 #[inline]
 /// Verifies that a buffer of bytes contains a `Footer`
 /// and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_footer_unchecked`.
 pub fn root_as_footer(buf: &[u8]) -> Result<Footer, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::root::<Footer>(buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `Footer` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `size_prefixed_root_as_footer_unchecked`.
 pub fn size_prefixed_root_as_footer(buf: &[u8]) -> Result<Footer, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root::<Footer>(buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
 /// contains a `Footer` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_footer_unchecked`.
 pub fn root_as_footer_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
@@ -395,31 +377,12 @@ pub fn root_as_footer_with_opts<'b, 'o>(
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
 /// bytes contains a size prefixed `Footer` and returns
-/// it. Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_footer_unchecked`.
+/// it.
 pub fn size_prefixed_root_as_footer_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Footer<'b>, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root_with_opts::<Footer<'b>>(opts, buf)
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a Footer and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid `Footer`.
-pub unsafe fn root_as_footer_unchecked(buf: &[u8]) -> Footer {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::root_unchecked::<Footer>(buf) }
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a size prefixed Footer and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid size prefixed `Footer`.
-pub unsafe fn size_prefixed_root_as_footer_unchecked(buf: &[u8]) -> Footer {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::size_prefixed_root_unchecked::<Footer>(buf) }
 }
 #[inline]
 pub fn finish_footer_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

@@ -480,12 +480,6 @@ impl<'a> BodyCompression<'a> {
     pub const VT_CODEC: flatbuffers::VOffsetT = 4;
     pub const VT_METHOD: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `BodyCompression` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        BodyCompression { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -630,7 +624,7 @@ impl<'a> RecordBatch<'a> {
     /// # Safety
     /// `table` must satisfy the `RecordBatch` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         RecordBatch { _tab: table }
     }
     #[allow(unused_mut)]
@@ -890,7 +884,7 @@ impl<'a> DictionaryBatch<'a> {
     /// # Safety
     /// `table` must satisfy the `DictionaryBatch` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         DictionaryBatch { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1057,12 +1051,6 @@ impl<'a> Message<'a> {
     pub const VT_BODYLENGTH: flatbuffers::VOffsetT = 10;
     pub const VT_CUSTOM_METADATA: flatbuffers::VOffsetT = 12;
 
-    /// # Safety
-    /// `table` must satisfy the `Message` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Message { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -1399,20 +1387,12 @@ impl core::fmt::Debug for Message<'_> {
 #[inline]
 /// Verifies that a buffer of bytes contains a `Message`
 /// and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_message_unchecked`.
 pub fn root_as_message(buf: &[u8]) -> Result<Message, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::root::<Message>(buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `Message` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `size_prefixed_root_as_message_unchecked`.
 pub fn size_prefixed_root_as_message(
     buf: &[u8],
 ) -> Result<Message, flatbuffers::InvalidFlatbuffer> {
@@ -1421,10 +1401,6 @@ pub fn size_prefixed_root_as_message(
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
 /// contains a `Message` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_message_unchecked`.
 pub fn root_as_message_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
@@ -1434,31 +1410,12 @@ pub fn root_as_message_with_opts<'b, 'o>(
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
 /// bytes contains a size prefixed `Message` and returns
-/// it. Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_message_unchecked`.
+/// it.
 pub fn size_prefixed_root_as_message_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Message<'b>, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root_with_opts::<Message<'b>>(opts, buf)
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a Message and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid `Message`.
-pub unsafe fn root_as_message_unchecked(buf: &[u8]) -> Message {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::root_unchecked::<Message>(buf) }
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a size prefixed Message and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid size prefixed `Message`.
-pub unsafe fn size_prefixed_root_as_message_unchecked(buf: &[u8]) -> Message {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::size_prefixed_root_unchecked::<Message>(buf) }
 }
 #[inline]
 pub fn finish_message_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

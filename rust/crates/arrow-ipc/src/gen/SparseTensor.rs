@@ -293,7 +293,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// # Safety
     /// `table` must satisfy the `SparseTensorIndexCOO` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         SparseTensorIndexCOO { _tab: table }
     }
     #[allow(unused_mut)]
@@ -503,7 +503,7 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     /// # Safety
     /// `table` must satisfy the `SparseMatrixIndexCSX` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         SparseMatrixIndexCSX { _tab: table }
     }
     #[allow(unused_mut)]
@@ -769,7 +769,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     /// # Safety
     /// `table` must satisfy the `SparseTensorIndexCSF` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         SparseTensorIndexCSF { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1094,7 +1094,7 @@ impl<'a> SparseTensor<'a> {
     /// # Safety
     /// `table` must satisfy the `SparseTensor` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         SparseTensor { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2152,20 +2152,12 @@ impl core::fmt::Debug for SparseTensor<'_> {
 #[inline]
 /// Verifies that a buffer of bytes contains a `SparseTensor`
 /// and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_sparse_tensor_unchecked`.
 pub fn root_as_sparse_tensor(buf: &[u8]) -> Result<SparseTensor, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::root::<SparseTensor>(buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `SparseTensor` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `size_prefixed_root_as_sparse_tensor_unchecked`.
 pub fn size_prefixed_root_as_sparse_tensor(
     buf: &[u8],
 ) -> Result<SparseTensor, flatbuffers::InvalidFlatbuffer> {
@@ -2174,10 +2166,6 @@ pub fn size_prefixed_root_as_sparse_tensor(
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
 /// contains a `SparseTensor` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_sparse_tensor_unchecked`.
 pub fn root_as_sparse_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
@@ -2187,31 +2175,12 @@ pub fn root_as_sparse_tensor_with_opts<'b, 'o>(
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
 /// bytes contains a size prefixed `SparseTensor` and returns
-/// it. Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_sparse_tensor_unchecked`.
+/// it.
 pub fn size_prefixed_root_as_sparse_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<SparseTensor<'b>, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root_with_opts::<SparseTensor<'b>>(opts, buf)
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a SparseTensor and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid `SparseTensor`.
-pub unsafe fn root_as_sparse_tensor_unchecked(buf: &[u8]) -> SparseTensor {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::root_unchecked::<SparseTensor>(buf) }
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a size prefixed SparseTensor and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid size prefixed `SparseTensor`.
-pub unsafe fn size_prefixed_root_as_sparse_tensor_unchecked(buf: &[u8]) -> SparseTensor {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::size_prefixed_root_unchecked::<SparseTensor>(buf) }
 }
 #[inline]
 pub fn finish_sparse_tensor_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

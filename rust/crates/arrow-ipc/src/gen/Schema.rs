@@ -1275,7 +1275,7 @@ impl<'a> Null<'a> {
     /// # Safety
     /// `table` must satisfy the `Null` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Null { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1360,7 +1360,7 @@ impl<'a> Struct_<'a> {
     /// # Safety
     /// `table` must satisfy the `Struct_` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Struct_ { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1442,7 +1442,7 @@ impl<'a> List<'a> {
     /// # Safety
     /// `table` must satisfy the `List` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         List { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1526,7 +1526,7 @@ impl<'a> LargeList<'a> {
     /// # Safety
     /// `table` must satisfy the `LargeList` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         LargeList { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1611,7 +1611,7 @@ impl<'a> ListView<'a> {
     /// # Safety
     /// `table` must satisfy the `ListView` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         ListView { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1695,7 +1695,7 @@ impl<'a> LargeListView<'a> {
     /// # Safety
     /// `table` must satisfy the `LargeListView` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         LargeListView { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1781,7 +1781,7 @@ impl<'a> FixedSizeList<'a> {
     /// # Safety
     /// `table` must satisfy the `FixedSizeList` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         FixedSizeList { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1914,7 +1914,7 @@ impl<'a> Map<'a> {
     /// # Safety
     /// `table` must satisfy the `Map` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Map { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2025,7 +2025,7 @@ impl<'a> Union<'a> {
     /// # Safety
     /// `table` must satisfy the `Union` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Union { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2160,7 +2160,7 @@ impl<'a> Int<'a> {
     /// # Safety
     /// `table` must satisfy the `Int` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Int { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2281,7 +2281,7 @@ impl<'a> FloatingPoint<'a> {
     /// # Safety
     /// `table` must satisfy the `FloatingPoint` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         FloatingPoint { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2389,7 +2389,7 @@ impl<'a> Utf8<'a> {
     /// # Safety
     /// `table` must satisfy the `Utf8` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Utf8 { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2472,7 +2472,7 @@ impl<'a> Binary<'a> {
     /// # Safety
     /// `table` must satisfy the `Binary` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Binary { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2556,7 +2556,7 @@ impl<'a> LargeUtf8<'a> {
     /// # Safety
     /// `table` must satisfy the `LargeUtf8` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         LargeUtf8 { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2640,7 +2640,7 @@ impl<'a> LargeBinary<'a> {
     /// # Safety
     /// `table` must satisfy the `LargeBinary` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         LargeBinary { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2731,7 +2731,7 @@ impl<'a> Utf8View<'a> {
     /// # Safety
     /// `table` must satisfy the `Utf8View` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Utf8View { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2820,7 +2820,7 @@ impl<'a> BinaryView<'a> {
     /// # Safety
     /// `table` must satisfy the `BinaryView` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         BinaryView { _tab: table }
     }
     #[allow(unused_mut)]
@@ -2906,7 +2906,7 @@ impl<'a> FixedSizeBinary<'a> {
     /// # Safety
     /// `table` must satisfy the `FixedSizeBinary` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         FixedSizeBinary { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3012,7 +3012,7 @@ impl<'a> Bool<'a> {
     /// # Safety
     /// `table` must satisfy the `Bool` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Bool { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3099,7 +3099,7 @@ impl<'a> RunEndEncoded<'a> {
     /// # Safety
     /// `table` must satisfy the `RunEndEncoded` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         RunEndEncoded { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3196,7 +3196,7 @@ impl<'a> Decimal<'a> {
     /// # Safety
     /// `table` must satisfy the `Decimal` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Decimal { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3346,7 +3346,7 @@ impl<'a> Date<'a> {
     /// # Safety
     /// `table` must satisfy the `Date` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Date { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3468,7 +3468,7 @@ impl<'a> Time<'a> {
     /// # Safety
     /// `table` must satisfy the `Time` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Time { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3695,7 +3695,7 @@ impl<'a> Timestamp<'a> {
     /// # Safety
     /// `table` must satisfy the `Timestamp` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Timestamp { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3836,7 +3836,7 @@ impl<'a> Interval<'a> {
     /// # Safety
     /// `table` must satisfy the `Interval` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Interval { _tab: table }
     }
     #[allow(unused_mut)]
@@ -3943,7 +3943,7 @@ impl<'a> Duration<'a> {
     /// # Safety
     /// `table` must satisfy the `Duration` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Duration { _tab: table }
     }
     #[allow(unused_mut)]
@@ -4051,12 +4051,6 @@ impl<'a> KeyValue<'a> {
     pub const VT_KEY: flatbuffers::VOffsetT = 4;
     pub const VT_VALUE: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `KeyValue` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        KeyValue { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -4182,12 +4176,6 @@ impl<'a> DictionaryEncoding<'a> {
     pub const VT_ISORDERED: flatbuffers::VOffsetT = 8;
     pub const VT_DICTIONARYKIND: flatbuffers::VOffsetT = 10;
 
-    /// # Safety
-    /// `table` must satisfy the `DictionaryEncoding` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        DictionaryEncoding { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -4381,12 +4369,6 @@ impl<'a> Field<'a> {
     pub const VT_CHILDREN: flatbuffers::VOffsetT = 14;
     pub const VT_CUSTOM_METADATA: flatbuffers::VOffsetT = 16;
 
-    /// # Safety
-    /// `table` must satisfy the `Field` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        Field { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -5395,7 +5377,7 @@ impl<'a> Schema<'a> {
     /// # Safety
     /// `table` must satisfy the `Schema` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Schema { _tab: table }
     }
     #[allow(unused_mut)]
@@ -5579,30 +5561,18 @@ impl core::fmt::Debug for Schema<'_> {
 #[inline]
 /// Verifies that a buffer of bytes contains a `Schema`
 /// and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_schema_unchecked`.
 pub fn root_as_schema(buf: &[u8]) -> Result<Schema, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::root::<Schema>(buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `Schema` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `size_prefixed_root_as_schema_unchecked`.
 pub fn size_prefixed_root_as_schema(buf: &[u8]) -> Result<Schema, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root::<Schema>(buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
 /// contains a `Schema` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_schema_unchecked`.
 pub fn root_as_schema_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
@@ -5612,31 +5582,12 @@ pub fn root_as_schema_with_opts<'b, 'o>(
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
 /// bytes contains a size prefixed `Schema` and returns
-/// it. Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_schema_unchecked`.
+/// it.
 pub fn size_prefixed_root_as_schema_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Schema<'b>, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root_with_opts::<Schema<'b>>(opts, buf)
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a Schema and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid `Schema`.
-pub unsafe fn root_as_schema_unchecked(buf: &[u8]) -> Schema {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::root_unchecked::<Schema>(buf) }
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a size prefixed Schema and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid size prefixed `Schema`.
-pub unsafe fn size_prefixed_root_as_schema_unchecked(buf: &[u8]) -> Schema {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::size_prefixed_root_unchecked::<Schema>(buf) }
 }
 #[inline]
 pub fn finish_schema_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(

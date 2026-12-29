@@ -1099,7 +1099,7 @@ impl MessageBuffer {
     #[allow(unsafe_code)]
     pub fn as_ref(&self) -> Message<'_> {
         // SAFETY: try_new verified this Message root and the private buffer is immutable.
-        unsafe { crate::root_as_message_unchecked(&self.0) }
+        unsafe { flatbuffers::root_unchecked::<Message>(&self.0) }
     }
 }
 
@@ -1120,10 +1120,14 @@ mod tests {
         let mut bytes = builder.finished_data().to_vec();
         let message = crate::root_as_message(&bytes).unwrap();
         assert!(message.header().is_some());
+        let retained = MessageBuffer::try_new(Buffer::from(bytes.clone())).unwrap();
+        assert_eq!(retained.as_ref().header_type(), message.header_type());
+        assert!(retained.as_ref().header().is_some());
         let table = message.table();
         let slot = table.loc() + usize::from(table.vtable().get(crate::Message::VT_HEADER));
         bytes[slot..slot + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(crate::root_as_message(&bytes).is_err());
+        assert!(MessageBuffer::try_new(Buffer::from(bytes)).is_err());
     }
 
     /// RTDB: a schema that names no type is an error, and one whose dictionary leaves its indices out has 32-bit ones.

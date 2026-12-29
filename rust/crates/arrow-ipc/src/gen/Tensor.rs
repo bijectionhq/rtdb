@@ -53,12 +53,6 @@ impl<'a> TensorDim<'a> {
     pub const VT_SIZE: flatbuffers::VOffsetT = 4;
     pub const VT_NAME: flatbuffers::VOffsetT = 6;
 
-    /// # Safety
-    /// `table` must satisfy the `TensorDim` schema, including all reachable fields.
-    #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
-        TensorDim { _tab: table }
-    }
     #[allow(unused_mut)]
     pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: flatbuffers::Allocator + 'bldr>(
         _fbb: &'mut_bldr mut flatbuffers::FlatBufferBuilder<'bldr, A>,
@@ -184,7 +178,7 @@ impl<'a> Tensor<'a> {
     /// # Safety
     /// `table` must satisfy the `Tensor` schema, including all reachable fields.
     #[inline]
-    pub unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
+    pub(super) unsafe fn init_from_table(table: flatbuffers::Table<'a>) -> Self {
         Tensor { _tab: table }
     }
     #[allow(unused_mut)]
@@ -1084,30 +1078,18 @@ impl core::fmt::Debug for Tensor<'_> {
 #[inline]
 /// Verifies that a buffer of bytes contains a `Tensor`
 /// and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_tensor_unchecked`.
 pub fn root_as_tensor(buf: &[u8]) -> Result<Tensor, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::root::<Tensor>(buf)
 }
 #[inline]
 /// Verifies that a buffer of bytes contains a size prefixed
 /// `Tensor` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `size_prefixed_root_as_tensor_unchecked`.
 pub fn size_prefixed_root_as_tensor(buf: &[u8]) -> Result<Tensor, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root::<Tensor>(buf)
 }
 #[inline]
 /// Verifies, with the given options, that a buffer of bytes
 /// contains a `Tensor` and returns it.
-/// Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_tensor_unchecked`.
 pub fn root_as_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
@@ -1117,31 +1099,12 @@ pub fn root_as_tensor_with_opts<'b, 'o>(
 #[inline]
 /// Verifies, with the given verifier options, that a buffer of
 /// bytes contains a size prefixed `Tensor` and returns
-/// it. Note that verification is still experimental and may not
-/// catch every error, or be maximally performant. For the
-/// previous, unchecked, behavior use
-/// `root_as_tensor_unchecked`.
+/// it.
 pub fn size_prefixed_root_as_tensor_with_opts<'b, 'o>(
     opts: &'o flatbuffers::VerifierOptions,
     buf: &'b [u8],
 ) -> Result<Tensor<'b>, flatbuffers::InvalidFlatbuffer> {
     flatbuffers::size_prefixed_root_with_opts::<Tensor<'b>>(opts, buf)
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a Tensor and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid `Tensor`.
-pub unsafe fn root_as_tensor_unchecked(buf: &[u8]) -> Tensor {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::root_unchecked::<Tensor>(buf) }
-}
-#[inline]
-/// Assumes, without verification, that a buffer of bytes contains a size prefixed Tensor and returns it.
-/// # Safety
-/// Callers must trust the given bytes do indeed contain a valid size prefixed `Tensor`.
-pub unsafe fn size_prefixed_root_as_tensor_unchecked(buf: &[u8]) -> Tensor {
-    // SAFETY: the caller guarantees the root type and framing used below.
-    unsafe { flatbuffers::size_prefixed_root_unchecked::<Tensor>(buf) }
 }
 #[inline]
 pub fn finish_tensor_buffer<'a, 'b, A: flatbuffers::Allocator + 'a>(
