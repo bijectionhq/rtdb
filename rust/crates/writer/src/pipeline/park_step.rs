@@ -38,7 +38,7 @@ pub(super) enum Rest {
 }
 
 /// A writer goes on only where the log told it that nothing changed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Stays <==> reply == Reply::Refused { ends: false }))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Stays <==> reply == (Reply::Refused { ends: false })))]
 pub(super) fn rest(reply: Reply) -> Rest {
     match reply {
         Reply::Refused { ends: false } => Rest::Stays,

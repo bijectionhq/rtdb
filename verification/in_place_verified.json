@@ -27246,6 +27246,1310 @@
         }
       }
     },
+    "rust/crates/writer": {
+      "source": "dcd776940cf0d053ddac5dd7fcec194f3ee17ae4cbce408610eae8ccad418039",
+      "functions": {
+        "rust/crates/writer/src/acknowledged.rs": {
+          "35": "rtdb_writer::acknowledged::Frame::new",
+          "140": "rtdb_writer::acknowledged::Acknowledged::frames",
+          "156": "rtdb_writer::acknowledged::Acknowledged::for_waiters",
+          "193": "rtdb_writer::acknowledged::Acknowledged::before",
+          "206": "rtdb_writer::acknowledged::Acknowledged::settled",
+          "217": "rtdb_writer::acknowledged::Acknowledged::confirms",
+          "224": "rtdb_writer::acknowledged::Acknowledged::into_parts",
+          "232": "rtdb_writer::acknowledged::Settled::before",
+          "235": "rtdb_writer::acknowledged::Settled::through",
+          "238": "rtdb_writer::acknowledged::Settled::epoch",
+          "241": "rtdb_writer::acknowledged::Settled::database",
+          "244": "rtdb_writer::acknowledged::Settled::offset",
+          "248": "rtdb_writer::acknowledged::Settled::same",
+          "255": "rtdb_writer::acknowledged::same_digest",
+          "278": "rtdb_writer::acknowledged::stored",
+          "316": "rtdb_writer::acknowledged::admits_entry",
+          "326": "rtdb_writer::acknowledged::settled",
+          "333": "rtdb_writer::acknowledged::takes_group",
+          "345": "rtdb_writer::acknowledged::bind",
+          "381": "rtdb_writer::acknowledged::belongs_to"
+        },
+        "rust/crates/writer/src/applied_watch_step.rs": {
+          "9": "rtdb_writer::applied_watch::applied_watch_step::reached"
+        },
+        "rust/crates/writer/src/exact_mirror_step.rs": {
+          "33": "rtdb_writer::exact_mirror::exact_mirror_step::installed_head",
+          "40": "rtdb_writer::exact_mirror::exact_mirror_step::same_database",
+          "47": "rtdb_writer::exact_mirror::exact_mirror_step::check_database",
+          "54": "rtdb_writer::exact_mirror::exact_mirror_step::comparable",
+          "61": "rtdb_writer::exact_mirror::exact_mirror_step::reached",
+          "68": "rtdb_writer::exact_mirror::exact_mirror_step::check_position",
+          "76": "rtdb_writer::exact_mirror::exact_mirror_step::check_basis"
+        },
+        "rust/crates/writer/src/home_log_step.rs": {
+          "11": "rtdb_writer::home_log::home_log_step::owes_verdict",
+          "16": "rtdb_writer::home_log::home_log_step::in_doubt",
+          "21": "rtdb_writer::home_log::home_log_step::closed_after_send",
+          "26": "rtdb_writer::home_log::home_log_step::owns_append",
+          "31": "rtdb_writer::home_log::home_log_step::withheld_end",
+          "36": "rtdb_writer::home_log::home_log_step::advances_last",
+          "41": "rtdb_writer::home_log::home_log_step::before_claim",
+          "50": "rtdb_writer::home_log::home_log_step::settled_end",
+          "61": "rtdb_writer::home_log::home_log_step::current_segment",
+          "66": "rtdb_writer::home_log::home_log_step::rolled",
+          "72": "rtdb_writer::home_log::home_log_step::ends_writer",
+          "89": "rtdb_writer::home_log::home_log_step::settlement_failure",
+          "100": "rtdb_writer::home_log::home_log_step::after_refusal",
+          "105": "rtdb_writer::home_log::home_log_step::sends_finished",
+          "110": "rtdb_writer::home_log::home_log_step::leased",
+          "116": "rtdb_writer::home_log::home_log_step::received",
+          "126": "rtdb_writer::home_log::home_log_step::refuses_key"
+        },
+        "rust/crates/writer/src/log_end.rs": {
+          "39": "rtdb_writer::log_end::LogEnd::answered",
+          "42": "rtdb_writer::log_end::LogEnd::database",
+          "45": "rtdb_writer::log_end::LogEnd::head",
+          "52": "rtdb_writer::log_end::LedNow::shown",
+          "55": "rtdb_writer::log_end::LedNow::is_of"
+        },
+        "rust/crates/writer/src/opener/opener_step.rs": {
+          "41": "rtdb_writer::opener::opener_step::placed_sizes",
+          "56": "rtdb_writer::opener::opener_step::raises_skew",
+          "65": "rtdb_writer::opener::opener_step::answers_receipts",
+          "69": "rtdb_writer::opener::opener_step::arms_erase"
+        },
+        "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs": {
+          "20": "rtdb_writer::pipeline::adapter_submit::submit_step::generation_ended",
+          "32": "rtdb_writer::pipeline::adapter_submit::submit_step::bound_epoch",
+          "43": "rtdb_writer::pipeline::adapter_submit::submit_step::other_epoch",
+          "52": "rtdb_writer::pipeline::adapter_submit::submit_step::past_head",
+          "59": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_expected",
+          "77": "rtdb_writer::pipeline::adapter_submit::submit_step::check_packet",
+          "90": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_time_matches",
+          "95": "rtdb_writer::pipeline::adapter_submit::submit_step::departed_epoch"
+        },
+        "rust/crates/writer/src/pipeline/backup/backup_w41_step.rs": {
+          "26": "rtdb_writer::pipeline::backup::backup_w41_step::held_time"
+        },
+        "rust/crates/writer/src/pipeline/backup_step.rs": {
+          "34": "rtdb_writer::pipeline::backup::backup_step::is_outside",
+          "41": "rtdb_writer::pipeline::backup::backup_step::renews",
+          "53": "rtdb_writer::pipeline::backup::backup_step::is_judged_again_in_vain",
+          "63": "rtdb_writer::pipeline::backup::backup_step::is_expiry",
+          "68": "rtdb_writer::pipeline::backup::backup_step::is_definite",
+          "77": "rtdb_writer::pipeline::backup::backup_step::last_position",
+          "81": "rtdb_writer::pipeline::backup::backup_step::names_batch"
+        },
+        "rust/crates/writer/src/pipeline/backup_w33_step.rs": {
+          "26": "rtdb_writer::pipeline::backup::backup_w33_step::is_enrolled",
+          "35": "rtdb_writer::pipeline::backup::backup_w33_step::names_commit",
+          "41": "rtdb_writer::pipeline::backup::backup_w33_step::bounds_asked"
+        },
+        "rust/crates/writer/src/pipeline/bound_reclaim/bound_reclaim_w35_step.rs": {
+          "26": "rtdb_writer::pipeline::bound_reclaim::bound_reclaim_w35_step::first_live"
+        },
+        "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs": {
+          "49": "rtdb_writer::pipeline::bound_reclaim::walk_step::writes_marker",
+          "56": "rtdb_writer::pipeline::bound_reclaim::walk_step::armed_walk",
+          "63": "rtdb_writer::pipeline::bound_reclaim::walk_step::must_read",
+          "69": "rtdb_writer::pipeline::bound_reclaim::walk_step::after",
+          "93": "rtdb_writer::pipeline::bound_reclaim::walk_step::settle",
+          "105": "rtdb_writer::pipeline::bound_reclaim::walk_step::may_walk",
+          "114": "rtdb_writer::pipeline::bound_reclaim::walk_step::page_room",
+          "120": "rtdb_writer::pipeline::bound_reclaim::walk_step::resume",
+          "126": "rtdb_writer::pipeline::bound_reclaim::walk_step::remove_end",
+          "133": "rtdb_writer::pipeline::bound_reclaim::walk_step::reads_on",
+          "140": "rtdb_writer::pipeline::bound_reclaim::walk_step::walked"
+        },
+        "rust/crates/writer/src/pipeline/bound_seed_step.rs": {
+          "24": "rtdb_writer::pipeline::bound_seed::bound_seed_step::first_request",
+          "31": "rtdb_writer::pipeline::bound_seed::bound_seed_step::page_cursor",
+          "38": "rtdb_writer::pipeline::bound_seed::bound_seed_step::page_result",
+          "45": "rtdb_writer::pipeline::bound_seed::bound_seed_step::generation_ended",
+          "52": "rtdb_writer::pipeline::bound_seed::bound_seed_step::visible_seed"
+        },
+        "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs": {
+          "13": "rtdb_writer::pipeline::bound_seed::bound_seed_w33_step::is_pending",
+          "19": "rtdb_writer::pipeline::bound_seed::bound_seed_w33_step::stays_clean"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs": {
+          "12": "rtdb_writer::pipeline::cut_evidence::archive_prefix::archive_range"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs": {
+          "31": "rtdb_writer::pipeline::cut_evidence::birth_place::birth_at",
+          "43": "rtdb_writer::pipeline::cut_evidence::birth_place::is_own_birth"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs": {
+          "122": "rtdb_writer::pipeline::cut_evidence::births_run::begin",
+          "134": "rtdb_writer::pipeline::cut_evidence::births_run::BirthsRun::step"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs": {
+          "16": "rtdb_writer::pipeline::cut_evidence::evidence_step::born_above_version",
+          "25": "rtdb_writer::pipeline::cut_evidence::evidence_step::within_head",
+          "32": "rtdb_writer::pipeline::cut_evidence::evidence_step::trim_owner",
+          "39": "rtdb_writer::pipeline::cut_evidence::evidence_step::unknown_predecessor",
+          "45": "rtdb_writer::pipeline::cut_evidence::evidence_step::below_floor",
+          "51": "rtdb_writer::pipeline::cut_evidence::evidence_step::archive_available"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs": {
+          "47": "rtdb_writer::pipeline::cut_evidence::holder_step::looks_behind",
+          "62": "rtdb_writer::pipeline::cut_evidence::holder_step::names"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs": {
+          "12": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::selected_window",
+          "19": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::applied_top",
+          "26": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_cut",
+          "33": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::accepts_owner",
+          "39": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::idle_lower",
+          "47": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::tells_time",
+          "54": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::collection_floor",
+          "68": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs": {
+          "16": "rtdb_writer::pipeline::cut_evidence::home_step::time_folded",
+          "25": "rtdb_writer::pipeline::cut_evidence::home_step::shows_time_alone",
+          "47": "rtdb_writer::pipeline::cut_evidence::home_step::judges_itself",
+          "78": "rtdb_writer::pipeline::cut_evidence::home_step::picks"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs": {
+          "30": "rtdb_writer::pipeline::cut_evidence::own_birth::says"
+        },
+        "rust/crates/writer/src/pipeline/cut_evidence/packs.rs": {
+          "27": "rtdb_writer::pipeline::cut_evidence::packs::evidence_has_room",
+          "62": "rtdb_writer::pipeline::cut_evidence::packs::takes_reserve",
+          "75": "rtdb_writer::pipeline::cut_evidence::packs::spent_past_limit"
+        },
+        "rust/crates/writer/src/pipeline/erasure/cover_step.rs": {
+          "47": "rtdb_writer::pipeline::erasure::cover_step::job_of",
+          "57": "rtdb_writer::pipeline::erasure::cover_step::left_open",
+          "62": "rtdb_writer::pipeline::erasure::cover_step::needs_a_person",
+          "68": "rtdb_writer::pipeline::erasure::cover_step::is_settled"
+        },
+        "rust/crates/writer/src/pipeline/erasure/erasure_step.rs": {
+          "29": "rtdb_writer::pipeline::erasure::erasure_step::finish_pause_select",
+          "48": "rtdb_writer::pipeline::erasure::erasure_step::unmasked_erase_version",
+          "73": "rtdb_writer::pipeline::erasure::erasure_step::fast_closure_ready",
+          "82": "rtdb_writer::pipeline::erasure::erasure_step::family_erase_wrap_cause",
+          "95": "rtdb_writer::pipeline::erasure::erasure_step::publish_unmasked_due",
+          "104": "rtdb_writer::pipeline::erasure::erasure_step::resolution_part_matches",
+          "116": "rtdb_writer::pipeline::erasure::erasure_step::should_resolve_after_burst",
+          "125": "rtdb_writer::pipeline::erasure::erasure_step::inherited_erase_ready",
+          "138": "rtdb_writer::pipeline::erasure::erasure_step::ancestry_probe_needed",
+          "147": "rtdb_writer::pipeline::erasure::erasure_step::followed_pipeline_valid",
+          "156": "rtdb_writer::pipeline::erasure::erasure_step::lost_mark_is_silent",
+          "170": "rtdb_writer::pipeline::erasure::erasure_step::ledger_birth_step",
+          "197": "rtdb_writer::pipeline::erasure::erasure_step::overdue_step",
+          "214": "rtdb_writer::pipeline::erasure::erasure_step::floor_collection_pending",
+          "227": "rtdb_writer::pipeline::erasure::erasure_step::unmarked_already_covered",
+          "239": "rtdb_writer::pipeline::erasure::erasure_step::report_authority_valid",
+          "250": "rtdb_writer::pipeline::erasure::erasure_step::report_still_valid",
+          "267": "rtdb_writer::pipeline::erasure::erasure_step::ledger_growth_incident",
+          "286": "rtdb_writer::pipeline::erasure::erasure_step::unreflected_erase",
+          "307": "rtdb_writer::pipeline::erasure::erasure_step::history_behind"
+        },
+        "rust/crates/writer/src/pipeline/erasure/finish_run.rs": {
+          "124": "rtdb_writer::pipeline::erasure::finish_run::begin",
+          "133": "rtdb_writer::pipeline::erasure::finish_run::FinishRun::step"
+        },
+        "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs": {
+          "19": "rtdb_writer::pipeline::erasure::hold::hold_step::restore_failure",
+          "26": "rtdb_writer::pipeline::erasure::hold::hold_step::stream_settles"
+        },
+        "rust/crates/writer/src/pipeline/erasure/owed_run.rs": {
+          "171": "rtdb_writer::pipeline::erasure::owed_run::begin",
+          "180": "rtdb_writer::pipeline::erasure::owed_run::OwedRun::step"
+        },
+        "rust/crates/writer/src/pipeline/expiry/expiry_w35_step.rs": {
+          "20": "rtdb_writer::pipeline::expiry::expiry_w35_step::holds_rows"
+        },
+        "rust/crates/writer/src/pipeline/expiry/invitation_step.rs": {
+          "62": "rtdb_writer::pipeline::expiry::invitation_step::review_at",
+          "73": "rtdb_writer::pipeline::expiry::invitation_step::covered_arm",
+          "83": "rtdb_writer::pipeline::expiry::invitation_step::after_fire",
+          "97": "rtdb_writer::pipeline::expiry::invitation_step::writer_owes",
+          "113": "rtdb_writer::pipeline::expiry::invitation_step::seat_owes",
+          "130": "rtdb_writer::pipeline::expiry::invitation_step::fired"
+        },
+        "rust/crates/writer/src/pipeline/expiry/owner/owner_step.rs": {
+          "32": "rtdb_writer::pipeline::expiry::owner::owner_step::comes_first",
+          "44": "rtdb_writer::pipeline::expiry::owner::owner_step::arm",
+          "50": "rtdb_writer::pipeline::expiry::owner::owner_step::micros_until",
+          "60": "rtdb_writer::pipeline::expiry::owner::owner_step::has_come",
+          "67": "rtdb_writer::pipeline::expiry::owner::owner_step::behind",
+          "75": "rtdb_writer::pipeline::expiry::owner::owner_step::starts_over",
+          "81": "rtdb_writer::pipeline::expiry::owner::owner_step::waits_for_keepers",
+          "90": "rtdb_writer::pipeline::expiry::owner::owner_step::is_refused_again"
+        },
+        "rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs": {
+          "38": "rtdb_writer::pipeline::expiry::owner::owner_w46_step::expires_together",
+          "78": "rtdb_writer::pipeline::expiry::owner::owner_w46_step::in_window"
+        },
+        "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs": {
+          "93": "rtdb_writer::pipeline::floor_raise::raise_step::cuts_again",
+          "103": "rtdb_writer::pipeline::floor_raise::raise_step::pin_report",
+          "110": "rtdb_writer::pipeline::floor_raise::raise_step::within_head",
+          "116": "rtdb_writer::pipeline::floor_raise::raise_step::limits_raise",
+          "124": "rtdb_writer::pipeline::floor_raise::raise_step::collection_owed",
+          "130": "rtdb_writer::pipeline::floor_raise::raise_step::clamps_further",
+          "141": "rtdb_writer::pipeline::floor_raise::raise_step::raise_end",
+          "155": "rtdb_writer::pipeline::floor_raise::raise_step::clamp_step",
+          "164": "rtdb_writer::pipeline::floor_raise::raise_step::needs_record",
+          "173": "rtdb_writer::pipeline::floor_raise::raise_step::unfinished"
+        },
+        "rust/crates/writer/src/pipeline/flow/flow_step.rs": {
+          "75": "rtdb_writer::pipeline::flow::flow_step::sampled",
+          "87": "rtdb_writer::pipeline::flow::flow_step::free_room",
+          "106": "rtdb_writer::pipeline::flow::flow_step::group_window",
+          "127": "rtdb_writer::pipeline::flow::flow_step::cut_threshold",
+          "141": "rtdb_writer::pipeline::flow::flow_step::averaged",
+          "156": "rtdb_writer::pipeline::flow::flow_step::rated",
+          "169": "rtdb_writer::pipeline::flow::flow_step::how_many",
+          "180": "rtdb_writer::pipeline::flow::flow_step::arriving",
+          "187": "rtdb_writer::pipeline::flow::flow_step::reaches_share",
+          "208": "rtdb_writer::pipeline::flow::flow_step::cut_due",
+          "223": "rtdb_writer::pipeline::flow::flow_step::phase_effects"
+        },
+        "rust/crates/writer/src/pipeline/flush/commit_step.rs": {
+          "66": "rtdb_writer::pipeline::flush::commit_step::standing",
+          "72": "rtdb_writer::pipeline::flush::commit_step::table_step"
+        },
+        "rust/crates/writer/src/pipeline/flush/derived_run.rs": {
+          "210": "rtdb_writer::pipeline::flush::derived_run::begin",
+          "219": "rtdb_writer::pipeline::flush::derived_run::DerivedRun::step",
+          "292": "rtdb_writer::pipeline::flush::derived_run::derived_work"
+        },
+        "rust/crates/writer/src/pipeline/flush/derived_step.rs": {
+          "60": "rtdb_writer::pipeline::flush::derived_step::keeps_judgement",
+          "66": "rtdb_writer::pipeline::flush::derived_step::derived_step"
+        },
+        "rust/crates/writer/src/pipeline/flush/drain_run.rs": {
+          "225": "rtdb_writer::pipeline::flush::drain_run::begin",
+          "232": "rtdb_writer::pipeline::flush::drain_run::DrainRun::step"
+        },
+        "rust/crates/writer/src/pipeline/flush/drop_scope.rs": {
+          "13": "rtdb_writer::pipeline::flush::drop_scope::owes_retirement",
+          "19": "rtdb_writer::pipeline::flush::drop_scope::ends_packet",
+          "23": "rtdb_writer::pipeline::flush::drop_scope::within_limit",
+          "29": "rtdb_writer::pipeline::flush::drop_scope::parked_end",
+          "34": "rtdb_writer::pipeline::flush::drop_scope::defer_parked"
+        },
+        "rust/crates/writer/src/pipeline/flush/flush_step.rs": {
+          "13": "rtdb_writer::pipeline::flush::flush_step::asks_claims",
+          "21": "rtdb_writer::pipeline::flush::flush_step::masked_through",
+          "29": "rtdb_writer::pipeline::flush::flush_step::settles_fork",
+          "40": "rtdb_writer::pipeline::flush::flush_step::waited",
+          "53": "rtdb_writer::pipeline::flush::flush_step::commit_ahead",
+          "61": "rtdb_writer::pipeline::flush::flush_step::upload_expiry",
+          "68": "rtdb_writer::pipeline::flush::flush_step::publication_epoch",
+          "75": "rtdb_writer::pipeline::flush::flush_step::needs_commit_margin"
+        },
+        "rust/crates/writer/src/pipeline/flush/idle_root.rs": {
+          "50": "rtdb_writer::pipeline::flush::idle_root::may_cut_catalog",
+          "59": "rtdb_writer::pipeline::flush::idle_root::first_root_due",
+          "68": "rtdb_writer::pipeline::flush::idle_root::idle_root"
+        },
+        "rust/crates/writer/src/pipeline/flush/plan_step.rs": {
+          "14": "rtdb_writer::pipeline::flush::plan_step::has_live_work",
+          "22": "rtdb_writer::pipeline::flush::plan_step::flush_due_now",
+          "32": "rtdb_writer::pipeline::flush::plan_step::pending_tip_matches",
+          "40": "rtdb_writer::pipeline::flush::plan_step::needs_ordered_sections",
+          "50": "rtdb_writer::pipeline::flush::plan_step::lacks_absorbed_sketches",
+          "58": "rtdb_writer::pipeline::flush::plan_step::should_eager_catalog_publish",
+          "66": "rtdb_writer::pipeline::flush::plan_step::commit_cut_unmoved",
+          "74": "rtdb_writer::pipeline::flush::plan_step::root_erasure_is_current",
+          "82": "rtdb_writer::pipeline::flush::plan_step::collection_report_still_current",
+          "93": "rtdb_writer::pipeline::flush::plan_step::projected_head_version",
+          "99": "rtdb_writer::pipeline::flush::plan_step::chain_target_within_head",
+          "107": "rtdb_writer::pipeline::flush::plan_step::needs_deadline_trim",
+          "114": "rtdb_writer::pipeline::flush::plan_step::same_table_cut"
+        },
+        "rust/crates/writer/src/pipeline/flush/publication_step.rs": {
+          "47": "rtdb_writer::pipeline::flush::publication_step::retained_cut",
+          "60": "rtdb_writer::pipeline::flush::publication_step::same_predecessor",
+          "69": "rtdb_writer::pipeline::flush::publication_step::must_reprepare",
+          "78": "rtdb_writer::pipeline::flush::publication_step::job_head_matches"
+        },
+        "rust/crates/writer/src/pipeline/flush/root_basis.rs": {
+          "13": "rtdb_writer::pipeline::flush::root_basis::answers_for",
+          "18": "rtdb_writer::pipeline::flush::root_basis::holds_object",
+          "83": "rtdb_writer::pipeline::flush::root_basis::repeats",
+          "90": "rtdb_writer::pipeline::flush::root_basis::still_stands",
+          "100": "rtdb_writer::pipeline::flush::root_basis::park_check",
+          "112": "rtdb_writer::pipeline::flush::root_basis::stays_in_force",
+          "140": "rtdb_writer::pipeline::flush::root_basis::chain_start",
+          "162": "rtdb_writer::pipeline::flush::root_basis::projected"
+        },
+        "rust/crates/writer/src/pipeline/flush/root_place.rs": {
+          "151": "rtdb_writer::pipeline::flush::root_place::begin",
+          "160": "rtdb_writer::pipeline::flush::root_place::PlaceRun::step"
+        },
+        "rust/crates/writer/src/pipeline/flush/root_run.rs": {
+          "184": "rtdb_writer::pipeline::flush::root_run::begin",
+          "194": "rtdb_writer::pipeline::flush::root_run::begin_stored",
+          "203": "rtdb_writer::pipeline::flush::root_run::RootRun::step"
+        },
+        "rust/crates/writer/src/pipeline/flush/root_size_step.rs": {
+          "25": "rtdb_writer::pipeline::flush::root_size::root_size_step::fits",
+          "32": "rtdb_writer::pipeline::flush::root_size::root_size_step::add_bytes",
+          "39": "rtdb_writer::pipeline::flush::root_size::root_size_step::root_bytes",
+          "46": "rtdb_writer::pipeline::flush::root_size::root_size_step::large_page",
+          "53": "rtdb_writer::pipeline::flush::root_size::root_size_step::page_notice",
+          "60": "rtdb_writer::pipeline::flush::root_size::root_size_step::memory_notice",
+          "70": "rtdb_writer::pipeline::flush::root_size::root_size_step::unreadable",
+          "80": "rtdb_writer::pipeline::flush::root_size::root_size_step::raise_incident"
+        },
+        "rust/crates/writer/src/pipeline/flush/root_step.rs": {
+          "11": "rtdb_writer::pipeline::flush::root_step::holds_prefix",
+          "21": "rtdb_writer::pipeline::flush::root_step::may_cut",
+          "31": "rtdb_writer::pipeline::flush::root_step::owes_jobs",
+          "36": "rtdb_writer::pipeline::flush::root_step::parks_as_it_is"
+        },
+        "rust/crates/writer/src/pipeline/flush/turn_step.rs": {
+          "13": "rtdb_writer::pipeline::flush::turn_step::reads_ledgers",
+          "21": "rtdb_writer::pipeline::flush::turn_step::flushes_spent",
+          "29": "rtdb_writer::pipeline::flush::turn_step::is_scanned_head"
+        },
+        "rust/crates/writer/src/pipeline/fork/fork_step.rs": {
+          "37": "rtdb_writer::pipeline::fork::fork_step::bitemporal_cut",
+          "49": "rtdb_writer::pipeline::fork::fork_step::time_agrees",
+          "62": "rtdb_writer::pipeline::fork::fork_step::birth_floor",
+          "73": "rtdb_writer::pipeline::fork::fork_step::is_lost_parent",
+          "79": "rtdb_writer::pipeline::fork::fork_step::child_depth",
+          "86": "rtdb_writer::pipeline::fork::fork_step::reported_depth",
+          "96": "rtdb_writer::pipeline::fork::fork_step::materialized_through",
+          "107": "rtdb_writer::pipeline::fork::fork_step::same_digest",
+          "126": "rtdb_writer::pipeline::fork::fork_step::is_publication_of",
+          "133": "rtdb_writer::pipeline::fork::fork_step::retained_frontier",
+          "140": "rtdb_writer::pipeline::fork::fork_step::needs_exact_cut",
+          "147": "rtdb_writer::pipeline::fork::fork_step::published_here"
+        },
+        "rust/crates/writer/src/pipeline/fork/import_step.rs": {
+          "41": "rtdb_writer::pipeline::fork::import::import_step::publication",
+          "51": "rtdb_writer::pipeline::fork::import::import_step::obligation",
+          "58": "rtdb_writer::pipeline::fork::import::import_step::search",
+          "65": "rtdb_writer::pipeline::fork::import::import_step::issuer",
+          "72": "rtdb_writer::pipeline::fork::import::import_step::at_erase",
+          "79": "rtdb_writer::pipeline::fork::import::import_step::candidate",
+          "86": "rtdb_writer::pipeline::fork::import::import_step::complete",
+          "93": "rtdb_writer::pipeline::fork::import::import_step::accept",
+          "133": "rtdb_writer::pipeline::fork::import::import_step::image_source",
+          "138": "rtdb_writer::pipeline::fork::import::import_step::image_base",
+          "143": "rtdb_writer::pipeline::fork::import::import_step::retry_birth",
+          "148": "rtdb_writer::pipeline::fork::import::import_step::suffix_record",
+          "153": "rtdb_writer::pipeline::fork::import::import_step::reaches_image",
+          "158": "rtdb_writer::pipeline::fork::import::import_step::fold_within"
+        },
+        "rust/crates/writer/src/pipeline/fork/owed_step.rs": {
+          "32": "rtdb_writer::pipeline::fork::owed_step::outstanding"
+        },
+        "rust/crates/writer/src/pipeline/fork/projection_step.rs": {
+          "13": "rtdb_writer::pipeline::fork::projection::projection_step::is_empty",
+          "22": "rtdb_writer::pipeline::fork::projection::projection_step::held_rows",
+          "34": "rtdb_writer::pipeline::fork::projection::projection_step::section_generation"
+        },
+        "rust/crates/writer/src/pipeline/fresh/confirm_step.rs": {
+          "49": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::database",
+          "52": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::through",
+          "56": "rtdb_writer::pipeline::fresh::confirm_step::ReadThrough::held_by",
+          "72": "rtdb_writer::pipeline::fresh::confirm_step::confirm",
+          "91": "rtdb_writer::pipeline::fresh::confirm_step::leased"
+        },
+        "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs": {
+          "13": "rtdb_writer::pipeline::fresh::fresh_w29_step::names_other_pool"
+        },
+        "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs": {
+          "47": "rtdb_writer::pipeline::kept_evidence::stock_step::unmeasured",
+          "57": "rtdb_writer::pipeline::kept_evidence::stock_step::measurement_floor",
+          "66": "rtdb_writer::pipeline::kept_evidence::stock_step::raised",
+          "72": "rtdb_writer::pipeline::kept_evidence::stock_step::measured",
+          "79": "rtdb_writer::pipeline::kept_evidence::stock_step::owes_measure",
+          "106": "rtdb_writer::pipeline::kept_evidence::stock_step::can_measure"
+        },
+        "rust/crates/writer/src/pipeline/kept_packets_step.rs": {
+          "29": "rtdb_writer::pipeline::kept_packets::kept_packets_step::contains",
+          "33": "rtdb_writer::pipeline::kept_packets::kept_packets_step::remaining",
+          "38": "rtdb_writer::pipeline::kept_packets::kept_packets_step::evict",
+          "42": "rtdb_writer::pipeline::kept_packets::kept_packets_step::forgettable",
+          "46": "rtdb_writer::pipeline::kept_packets::kept_packets_step::continues",
+          "50": "rtdb_writer::pipeline::kept_packets::kept_packets_step::full",
+          "54": "rtdb_writer::pipeline::kept_packets::kept_packets_step::covered",
+          "61": "rtdb_writer::pipeline::kept_packets::kept_packets_step::retain_commit",
+          "66": "rtdb_writer::pipeline::kept_packets::kept_packets_step::owed_through",
+          "71": "rtdb_writer::pipeline::kept_packets::kept_packets_step::close_pack",
+          "81": "rtdb_writer::pipeline::kept_packets::kept_packets_step::archive_frontier",
+          "86": "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_full_pack",
+          "92": "rtdb_writer::pipeline::kept_packets::kept_packets_step::record_count",
+          "98": "rtdb_writer::pipeline::kept_packets::kept_packets_step::frame_position",
+          "103": "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_index"
+        },
+        "rust/crates/writer/src/pipeline/lineage_masks_step.rs": {
+          "62": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::resolved_mark",
+          "71": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::after_models",
+          "100": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::begin_refresh",
+          "121": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::Refresh::confirms",
+          "130": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::is_foreign",
+          "138": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::issuer_rank",
+          "149": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::first_deadline",
+          "160": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::admits_corrections",
+          "168": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::loses_counts",
+          "176": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::evidence_room",
+          "184": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::overflows",
+          "192": "rtdb_writer::pipeline::lineage_masks::lineage_masks_step::retry_prefix"
+        },
+        "rust/crates/writer/src/pipeline/log_budget.rs": {
+          "84": "rtdb_writer::pipeline::log_budget::LogAppend::owed",
+          "97": "rtdb_writer::pipeline::log_budget::LogAppend::rung",
+          "107": "rtdb_writer::pipeline::log_budget::LogAppend::can_wait",
+          "119": "rtdb_writer::pipeline::log_budget::LogAppend::erasures",
+          "142": "rtdb_writer::pipeline::log_budget::LogBudget::taking"
+        },
+        "rust/crates/writer/src/pipeline/log_headroom.rs": {
+          "57": "rtdb_writer::pipeline::log_headroom::limit",
+          "75": "rtdb_writer::pipeline::log_headroom::stock"
+        },
+        "rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs": {
+          "24": "rtdb_writer::pipeline::log_pressure::log_pressure_w33_step::asked_step"
+        },
+        "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs": {
+          "82": "rtdb_writer::pipeline::log_pressure::relief_step::relief",
+          "99": "rtdb_writer::pipeline::log_pressure::relief_step::exhausted",
+          "107": "rtdb_writer::pipeline::log_pressure::relief_step::relieved",
+          "113": "rtdb_writer::pipeline::log_pressure::relief_step::due_bytes",
+          "125": "rtdb_writer::pipeline::log_pressure::relief_step::has_share",
+          "137": "rtdb_writer::pipeline::log_pressure::relief_step::cached_below",
+          "147": "rtdb_writer::pipeline::log_pressure::relief_step::uncovered_bytes",
+          "156": "rtdb_writer::pipeline::log_pressure::relief_step::reaches_due",
+          "168": "rtdb_writer::pipeline::log_pressure::relief_step::watches_uncovered",
+          "177": "rtdb_writer::pipeline::log_pressure::relief_step::retry_run",
+          "192": "rtdb_writer::pipeline::log_pressure::relief_step::first_pressure"
+        },
+        "rust/crates/writer/src/pipeline/park_step.rs": {
+          "42": "rtdb_writer::pipeline::park::park_step::rest",
+          "53": "rtdb_writer::pipeline::park::park_step::masked_through",
+          "61": "rtdb_writer::pipeline::park::park_step::root_moved",
+          "67": "rtdb_writer::pipeline::park::park_step::of_tenure",
+          "80": "rtdb_writer::pipeline::park::park_step::holds_tenure",
+          "87": "rtdb_writer::pipeline::park::park_step::packet_at_end"
+        },
+        "rust/crates/writer/src/pipeline/pipeline_step.rs": {
+          "26": "rtdb_writer::pipeline::pipeline_step::pin_read_incomplete",
+          "35": "rtdb_writer::pipeline::pipeline_step::restorable_floor_advances",
+          "44": "rtdb_writer::pipeline::pipeline_step::follower_assign_admitted",
+          "53": "rtdb_writer::pipeline::pipeline_step::follower_state_admitted",
+          "62": "rtdb_writer::pipeline::pipeline_step::writer_authority_matches",
+          "71": "rtdb_writer::pipeline::pipeline_step::durable_uses_writer",
+          "80": "rtdb_writer::pipeline::pipeline_step::exact_mirror_eligible",
+          "91": "rtdb_writer::pipeline::pipeline_step::prefix_status",
+          "107": "rtdb_writer::pipeline::pipeline_step::saturating_duration_micros",
+          "118": "rtdb_writer::pipeline::pipeline_step::interest_ended",
+          "126": "rtdb_writer::pipeline::pipeline_step::loss_image_owned",
+          "132": "rtdb_writer::pipeline::pipeline_step::drop_precedes",
+          "140": "rtdb_writer::pipeline::pipeline_step::census_bound",
+          "148": "rtdb_writer::pipeline::pipeline_step::grant_floor",
+          "155": "rtdb_writer::pipeline::pipeline_step::follower_behind"
+        },
+        "rust/crates/writer/src/pipeline/read_pins/pin_step.rs": {
+          "24": "rtdb_writer::pipeline::read_pins::pin_step::earlier",
+          "46": "rtdb_writer::pipeline::read_pins::pin_step::join",
+          "61": "rtdb_writer::pipeline::read_pins::pin_step::leave"
+        },
+        "rust/crates/writer/src/pipeline/receipt_evidence.rs": {
+          "24": "rtdb_writer::pipeline::receipt_evidence::reads_log",
+          "30": "rtdb_writer::pipeline::receipt_evidence::reads_owned",
+          "78": "rtdb_writer::pipeline::receipt_evidence::Prefix::of",
+          "89": "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_log",
+          "99": "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_read",
+          "113": "rtdb_writer::pipeline::receipt_evidence::ReceiptsNow::of_owner",
+          "125": "rtdb_writer::pipeline::receipt_evidence::Recorded::at",
+          "133": "rtdb_writer::pipeline::receipt_evidence::Recorded::open"
+        },
+        "rust/crates/writer/src/pipeline/replay/evidence_step.rs": {
+          "23": "rtdb_writer::pipeline::replay::evidence_step::is_deposed",
+          "36": "rtdb_writer::pipeline::replay::evidence_step::judged",
+          "46": "rtdb_writer::pipeline::replay::evidence_step::is_foreground",
+          "55": "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix"
+        },
+        "rust/crates/writer/src/pipeline/replay/kept.rs": {
+          "35": "rtdb_writer::pipeline::replay::kept::kept"
+        },
+        "rust/crates/writer/src/pipeline/replay/replay_w34_step.rs": {
+          "13": "rtdb_writer::pipeline::replay::replay_w34_step::tells_other_history"
+        },
+        "rust/crates/writer/src/pipeline/restore_evidence_step.rs": {
+          "9": "rtdb_writer::pipeline::restore::restore_evidence_step::own_marker",
+          "15": "rtdb_writer::pipeline::restore::restore_evidence_step::source_end",
+          "20": "rtdb_writer::pipeline::restore::restore_evidence_step::already_recorded",
+          "25": "rtdb_writer::pipeline::restore::restore_evidence_step::answers_cut",
+          "30": "rtdb_writer::pipeline::restore::restore_evidence_step::marker_coordinates",
+          "35": "rtdb_writer::pipeline::restore::restore_evidence_step::unwoken_fork",
+          "40": "rtdb_writer::pipeline::restore::restore_evidence_step::beyond_heads",
+          "45": "rtdb_writer::pipeline::restore::restore_evidence_step::through_birth",
+          "50": "rtdb_writer::pipeline::restore::restore_evidence_step::inherited_floor"
+        },
+        "rust/crates/writer/src/pipeline/seat/mode.rs": {
+          "59": "rtdb_writer::pipeline::seat::mode::WriterMode::serves_now",
+          "71": "rtdb_writer::pipeline::seat::mode::ServesNow::is_of"
+        },
+        "rust/crates/writer/src/pipeline/seat/occupancy.rs": {
+          "34": "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::epoch",
+          "45": "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::holds",
+          "61": "rtdb_writer::pipeline::seat::occupancy::SeatOccupancy::releases",
+          "132": "rtdb_writer::pipeline::seat::occupancy::Seated::epoch",
+          "143": "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::fresh",
+          "154": "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::occupy",
+          "172": "rtdb_writer::pipeline::seat::occupancy::SeatEpochs::seat"
+        },
+        "rust/crates/writer/src/pipeline/seat/opening_step.rs": {
+          "38": "rtdb_writer::pipeline::seat::opening_step::work",
+          "50": "rtdb_writer::pipeline::seat::opening_step::passed_over",
+          "79": "rtdb_writer::pipeline::seat::opening_step::founder",
+          "84": "rtdb_writer::pipeline::seat::opening_step::epoch_admitted",
+          "90": "rtdb_writer::pipeline::seat::opening_step::needs_suffix",
+          "94": "rtdb_writer::pipeline::seat::opening_step::preload_at_root"
+        },
+        "rust/crates/writer/src/pipeline/seat/phase.rs": {
+          "161": "rtdb_writer::pipeline::seat::phase::Health::split_ready",
+          "177": "rtdb_writer::pipeline::seat::phase::Phase::serving_epoch",
+          "191": "rtdb_writer::pipeline::seat::phase::Phase::opened_seat",
+          "211": "rtdb_writer::pipeline::seat::phase::Phase::take",
+          "234": "rtdb_writer::pipeline::seat::phase::Phase::without_ready",
+          "268": "rtdb_writer::pipeline::seat::phase::Phase::start",
+          "303": "rtdb_writer::pipeline::seat::phase::Phase::vacate",
+          "327": "rtdb_writer::pipeline::seat::phase::Phase::take_out",
+          "351": "rtdb_writer::pipeline::seat::phase::Phase::put_back"
+        },
+        "rust/crates/writer/src/pipeline/seat/seat_step.rs": {
+          "15": "rtdb_writer::pipeline::seat::seat_step::preload_own_ledgers_eligible",
+          "24": "rtdb_writer::pipeline::seat::seat_step::fork_inherited_root_matches",
+          "39": "rtdb_writer::pipeline::seat::seat_step::birth_filter_consistent",
+          "46": "rtdb_writer::pipeline::seat::seat_step::missing_closing_root",
+          "53": "rtdb_writer::pipeline::seat::seat_step::terminal_complete",
+          "60": "rtdb_writer::pipeline::seat::seat_step::at_opening_root",
+          "68": "rtdb_writer::pipeline::seat::seat_step::birth_position",
+          "83": "rtdb_writer::pipeline::seat::seat_step::root_image",
+          "97": "rtdb_writer::pipeline::seat::seat_step::recovered_root"
+        },
+        "rust/crates/writer/src/pipeline/seat/serving.rs": {
+          "29": "rtdb_writer::pipeline::seat::phase::Occupant::serves",
+          "45": "rtdb_writer::pipeline::seat::phase::Phase::writer",
+          "61": "rtdb_writer::pipeline::seat::phase::Phase::serving_writer",
+          "72": "rtdb_writer::pipeline::seat::phase::Phase::recovering",
+          "92": "rtdb_writer::pipeline::seat::phase::Phase::recover"
+        },
+        "rust/crates/writer/src/pipeline/seat/view.rs": {
+          "78": "rtdb_writer::pipeline::seat::phase::Health::prefix",
+          "98": "rtdb_writer::pipeline::seat::phase::Phase::prefix",
+          "114": "rtdb_writer::pipeline::seat::phase::Phase::ready",
+          "134": "rtdb_writer::pipeline::seat::phase::Phase::regressed",
+          "150": "rtdb_writer::pipeline::seat::phase::Phase::occupant",
+          "165": "rtdb_writer::pipeline::seat::phase::Phase::occupancy",
+          "178": "rtdb_writer::pipeline::seat::phase::Phase::handed_off",
+          "189": "rtdb_writer::pipeline::seat::phase::Phase::parking",
+          "211": "rtdb_writer::pipeline::seat::phase::Phase::install",
+          "231": "rtdb_writer::pipeline::seat::phase::Phase::hold",
+          "253": "rtdb_writer::pipeline::seat::phase::Phase::reopen",
+          "278": "rtdb_writer::pipeline::seat::phase::Phase::depart",
+          "304": "rtdb_writer::pipeline::seat::phase::Phase::hold_batches",
+          "336": "rtdb_writer::pipeline::seat::phase::Phase::end_parking"
+        },
+        "rust/crates/writer/src/pipeline/seat/warm_prefix.rs": {
+          "59": "rtdb_writer::pipeline::seat::warm_prefix::reusable"
+        },
+        "rust/crates/writer/src/pipeline/sequencer.rs": {
+          "147": "rtdb_writer::pipeline::sequencer::Batch::next",
+          "162": "rtdb_writer::pipeline::sequencer::Batch::take_grant",
+          "196": "rtdb_writer::pipeline::sequencer::issue",
+          "208": "rtdb_writer::pipeline::sequencer::home",
+          "214": "rtdb_writer::pipeline::sequencer::Sequencer::last",
+          "221": "rtdb_writer::pipeline::sequencer::Sequencer::check",
+          "235": "rtdb_writer::pipeline::sequencer::Sequencer::grant",
+          "258": "rtdb_writer::pipeline::sequencer::Sequencer::batch",
+          "278": "rtdb_writer::pipeline::sequencer::Sequencer::took",
+          "283": "rtdb_writer::pipeline::sequencer::Sequencer::resume"
+        },
+        "rust/crates/writer/src/pipeline/suspension/read_frontier.rs": {
+          "17": "rtdb_writer::pipeline::suspension::read_frontier::drop_limit",
+          "27": "rtdb_writer::pipeline::suspension::read_frontier::read_after",
+          "34": "rtdb_writer::pipeline::suspension::read_frontier::reads_all",
+          "41": "rtdb_writer::pipeline::suspension::read_frontier::released",
+          "72": "rtdb_writer::pipeline::suspension::read_frontier::assess_scan",
+          "98": "rtdb_writer::pipeline::suspension::read_frontier::park",
+          "122": "rtdb_writer::pipeline::suspension::read_frontier::release",
+          "133": "rtdb_writer::pipeline::suspension::read_frontier::needs_scan"
+        },
+        "rust/crates/writer/src/pipeline/suspension_step.rs": {
+          "26": "rtdb_writer::pipeline::suspension::suspension_step::serving",
+          "33": "rtdb_writer::pipeline::suspension::suspension_step::pending",
+          "40": "rtdb_writer::pipeline::suspension::suspension_step::decided",
+          "47": "rtdb_writer::pipeline::suspension::suspension_step::under_suspension",
+          "54": "rtdb_writer::pipeline::suspension::suspension_step::is_suspended",
+          "67": "rtdb_writer::pipeline::suspension::suspension_step::fence",
+          "77": "rtdb_writer::pipeline::suspension::suspension_step::has_record",
+          "84": "rtdb_writer::pipeline::suspension::suspension_step::retained",
+          "91": "rtdb_writer::pipeline::suspension::suspension_step::can_read",
+          "98": "rtdb_writer::pipeline::suspension::suspension_step::frame_position",
+          "106": "rtdb_writer::pipeline::suspension::suspension_step::scan_predecessor",
+          "123": "rtdb_writer::pipeline::suspension::suspension_step::scan_end_step"
+        },
+        "rust/crates/writer/src/pipeline/turns/lapses.rs": {
+          "38": "rtdb_writer::pipeline::turns::lapses::ends"
+        },
+        "rust/crates/writer/src/pipeline/turns/turns_step.rs": {
+          "83": "rtdb_writer::pipeline::turns::turns_step::ticket_status",
+          "96": "rtdb_writer::pipeline::turns::turns_step::conflict_origin",
+          "110": "rtdb_writer::pipeline::turns::turns_step::ended_by_restore",
+          "118": "rtdb_writer::pipeline::turns::turns_step::below_floor",
+          "126": "rtdb_writer::pipeline::turns::turns_step::disables_turns",
+          "134": "rtdb_writer::pipeline::turns::turns_step::submitted_turn",
+          "145": "rtdb_writer::pipeline::turns::turns_step::ticket_check",
+          "156": "rtdb_writer::pipeline::turns::turns_step::stores_turn",
+          "164": "rtdb_writer::pipeline::turns::turns_step::asks_keepers",
+          "171": "rtdb_writer::pipeline::turns::turns_step::current_conflict",
+          "178": "rtdb_writer::pipeline::turns::turns_step::report_lapses",
+          "185": "rtdb_writer::pipeline::turns::turns_step::lapse_group"
+        },
+        "rust/crates/writer/src/pipeline/writer/abandon_run.rs": {
+          "152": "rtdb_writer::pipeline::writer::abandon_run::begin",
+          "159": "rtdb_writer::pipeline::writer::abandon_run::AbandonRun::step"
+        },
+        "rust/crates/writer/src/pipeline/writer/append/append_step.rs": {
+          "23": "rtdb_writer::pipeline::writer::append::append_step::sections",
+          "34": "rtdb_writer::pipeline::writer::append::append_step::client_command",
+          "42": "rtdb_writer::pipeline::writer::append::append_step::tail_frame",
+          "50": "rtdb_writer::pipeline::writer::append::append_step::span_complete",
+          "59": "rtdb_writer::pipeline::writer::append::append_step::tail_digest",
+          "70": "rtdb_writer::pipeline::writer::append::append_step::capture_matches",
+          "78": "rtdb_writer::pipeline::writer::append::append_step::empty_group",
+          "86": "rtdb_writer::pipeline::writer::append::append_step::offload",
+          "95": "rtdb_writer::pipeline::writer::append::append_step::safe_lower",
+          "106": "rtdb_writer::pipeline::writer::append::append_step::same_epoch",
+          "113": "rtdb_writer::pipeline::writer::append::append_step::durable_publication",
+          "130": "rtdb_writer::pipeline::writer::append::append_step::anchored_rows",
+          "148": "rtdb_writer::pipeline::writer::append::append_step::frame_work"
+        },
+        "rust/crates/writer/src/pipeline/writer/append/append_w29_step.rs": {
+          "25": "rtdb_writer::pipeline::writer::append::append_w29_step::seal_tasks",
+          "33": "rtdb_writer::pipeline::writer::append::append_w29_step::seal_capacity"
+        },
+        "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs": {
+          "23": "rtdb_writer::pipeline::writer::append::append_w33_step::carries_batch",
+          "29": "rtdb_writer::pipeline::writer::append::append_w33_step::reads_trust",
+          "35": "rtdb_writer::pipeline::writer::append::append_w33_step::is_application",
+          "42": "rtdb_writer::pipeline::writer::append::append_w33_step::arms_index",
+          "48": "rtdb_writer::pipeline::writer::append::append_w33_step::is_single",
+          "54": "rtdb_writer::pipeline::writer::append::append_w33_step::is_client_work",
+          "60": "rtdb_writer::pipeline::writer::append::append_w33_step::is_erasure_work",
+          "75": "rtdb_writer::pipeline::writer::append::append_w33_step::encoding"
+        },
+        "rust/crates/writer/src/pipeline/writer/append/send_step.rs": {
+          "31": "rtdb_writer::pipeline::writer::append::send_step::timely",
+          "44": "rtdb_writer::pipeline::writer::append::send_step::claim_holds",
+          "52": "rtdb_writer::pipeline::writer::append::send_step::needs_reseal",
+          "70": "rtdb_writer::pipeline::writer::append::send_step::ticket_step",
+          "130": "rtdb_writer::pipeline::writer::append::send_step::send_timing"
+        },
+        "rust/crates/writer/src/pipeline/writer/append/stamped.rs": {
+          "14": "rtdb_writer::pipeline::writer::append::stamped::carries"
+        },
+        "rust/crates/writer/src/pipeline/writer/asked.rs": {
+          "91": "rtdb_writer::pipeline::writer::asked::Asked::key",
+          "104": "rtdb_writer::pipeline::writer::asked::handed",
+          "109": "rtdb_writer::pipeline::writer::asked::Deciding::into_reply",
+          "115": "rtdb_writer::pipeline::writer::asked::Queued::split",
+          "125": "rtdb_writer::pipeline::writer::asked::step",
+          "138": "rtdb_writer::pipeline::writer::asked::boxed",
+          "152": "rtdb_writer::pipeline::writer::asked::keyed",
+          "168": "rtdb_writer::pipeline::writer::asked::decided",
+          "187": "rtdb_writer::pipeline::writer::asked::told"
+        },
+        "rust/crates/writer/src/pipeline/writer/attempt_error.rs": {
+          "55": "rtdb_writer::pipeline::writer::attempt_error::AttemptError::log_refusal_step",
+          "67": "rtdb_writer::pipeline::writer::attempt_error::AttemptError::unresolved"
+        },
+        "rust/crates/writer/src/pipeline/writer/beacon_step.rs": {
+          "48": "rtdb_writer::pipeline::writer::beacon_step::asks_owner_time",
+          "54": "rtdb_writer::pipeline::writer::beacon_step::moves_witness",
+          "59": "rtdb_writer::pipeline::writer::beacon_step::horizon_step",
+          "67": "rtdb_writer::pipeline::writer::beacon_step::reaches_horizon",
+          "78": "rtdb_writer::pipeline::writer::beacon_step::head_floor",
+          "89": "rtdb_writer::pipeline::writer::beacon_step::idle_mark"
+        },
+        "rust/crates/writer/src/pipeline/writer/commit_run.rs": {
+          "133": "rtdb_writer::pipeline::writer::commit_run::begin",
+          "146": "rtdb_writer::pipeline::writer::commit_run::CommitRun::step"
+        },
+        "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs": {
+          "87": "rtdb_writer::pipeline::writer::confirmed::prefix_step::captured_through",
+          "94": "rtdb_writer::pipeline::writer::confirmed::prefix_step::doubted",
+          "100": "rtdb_writer::pipeline::writer::confirmed::prefix_step::in_flight",
+          "109": "rtdb_writer::pipeline::writer::confirmed::prefix_step::after_masks",
+          "119": "rtdb_writer::pipeline::writer::confirmed::prefix_step::Asked::answers"
+        },
+        "rust/crates/writer/src/pipeline/writer/cut_action.rs": {
+          "141": "rtdb_writer::pipeline::writer::cut_action::CutPhase::next",
+          "166": "rtdb_writer::pipeline::writer::cut_action::CutAction::classify"
+        },
+        "rust/crates/writer/src/pipeline/writer/cut_attempt.rs": {
+          "57": "rtdb_writer::pipeline::writer::cut_attempt::checkpoint_intake",
+          "74": "rtdb_writer::pipeline::writer::cut_attempt::closes_intake"
+        },
+        "rust/crates/writer/src/pipeline/writer/cut_slot.rs": {
+          "78": "rtdb_writer::pipeline::writer::cut_slot::CutTask::phase",
+          "89": "rtdb_writer::pipeline::writer::cut_slot::CutTask::blocks_intake",
+          "102": "rtdb_writer::pipeline::writer::cut_slot::cut_phase",
+          "112": "rtdb_writer::pipeline::writer::cut_slot::CutStep::event",
+          "121": "rtdb_writer::pipeline::writer::cut_slot::CutStep::task",
+          "134": "rtdb_writer::pipeline::writer::cut_slot::CutStep::advance",
+          "147": "rtdb_writer::pipeline::writer::cut_slot::CutStep::taken"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs": {
+          "37": "rtdb_writer::pipeline::writer::decisions::decision_step::lags_an_erase_error",
+          "46": "rtdb_writer::pipeline::writer::decisions::decision_step::grant_expired",
+          "55": "rtdb_writer::pipeline::writer::decisions::decision_step::reserve_wait_continues",
+          "66": "rtdb_writer::pipeline::writer::decisions::decision_step::erase_memory_fault_kind",
+          "86": "rtdb_writer::pipeline::writer::decisions::decision_step::resolution_retry_action",
+          "110": "rtdb_writer::pipeline::writer::decisions::decision_step::preresolved_eligible",
+          "125": "rtdb_writer::pipeline::writer::decisions::decision_step::parallel_wave_workers",
+          "144": "rtdb_writer::pipeline::writer::decisions::decision_step::serial_answer_is_recorded",
+          "163": "rtdb_writer::pipeline::writer::decisions::decision_step::read_action",
+          "188": "rtdb_writer::pipeline::writer::decisions::decision_step::census_source",
+          "199": "rtdb_writer::pipeline::writer::decisions::decision_step::member_moment"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs": {
+          "29": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_room",
+          "41": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_takes",
+          "48": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::wave_repays",
+          "56": "rtdb_writer::pipeline::writer::decisions::decisions_w29_step::ticket_lapsed"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs": {
+          "14": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::may_keep_interests",
+          "20": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::takes_prepared",
+          "26": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::shares_basis",
+          "32": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::joins_wave",
+          "42": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::room_after",
+          "48": "rtdb_writer::pipeline::writer::decisions::decisions_w30_step::needs_live_seat"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs": {
+          "24": "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::after_failure",
+          "30": "rtdb_writer::pipeline::writer::decisions::decisions_w31_step::fits_room"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs": {
+          "13": "rtdb_writer::pipeline::writer::decisions::decisions_w32_step::lacks_write"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs": {
+          "13": "rtdb_writer::pipeline::writer::decisions::member_step::brings_forward",
+          "26": "rtdb_writer::pipeline::writer::decisions::member_step::evidence_charge",
+          "37": "rtdb_writer::pipeline::writer::decisions::member_step::smaller_part",
+          "48": "rtdb_writer::pipeline::writer::decisions::member_step::fewer_rows",
+          "55": "rtdb_writer::pipeline::writer::decisions::member_step::reusable_epoch",
+          "62": "rtdb_writer::pipeline::writer::decisions::member_step::reservation_expired"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs": {
+          "78": "rtdb_writer::pipeline::writer::decisions::resolution_step::oversized_copies",
+          "87": "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies",
+          "96": "rtdb_writer::pipeline::writer::decisions::resolution_step::installed_tail",
+          "105": "rtdb_writer::pipeline::writer::decisions::resolution_step::stop_at_pinned",
+          "115": "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_masks",
+          "125": "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity",
+          "134": "rtdb_writer::pipeline::writer::decisions::resolution_step::needs_staged_versions",
+          "143": "rtdb_writer::pipeline::writer::decisions::resolution_step::repair_charge",
+          "152": "rtdb_writer::pipeline::writer::decisions::resolution_step::needs_read_task",
+          "161": "rtdb_writer::pipeline::writer::decisions::resolution_step::rebase_locally",
+          "170": "rtdb_writer::pipeline::writer::decisions::resolution_step::erase_room",
+          "179": "rtdb_writer::pipeline::writer::decisions::resolution_step::complete_attempt"
+        },
+        "rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs": {
+          "33": "rtdb_writer::pipeline::writer::decisions::uncovered::admits_uncovered"
+        },
+        "rust/crates/writer/src/pipeline/writer/desk_step.rs": {
+          "23": "rtdb_writer::pipeline::writer::desk_step::models_found",
+          "31": "rtdb_writer::pipeline::writer::desk_step::applied_plainly",
+          "38": "rtdb_writer::pipeline::writer::desk_step::retirement_stands",
+          "47": "rtdb_writer::pipeline::writer::desk_step::decision_visible",
+          "55": "rtdb_writer::pipeline::writer::desk_step::version_placed",
+          "66": "rtdb_writer::pipeline::writer::desk_step::anchors_alone",
+          "74": "rtdb_writer::pipeline::writer::desk_step::edits_only_rows",
+          "84": "rtdb_writer::pipeline::writer::desk_step::earliest_step",
+          "96": "rtdb_writer::pipeline::writer::desk_step::snapshot_matches",
+          "103": "rtdb_writer::pipeline::writer::desk_step::snapshot_safe",
+          "110": "rtdb_writer::pipeline::writer::desk_step::flush_for_erase",
+          "117": "rtdb_writer::pipeline::writer::desk_step::home_key_lookup",
+          "124": "rtdb_writer::pipeline::writer::desk_step::pin_enrollment",
+          "132": "rtdb_writer::pipeline::writer::desk_step::same_pin"
+        },
+        "rust/crates/writer/src/pipeline/writer/duty_step.rs": {
+          "39": "rtdb_writer::pipeline::writer::duty_step::swept",
+          "48": "rtdb_writer::pipeline::writer::duty_step::is_due",
+          "60": "rtdb_writer::pipeline::writer::duty_step::told",
+          "72": "rtdb_writer::pipeline::writer::duty_step::offers_again"
+        },
+        "rust/crates/writer/src/pipeline/writer/entry_step.rs": {
+          "16": "rtdb_writer::pipeline::writer::entry_step::fresh"
+        },
+        "rust/crates/writer/src/pipeline/writer/inquiry.rs": {
+          "25": "rtdb_writer::pipeline::writer::inquiry::answer"
+        },
+        "rust/crates/writer/src/pipeline/writer/leave_step.rs": {
+          "23": "rtdb_writer::pipeline::writer::leave::leave_step::initial",
+          "30": "rtdb_writer::pipeline::writer::leave::leave_step::pending",
+          "37": "rtdb_writer::pipeline::writer::leave::leave_step::remaining",
+          "44": "rtdb_writer::pipeline::writer::leave::leave_step::can_ask",
+          "52": "rtdb_writer::pipeline::writer::leave::leave_step::increment",
+          "60": "rtdb_writer::pipeline::writer::leave::leave_step::decrement",
+          "67": "rtdb_writer::pipeline::writer::leave::leave_step::begin",
+          "74": "rtdb_writer::pipeline::writer::leave::leave_step::finish"
+        },
+        "rust/crates/writer/src/pipeline/writer/park_step.rs": {
+          "30": "rtdb_writer::pipeline::writer::park_step::park_room",
+          "48": "rtdb_writer::pipeline::writer::park_step::reservation_wait_micros",
+          "59": "rtdb_writer::pipeline::writer::park_step::next_round",
+          "73": "rtdb_writer::pipeline::writer::park_step::refusal_action",
+          "92": "rtdb_writer::pipeline::writer::park_step::deferred_until"
+        },
+        "rust/crates/writer/src/pipeline/writer/plan_step.rs": {
+          "42": "rtdb_writer::pipeline::writer::plan_step::admit_maintenance_step",
+          "59": "rtdb_writer::pipeline::writer::plan_step::publication_wait",
+          "77": "rtdb_writer::pipeline::writer::plan_step::probe_trim_successor",
+          "89": "rtdb_writer::pipeline::writer::plan_step::step_cut_schedule",
+          "115": "rtdb_writer::pipeline::writer::plan_step::cut_effects",
+          "129": "rtdb_writer::pipeline::writer::plan_step::allows_idle_cut",
+          "135": "rtdb_writer::pipeline::writer::plan_step::epoch_matches",
+          "141": "rtdb_writer::pipeline::writer::plan_step::router_purge_settled",
+          "147": "rtdb_writer::pipeline::writer::plan_step::tells_own_erase",
+          "153": "rtdb_writer::pipeline::writer::plan_step::retry_waits_for_notice",
+          "166": "rtdb_writer::pipeline::writer::plan_step::adaptive_burst_capacity",
+          "177": "rtdb_writer::pipeline::writer::plan_step::needs_writer_fold_reload",
+          "186": "rtdb_writer::pipeline::writer::plan_step::post_burst_mask_allowed",
+          "192": "rtdb_writer::pipeline::writer::plan_step::router_overtaken_refused",
+          "198": "rtdb_writer::pipeline::writer::plan_step::flush_window_exhausted",
+          "204": "rtdb_writer::pipeline::writer::plan_step::settled_bytes_due",
+          "212": "rtdb_writer::pipeline::writer::plan_step::permit_target_matches",
+          "220": "rtdb_writer::pipeline::writer::plan_step::public_submit_allowed",
+          "229": "rtdb_writer::pipeline::writer::plan_step::select_answer_holds",
+          "238": "rtdb_writer::pipeline::writer::plan_step::reuse_receipt_read",
+          "244": "rtdb_writer::pipeline::writer::plan_step::retry_ledger_matches",
+          "249": "rtdb_writer::pipeline::writer::plan_step::horizon_visible",
+          "260": "rtdb_writer::pipeline::writer::plan_step::continues_loss_step"
+        },
+        "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs": {
+          "25": "rtdb_writer::pipeline::writer::ports::ports_step::local_head_status_ok",
+          "34": "rtdb_writer::pipeline::writer::ports::ports_step::local_head_stand_ok",
+          "43": "rtdb_writer::pipeline::writer::ports::ports_step::local_head_covers_floors",
+          "53": "rtdb_writer::pipeline::writer::ports::ports_step::region_exposure_versions",
+          "61": "rtdb_writer::pipeline::writer::ports::ports_step::mask_snapshot",
+          "80": "rtdb_writer::pipeline::writer::ports::ports_step::fork_birth_kind",
+          "101": "rtdb_writer::pipeline::writer::ports::ports_step::accept_job_disposition"
+        },
+        "rust/crates/writer/src/pipeline/writer/publication_told.rs": {
+          "43": "rtdb_writer::pipeline::writer::publication_told::after_release_lookup",
+          "63": "rtdb_writer::pipeline::writer::publication_told::after_order",
+          "77": "rtdb_writer::pipeline::writer::publication_told::failed"
+        },
+        "rust/crates/writer/src/pipeline/writer/publication_turn.rs": {
+          "78": "rtdb_writer::pipeline::writer::publication_turn::purpose_of",
+          "96": "rtdb_writer::pipeline::writer::publication_turn::turn_key",
+          "107": "rtdb_writer::pipeline::writer::publication_turn::goes_before",
+          "113": "rtdb_writer::pipeline::writer::publication_turn::erases",
+          "118": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::new",
+          "128": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::place_of",
+          "164": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::offer",
+          "198": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::erasures",
+          "226": "rtdb_writer::pipeline::writer::publication_turn::TurnLine::drain",
+          "235": "rtdb_writer::pipeline::writer::publication_turn::lets_writes_in"
+        },
+        "rust/crates/writer/src/pipeline/writer/publish_run.rs": {
+          "158": "rtdb_writer::pipeline::writer::publish_run::begin",
+          "165": "rtdb_writer::pipeline::writer::publish_run::PublishRun::step"
+        },
+        "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs": {
+          "22": "rtdb_writer::pipeline::writer::recovery::cursor::after",
+          "79": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::read",
+          "82": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::head",
+          "92": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::opens",
+          "105": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::recovers",
+          "117": "rtdb_writer::pipeline::writer::recovery::cursor::Kept::head",
+          "127": "rtdb_writer::pipeline::writer::recovery::cursor::Kept::serving",
+          "139": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::epoch",
+          "142": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::database",
+          "145": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::replayed",
+          "148": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::head",
+          "160": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::starts",
+          "165": "rtdb_writer::pipeline::writer::recovery::cursor::Serving::captures"
+        },
+        "rust/crates/writer/src/pipeline/writer/recovery/failure.rs": {
+          "44": "rtdb_writer::pipeline::writer::recovery::failure::LocalResetContext::default",
+          "97": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::write_state",
+          "106": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::is_definite",
+          "114": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::resets_locally",
+          "126": "rtdb_writer::pipeline::writer::recovery::failure::AttemptFailureKind::disposition"
+        },
+        "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs": {
+          "147": "rtdb_writer::pipeline::writer::recovery::lasting::passes",
+          "162": "rtdb_writer::pipeline::writer::recovery::lasting::hears_why",
+          "174": "rtdb_writer::pipeline::writer::recovery::lasting::stands",
+          "188": "rtdb_writer::pipeline::writer::recovery::lasting::hears_of_space",
+          "193": "rtdb_writer::pipeline::writer::recovery::lasting::has_settled",
+          "218": "rtdb_writer::pipeline::writer::recovery::lasting::after",
+          "251": "rtdb_writer::pipeline::writer::recovery::lasting::judged_next"
+        },
+        "rust/crates/writer/src/pipeline/writer/recovery/recovery_step.rs": {
+          "37": "rtdb_writer::pipeline::writer::recovery::recovery_step::clock_nanos",
+          "45": "rtdb_writer::pipeline::writer::recovery::recovery_step::lasted",
+          "51": "rtdb_writer::pipeline::writer::recovery::recovery_step::whole_seconds",
+          "57": "rtdb_writer::pipeline::writer::recovery::recovery_step::still_fails",
+          "68": "rtdb_writer::pipeline::writer::recovery::recovery_step::operator_knows",
+          "80": "rtdb_writer::pipeline::writer::recovery::recovery_step::hears",
+          "89": "rtdb_writer::pipeline::writer::recovery::recovery_step::advised",
+          "97": "rtdb_writer::pipeline::writer::recovery::recovery_step::serves_at_prefix",
+          "108": "rtdb_writer::pipeline::writer::recovery::recovery_step::next_judgement"
+        },
+        "rust/crates/writer/src/pipeline/writer/recovery/space/space_step.rs": {
+          "40": "rtdb_writer::pipeline::writer::recovery::space::space_step::visible",
+          "47": "rtdb_writer::pipeline::writer::recovery::space::space_step::keep_mark",
+          "57": "rtdb_writer::pipeline::writer::recovery::space::space_step::activity",
+          "62": "rtdb_writer::pipeline::writer::recovery::space::space_step::running",
+          "75": "rtdb_writer::pipeline::writer::recovery::space::space_step::after_stop",
+          "85": "rtdb_writer::pipeline::writer::recovery::space::space_step::first_due",
+          "92": "rtdb_writer::pipeline::writer::recovery::space::space_step::add_due",
+          "99": "rtdb_writer::pipeline::writer::recovery::space::space_step::next_due",
+          "106": "rtdb_writer::pipeline::writer::recovery::space::space_step::running_epoch",
+          "113": "rtdb_writer::pipeline::writer::recovery::space::space_step::timer_attempt",
+          "124": "rtdb_writer::pipeline::writer::recovery::space::space_step::whole_units",
+          "131": "rtdb_writer::pipeline::writer::recovery::space::space_step::seconds"
+        },
+        "rust/crates/writer/src/pipeline/writer/revocations_step.rs": {
+          "26": "rtdb_writer::pipeline::writer::revocations::revocations_step::reads_enabled",
+          "33": "rtdb_writer::pipeline::writer::revocations::revocations_step::binding",
+          "40": "rtdb_writer::pipeline::writer::revocations::revocations_step::rebind",
+          "51": "rtdb_writer::pipeline::writer::revocations::revocations_step::warning_base",
+          "61": "rtdb_writer::pipeline::writer::revocations::revocations_step::warning_due",
+          "68": "rtdb_writer::pipeline::writer::revocations::revocations_step::deliver",
+          "82": "rtdb_writer::pipeline::writer::revocations::revocations_step::read_source",
+          "93": "rtdb_writer::pipeline::writer::revocations::revocations_step::for_cell",
+          "101": "rtdb_writer::pipeline::writer::revocations::revocations_step::for_epoch"
+        },
+        "rust/crates/writer/src/pipeline/writer/route_step.rs": {
+          "68": "rtdb_writer::pipeline::writer::route_step::route",
+          "89": "rtdb_writer::pipeline::writer::route_step::Preparation::after_refresh"
+        },
+        "rust/crates/writer/src/pipeline/writer/router_pass_step.rs": {
+          "27": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::start",
+          "33": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::may_train",
+          "39": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::flushes_now",
+          "45": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::flushes_last",
+          "51": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::is_late",
+          "56": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::leaves_work",
+          "62": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::stops",
+          "68": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::takes_together",
+          "74": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::keeps_seat",
+          "83": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::fails",
+          "89": "rtdb_writer::pipeline::writer::router_pass::router_pass_step::follows_soon"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages/answer.rs": {
+          "51": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::covers",
+          "62": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::awaits",
+          "77": "rtdb_writer::pipeline::writer::stages::answer::AcknowledgedEnd::holds",
+          "132": "rtdb_writer::pipeline::writer::stages::answer::Answer::acknowledged",
+          "152": "rtdb_writer::pipeline::writer::stages::answer::Answer::unappended",
+          "157": "rtdb_writer::pipeline::writer::stages::answer::Answer::replayed",
+          "160": "rtdb_writer::pipeline::writer::stages::answer::Answer::position",
+          "163": "rtdb_writer::pipeline::writer::stages::answer::Answer::has_erasure",
+          "167": "rtdb_writer::pipeline::writer::stages::answer::Answer::into_receipt"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages/binding.rs": {
+          "42": "rtdb_writer::pipeline::writer::stages::binding::same_bytes",
+          "55": "rtdb_writer::pipeline::writer::stages::binding::matches"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs": {
+          "94": "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position",
+          "111": "rtdb_writer::pipeline::writer::stages::publish_order::owned",
+          "125": "rtdb_writer::pipeline::writer::stages::publish_order::promotes",
+          "155": "rtdb_writer::pipeline::writer::stages::publish_order::publication_kind",
+          "170": "rtdb_writer::pipeline::writer::stages::publish_order::OwnedNow::installed",
+          "180": "rtdb_writer::pipeline::writer::stages::publish_order::Installed::authorized",
+          "195": "rtdb_writer::pipeline::writer::stages::publish_order::AuthorizedNow::confirmed",
+          "212": "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::acknowledge",
+          "227": "rtdb_writer::pipeline::writer::stages::publish_order::ConfirmedNow::released",
+          "235": "rtdb_writer::pipeline::writer::stages::publish_order::Released::offset",
+          "239": "rtdb_writer::pipeline::writer::stages::publish_order::Released::database",
+          "245": "rtdb_writer::pipeline::writer::stages::publish_order::Released::holds",
+          "255": "rtdb_writer::pipeline::writer::stages::publish_order::Released::interval"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages/queue.rs": {
+          "103": "rtdb_writer::pipeline::writer::stages::queue::drain"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages/reply.rs": {
+          "32": "rtdb_writer::pipeline::writer::stages::reply::same_key",
+          "45": "rtdb_writer::pipeline::writer::stages::reply::unique"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages/sparse.rs": {
+          "111": "rtdb_writer::pipeline::writer::stages::sparse::check",
+          "146": "rtdb_writer::pipeline::writer::stages::sparse::slots",
+          "180": "rtdb_writer::pipeline::writer::stages::sparse::Slots::answer"
+        },
+        "rust/crates/writer/src/pipeline/writer/stages_step.rs": {
+          "27": "rtdb_writer::pipeline::writer::stages::stages_step::logged",
+          "34": "rtdb_writer::pipeline::writer::stages::stages_step::published",
+          "44": "rtdb_writer::pipeline::writer::stages::stages_step::pending",
+          "54": "rtdb_writer::pipeline::writer::stages::stages_step::check_prefix",
+          "61": "rtdb_writer::pipeline::writer::stages::stages_step::awaits",
+          "71": "rtdb_writer::pipeline::writer::stages::stages_step::opening",
+          "81": "rtdb_writer::pipeline::writer::stages::stages_step::unappended",
+          "92": "rtdb_writer::pipeline::writer::stages::stages_step::confirmed_group"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs": {
+          "66": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::take",
+          "74": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::can_dispatch",
+          "87": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::allows_intake",
+          "96": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::is_idle",
+          "99": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::is_preparing",
+          "102": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::is_stopped",
+          "106": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::agrees",
+          "115": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::acquire",
+          "120": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::stop",
+          "128": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::authority",
+          "144": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::start_preparing",
+          "161": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::take_preparing",
+          "180": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::finish_preparing",
+          "204": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::on_send_refused",
+          "216": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::set_gate",
+          "229": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::on_landing",
+          "240": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::reopen_gate",
+          "243": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::clear_to_idle",
+          "249": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::take_stopped",
+          "270": "rtdb_writer::pipeline::writer::submission::burst_stage::BurstStage::drain_pending_waiters"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs": {
+          "73": "rtdb_writer::pipeline::writer::submission::burst_step::has_room",
+          "84": "rtdb_writer::pipeline::writer::submission::burst_step::SendGate::after_landing",
+          "95": "rtdb_writer::pipeline::writer::submission::burst_step::may_send",
+          "108": "rtdb_writer::pipeline::writer::submission::burst_step::write_state",
+          "117": "rtdb_writer::pipeline::writer::submission::burst_step::holds_none",
+          "138": "rtdb_writer::pipeline::writer::submission::burst_step::sends_again",
+          "149": "rtdb_writer::pipeline::writer::submission::burst_step::retry_step"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/group_budget.rs": {
+          "50": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::over",
+          "67": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::limit",
+          "80": "rtdb_writer::pipeline::writer::submission::group_budget::Intake::publish",
+          "91": "rtdb_writer::pipeline::writer::submission::group_budget::estimate_bytes",
+          "102": "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::of",
+          "108": "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::charge",
+          "115": "rtdb_writer::pipeline::writer::submission::group_budget::GroupBudget::full"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs": {
+          "73": "rtdb_writer::pipeline::writer::submission::intake_step::nonempty_window",
+          "82": "rtdb_writer::pipeline::writer::submission::intake_step::mutation_cost",
+          "91": "rtdb_writer::pipeline::writer::submission::intake_step::append_idle",
+          "100": "rtdb_writer::pipeline::writer::submission::intake_step::deadline_must_wait",
+          "109": "rtdb_writer::pipeline::writer::submission::intake_step::burst_drained",
+          "118": "rtdb_writer::pipeline::writer::submission::intake_step::intake_open",
+          "127": "rtdb_writer::pipeline::writer::submission::intake_step::can_fill",
+          "135": "rtdb_writer::pipeline::writer::submission::intake_step::joins_burst",
+          "144": "rtdb_writer::pipeline::writer::submission::intake_step::bypasses_refresh",
+          "153": "rtdb_writer::pipeline::writer::submission::intake_step::refresh_priority",
+          "162": "rtdb_writer::pipeline::writer::submission::intake_step::start_refresh"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs": {
+          "26": "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::covers",
+          "33": "rtdb_writer::pipeline::writer::submission::receipt_span::Examined::untouched"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/submission_step.rs": {
+          "17": "rtdb_writer::pipeline::writer::submission::submission_step::turn_intake_depth",
+          "26": "rtdb_writer::pipeline::writer::submission::submission_step::abort_needs_abandon",
+          "39": "rtdb_writer::pipeline::writer::submission::submission_step::side_refresh_is_empty",
+          "50": "rtdb_writer::pipeline::writer::submission::submission_step::side_refresh_advance",
+          "60": "rtdb_writer::pipeline::writer::submission::submission_step::receipt_position_candidate",
+          "74": "rtdb_writer::pipeline::writer::submission::submission_step::receipt_fast_advance_eligible",
+          "87": "rtdb_writer::pipeline::writer::submission::submission_step::receipt_write_invalidates_scan",
+          "96": "rtdb_writer::pipeline::writer::submission::submission_step::receipt_scan_past_durable",
+          "105": "rtdb_writer::pipeline::writer::submission::submission_step::settle_parts_fast_path",
+          "117": "rtdb_writer::pipeline::writer::submission::submission_step::arrival"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/submission_w29_step.rs": {
+          "31": "rtdb_writer::pipeline::writer::submission::submission_w29_step::first_window",
+          "42": "rtdb_writer::pipeline::writer::submission::submission_w29_step::spent",
+          "62": "rtdb_writer::pipeline::writer::submission::submission_w29_step::gives_way"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission/submission_w41_step.rs": {
+          "26": "rtdb_writer::pipeline::writer::submission::submission_w41_step::grown",
+          "32": "rtdb_writer::pipeline::writer::submission::submission_w41_step::staged_more",
+          "38": "rtdb_writer::pipeline::writer::submission::submission_w41_step::samples_decision"
+        },
+        "rust/crates/writer/src/pipeline/writer/submission_time_step.rs": {
+          "95": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::frontier_positions",
+          "119": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::dequeued",
+          "131": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::decided",
+          "143": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::queued_at",
+          "155": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::serving_since",
+          "167": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::ready_at",
+          "179": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::is_timed",
+          "187": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::is_covered",
+          "195": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::counted",
+          "203": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::deepest",
+          "211": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::told_micros",
+          "219": "rtdb_writer::pipeline::writer::submission_time::submission_time_step::told_count"
+        },
+        "rust/crates/writer/src/pipeline/writer/turns.rs": {
+          "40": "rtdb_writer::pipeline::writer::turns::CutBar::of",
+          "151": "rtdb_writer::pipeline::writer::turns::Gates::admit",
+          "175": "rtdb_writer::pipeline::writer::turns::Turns::turn",
+          "200": "rtdb_writer::pipeline::writer::turns::Turns::step",
+          "211": "rtdb_writer::pipeline::writer::turns::Turns::posture",
+          "227": "rtdb_writer::pipeline::writer::turns::Turns::rank"
+        },
+        "rust/crates/writer/src/pipeline/writer/upkeep_step.rs": {
+          "33": "rtdb_writer::pipeline::writer::upkeep_step::takes_write",
+          "43": "rtdb_writer::pipeline::writer::upkeep_step::cuts_again"
+        },
+        "rust/crates/writer/src/pipeline/writer/writer_w31_step.rs": {
+          "22": "rtdb_writer::pipeline::writer::writer_w31_step::next_attempt",
+          "28": "rtdb_writer::pipeline::writer::writer_w31_step::backlog_began"
+        },
+        "rust/crates/writer/src/pipeline/writer/writer_w32_step.rs": {
+          "13": "rtdb_writer::pipeline::writer::writer_w32_step::is_crowded",
+          "19": "rtdb_writer::pipeline::writer::writer_w32_step::has_epoch",
+          "25": "rtdb_writer::pipeline::writer::writer_w32_step::bytes_due"
+        },
+        "rust/crates/writer/src/record_protection_step.rs": {
+          "58": "rtdb_writer::record_protection::record_protection_step::checked_opening",
+          "70": "rtdb_writer::record_protection::record_protection_step::sealed_header",
+          "78": "rtdb_writer::record_protection::record_protection_step::marker_fits",
+          "86": "rtdb_writer::record_protection::record_protection_step::opening_failure_step",
+          "92": "rtdb_writer::record_protection::record_protection_step::may_puncture"
+        },
+        "rust/crates/writer/src/recovery/replay_step.rs": {
+          "15": "rtdb_writer::recovery::replay_step::owed_tip",
+          "24": "rtdb_writer::recovery::replay_step::extends"
+        },
+        "rust/crates/writer/src/root_sizes_step.rs": {
+          "28": "rtdb_writer::root_sizes::root_sizes_step::next_open",
+          "35": "rtdb_writer::root_sizes::root_sizes_step::advance",
+          "42": "rtdb_writer::root_sizes::root_sizes_step::reserve",
+          "49": "rtdb_writer::root_sizes::root_sizes_step::raises",
+          "56": "rtdb_writer::root_sizes::root_sizes_step::larger",
+          "63": "rtdb_writer::root_sizes::root_sizes_step::observe",
+          "73": "rtdb_writer::root_sizes::root_sizes_step::complete",
+          "83": "rtdb_writer::root_sizes::root_sizes_step::gauge"
+        },
+        "rust/crates/writer/src/runtime_step.rs": {
+          "33": "rtdb_writer::runtime::runtime_step::may_capture",
+          "40": "rtdb_writer::runtime::runtime_step::same_database",
+          "62": "rtdb_writer::runtime::runtime_step::in_database",
+          "69": "rtdb_writer::runtime::runtime_step::select_reader",
+          "76": "rtdb_writer::runtime::runtime_step::retained_window",
+          "83": "rtdb_writer::runtime::runtime_step::witnessed_origin",
+          "93": "rtdb_writer::runtime::runtime_step::followed_services"
+        },
+        "rust/crates/writer/src/speculation/adoption.rs": {
+          "89": "rtdb_writer::speculation::adoption::eligible",
+          "109": "rtdb_writer::speculation::adoption::prepare",
+          "221": "rtdb_writer::speculation::adoption::apply"
+        },
+        "rust/crates/writer/src/speculation/applied.rs": {
+          "30": "rtdb_writer::speculation::order::Pending::owns_original",
+          "115": "rtdb_writer::speculation::applied::at_head",
+          "153": "rtdb_writer::speculation::applied::commit"
+        },
+        "rust/crates/writer/src/speculation/candidate_step.rs": {
+          "25": "rtdb_writer::speculation::candidate::candidate_step::decided",
+          "34": "rtdb_writer::speculation::candidate::candidate_step::parted",
+          "42": "rtdb_writer::speculation::candidate::candidate_step::rewritten",
+          "52": "rtdb_writer::speculation::candidate::candidate_step::sealed",
+          "57": "rtdb_writer::speculation::candidate::candidate_step::fence_of"
+        },
+        "rust/crates/writer/src/speculation/conflict_window/kept_run.rs": {
+          "17": "rtdb_writer::speculation::conflict_window::kept_run::successor",
+          "25": "rtdb_writer::speculation::conflict_window::kept_run::evict",
+          "35": "rtdb_writer::speculation::conflict_window::kept_run::required_count",
+          "49": "rtdb_writer::speculation::conflict_window::kept_run::suffix_start",
+          "83": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::from",
+          "86": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::then",
+          "96": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::reaches",
+          "109": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::finish"
+        },
+        "rust/crates/writer/src/speculation/conflict_window/window_step.rs": {
+          "15": "rtdb_writer::speculation::conflict_window::window_step::advance_span",
+          "31": "rtdb_writer::speculation::conflict_window::window_step::rebase_complete",
+          "68": "rtdb_writer::speculation::conflict_window::window_step::indexed_write",
+          "74": "rtdb_writer::speculation::conflict_window::window_step::non_home",
+          "86": "rtdb_writer::speculation::conflict_window::window_step::receipt_probe",
+          "99": "rtdb_writer::speculation::conflict_window::window_step::receipt_conflict",
+          "135": "rtdb_writer::speculation::conflict_window::window_step::window_verdict",
+          "167": "rtdb_writer::speculation::conflict_window::window_step::allow_rebind"
+        },
+        "rust/crates/writer/src/speculation/durable.rs": {
+          "14": "rtdb_writer::speculation::durable::forward"
+        },
+        "rust/crates/writer/src/speculation/order.rs": {
+          "21": "rtdb_writer::speculation::order::candidate_position",
+          "79": "rtdb_writer::speculation::order::Pending::new",
+          "84": "rtdb_writer::speculation::order::Pending::cut",
+          "89": "rtdb_writer::speculation::order::Pending::contents",
+          "94": "rtdb_writer::speculation::order::Pending::position",
+          "99": "rtdb_writer::speculation::order::Pending::owns",
+          "170": "rtdb_writer::speculation::order::Queue::new",
+          "181": "rtdb_writer::speculation::order::Queue::entries",
+          "187": "rtdb_writer::speculation::order::Queue::last_decided",
+          "198": "rtdb_writer::speculation::order::Queue::next_position",
+          "213": "rtdb_writer::speculation::order::Queue::is_deciding",
+          "251": "rtdb_writer::speculation::order::Queue::edit",
+          "286": "rtdb_writer::speculation::order::stage",
+          "330": "rtdb_writer::speculation::order::prefix",
+          "374": "rtdb_writer::speculation::order::pop",
+          "412": "rtdb_writer::speculation::order::retire",
+          "452": "rtdb_writer::speculation::order::withdraw_from"
+        },
+        "rust/crates/writer/src/speculation/promotion.rs": {
+          "105": "rtdb_writer::speculation::promotion::pair"
+        },
+        "rust/crates/writer/src/speculation/speculation_step.rs": {
+          "18": "rtdb_writer::speculation::speculation_step::effective_max_in_flight",
+          "27": "rtdb_writer::speculation::speculation_step::snapshot_is_live",
+          "37": "rtdb_writer::speculation::speculation_step::prefetch_frame_position",
+          "47": "rtdb_writer::speculation::speculation_step::prefetch_census_moment",
+          "56": "rtdb_writer::speculation::speculation_step::require_after_decided_valid",
+          "65": "rtdb_writer::speculation::speculation_step::append_room_available",
+          "75": "rtdb_writer::speculation::speculation_step::speculative_prefix_fits",
+          "84": "rtdb_writer::speculation::speculation_step::parallel_window_and_context_ok",
+          "100": "rtdb_writer::speculation::speculation_step::parallel_placement_and_room_ok",
+          "117": "rtdb_writer::speculation::speculation_step::read_head_uses_durable",
+          "126": "rtdb_writer::speculation::speculation_step::lineage_erasures_changed",
+          "135": "rtdb_writer::speculation::speculation_step::settle_erased_position_matches",
+          "144": "rtdb_writer::speculation::speculation_step::receipt_reads_expired",
+          "153": "rtdb_writer::speculation::speculation_step::resolver_context_matches",
+          "168": "rtdb_writer::speculation::speculation_step::rebind_window",
+          "173": "rtdb_writer::speculation::speculation_step::rebind_snapshot",
+          "178": "rtdb_writer::speculation::speculation_step::rebound_fits"
+        },
+        "rust/crates/writer/src/speculation/speculation_w33_step.rs": {
+          "30": "rtdb_writer::speculation::speculation_w33_step::resident_stands",
+          "41": "rtdb_writer::speculation::speculation_w33_step::history_stands"
+        },
+        "rust/crates/writer/src/submitted.rs": {
+          "88": "rtdb_writer::submitted::Append::stamp",
+          "97": "rtdb_writer::submitted::Append::promotion_entry",
+          "107": "rtdb_writer::submitted::on_line",
+          "147": "rtdb_writer::submitted::bind_settled"
+        },
+        "rust/crates/writer/src/token_keys_step.rs": {
+          "44": "rtdb_writer::token_keys::token_keys_step::is_foreign",
+          "55": "rtdb_writer::token_keys::token_keys_step::start",
+          "71": "rtdb_writer::token_keys::token_keys_step::settled",
+          "87": "rtdb_writer::token_keys::token_keys_step::begun",
+          "96": "rtdb_writer::token_keys::token_keys_step::may_follow",
+          "106": "rtdb_writer::token_keys::token_keys_step::next_number",
+          "112": "rtdb_writer::token_keys::token_keys_step::walked",
+          "121": "rtdb_writer::token_keys::token_keys_step::went_on"
+        },
+        "rust/crates/writer/src/witnessed_time_step.rs": {
+          "9": "rtdb_writer::witnessed_time::witnessed_time_step::advances",
+          "14": "rtdb_writer::witnessed_time::witnessed_time_step::can_fold",
+          "19": "rtdb_writer::witnessed_time::witnessed_time_step::committed",
+          "24": "rtdb_writer::witnessed_time::witnessed_time_step::after_reseal",
+          "29": "rtdb_writer::witnessed_time::witnessed_time_step::after_withdrawal",
+          "38": "rtdb_writer::witnessed_time::witnessed_time_step::recorded_floor",
+          "49": "rtdb_writer::witnessed_time::witnessed_time_step::still_pending"
+        }
+      }
+    },
     "rust/crates/writer-index": {
       "source": "5d7a27796933b420905a4667befebc4071f9fe4bff1cb674754efdee166a38bb",
       "functions": {

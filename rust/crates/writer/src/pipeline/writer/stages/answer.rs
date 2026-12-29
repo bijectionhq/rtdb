@@ -20,7 +20,7 @@ use vstd::prelude::*;
 /// A receipt that may leave the writer.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(crate) struct Answer(Receipt);
+pub(crate) struct Answer<R = rtdb_submit::submit::Refusal, G = rtdb_submit::submit::Guard>(Receipt<R, G>);
 
 /// The database and version the prefix the writer applied reaches, with the databases whose history that prefix continues.
 /// Apply takes only acknowledged entries, so every version of that database at or below it is acknowledged. It stays true:
@@ -108,12 +108,12 @@ verus! {
         pub(crate) closed spec fn lineage(&self) -> Seq<Ancestor> { self.ancestors@ }
     }
 
-    impl Answer {
-        pub(crate) closed spec fn receipt_value(&self) -> Receipt { self.0 }
+    impl<R, G> Answer<R, G> {
+        pub(crate) closed spec fn receipt_value(&self) -> Receipt<R, G> { self.0 }
     }
 
     /// `receipt` is an original of the released group's database at an entry of that group, on the group's own line.
-    pub(crate) open spec fn original_in(receipt: Receipt, released: Released) -> bool {
+    pub(crate) open spec fn original_in<R, G>(receipt: Receipt<R, G>, released: Released) -> bool {
         &&& !receipt.request_local()
         &&& receipt.basis.database == released.group().owner()
         &&& released.group().start().0 < receipt.basis.version.0 - released.group().line() <= released.group().end().0
@@ -121,7 +121,7 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Answer {
+impl<R, G> Answer<R, G> {
     /// The original receipt of an entry of the released group. A replay, a refusal without a record, a receipt of
     /// another database and a position outside the group are not answered.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -129,7 +129,7 @@ impl Answer {
             out.is_some() == original_in(receipt, *released),
             out matches Some(answer) ==> answer.receipt_value() == receipt,
     ))]
-    pub(crate) fn acknowledged(released: &Released, receipt: Receipt) -> Option<Self> {
+    pub(crate) fn acknowledged(released: &Released, receipt: Receipt<R, G>) -> Option<Self> {
         let version = receipt.basis.position();
         if !receipt.original_at(released.database().0, version) { return None; }
         let position = version as i128 - released.offset() as i128;
@@ -149,7 +149,7 @@ impl Answer {
             out matches Ok(answer) ==> answer.receipt_value() == receipt,
             out matches Err(kept) ==> kept == receipt,
     ))]
-    pub(crate) fn unappended(receipt: Receipt, acknowledged: &AcknowledgedEnd) -> Result<Self, Receipt> {
+    pub(crate) fn unappended(receipt: Receipt<R, G>, acknowledged: &AcknowledgedEnd) -> Result<Self, Receipt<R, G>> {
         if !receipt.replayed && acknowledged.covers(receipt.basis) { Ok(Self(receipt)) } else { Err(receipt) }
     }
 
@@ -164,7 +164,7 @@ impl Answer {
 
     /// Ends the answer's custody: the receipt goes to its caller.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.receipt_value()))]
-    pub(crate) fn into_receipt(self) -> Receipt { self.0 }
+    pub(crate) fn into_receipt(self) -> Receipt<R, G> { self.0 }
 }
 
 /// Verus area `receipt_evidence` proves when the evidence opens a stored receipt. The type checker alone carries it here.

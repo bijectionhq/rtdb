@@ -2,11 +2,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{Append, InFlight, PendingQueue, StagedFrame, applied};
+use super::{Arc, DbHead, StagedBatch, StagedFrame, applied, order, pipeline};
 use crate::acknowledged::Frame;
 
-#[cfg(verus_keep_ghost)]
-use super::order;
 #[cfg(verus_keep_ghost)]
 use rtdb_tx_contract::receipt::Receipt;
 #[cfg(verus_keep_ghost)]
@@ -16,31 +14,50 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) struct Observation {
-        pub decision: spec_fn(InFlight) -> (TransactionKey, Receipt, Option<[u8; 32]>),
+    #[verifier::reject_recursive_types(B)]
+    #[verifier::reject_recursive_types(M)]
+    #[verifier::reject_recursive_types(Rr)]
+    #[verifier::reject_recursive_types(Rg)]
+    pub(super) struct Observation<
+        B = StagedBatch,
+        M = Arc<DbHead>,
+        Rr = rtdb_submit::submit::Refusal,
+        Rg = rtdb_submit::submit::Guard,
+    > {
+        pub decision: spec_fn(order::Pending<B, M>) -> (TransactionKey, Receipt<Rr, Rg>, Option<[u8; 32]>),
     }
 
-    impl Observation {
+    impl<B, M, Rr, Rg> Observation<B, M, Rr, Rg> {
         pub(super) open spec fn describes<I>(self, inspect: I) -> bool
-            where I: Fn(&InFlight) -> applied::Opening<'_>,
+            where I: Fn(&order::Pending<B, M>) -> applied::Opening<'_, Rr, Rg>,
         {
-            &&& forall|p: InFlight| #[trigger] call_requires(inspect, (&p,))
-            &&& forall|p: InFlight, x: applied::Opening| #[trigger] call_ensures(inspect, (&p,), x)
+            &&& forall|p: order::Pending<B, M>| #[trigger] call_requires(inspect, (&p,))
+            &&& forall|p: order::Pending<B, M>, x: applied::Opening<Rr, Rg>| #[trigger] call_ensures(inspect, (&p,), x)
                 ==> (self.decision)(p) == (x.1, *x.2, x.3)
         }
 
-        pub(super) open spec fn matches(self, p: InFlight, w: Append) -> bool {
+        pub(super) open spec fn matches<D, Gn, Rec, F, S, Wf, C, A>(
+            self, p: order::Pending<B, M>, w: pipeline::Append<D, Gn, Rec, F, S, Wf, C, A>,
+        ) -> bool {
             let (write, receipt, namespace) = (self.decision)(p);
             &&& p.cut_value().basis.version == w.opened().1
             &&& p.parts().0.owns(p.cut_value(), write, receipt, namespace)
         }
 
-        pub(super) open spec fn covered(self, q: Seq<InFlight>, frames: Seq<Frame<Append>>) -> bool {
+        pub(super) open spec fn covered<D, Gn, Rec, F, S, Wf, C, A>(
+            self, q: Seq<order::Pending<B, M>>, frames: Seq<Frame<pipeline::Append<D, Gn, Rec, F, S, Wf, C, A>>>,
+        ) -> bool {
             &&& 0 < frames.len() <= q.len()
             &&& forall|i: int| 0 <= i < frames.len() ==> #[trigger] self.matches(q[i], frames[i].write)
         }
+    }
 
-        pub(super) open spec fn paired(self, p: InFlight, frame: Frame<Append>, row: StagedFrame) -> bool {
+    impl<R, W, Bb, H, Rr, Rg> Observation<StagedBatch<R, W, Bb>, Arc<H>, Rr, Rg> {
+        pub(super) open spec fn paired<D, Gn, Rec, F, S, Wf, C, A>(
+            self, p: order::Pending<StagedBatch<R, W, Bb>, Arc<H>>,
+            frame: Frame<pipeline::Append<D, Gn, Rec, F, S, Wf, C, A>>,
+            row: StagedFrame<pipeline::Entry<Rec, F, S, Wf, C>, R, W, Bb, H>,
+        ) -> bool {
             let (at, _, entry) = frame.write.opened();
             &&& row.at == at
             &&& *row.entry == entry
@@ -49,7 +66,12 @@ verus! {
             &&& *row.meta == p.parts().2
         }
         #[verifier::prophetic]
-        pub(super) open spec fn bound(self, p: InFlight, before: Frame<Append>, after: Frame<Append>, row: StagedFrame) -> bool {
+        pub(super) open spec fn bound<D, Gn, Rec, F, S, Wf, C, A>(
+            self, p: order::Pending<StagedBatch<R, W, Bb>, Arc<H>>,
+            before: Frame<pipeline::Append<D, Gn, Rec, F, S, Wf, C, A>>,
+            after: Frame<pipeline::Append<D, Gn, Rec, F, S, Wf, C, A>>,
+            row: StagedFrame<pipeline::Entry<Rec, F, S, Wf, C>, R, W, Bb, H>,
+        ) -> bool {
             &&& self.matches(p, before.write)
             &&& self.paired(p, before, row)
             &&& after.write.opened() == (row.at, p.cut_value().basis.version, *final(row.entry))
@@ -64,7 +86,7 @@ verus! {
 /// Successful pairing lends each entry exactly once to the transaction
 /// fold. A failed pairing leaves every frame available for replay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|p: InFlight| #[trigger] call_requires(inspect, (&p,)),
+    requires forall|p: order::Pending<StagedBatch<R, W, Bb>, Arc<H>>| #[trigger] call_requires(inspect, (&p,)),
     ensures
         final(writes)@.len() == old(writes)@.len(),
         out.is_none() ==> final(writes)@ == old(writes)@,
@@ -73,26 +95,28 @@ verus! {
             &&& order::ordered(q@) ==> order::exact(q@, rows@.len() as int,
                 old(writes)@.last().write.opened().1)
         },
-        forall|obs: Observation| #[trigger] obs.describes(inspect) ==> {
+        forall|obs: Observation<StagedBatch<R, W, Bb>, Arc<H>, Rr, Rg>| #[trigger] obs.describes(inspect) ==> {
             &&& out.is_some() == obs.covered(q@, old(writes)@)
             &&& out matches Some(rows) ==>
                 forall|i: int| 0 <= i < rows@.len() ==>
                     obs.bound(q@[i], old(writes)@[i], final(writes)@[i], #[trigger] rows@[i])
         },
 ))]
-pub(super) fn pair<'a, I>(
-    q: &'a PendingQueue, writes: &'a mut [Frame<Append>], inspect: I,
-) -> Option<Vec<StagedFrame<'a>>>
+pub(super) fn pair<'a, R, W, Bb, H, D, Gn, Rec, F, S, Wf, C, A, Rr, Rg, I>(
+    q: &'a order::Queue<StagedBatch<R, W, Bb>, Arc<H>>,
+    writes: &'a mut [Frame<pipeline::Append<D, Gn, Rec, F, S, Wf, C, A>>],
+    inspect: I,
+) -> Option<Vec<StagedFrame<'a, pipeline::Entry<Rec, F, S, Wf, C>, R, W, Bb, H>>>
 where
-    I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
+    I: Fn(&order::Pending<StagedBatch<R, W, Bb>, Arc<H>>) -> applied::Opening<'_, Rr, Rg> + Copy,
 {
     let count = writes.len();
     if count == 0 || count > q.entries().len() { return None; }
-    let mut rows: Vec<StagedFrame<'a>> = Vec::with_capacity(count);
+    let mut rows: Vec<StagedFrame<'a, pipeline::Entry<Rec, F, S, Wf, C>, R, W, Bb, H>> = Vec::with_capacity(count);
     let mut rest = writes;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            forall|p: InFlight| #[trigger] call_requires(inspect, (&p,)),
+            forall|p: order::Pending<StagedBatch<R, W, Bb>, Arc<H>>| #[trigger] call_requires(inspect, (&p,)),
             0 < count <= q@.len(),
             old(writes)@.len() == count,
             final(writes)@.len() == rows@.len() + final(rest)@.len(),
@@ -103,7 +127,7 @@ where
                 &&& (#[trigger] q@[i]).cut_value().basis.version == old(writes)@[i].write.opened().1
                 &&& *final(rows@[i].entry) == *rows@[i].entry ==> final(writes)@[i] == old(writes)@[i]
             },
-            forall|obs: Observation| #[trigger] obs.describes(inspect) ==>
+            forall|obs: Observation<StagedBatch<R, W, Bb>, Arc<H>, Rr, Rg>| #[trigger] obs.describes(inspect) ==>
                 forall|i: int| #![trigger rows@[i]] #![trigger obs.matches(q@[i], old(writes)@[i].write)]
                     0 <= i < rows@.len() ==>
                         obs.bound(q@[i], old(writes)@[i], final(writes)@[i], rows@[i]),
@@ -139,7 +163,7 @@ where
             assert(prior.write.opened() == (at, version, *entry));
             assert(final(writes)@[i].write.opened() == (at, version, *final(entry)));
             assert(*final(entry) == *entry ==> final(writes)@[i] == prior);
-            assert forall|obs: Observation| #[trigger] obs.describes(inspect) implies
+            assert forall|obs: Observation<StagedBatch<R, W, Bb>, Arc<H>, Rr, Rg>| #[trigger] obs.describes(inspect) implies
                 valid == obs.matches(q@[i], prior.write) by {}
         }
         if !valid {
@@ -170,7 +194,7 @@ where
             assert(final(writes)@[i].write.opened()
                     == (rows@[i].at, q@[i].cut_value().basis.version, *final(rows@[i].entry)));
             assert(*final(rows@[i].entry) == *rows@[i].entry ==> final(writes)@[i] == prior);
-            assert forall|obs: Observation| #[trigger] obs.describes(inspect) implies
+            assert forall|obs: Observation<StagedBatch<R, W, Bb>, Arc<H>, Rr, Rg>| #[trigger] obs.describes(inspect) implies
                 obs.paired(q@[i], prior, rows@[i])
                 && obs.bound(q@[i], prior, final(writes)@[i], rows@[i]) by {}
         }

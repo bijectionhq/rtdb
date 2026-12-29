@@ -26,6 +26,7 @@ use rtdb_tx_contract::receipt::Receipt;
 use rtdb_storage_encoding::coord::{Cut as Basis, SpeculativeGeneration, TimedCut as Cut, Version};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, OutcomeEffect, Result}, timestamp::Timestamp};
 
+use crate::submitted as pipeline;
 type Append = crate::submitted::Append<HeadDecision>;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

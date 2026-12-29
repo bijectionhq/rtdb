@@ -9,10 +9,10 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn same_receipt(
+    pub(crate) open spec fn same_receipt<R, G>(
         database: [u8; 16], offset: i64, position: u64, requested: RetryIdentity,
-    ) -> spec_fn(Receipt) -> bool {
-        |r: Receipt| r.key.wire() == requested.wire() && !r.request_local()
+    ) -> spec_fn(Receipt<R, G>) -> bool {
+        |r: Receipt<R, G>| r.key.wire() == requested.wire() && !r.request_local()
             && r.basis.database.0 == database && r.basis.version.0 == position + offset
     }
 
@@ -42,19 +42,19 @@ pub(crate) fn same_key(left: &RetryIdentity, right: &RetryIdentity) -> bool {
         &&& forall|i: int| #[trigger] only(rows@, eligible, i) ==> out == Some(rows@[i])
     }),
 ))]
-pub(crate) fn unique(
-    rows: Vec<Receipt>, database: [u8; 16], offset: i64, position: u64, requested: &RetryIdentity,
-) -> Option<Receipt> {
+pub(crate) fn unique<R, G>(
+    rows: Vec<Receipt<R, G>>, database: [u8; 16], offset: i64, position: u64, requested: &RetryIdentity,
+) -> Option<Receipt<R, G>> {
     let version = position.checked_add_signed(offset)?;
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost eligible = same_receipt(database, offset, position, *requested); }
+    proof_decl! { let ghost eligible = same_receipt::<R, G>(database, offset, position, *requested); }
     let mut found: Option<usize> = None;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             version as int == position + offset,
             i <= rows.len(),
-            eligible == same_receipt(database, offset, position, *requested),
+            eligible == same_receipt::<R, G>(database, offset, position, *requested),
             found matches Some(j) ==> j < i,
             forall|j: int| 0 <= j < i ==> (eligible(#[trigger] rows@[j]) == (found == Some(j as usize))),
         decreases rows.len() - i,

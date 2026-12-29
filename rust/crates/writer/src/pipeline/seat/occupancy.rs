@@ -75,34 +75,34 @@ impl SeatOccupancy {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: seat_machine
 pub struct SeatEpochs {
-    pub(super) served: Option<u64>,
+    pub(crate) served: Option<u64>,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 /// Whether a writer at `epoch` may start serving: it lies above every epoch the seat served.
 // lean-link: seat_machine
-pub(super) open spec fn epoch_admits(marks: SeatEpochs, epoch: u64) -> bool {
+pub(crate) open spec fn epoch_admits(marks: SeatEpochs, epoch: u64) -> bool {
     match marks.served { Some(high) => high < epoch, None => true }
 }
 
 /// The mark after an attempt to start a writer at `epoch`.
 // lean-link: seat_machine
-pub(super) open spec fn epoch_occupied(marks: SeatEpochs, epoch: u64) -> SeatEpochs {
+pub(crate) open spec fn epoch_occupied(marks: SeatEpochs, epoch: u64) -> SeatEpochs {
     if epoch_admits(marks, epoch) { SeatEpochs { served: Some(epoch) } } else { marks }
 }
 
 impl SeatEpochs {
     /// [`epoch_admits`] of this mark.
-    pub(super) open spec fn admits(self, epoch: u64) -> bool { epoch_admits(self, epoch) }
+    pub(crate) open spec fn admits(self, epoch: u64) -> bool { epoch_admits(self, epoch) }
 
     /// Whether `epoch` lies at or below the mark: a writer at it served here, or never may.
-    pub(super) open spec fn spent(self, epoch: u64) -> bool {
+    pub(crate) open spec fn spent(self, epoch: u64) -> bool {
         match self.served { Some(high) => epoch <= high, None => false }
     }
 
     /// [`epoch_occupied`] of this mark.
-    pub(super) open spec fn occupied(self, epoch: u64) -> Self { epoch_occupied(self, epoch) }
+    pub(crate) open spec fn occupied(self, epoch: u64) -> Self { epoch_occupied(self, epoch) }
 }
 }
 
@@ -110,14 +110,14 @@ impl SeatEpochs {
 /// then raised to. It is neither `Clone` nor `Copy`, so it moves with its [`super::phase::Occupant`]: the take that moves
 /// the occupant out of the seat moves it out, and the put-back or withdrawal that consumes the occupant consumes it.
 pub struct Seated {
-    pub(super) epoch: u64,
+    pub(crate) epoch: u64,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 impl Seated {
     /// The epoch the seat started this writer at.
-    pub(super) open spec fn at(self) -> u64 {
+    pub(crate) open spec fn at(self) -> u64 {
         self.epoch
     }
 }

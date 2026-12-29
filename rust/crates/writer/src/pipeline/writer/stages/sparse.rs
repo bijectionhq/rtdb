@@ -9,23 +9,23 @@ use std::collections::VecDeque;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) struct Slots {
-    pending: VecDeque<Receipt>,
+pub(crate) struct Slots<R = rtdb_submit::submit::Refusal, G = rtdb_submit::submit::Guard> {
+    pending: VecDeque<Receipt<R, G>>,
     /// Number of missing replies before the first pending receipt.
     gap: u64,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn increasing(rows: Seq<Receipt>, n: int, first: int, end: int) -> bool {
+    pub(crate) open spec fn increasing<R, G>(rows: Seq<Receipt<R, G>>, n: int, first: int, end: int) -> bool {
         &&& 0 <= n <= rows.len()
         &&& forall|i: int| 0 <= i < n ==> first <= (#[trigger] rows[i]).basis.version.0 <= end
         &&& forall|i: int, j: int| 0 <= i < j < n ==>
             (#[trigger] rows[i]).basis.version.0 < (#[trigger] rows[j]).basis.version.0
     }
 
-    pub(crate) open spec fn ordered(
-        rows: Seq<Receipt>, n: int, database: [u8; 16], first: int, end: int,
+    pub(crate) open spec fn ordered<R, G>(
+        rows: Seq<Receipt<R, G>>, n: int, database: [u8; 16], first: int, end: int,
     ) -> bool {
         &&& increasing(rows, n, first, end)
         &&& forall|i: int| 0 <= i < n ==> {
@@ -34,12 +34,12 @@ verus! {
         }
     }
 
-    pub(crate) open spec fn hit(rows: Seq<Receipt>, slot: int, i: int) -> bool {
+    pub(crate) open spec fn hit<R, G>(rows: Seq<Receipt<R, G>>, slot: int, i: int) -> bool {
         0 <= i < rows.len() && slot == rows[i].basis.version.0
     }
 
     #[verifier::opaque]
-    pub(crate) open spec fn lookup(rows: Seq<Receipt>, slot: int) -> Option<Receipt>
+    pub(crate) open spec fn lookup<R, G>(rows: Seq<Receipt<R, G>>, slot: int) -> Option<Receipt<R, G>>
         decreases rows.len(),
     {
         if rows.len() == 0 || slot < rows[0].basis.version.0 { None }
@@ -49,8 +49,8 @@ verus! {
 
     /// The cursor consumes a row precisely at its own position. In particular
     /// lookup never returns a later row for an absent slot.
-    pub(crate) proof fn lookup_exact(
-        rows: Seq<Receipt>, first: int, end: int, slot: int,
+    pub(crate) proof fn lookup_exact<R, G>(
+        rows: Seq<Receipt<R, G>>, first: int, end: int, slot: int,
     )
         requires increasing(rows, rows.len() as int, first, end),
         ensures
@@ -79,8 +79,8 @@ verus! {
         }
     }
 
-    impl Slots {
-        pub(crate) closed spec fn state(&self) -> (Seq<Receipt>, u64) {
+    impl<R, G> Slots<R, G> {
+        pub(crate) closed spec fn state(&self) -> (Seq<Receipt<R, G>>, u64) {
             (self.pending@, self.gap)
         }
 
@@ -90,14 +90,14 @@ verus! {
             &&& increasing(rows, rows.len() as int, 0, u64::MAX as int)
         }
 
-        pub(crate) open spec fn item(&self, index: int) -> Option<Receipt> {
+        pub(crate) open spec fn item(&self, index: int) -> Option<Receipt<R, G>> {
             let (rows, gap) = self.state();
             if rows.len() == 0 { None }
             else { lookup(rows, rows[0].basis.version.0 - gap + index) }
         }
     }
 
-    pub(crate) open spec fn requested_row(candidate: Option<Receipt>, key: RetryIdentity) -> Option<Receipt> {
+    pub(crate) open spec fn requested_row<R, G>(candidate: Option<Receipt<R, G>>, key: RetryIdentity) -> Option<Receipt<R, G>> {
         match candidate {
             Some(row) if row.key.wire() == key.wire() => Some(row),
             _ => None,
@@ -108,7 +108,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ordered(rows@, rows@.len() as int, database, first as int, end as int),
 ))]
-fn check(rows: &VecDeque<Receipt>, first: i128, end: i128, database: [u8; 16]) -> bool {
+fn check<R, G>(rows: &VecDeque<Receipt<R, G>>, first: i128, end: i128, database: [u8; 16]) -> bool {
     let mut previous = 0i128;
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -143,9 +143,9 @@ fn check(rows: &VecDeque<Receipt>, first: i128, end: i128, database: [u8; 16]) -
             if valid && first + i <= end { lookup(rows@, first + i + offset) } else { None }
     }),
 ))]
-pub(crate) fn slots(
-    rows: VecDeque<Receipt>, first: u64, end: u64, database: [u8; 16], offset: i64,
-) -> Slots {
+pub(crate) fn slots<R, G>(
+    rows: VecDeque<Receipt<R, G>>, first: u64, end: u64, database: [u8; 16], offset: i64,
+) -> Slots<R, G> {
     let next = first as i128 + offset as i128;
     let limit = end as i128 + offset as i128;
     let valid = check(&rows, next, limit, database);
@@ -167,7 +167,7 @@ pub(crate) fn slots(
     Slots { pending, gap }
 }
 
-impl Slots {
+impl<R, G> Slots<R, G> {
     /// A wrong key consumes that position, exactly like a hole. Even an
     /// unexpected extra caller receives an explicit miss.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -177,7 +177,7 @@ impl Slots {
             forall|i: int| 0 <= i ==> #[trigger] final(self).item(i) == old(self).item(i + 1),
             out == requested_row(old(self).item(0), *requested),
     ))]
-    pub(crate) fn answer(&mut self, requested: &RetryIdentity) -> Option<Receipt> {
+    pub(crate) fn answer(&mut self, requested: &RetryIdentity) -> Option<Receipt<R, G>> {
         #[cfg(verus_keep_ghost)]
         proof! { reveal(lookup); }
         if self.gap > 0 {

@@ -9,7 +9,8 @@ use rtdb_storage_encoding::position::TransactionKey;
 #[cfg(verus_keep_ghost)]
 use vstd::{pervasive::cloned, prelude::*};
 
-pub(super) type Adopted<D> = (D, Receipt, TransactionKey, Option<[u8; 32]>);
+pub(super) type Adopted<D, R = rtdb_submit::submit::Refusal, Rg = rtdb_submit::submit::Guard> =
+    (D, Receipt<R, Rg>, TransactionKey, Option<[u8; 32]>);
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -17,18 +18,18 @@ verus! {
         q.len() == 0 || q[0].cut_value().basis.version.0 > through
     }
 
-    pub(super) open spec fn owned<B, M, D>(entry: Pending<B, M>, row: Adopted<D>) -> bool {
+    pub(super) open spec fn owned<B, M, D, R, Rg>(entry: Pending<B, M>, row: Adopted<D, R, Rg>) -> bool {
         entry.parts().0.owns(entry.cut_value(), row.2, row.1, row.3)
     }
 
-    pub(super) open spec fn head<D>(initial: D, rows: Seq<Adopted<D>>, n: int) -> D {
+    pub(super) open spec fn head<D, R, Rg>(initial: D, rows: Seq<Adopted<D, R, Rg>>, n: int) -> D {
         if n == 0 { initial } else { rows[n - 1].0 }
     }
 
     /// The callback sees the preceding result, including every intervening
     /// control effect, and the original pending entry at that position.
-    pub(super) open spec fn chain<B, M, D, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D>, E>>(
-        initial: D, q: Seq<Pending<B, M>>, through: u64, step: F, rows: Seq<Adopted<D>>,
+    pub(super) open spec fn chain<B, M, D, R, Rg, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D, R, Rg>, E>>(
+        initial: D, q: Seq<Pending<B, M>>, through: u64, step: F, rows: Seq<Adopted<D, R, Rg>>,
     ) -> bool {
         &&& rows.len() <= q.len()
         &&& forall|i: int| #![trigger q[i]] #![trigger rows[i]] 0 <= i < rows.len() ==> {
@@ -40,8 +41,8 @@ verus! {
         }
     }
 
-    pub(super) open spec fn failed<B, M, D, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D>, E>, G: Fn() -> E>(
-        initial: D, q: Seq<Pending<B, M>>, through: u64, step: F, invalid: G, rows: Seq<Adopted<D>>, error: E,
+    pub(super) open spec fn failed<B, M, D, R, Rg, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D, R, Rg>, E>, G: Fn() -> E>(
+        initial: D, q: Seq<Pending<B, M>>, through: u64, step: F, invalid: G, rows: Seq<Adopted<D, R, Rg>>, error: E,
     ) -> bool {
         let n = rows.len() as int;
         let p = q[n];
@@ -50,31 +51,31 @@ verus! {
         &&& n < q.len()
         &&& p.cut_value().basis.version.0 <= through
         &&& (call_ensures(step, (before, &p), Err(error))
-            || (call_ensures(invalid, (), error) && exists|row: Adopted<D>|
+            || (call_ensures(invalid, (), error) && exists|row: Adopted<D, R, Rg>|
                 #[trigger] call_ensures(step, (before, &p), Ok(row)) && !owned(p, row)))
     }
 
     #[verifier::opaque]
-    pub(super) open spec fn rejected<B, M, D: Clone, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D>, E>, G: Fn() -> E>(
+    pub(super) open spec fn rejected<B, M, D: Clone, R, Rg, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D, R, Rg>, E>, G: Fn() -> E>(
         durable: D, q: Seq<Pending<B, M>>, through: u64, step: F, invalid: G, error: E,
     ) -> bool {
-        exists|initial: D, rows: Seq<Adopted<D>>|
+        exists|initial: D, rows: Seq<Adopted<D, R, Rg>>|
             #[trigger] failed(initial, q, through, step, invalid, rows, error) && cloned(durable, initial)
     }
 
     #[verifier::opaque]
-    pub(super) open spec fn prepared<B, M, D: Clone, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D>, E>>(
-        durable: D, q: Seq<Pending<B, M>>, through: u64, step: F, receipts: Seq<Receipt>, after: D,
+    pub(super) open spec fn prepared<B, M, D: Clone, R, Rg, E, F: Fn(D, &Pending<B, M>) -> Result<Adopted<D, R, Rg>, E>>(
+        durable: D, q: Seq<Pending<B, M>>, through: u64, step: F, receipts: Seq<Receipt<R, Rg>>, after: D,
     ) -> bool {
         let n = receipts.len() as int;
         &&& n <= q.len()
         &&& n < q.len() ==> q[n].cut_value().basis.version.0 > through
         &&& order::ordered(q) ==> forall|i: int| 0 <= i < q.len() ==>
             ((i < n) == ((#[trigger] q[i]).cut_value().basis.version.0 <= through))
-        &&& exists|initial: D, rows: Seq<Adopted<D>>| {
+        &&& exists|initial: D, rows: Seq<Adopted<D, R, Rg>>| {
             &&& cloned(durable, initial)
             &&& #[trigger] chain(initial, q, through, step, rows)
-            &&& receipts == rows.map_values(|r: Adopted<D>| r.1)
+            &&& receipts == rows.map_values(|r: Adopted<D, R, Rg>| r.1)
             &&& after == head(initial, rows, n)
         }
     }
@@ -105,11 +106,11 @@ fn eligible<B, M>(q: &Queue<B, M>, i: usize, through: u64) -> bool {
                 match candidate { Some(state) => state, None => *durable })
         },
 ))]
-fn prepare<B, M, D: Clone, E, F, G>(
+fn prepare<B, M, D: Clone, R, Rg, E, F, G>(
     q: &Queue<B, M>, through: u64, durable: &D, step: F, invalid: G,
-) -> Result<(Option<D>, Vec<Receipt>), E>
+) -> Result<(Option<D>, Vec<Receipt<R, Rg>>), E>
 where
-    F: Fn(D, &Pending<B, M>) -> Result<Adopted<D>, E>,
+    F: Fn(D, &Pending<B, M>) -> Result<Adopted<D, R, Rg>, E>,
     G: Fn() -> E,
 {
     let mut receipts = Vec::new();
@@ -117,14 +118,14 @@ where
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost mut initial = *durable;
-        let ghost mut rows = Seq::<Adopted<D>>::empty();
+        let ghost mut rows = Seq::<Adopted<D, R, Rg>>::empty();
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             candidate.is_none() == (rows.len() == 0),
             cloned(*durable, initial),
             chain(initial, q@, through, step, rows),
-            receipts@ == rows.map_values(|r: Adopted<D>| r.1),
+            receipts@ == rows.map_values(|r: Adopted<D, R, Rg>| r.1),
             candidate matches Some(state) ==> state == head(initial, rows, rows.len() as int),
             candidate.is_none() ==> initial == *durable,
             forall|s: D, p: Pending<B, M>| #[trigger] call_requires(step, (s, &p)),
@@ -176,7 +177,7 @@ where
         proof! {
             rows = rows.push(row);
             assert(chain(initial, q@, through, step, rows));
-            assert(receipts@ =~= rows.map_values(|r: Adopted<D>| r.1));
+            assert(receipts@ =~= rows.map_values(|r: Adopted<D, R, Rg>| r.1));
         }
     }
     #[cfg(verus_keep_ghost)]
@@ -217,11 +218,11 @@ where
             &&& prepared(*old(durable), old(q)@, through, step, receipts@, *final(durable))
         },
 ))]
-pub(super) fn apply<B, M, D: Clone, E, F, G>(
+pub(super) fn apply<B, M, D: Clone, R, Rg, E, F, G>(
     q: &mut Queue<B, M>, through: u64, durable: &mut D, step: F, invalid: G,
-) -> Result<Vec<Receipt>, E>
+) -> Result<Vec<Receipt<R, Rg>>, E>
 where
-    F: Fn(D, &Pending<B, M>) -> Result<Adopted<D>, E>,
+    F: Fn(D, &Pending<B, M>) -> Result<Adopted<D, R, Rg>, E>,
     G: Fn() -> E,
 {
     let (candidate, receipts) = prepare(q, through, durable, step, invalid)?;

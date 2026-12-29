@@ -29,7 +29,7 @@ verus! {
 
 impl<P, E> Health<P, E> {
     /// The recovered prefix that is still there, also one that a fault left.
-    pub(super) open spec fn standing(self) -> Option<P> {
+    pub(crate) open spec fn standing(self) -> Option<P> {
         match self {
             Health::Unloaded => None,
             Health::Ready(prefix) => Some(prefix),
@@ -41,7 +41,7 @@ impl<P, E> Health<P, E> {
 
 impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// What a phase says of its prefix. A writer appends over a ready one, so its phase says nothing else.
-    pub(super) open spec fn health_spec(self) -> Health<P, E> {
+    pub(crate) open spec fn health_spec(self) -> Health<P, E> {
         match self {
             Phase::Unseated { prefix } => prefix,
             Phase::Vacant { prefix, .. } => prefix,
@@ -52,7 +52,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     }
 
     /// The writer on the seat, with its mode and its credential.
-    pub(super) open spec fn occupant_spec(self) -> Option<Occupant<W, O, M>> {
+    pub(crate) open spec fn occupant_spec(self) -> Option<Occupant<W, O, M>> {
         match self {
             Phase::Writing { occupant, .. } => Some(occupant),
             _ => None,
@@ -60,7 +60,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     }
 
     /// Whether the writer on the seat takes new batches.
-    pub(super) open spec fn admits_batches(self) -> bool {
+    pub(crate) open spec fn admits_batches(self) -> bool {
         self.occupant_spec() matches Some(occupant) && occupant.admits is Batches
     }
 }
@@ -144,7 +144,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// The writer on this seat with its mode, serving or recovering.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Some == self.serving() is Some,
+            out is Some == self.serving_spec() is Some,
             out matches Some(occupant) ==> self.occupant_spec() == Some(*occupant),
     ))]
     pub(crate) fn occupant(&self) -> Option<&Occupant<W, O, M>> {
@@ -158,8 +158,8 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// writer was started under.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            self.serving() matches Some(epoch) ==> out == SeatOccupancy::Occupied(WriterEpoch(epoch)),
-            self.serving() is None ==> !(out is Occupied),
+            self.serving_spec() matches Some(epoch) ==> out == SeatOccupancy::Occupied(WriterEpoch(epoch)),
+            self.serving_spec() is None ==> !(out is Occupied),
             out is HandedOff <==> *self is HandedOff,
     ))]
     pub(crate) fn occupancy(&self) -> SeatOccupancy {
@@ -184,7 +184,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
 
     /// Whether a park is flushing this seat: its writer is there and takes no new batch.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self.serving() is Some && !self.admits_batches()),
+        ensures out == (self.serving_spec() is Some && !self.admits_batches()),
     ))]
     pub(crate) fn parking(&self) -> bool {
         match self {
@@ -223,7 +223,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures
             final(self).health_spec() == health,
-            final(self).serving() is None,
+            final(self).serving_spec() is None,
             final(self).opened_spec() == old(self).opened_spec(),
             *final(self) is Parked <==> *old(self) is Parked,
             *final(self) is HandedOff <==> *old(self) is HandedOff,
@@ -242,7 +242,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     /// and stays as it was, so no open takes a seat from its own writer.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Ok <==> old(self).serving() is None,
+            out is Ok <==> old(self).serving_spec() is None,
             out is Err ==> *final(self) == *old(self),
             out is Ok ==> {
                 &&& *final(self) is Vacant
@@ -270,7 +270,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == old(self).occupant_spec(),
-            final(self).serving() is None,
+            final(self).serving_spec() is None,
             final(self).opened_spec() is None,
             final(self).health_spec() == old(self).health_spec(),
             *final(self) is HandedOff <==> to is HandedOff,
@@ -297,7 +297,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
             out is Some <==> old(self).admits_batches(),
             out is Some ==> out == old(self).opened_spec() && !final(self).admits_batches(),
             out is None ==> *final(self) == *old(self),
-            final(self).serving() == old(self).serving(),
+            final(self).serving_spec() == old(self).serving_spec(),
             final(self).opened_spec() == old(self).opened_spec(),
             final(self).health_spec() == old(self).health_spec(),
     ))]
@@ -326,10 +326,10 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     /// parked only once a fence withdrew its writer (`fenced`).
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures
-            final(self).serving() == old(self).serving(),
+            final(self).serving_spec() == old(self).serving_spec(),
             final(self).opened_spec() == old(self).opened_spec(),
             final(self).health_spec() == old(self).health_spec(),
-            old(self).serving() is Some ==> final(self).admits_batches(),
+            old(self).serving_spec() is Some ==> final(self).admits_batches(),
             *final(self) is Parked <==> *old(self) is Parked || (fenced && *old(self) is Vacant),
             *final(self) is HandedOff <==> *old(self) is HandedOff,
     ))]

@@ -81,13 +81,13 @@ pub enum SeatEvent {
 pub type SeatModel = (SeatEpochs, Option<u64>, ISet<u64>);
 
 /// A database's seat before its first writer.
-pub(super) open spec fn seat_fresh() -> SeatModel {
+pub(crate) open spec fn seat_fresh() -> SeatModel {
     (SeatEpochs { served: None }, None, ISet::empty())
 }
 
 /// The seat after one event.
 // lean-link: seat_machine = RTDB.System.SuccessorCut.Seat.step
-pub(super) open spec fn seat_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent) -> (SeatEpochs, Option<u64>, ISet<u64>) {
+pub(crate) open spec fn seat_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent) -> (SeatEpochs, Option<u64>, ISet<u64>) {
     let (marks, serving, held) = s;
     match ev {
         SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) { (epoch_occupied(marks, e), Some(e), held) } else { s },
@@ -120,15 +120,20 @@ pub open spec fn ack_step(s: (SeatEpochs, Option<u64>, ISet<u64>), ev: SeatEvent
 
 impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// The epoch of the writer serving on the seat: the one its credential names.
-    pub(super) open spec fn serving(self) -> Option<u64> {
+    pub(crate) open spec fn serving_spec(self) -> Option<u64> {
         match self {
             Phase::Writing { occupant, .. } => Some(occupant.seated.at()),
             _ => None,
         }
     }
 
+    #[cfg(not(feature = "verus"))]
+    pub(crate) open spec fn serving(self) -> Option<u64> {
+        self.serving_spec()
+    }
+
     /// The seat this database opened, while it holds one.
-    pub(super) open spec fn opened_spec(self) -> Option<O> {
+    pub(crate) open spec fn opened_spec(self) -> Option<O> {
         match self {
             Phase::Vacant { opened, .. } => Some(opened),
             Phase::Parked { opened, .. } => Some(opened),
@@ -138,7 +143,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     }
 
     /// The opened seat with no writer, over a ready prefix: the only phase a writer starts on or is put back on.
-    pub(super) open spec fn vacant_ready(self) -> bool {
+    pub(crate) open spec fn vacant_ready(self) -> bool {
         self matches Phase::Vacant { prefix: Health::Ready(_), .. }
     }
 }
@@ -167,7 +172,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// `acknowledge_publication` hands exactly this to `ConfirmedNow::acknowledge`, so an acknowledgement step sees the
     /// seat's own `serving` (Lean `SeatEvent.ackStep`), and reading it leaves the seat as it was (`seat_step` of `Ack`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.serving(),
+        ensures out == self.serving_spec(),
     ))]
     pub(crate) fn serving_epoch(&self) -> Option<u64> {
         match self {
@@ -198,7 +203,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == *old(self),
-            final(self).serving() is None,
+            final(self).serving_spec() is None,
             !final(self).vacant_ready(),
             final(self).opened_spec() == old(self).opened_spec(),
             *final(self) is HandedOff <==> *old(self) is HandedOff,
@@ -219,12 +224,12 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     /// was.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.1.serving() == self.serving(),
+            out.1.serving_spec() == self.serving_spec(),
             out.1.opened_spec() == self.opened_spec(),
             out.1 is Vacant <==> self is Vacant,
             out.1 is Parked <==> self is Parked,
             out.1 is HandedOff <==> self is HandedOff,
-            out.0 is Some ==> self.serving() is None,
+            out.0 is Some ==> self.serving_spec() is None,
     ))]
     fn without_ready(self) -> (Option<P>, Self) {
         match self {
@@ -256,9 +261,9 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
         ensures
             out is Ok <==> (admitted && old(self).vacant_ready() && old(epochs).admits(epoch)),
             out is Ok ==> forall|held: ISet<u64>|
-                #[trigger] seat_step((*old(epochs), old(self).serving(), held), SeatEvent::Occupy(epoch))
-                    == (*final(epochs), final(self).serving(), held),
-            out is Err ==> *final(epochs) == *old(epochs) && final(self).serving() == old(self).serving(),
+                #[trigger] seat_step((*old(epochs), old(self).serving_spec(), held), SeatEvent::Occupy(epoch))
+                    == (*final(epochs), final(self).serving_spec(), held),
+            out is Err ==> *final(epochs) == *old(epochs) && final(self).serving_spec() == old(self).serving_spec(),
     ))]
     pub(crate) fn start(&mut self, writer: W, mode: M, epoch: u64, epochs: &mut SeatEpochs, admitted: bool) -> Result<(), W> {
         if !admitted {
@@ -289,11 +294,11 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     /// handed back for its pipeline to be withdrawn; its credential goes with it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is None <==> old(self).serving() is None,
-            out matches Some(o) ==> old(self).serving() == Some(o.seated.at()),
+            out is None <==> old(self).serving_spec() is None,
+            out matches Some(o) ==> old(self).serving_spec() == Some(o.seated.at()),
             forall|marks: SeatEpochs, held: ISet<u64>|
-                #[trigger] seat_step((marks, old(self).serving(), held), SeatEvent::Withdraw)
-                    == (marks, final(self).serving(), held),
+                #[trigger] seat_step((marks, old(self).serving_spec(), held), SeatEvent::Withdraw)
+                    == (marks, final(self).serving_spec(), held),
     ))]
     pub(crate) fn vacate(&mut self) -> Option<Occupant<W, O, M>> {
         match self.take() {
@@ -312,11 +317,11 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     /// with its credential, and what is not put back ([`Self::put_back`]) is dropped together.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.1 is Some <==> old(self).serving() is Some,
-            out.1 matches Some(o) ==> old(self).serving() == Some(o.seated.at()),
-            final(self).serving() is None,
+            out.1 is Some <==> old(self).serving_spec() is Some,
+            out.1 matches Some(o) ==> old(self).serving_spec() == Some(o.seated.at()),
+            final(self).serving_spec() is None,
             forall|marks: SeatEpochs, held: ISet<u64>|
-                #[trigger] seat_step((marks, old(self).serving(), held), SeatEvent::Take) == (marks, final(self).serving(),
+                #[trigger] seat_step((marks, old(self).serving_spec(), held), SeatEvent::Take) == (marks, final(self).serving_spec(),
                     match out.1 { Some(o) => ISet::new(|x: u64| x == o.seated.at() || held.contains(x)), None => held }),
     ))]
     pub(crate) fn take_out(&mut self) -> (Option<P>, Option<Occupant<W, O, M>>) {
@@ -336,11 +341,11 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is None <==> (same && old(self).vacant_ready()),
-            out is None ==> old(self).serving() is None,
+            out is None ==> old(self).serving_spec() is None,
             forall|marks: SeatEpochs, held: ISet<u64>| held.contains(occupant.seated.at()) ==>
-                #[trigger] seat_step((marks, old(self).serving(), held),
+                #[trigger] seat_step((marks, old(self).serving_spec(), held),
                     SeatEvent::Reoccupy(occupant.seated.at(), out is None))
-                    == (marks, final(self).serving(),
+                    == (marks, final(self).serving_spec(),
                         ISet::new(|x: u64| x != occupant.seated.at() && held.contains(x))),
     ))]
     pub(crate) fn put_back(&mut self, occupant: Occupant<W, O, M>, same: bool) -> Option<Occupant<W, O, M>> {

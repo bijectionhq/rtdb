@@ -25,14 +25,14 @@ pub(super) enum AttemptFailureKind {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct LocalResetContext {
-    pub(super) has_prefix: bool,
-    pub(super) has_seat: bool,
+pub struct LocalResetContext {
+    pub has_prefix: bool,
+    pub has_seat: bool,
     /// The seat takes no more appends.
-    pub(super) closed: bool,
+    pub closed: bool,
     /// The log may hold a batch that the writer was told nothing of.
-    pub(super) in_doubt: bool,
-    pub(super) serving_at_prefix: bool,
+    pub in_doubt: bool,
+    pub serving_at_prefix: bool,
 }
 
 #[allow(clippy::derivable_impls, reason = "Verus needs the initial seat and prefix observations.")]

@@ -16,7 +16,7 @@ verus! {
 
 impl<P, E, O, W> Phase<P, E, O, W, WriterMode> {
     /// Whether the writer on the seat decides and appends.
-    pub(super) open spec fn decides(self) -> bool {
+    pub(crate) open spec fn decides(self) -> bool {
         self.occupant_spec() matches Some(occupant) && occupant.mode is Serving
     }
 }
@@ -39,7 +39,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     /// The writer on this seat, serving or recovering.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is Some == self.serving() is Some,
+            out is Some == self.serving_spec() is Some,
             out matches Some(writer) ==> self.occupant_spec()->Some_0.writer == *writer,
     ))]
     pub(crate) fn writer(&self) -> Option<&W> {
@@ -67,7 +67,7 @@ impl<P, E, O, W> Phase<P, E, O, W, WriterMode> {
 
     /// Whether a writer is on the seat and a failed write left it recovering.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == (self.serving() is Some && !self.decides()),
+        ensures out == (self.serving_spec() is Some && !self.decides()),
     ))]
     pub(crate) fn recovering(&self) -> bool {
         match self {
@@ -83,8 +83,8 @@ impl<P, E, O: Copy, W> Phase<P, E, O, W, WriterMode> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures
             !final(self).decides(),
-            old(self).serving() is None ==> *final(self) == *old(self),
-            final(self).serving() == old(self).serving(),
+            old(self).serving_spec() is None ==> *final(self) == *old(self),
+            final(self).serving_spec() == old(self).serving_spec(),
             final(self).opened_spec() == old(self).opened_spec(),
             final(self).health_spec() == old(self).health_spec(),
             final(self).admits_batches() == old(self).admits_batches(),

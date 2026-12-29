@@ -94,6 +94,8 @@ pub(super) struct After {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+broadcast use public::Detail::of_wire_injective;
+
 /// Something else moves, is busy or does not answer, and a later attempt may find it changed. A log that another replication
 /// policy wrote stays as it is, though another node may read it.
 pub(super) open spec fn may_change(kind: Kind, detail: Option<public::Detail>) -> bool {
@@ -101,10 +103,10 @@ pub(super) open spec fn may_change(kind: Kind, detail: Option<public::Detail>) -
     ||| kind matches Kind::Unavailable(absent) && !(absent is ReplicationDiffers)
     ||| kind is Interrupted
     ||| kind is Route
-    ||| kind matches Kind::NotFound(absent) && absent is NotFound && detail == Some(public::NO_HEAD)
+    ||| kind matches Kind::NotFound(absent) && absent is NotFound && detail == Some(public::Detail::of_wire(76))
     ||| kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && (
-        detail == Some(public::HEAD_MOVED) || detail == Some(public::WRITER_EPOCH_STALE) || detail == Some(public::STANDING_STATE)
-        || detail == Some(public::SUSPENDED) || detail == Some(public::QUARANTINED))))
+        detail == Some(public::Detail::of_wire(29)) || detail == Some(public::Detail::of_wire(61)) || detail == Some(public::Detail::of_wire(82))
+        || detail == Some(public::Detail::of_wire(28)) || detail == Some(public::Detail::of_wire(62)))))
 }
 
 /// The writer has worked for a while since its last recovery.
@@ -181,7 +183,7 @@ pub(super) fn stands(act: SpaceAct, left: Left) -> bool {
 /// Whether the caller of a write that a full log refused hears why the log stays full. `stuck` says that an operator was told
 /// of that.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (stuck && (*refused matches Kind::Busy(busy) && busy is Busy && detail == Some(public::FLUSH_PRESSURE))),
+    out == (stuck && (*refused matches Kind::Busy(busy) && busy is Busy && detail == Some(public::Detail::of_wire(83)))),
 ))]
 pub(super) fn hears_of_space(stuck: bool, refused: &Kind, detail: Option<public::Detail>) -> bool {
     stuck && matches!(refused, Kind::Busy(BusyKind::Busy)) && matches!(detail, Some(public::FLUSH_PRESSURE))

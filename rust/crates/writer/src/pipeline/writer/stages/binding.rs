@@ -17,9 +17,9 @@ pub(crate) struct Request<'a, T, B> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn bound<F>(
+    pub(crate) open spec fn bound<R, G, F>(
         database: [u8; 16], version: u64,
-        staged: Request<Receipt, Option<&RecordedRequest>>, waiter: Request<RetryIdentity, F>, encoded: Option<RecordedRequest>,
+        staged: Request<Receipt<R, G>, Option<&RecordedRequest>>, waiter: Request<RetryIdentity, F>, encoded: Option<RecordedRequest>,
     ) -> bool {
         &&& !staged.source.request_local()
         &&& staged.source.basis.database.0 == database && staged.source.basis.version.0 == version
@@ -52,9 +52,9 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
         forall|encoded: Option<RecordedRequest>| #[trigger] encodes_body(waiter.body, encoded) ==>
             out == bound(database, version, *staged, *waiter, encoded),
 ))]
-pub(crate) fn matches<F: Fn() -> Option<RecordedRequest>>(
+pub(crate) fn matches<R, G, F: Fn() -> Option<RecordedRequest>>(
     database: [u8; 16], version: u64,
-    staged: &Request<Receipt, Option<&RecordedRequest>>, waiter: &Request<RetryIdentity, F>,
+    staged: &Request<Receipt<R, G>, Option<&RecordedRequest>>, waiter: &Request<RetryIdentity, F>,
 ) -> bool {
     if !staged.source.original_at(database, version)
         || !same_slot(waiter.source.as_bytes(), waiter.namespace, staged.source.key.as_bytes(), staged.namespace)

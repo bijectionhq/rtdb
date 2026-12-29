@@ -96,7 +96,7 @@ impl<B, M> Pending<B, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.parts().0.owns(self.cut_value(), write, *receipt, namespace),
     ))]
-    pub(super) fn owns(&self, write: TransactionKey, receipt: &Receipt, namespace: Option<[u8; 32]>) -> bool {
+    pub(super) fn owns<R, G>(&self, write: TransactionKey, receipt: &Receipt<R, G>, namespace: Option<[u8; 32]>) -> bool {
         self.key.matches_staged(self.cut, write, receipt, namespace)
     }
 }
@@ -471,6 +471,9 @@ pub(super) fn withdraw_from<B, M>(
         proof! {
             assert(q@ =~= old(q)@.take(q@.len() as int));
             assert(entry == old(q)@[q@.len() as int]);
+            assert(entry.parts().0 == entry.key);
+            assert(entry.cut_value().basis.version.0 >= position);
+            assert(old(q)@.len() - 1 - (dropped@.len() - 1) == q@.len());
         }
     }
     #[cfg(verus_keep_ghost)]

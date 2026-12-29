@@ -4,20 +4,49 @@
 
 use rtdb_catalog::Admission;
 use rtdb_format_keys::log_record::ContinuingRecord as Record;
-use rtdb_tx::record_codec::Entry;
+pub(crate) use rtdb_tx::record_codec::Entry;
 use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use rtdb_value::timestamp::Timestamp;
 use crate::acknowledged::{self, Frame};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-pub(crate) struct Append<D> {
-    pub(crate) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+type DefaultFork = rtdb_history::lineage::ForkedBirth;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+type DefaultFork = crate::ForkedBirth;
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+type DefaultSections = rtdb_history::Entry;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+type DefaultSections = crate::Sections;
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+type DefaultWitness = rtdb_tx::record_codec::FoldedWitness;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+type DefaultWitness = crate::FoldedWitness;
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+type DefaultCoordinates = rtdb_frame_evidence::frame_header::FrameCoordinates;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+type DefaultCoordinates = crate::FrameCoordinates;
+
+pub(crate) struct Append<
+    D,
+    G = rtdb_tx::log_entry::GenesisAppend,
+    Rec = Record,
+    F = DefaultFork,
+    S = DefaultSections,
+    W = DefaultWitness,
+    C = DefaultCoordinates,
+    A = Admission,
+> {
+    pub(crate) genesis: Option<G>,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
     pub(crate) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
     pub(crate) at: Lsn,
-    pub(crate) entry: Entry<Record>,
+    pub(crate) entry: Entry<Rec, F, S, W, C>,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(crate) armed_expiry_micros: Option<i64>,
     pub(crate) admit_before: Option<Timestamp>,
@@ -29,28 +58,30 @@ pub(crate) struct Append<D> {
     /// The transaction this append records, with its body until the frame takes it. `entry.sections` is empty until then.
     pub(crate) decision: Option<D>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
-    pub(crate) _admission: Option<Admission>,
+    pub(crate) _admission: Option<A>,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    impl<D> Append<D> {
-        pub(crate) closed spec fn opened(self) -> (Lsn, Version, Entry<Record>) {
+    impl<D, G, Rec, F, S, W, C, A> Append<D, G, Rec, F, S, W, C, A> {
+        pub(crate) closed spec fn opened(self) -> (Lsn, Version, Entry<Rec, F, S, W, C>) {
             (self.at, self.version, self.entry)
         }
 
-        pub(crate) closed spec fn replacing(self, entry: Entry<Record>) -> Self {
+        pub(crate) closed spec fn replacing(self, entry: Entry<Rec, F, S, W, C>) -> Self {
             Append { entry, ..self }
         }
     }
 
     /// The append's position holds the version its grant gave it, on the line `offset`.
-    pub(crate) open spec fn placed<D>(write: Append<D>, offset: i64) -> bool {
+    pub(crate) open spec fn placed<D, G, Rec, F, S, W, C, A>(
+        write: Append<D, G, Rec, F, S, W, C, A>, offset: i64,
+    ) -> bool {
         write.opened().0.0 + offset == write.opened().1.0
     }
 }
 
-impl<D> Append<D> {
+impl<D, G, Rec, F, S, W, C, A> Append<D, G, Rec, F, S, W, C, A> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.opened().0, self.opened().2.epoch),
     ))]
@@ -63,7 +94,7 @@ impl<D> Append<D> {
             *final(self) == old(self).replacing(*final(out.2)),
             *final(out.2) == *out.2 ==> *final(self) == *old(self),
     ))]
-    pub(crate) fn promotion_entry(&mut self) -> (Lsn, Version, &mut Entry<Record>) {
+    pub(crate) fn promotion_entry(&mut self) -> (Lsn, Version, &mut Entry<Rec, F, S, W, C>) {
         (self.at, self.version, &mut self.entry)
     }
 }
@@ -73,7 +104,7 @@ impl<D> Append<D> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (forall|i: int| 0 <= i < frames@.len() ==> placed((#[trigger] frames@[i]).write, offset)),
 ))]
-fn on_line<D>(frames: &[Frame<Append<D>>], offset: i64) -> bool {
+fn on_line<D, G, Rec, F, S, W, C, A>(frames: &[Frame<Append<D, G, Rec, F, S, W, C, A>>], offset: i64) -> bool {
     let mut i = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -113,9 +144,10 @@ fn on_line<D>(frames: &[Frame<Append<D>>], offset: i64) -> bool {
         out matches Some(batch) ==> batch.cut_value() == cut
             && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
 ))]
-pub(crate) fn bind_settled<D, R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
-    cut: acknowledged::Cut, head: Lsn, frames: Vec<Frame<Append<D>>>, tail: [u8; 32], records: &[R], read: Read,
-) -> Option<acknowledged::Acknowledged<Append<D>>> {
+pub(crate) fn bind_settled<D, G, Rec, F, S, W, C, A, R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
+    cut: acknowledged::Cut, head: Lsn, frames: Vec<Frame<Append<D, G, Rec, F, S, W, C, A>>>, tail: [u8; 32],
+    records: &[R], read: Read,
+) -> Option<acknowledged::Acknowledged<Append<D, G, Rec, F, S, W, C, A>>> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost stamps = Seq::new(frames@.len(), |i: int|

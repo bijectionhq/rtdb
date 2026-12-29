@@ -16,10 +16,12 @@ use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+broadcast use public::Detail::of_wire_injective;
+
 /// The lookup read a release that stands for this publication: its stock was let go undecided, by a lapse too, or the key is another
 /// manifest's. An unreadable release is told as open by its own kind.
 pub open spec fn reads_a_release(kind: Kind, detail: Option<public::Detail>) -> bool {
-    kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::KEY_CONFLICT)) || conflict is PublicationAbandoned
+    kind matches Kind::Conflict(conflict) && ((conflict is Conflict && detail == Some(public::Detail::of_wire(27))) || conflict is PublicationAbandoned
         || conflict is StagedErased || conflict is StagedRestored || conflict is RetryUnverifiable
         || (conflict matches ConflictKind::PublicationMoved { cause } && cause is Lease))
 }
@@ -27,7 +29,7 @@ pub open spec fn reads_a_release(kind: Kind, detail: Option<public::Detail>) -> 
 /// The writer or its database moved on under the order.
 pub open spec fn moved_on(kind: Kind, detail: Option<public::Detail>) -> bool {
     ||| kind is Route
-    ||| kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && (detail == Some(public::WRITER_EPOCH_STALE) || detail == Some(public::SUSPENDED))) || conflict is CutUndone)
+    ||| kind matches Kind::Conflict(conflict) && (conflict is Fenced || (conflict is Conflict && (detail == Some(public::Detail::of_wire(61)) || detail == Some(public::Detail::of_wire(28)))) || conflict is CutUndone)
 }
 
 }
