@@ -941,6 +941,35 @@ fn c_data_bind_refusal_transfers_ownership_only_after_schema_admission() {
 }
 
 #[test]
+fn c_data_schema_conversion_refusal_releases_only_admitted_retained_buffers() {
+    let batch = RecordBatch::try_from_iter([
+        ("n", Arc::new(Int64Array::from(vec![1])) as arrow_array::ArrayRef),
+    ]).unwrap();
+    let annotated = batch.schema().as_ref().clone().with_metadata([
+        (rtdb_storage_encoding::decimal_arrow::INTERNAL_DECIMAL_SCALE_KEY, "1"),
+    ]);
+    for (import, retained) in IMPORTS {
+        let producer = MemoryBudget::new(1 << 20);
+        let memory = MemoryBudget::new(1 << 20);
+        let funded = FundedBatch::admit_raw(batch.clone(), &producer).unwrap();
+        let (mut array, original) = arrow::export_batch(funded, &producer).unwrap();
+        drop(original);
+        let mut schema = FFI_ArrowSchema::try_from(&annotated).unwrap();
+        assert!(producer.used_bytes() > 0);
+
+        // SAFETY: the live export and schema describe the same batch.
+        // Only the root metadata differs, leaving all buffer layouts intact.
+        let refused = unsafe { import(&mut array, &mut schema, &memory) }.err().unwrap();
+        assert!(refused.to_string().contains("reserved decimal key"));
+        assert_taken(&array, &schema, retained);
+        assert_eq!(producer.used_bytes() == 0, retained);
+        assert_eq!(memory.used_bytes(), 0);
+        drop((array, schema));
+        assert_eq!(producer.used_bytes(), 0);
+    }
+}
+
+#[test]
 fn retained_c_data_binding_owns_the_original_child_until_the_last_batch_clone_drops() {
     let memory = MemoryBudget::new(16 << 20);
     let producer = MemoryBudget::new(16 << 20);

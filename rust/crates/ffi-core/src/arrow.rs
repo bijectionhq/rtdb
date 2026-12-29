@@ -795,30 +795,32 @@ impl<'a> RowInput<'a, '_> {
         if array.release().is_none() || schema.release().is_none() {
             return Err(super::invalid("Arrow bind inputs have already been released"));
         }
-        // SAFETY: both modes lend the live schema tree immutably before any transfer.
+        // SAFETY: both modes lend the same live, immutable tree through charging
+        // and conversion. Only an owned native schema can leave this borrow.
         let view = unsafe { ForeignSchema::borrow(schema) };
         let charge = charge_schema(view, memory)?;
+        // Admission commits a retained pair even if conversion fails or unwinds.
+        // End the borrow and take both headers before propagating either outcome.
+        let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
 
         #[cfg(feature = "ephemeral")]
-        let owned_schema;
-        let (array, schema, producer) = match self {
-            Self::Borrowed(array, schema) => {
+        let _owned_schema;
+        let (array, producer) = match self {
+            Self::Borrowed(array, _) => {
                 let header = borrowed_header(array);
                 // SAFETY: the initialized repr(C) copy has no callback or private owner.
                 // Producer keeps the original borrowed through the last use of the views.
                 let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
-                (borrowed, schema, Producer::Borrowed { _array: array })
+                (borrowed, Producer::Borrowed { _array: array })
             }
             #[cfg(feature = "ephemeral")]
             Self::Retained(array, schema) => {
                 let array = std::mem::replace(array, FFI_ArrowArray::empty());
-                owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-                (array, &owned_schema, Producer::Retained)
+                _owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+                (array, Producer::Retained)
             }
         };
-        // SAFETY: the same tree is still live, either borrowed or now owned locally.
-        let schema = unsafe { ForeignSchema::borrow(schema) };
-        let schema = Arc::new(import_foreign_schema(schema)?);
+        let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
         // SAFETY: the schema describes this array. Its buffers remain live through
         // the producer borrow or the release callback transferred to Arrow.
         let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
