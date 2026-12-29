@@ -469,6 +469,18 @@ Only a row object still present in the store and read by another live family mem
 A missing object still needs a settled retirement, even if a relative names it.
 The controls drop either source of retired keys, admit the retiring member as its own reader and mistake a missing retirement record for settlement.
 
+## Incidents and kept evidence without the segment protocol
+
+After `d4251fa329f`, `c0431bbd851` and `78767b8ebc7` the writer holds no sealed batch of a rival history, and the three files that judged one are gone.
+
+| Rule | Disposition |
+| --- | --- |
+| `standing` · the withdrawn writer bounds the held seal by the last acknowledgement before reporting | REPLACED. An incident holds no seal any more. The cell keeps the fault of a withdrawn writer in its tenancy, and an act goes on only once the fault is recorded (`cell/src/lifecycle/acts.rs`). |
+| `standing` · only a successful record of the pending incident marks it recorded | REPLACED by two rules: an incident is settled only after its record, and its evidence is stored before the quarantine that names its digest (`cell/src/lifecycle/pool_heads.rs`). |
+| `standing` · the writer performs no control-register I/O | KEPT. `writer/src/pipeline/quarantine.rs` is gone, so the list no longer names it. |
+| `seal-evidence` · quarantine requires a head continuing the exact held batch; quarantine checks fresh and retained successors at the selected revision | DELETED. A clearance takes the log over and reads it back to its tip. `seat-roll` holds that rule. |
+| `kept-evidence` · `left_at` and `published_boundary` judge kept evidence | DELETED with their files. Neither file is an exception any more, so the rule over all crates refuses such a judgment there. |
+
 ## Erase searches and declared-loss predecessors
 
 After `0081c82e4cb`, `erase-retirement` distinguishes a key lease from an open upload when deciding whether to search an ended issuer's relatives.

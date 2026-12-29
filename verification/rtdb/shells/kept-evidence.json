@@ -10,14 +10,12 @@
         "rust/crates/*/src/**/test_support/**/*.rs",
         "rust/crates/adapter-services/src/protocol/seal_evidence.rs",
         "rust/crates/cell/src/head_access.rs",
-        "rust/crates/cell/src/lifecycle/incident.rs",
         "rust/crates/frame-evidence/src/certificate.rs",
         "rust/crates/frame-evidence/src/fence_evidence.rs",
         "rust/crates/frame-evidence/src/frame_header.rs",
         "rust/crates/frame-evidence/src/frame_header/idle.rs",
         "rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs",
         "rust/crates/writer/src/pipeline/flush.rs",
-        "rust/crates/writer/src/pipeline/fork/boundary.rs",
         "rust/crates/writer/src/pipeline/restore.rs",
         "rust/crates/writer/src/image_export_tests.rs"
       ],
@@ -34,17 +32,6 @@
       },
       "forbid": {
         "no other function of `cell/src/head_access.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/incident.rs"
-      ],
-      "require": {
-        "`left_at` judges kept evidence": "^ {0}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn left_at\\b(?:(?!^ {0}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
-      },
-      "forbid": {
-        "no other function of `cell/src/lifecycle/incident.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
       }
     },
     {
@@ -136,17 +123,6 @@
       },
       "forbid": {
         "no other function of `writer/src/pipeline/flush.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){3}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/fork/boundary.rs"
-      ],
-      "require": {
-        "`published_boundary` judges kept evidence": "^ {4}(?:pub(?:\\([^)]*\\))? )?(?:(?:const|async|unsafe) )*fn published_boundary\\b(?:(?!^ {4}\\}$|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])"
-      },
-      "forbid": {
-        "no other function of `writer/src/pipeline/fork/boundary.rs` judges by the anchors of kept evidence": "\\A(?:(?:(?!^#\\[cfg\\(test\\)\\]\\n(?:pub )?mod \\w+ \\{|(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)]))[\\s\\S])*(?:(?<!fn )\\b(?:offline_bounds_kept|append_lower_bound_kept|verify_round_members_kept|check_kept|fence_end_kept|verifies_kept|verify_kept|admits_kept|verify_kept_writer_binding|verify_evidence|check_for|admits_for|kept_fenced_end|checked_idle_witness|checked_idle_witness_bound)\\(|\\.kept_end\\(|\\bRoundJudge::Kept\\(|\\.(?:verify|boundary|request)\\(\\s*(?:[\\w.]+\\.)?(?:verifier|identities|trust|keepers)(?:\\.as_ref\\(\\))?\\s*[,)])){2}"
       }
     },
     {

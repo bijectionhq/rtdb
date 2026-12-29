@@ -42,15 +42,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/quarantine.rs"
-      ],
-      "require": {
-        "the withdrawn writer bounds the held seal by the last acknowledgement before reporting": "let acknowledged = self\\.seat\\.phase\\.occupant\\(\\)\\.map\\(\\|occupant\\| occupant\\.writer\\.acknowledged\\.0\\);\\s*self\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*let held = quarantine_step::reportable\\(evidence\\.held_bytes\\(\\), bound::bounds\\(acknowledged, evidence\\.predecessor_end\\(\\)\\)\\);\\s*self\\.clear_exact_mirror\\(\\);\\s*#\\[allow\\([^\\]]*\\]\\s*let seat = self\\.db_log\\.seat\\(\\)\\.expect\\(\"an equivocated append has a seat\"\\)\\.clone\\(\\);\\s*if quarantine_step::first_report\\(self\\.seat\\.admission\\.quarantined\\) \\{\\s*let \\(quarantined, recorded\\) = quarantine_step::new_incident\\(\\);\\s*self\\.seat\\.equivocation\\.report\\(super::EquivocationReport \\{\\s*genesis: seat\\.segment\\(\\)\\.genesis\\.bytes\\(\\),\\s*held,\\s*sent: evidence\\.sent_bytes\\(\\),\\s*recorded,\\s*\\}\\);\\s*self\\.seat\\.phase\\.fail\\(Health::Unavailable\\);\\s*self\\.seat\\.admission\\.quarantined = quarantined;\\s*\\}\\s*self\\.seat\\.phase\\.hand_off\\(\\);\\s*self\\.record_equivocation\\(\\)\\.await;\\s*drop\\(seat\\.writer\\.withdraw\\(\\)\\.await\\);",
-        "only a successful record of the pending incident marks it recorded": "let Some\\(\\(report, recorder\\)\\) = quarantine_step::recording\\(\\s*self\\.seat\\.equivocation\\.unrecorded\\(\\), self\\.options\\.equivocations\\.as_ref\\(\\),\\s*\\) else \\{ return \\};\\s*match recorder\\.record\\(Db\\(self\\.options\\.database\\), &report\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => self\\.seat\\.equivocation\\.recorded\\(\\),\\s*Err\\(error\\) => tracing::error!\\(target: \"rtdb::incident\", database = %self\\.options\\.database, code = %error\\.code\\.name,\\s*\"[^\"]*\"\\),\\s*\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
@@ -94,8 +85,24 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "the fault of a withdrawn writer is owed before its seat goes, and an act goes on only once it is recorded": "pub\\(super\\)\\s+async\\s+fn\\s+settle_incident\\(&self,\\s+db:\\s+Db,\\s+tenancy:\\s+&Tenancy\\)\\s+->\\s+Result<bool>\\s+\\{\\s+\\{\\s+(?://[^\\n]*\\s+)*let\\s+held\\s+=\\s+tenancy\\.held\\(\\);\\s+let\\s+handed_off\\s+=\\s+held\\.as_ref\\(\\)\\s+\\.map\\(\\|seated\\|\\s+crate::residency::occupancy\\(&seated\\.seat\\)\\s+==\\s+rtdb_writer::SeatOccupancy::HandedOff\\);\\s+if\\s+acts_step::asks_report\\(handed_off\\)\\s+&&\\s+let\\s+Some\\(seated\\)\\s+=\\s+held\\s+&&\\s+let\\s+Some\\(incident\\)\\s+=\\s+super::seats::incident_of\\(db,\\s+seated\\.writer_epoch\\(\\),\\s+&seated\\.seat\\)\\s+\\{\\s+tenancy\\.owe_incident\\(incident\\);\\s+\\}\\s+\\}\\s+let\\s+Some\\(incident\\)\\s+=\\s+tenancy\\.owed_incident\\(\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(false\\)\\s+\\};\\s+self\\.record_incident\\(tenancy,\\s+&incident\\)\\.await\\?;\\s+Ok\\(true\\)\\s+\\}",
+        "only a recorded incident is settled, before its tenancy is released": "async\\s+fn\\s+record_incident\\(&self,\\s+tenancy:\\s+&Tenancy,\\s+incident:\\s+&QuarantineEvidenceRecord\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+crate::lifecycle::aside\\(self\\.heads\\.record_incident\\(incident\\)\\)\\.await\\?;\\s+(?://[^\\n]*\\s+)*tenancy\\.settle_incident\\(\\);\\s+self\\.release_sealed_tenancy\\(tenancy\\)\\.await;\\s+Ok\\(\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "require": {
+        "the evidence of an incident is stored before the quarantine that names its digest": "pub\\(super\\)\\s+async\\s+fn\\s+record_incident\\(&self,\\s+incident:\\s+&QuarantineEvidenceRecord\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+\\(db,\\s+evidence_digest\\)\\s+=\\s+\\(incident\\.database,\\s+incident\\.digest\\(\\)\\);\\s+let\\s+key\\s+=\\s+self\\.records\\.quarantine_evidence_key\\(&self\\.cell,\\s+db,\\s+&evidence_digest\\)\\?;\\s+self\\.records\\.quarantine_evidence\\(\\)\\.create\\(&key,\\s+incident\\)\\.await\\?;\\s+self\\.record_quarantine\\(db,\\s+Quarantine\\s+\\{\\s+evidence_digest,\\s+verified_through:\\s+None\\s+\\}\\)\\.await\\?;\\s+Ok\\(\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/record_protection.rs",
-        "rust/crates/writer/src/pipeline/quarantine.rs",
         "rust/crates/writer/src/pipeline/admission.rs",
         "rust/crates/writer/src/pipeline/suspension.rs",
         "rust/crates/writer/src/pipeline/adapter_submit.rs",

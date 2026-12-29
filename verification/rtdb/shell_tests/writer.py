@@ -361,19 +361,22 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
-    def test_quarantine_withdraws_before_reporting_and_marks_only_recorded_incidents(self):
+    def test_a_withdrawn_writer_owes_its_incident_until_the_quarantine_is_recorded(self):
         refusal = "admission refuses the quarantined database with its own identity"
-        withdraw = "the withdrawn writer bounds the held seal by the last acknowledgement before reporting"
-        record = "only a successful record of the pending incident marks it recorded"
+        owed = "the fault of a withdrawn writer is owed before its seat goes, and an act goes on only once it is recorded"
+        settled = "only a recorded incident is settled, before its tenancy is released"
+        evidence = "the evidence of an incident is stored before the quarantine that names its digest"
         for law, original, mutant in (
             (refusal, "admission_step::refused_database(state.quarantined, db)", "admission_step::refused_database(false, db)"),
-            (withdraw, "self.writes().withdraw_writer();", ""),
-            (withdraw, "bound::bounds(acknowledged, evidence.predecessor_end())", "true"),
-            (withdraw, "self.clear_exact_mirror();", ""),
-            (withdraw, "held,\n                sent: evidence.sent_bytes()", "held: Some(evidence.sent_bytes()),\n                sent: evidence.sent_bytes()"),
-            (withdraw, "self.seat.admission.quarantined = quarantined;", "self.seat.admission.quarantined = false;"),
-            (record, "Ok(()) => self.seat.equivocation.recorded()", "Ok(()) => ()"),
-            (record, "Err(error) => tracing::error!", "Err(error) => self.seat.equivocation.recorded(), _ => tracing::error!"),
+            (owed, "tenancy.owe_incident(incident);", ""),
+            (owed, "acts_step::asks_report(handed_off)", "false"),
+            (owed, "self.record_incident(tenancy, &incident).await?;\n        Ok(true)", "let _ = self.record_incident(tenancy, &incident).await;\n        Ok(true)"),
+            (settled, "crate::lifecycle::aside(self.heads.record_incident(incident)).await?;",
+             "let _ = crate::lifecycle::aside(self.heads.record_incident(incident)).await;"),
+            (settled, "tenancy.settle_incident();", ""),
+            (evidence, "self.records.quarantine_evidence().create(&key, incident).await?;", ""),
+            (evidence, "self.record_quarantine(db, Quarantine { evidence_digest, verified_through: None }).await?;",
+             "let _ = self.record_quarantine(db, Quarantine { evidence_digest, verified_through: None }).await;"),
         ):
             self.check_rejected_replacements("standing", law, original, (mutant,))
 
@@ -1760,7 +1763,7 @@ class WriterShellTests(ShellCase):
             if "the writer performs no control-register I/O" in check.get("forbid", {})
         )
         for target_rel, injection in (
-            ("rust/crates/writer/src/pipeline/quarantine.rs", "\n// test: registers.quarantines()\n"),
+            ("rust/crates/writer/src/record_protection.rs", "\n// test: registers.quarantines()\n"),
             ("rust/crates/writer/src/pipeline/suspension.rs", "\n// test: registers.suspensions()\n"),
             ("rust/crates/writer/src/pipeline/adapter_submit.rs", "\n// test: domain_storage.directory_registers()\n"),
             ("rust/crates/writer/src/opener.rs", "\n// test: registers.terminals()\n"),

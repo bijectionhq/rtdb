@@ -1385,7 +1385,6 @@ class ProtocolsShellTests(ShellCase):
 
     def test_continuity_callers_use_their_own_held_evidence_before_advancing(self):
         history = "genesis.continuation_of(&prior.genesis, Some(before), Some(log.verifier.as_ref())).is_ok()"
-        quarantine = "genesis.continuation_of(disputed, Some(held), Some(verifier)).is_ok()"
         for law, original, replacement in (
             ('recovery requires its root and its generation before and after the replay to the tip',
              'require_authority(log, database, &root, generation).await?;\n    let tip', 'let tip'),
@@ -1402,16 +1401,6 @@ class ProtocolsShellTests(ShellCase):
             ('recovery requires its root and its generation before and after the replay to the tip',
              'require_authority(log, database, &root, generation).await?;\n    Ok(', 'Ok('),
             ("history links the next batch from the certified predecessor and held seal", history, history.replace("Some(before)", "None")),
-            ("quarantine requires a head continuing the exact held batch", quarantine, quarantine.replace("Some(held)", "None")),
-            ("quarantine checks fresh and retained successors at the selected revision",
-             "if !continues_held(&installed.value, &segment.genesis, &held, self.own.verifier.as_ref()) {", "if false {"),
-            ("quarantine checks fresh and retained successors at the selected revision",
-             "quarantine_step::installation(head.version.0, expected_version, ended, on_segment)",
-             "quarantine_step::installation(expected_version, expected_version, ended, on_segment)"),
-            ("quarantine checks fresh and retained successors at the selected revision",
-             "Installation::Recover => self.roll_quarantined(db, &head, held).await?,", "Installation::Recover => head,"),
-            ("quarantine checks fresh and retained successors at the selected revision",
-             "if !follows(sealed.head().version.0, head.version.0) {", "if false {"),
             ("the resumed head binds both database fields and its own version",
              "coordinates.database_id.as_ref() == id, cut.database == id,", "coordinates.database_id.as_ref() == id, true,"),
             ("the next head is compared to the last delivered version",
