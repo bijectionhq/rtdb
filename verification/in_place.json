@@ -91807,6 +91807,188 @@
           "find": "SpanWalk::Map32 | SpanWalk::Unsupported => false,",
           "replace": "SpanWalk::Map32 => true, SpanWalk::Unsupported => false,"
         },
+        "ipc_allocation_refuses_maximum": {
+          "function": "rtdb_ipc::allocation::addressed",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "if bytes <= usize::MAX as u128",
+          "replace": "if bytes < usize::MAX as u128",
+          "defect": "Reject the largest representable allocation."
+        },
+        "ipc_allocation_half_alignment": {
+          "function": "rtdb_ipc::allocation::buffer_allocation",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "length.checked_next_multiple_of(BLOCK_ALIGNMENT)",
+          "replace": "length.checked_next_multiple_of(32)",
+          "defect": "Round buffers to half the required alignment."
+        },
+        "ipc_allocation_missing_copy": {
+          "function": "rtdb_ipc::allocation::decoded_buffer_bound",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(4 * length as u128 + 512)",
+          "replace": "addressed(3 * length as u128 + 512)",
+          "defect": "Omit one copy of the decoded bytes."
+        },
+        "ipc_allocation_reversed_codec": {
+          "function": "rtdb_ipc::allocation::kept_buffer_bound",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "if decompresses { return decoded_buffer_bound(length); }",
+          "replace": "if !decompresses { return decoded_buffer_bound(length); }",
+          "defect": "Apply the decoded bound to uncompressed buffers and the aligned bound to compressed ones."
+        },
+        "ipc_allocation_partial_byte": {
+          "function": "rtdb_ipc::allocation::arrow_descriptors",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "((rows as u128 + 7) / 8)",
+          "replace": "(rows as u128 / 8)",
+          "defect": "Drop the last bitmap byte when the row count is not divisible by eight."
+        },
+        "ipc_allocation_missing_base": {
+          "function": "rtdb_ipc::allocation::row_descriptors",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(4096 * (rows as u128 + 1))",
+          "replace": "addressed(4096 * rows as u128)",
+          "defect": "Charge only the rows and omit the fixed descriptor cost."
+        },
+        "ipc_allocation_half_metadata": {
+          "function": "rtdb_ipc::allocation::metadata_bound",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(8192 + 16 * metadata as u128)",
+          "replace": "addressed(8192 + 8 * metadata as u128)",
+          "defect": "Halve the variable cost of translating metadata."
+        },
+        "ipc_allocation_single_body": {
+          "function": "rtdb_ipc::allocation::message_base",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(8192 + 16 * metadata as u128 + 4 * body as u128)",
+          "replace": "addressed(8192 + 16 * metadata as u128 + body as u128)",
+          "defect": "Charge the message body once instead of four times."
+        },
+        "ipc_allocation_missing_overhead": {
+          "function": "rtdb_ipc::allocation::opening_bound",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(16 * footer as u128 + 65536 + dictionaries as u128)",
+          "replace": "addressed(16 * footer as u128 + dictionaries as u128)",
+          "defect": "Omit the fixed 64 KiB file opening cost."
+        },
+        "ipc_allocation_short_page_charge": {
+          "function": "rtdb_ipc::allocation::full_bound",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "bounds[at] as u128 + 8 * encoded[at] as u128",
+          "replace": "bounds[at] as u128 + 7 * encoded[at] as u128",
+          "defect": "Charge seven bytes per encoded page byte instead of eight."
+        },
+        "ipc_allocation_short_padding": {
+          "function": "rtdb_ipc::allocation::BlockCopies::of",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "rounded.checked_add(2 * BLOCK_ALIGNMENT)",
+          "replace": "rounded.checked_add(BLOCK_ALIGNMENT)",
+          "defect": "Reserve only one of the two alignment blocks."
+        },
+        "ipc_allocation_misplaced_alignment": {
+          "function": "rtdb_ipc::allocation::BlockCopies::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "let misplaced = if start % WIDEST_VALUE == 0",
+          "replace": "let misplaced = if start % WIDEST_VALUE != 0",
+          "defect": "Copy aligned buffers and skip the ones that need realignment."
+        },
+        "ipc_allocation_reversed_normalization": {
+          "function": "rtdb_ipc::allocation::BlockCopies::total",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "let normalized = if unknown {",
+          "replace": "let normalized = if !unknown {",
+          "defect": "Charge the extra block only when null counts are already known."
+        },
+        "ipc_allocation_schema_scratch": {
+          "function": "rtdb_ipc::allocation::FrameCost::schema",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "Self { storage: bound, scratch: 0 }",
+          "replace": "Self { storage: bound, scratch: bound }",
+          "defect": "Count the schema bound again as scratch space."
+        },
+        "ipc_allocation_small_message": {
+          "function": "rtdb_ipc::allocation::FrameCost::message",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "Self { storage: 8192, scratch: metadata }",
+          "replace": "Self { storage: 4096, scratch: metadata }",
+          "defect": "Reserve only half the fixed message storage."
+        },
+        "ipc_allocation_missing_column_scratch": {
+          "function": "rtdb_ipc::allocation::FrameCost::batch",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(self.scratch as u128 + storage as u128 + codec as u128)",
+          "replace": "addressed(self.scratch as u128 + self.storage as u128 + codec as u128)",
+          "defect": "Compute batch scratch from storage before adding the columns."
+        },
+        "ipc_allocation_short_buffer_scratch": {
+          "function": "rtdb_ipc::allocation::FrameCost::buffer",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "self.scratch as u128 + 3 * decoded as u128 + 256",
+          "replace": "self.scratch as u128 + 2 * decoded as u128 + 256",
+          "defect": "Reserve scratch for only two copies of the decoded buffer."
+        },
+        "ipc_allocation_missing_copy_overhead": {
+          "function": "rtdb_ipc::allocation::FrameCost::copied",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "addressed(self.storage as u128 + body as u128 + 256)",
+          "replace": "addressed(self.storage as u128 + body as u128)",
+          "defect": "Omit the fixed 256 bytes for a copied body."
+        },
+        "ipc_allocation_reports_scratch": {
+          "function": "rtdb_ipc::allocation::FrameCost::storage",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "pub fn storage(self) -> usize { self.storage }",
+          "replace": "pub fn storage(self) -> usize { self.scratch }",
+          "defect": "Report temporary scratch as retained frame storage."
+        },
+        "ipc_allocation_phantom_page": {
+          "function": "rtdb_ipc::allocation::StreamCost::none",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "Self { storage: 0, scratch: 0, pages: 0, dictionaries: 0 }",
+          "replace": "Self { storage: 0, scratch: 0, pages: 1, dictionaries: 0 }",
+          "defect": "Count a page before the first frame arrives."
+        },
+        "ipc_allocation_minimum_scratch": {
+          "function": "rtdb_ipc::allocation::StreamCost::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "let scratch = if self.scratch > frame.scratch",
+          "replace": "let scratch = if self.scratch < frame.scratch",
+          "defect": "Keep the smaller scratch requirement when appending a frame."
+        },
+        "ipc_allocation_rejects_paid_storage": {
+          "function": "rtdb_ipc::allocation::StreamCost::reserved",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "if paid > self.storage { return None; }",
+          "replace": "if paid >= self.storage { return None; }",
+          "defect": "Reject a reservation when all retained storage has already been paid for."
+        },
+        "ipc_allocation_reports_dictionaries": {
+          "function": "rtdb_ipc::allocation::StreamCost::pages",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "pub fn pages(self) -> usize { self.pages }",
+          "replace": "pub fn pages(self) -> usize { self.dictionaries }",
+          "defect": "Return the dictionary count as the page count."
+        },
+        "ipc_allocation_phantom_record": {
+          "function": "rtdb_ipc::allocation::CopyCost::of",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "Self { permanent: base, record: 0 }",
+          "replace": "Self { permanent: base, record: base }",
+          "defect": "Use the permanent base as the size of a nonexistent first record."
+        },
+        "ipc_allocation_smallest_record": {
+          "function": "rtdb_ipc::allocation::CopyCost::with",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "record: if self.record > bound",
+          "replace": "record: if self.record < bound",
+          "defect": "Keep the smaller record bound and lose the peak COPY allocation."
+        },
+        "ipc_allocation_duplicate_permanent": {
+          "function": "rtdb_ipc::allocation::CopyCost::total",
+          "file": "rust/crates/ipc/src/allocation.rs",
+          "find": "self.permanent.checked_add(self.record)",
+          "replace": "self.permanent.checked_add(self.permanent)",
+          "defect": "Add permanent storage twice and omit the largest record."
+        },
         "copy_loses_decoder_base": {
           "function": "rtdb_ipc::allocation::copy_metadata",
           "file": "rust/crates/ipc/src/allocation.rs",
