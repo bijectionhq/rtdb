@@ -1,7 +1,7 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
 rust/crates/arrow-ipc/src/convert.rs	block=1	unsafe-memory	MessageBuffer retains the immutable bytes verified at construction.
 rust/crates/arrow-ipc/src/gen/File.rs	block=3 fn=3	unsafe-memory	Footer follows its verified schema slot. Follow and Push require valid input locations and correctly sized output slots.
-rust/crates/arrow-ipc/src/gen/Message.rs	block=5 fn=4	unsafe-memory	Message verifies the header table even for unknown tags. DictionaryBatch verifies its nested RecordBatch. Follow and Push require valid input locations and correctly sized output slots.
+rust/crates/arrow-ipc/src/gen/Message.rs	block=3 fn=4	unsafe-memory	Message verifies the raw header table even for unknown tags. FieldNode borrows a complete alignment-one byte array. Follow and Push require valid input locations and correctly sized output slots.
 rust/crates/arrow-ipc/src/gen/Schema.rs	block=6 fn=4	unsafe-memory	Field and Schema verify their child field vectors. Field verifies its type table before following the union offset. Buffer borrows a complete 16-byte chunk with alignment one. Follow and Push require valid input locations and correctly sized output slots.
 rust/crates/arrow-ipc/src/gen/SparseTensor.rs	block=3 fn=1	unsafe-memory	SparseTensor verifies both union tables before following their required offsets. Follow requires a valid input location.
 rust/crates/arrow-ipc/src/gen/Tensor.rs	block=2 fn=1	unsafe-memory	Tensor verifies the required value type table before following its offset. Follow requires a valid input location.

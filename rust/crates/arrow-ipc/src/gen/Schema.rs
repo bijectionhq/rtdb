@@ -1646,7 +1646,7 @@ impl<'a> Union<'a> {
     }
     #[inline]
     pub fn typeIds(&self) -> Option<flatbuffers::Vector<'a, i32>> {
-        super::fixed_vector_slot(&self._tab, Union::VT_TYPEIDS)
+        super::fixed_vector_slot(self._tab, Union::VT_TYPEIDS)
     }
 }
 
@@ -4313,7 +4313,7 @@ impl<'a> Schema<'a> {
     /// Features used in the stream/file.
     #[inline]
     pub fn features(&self) -> Option<super::I64Vector<'a, Feature>> {
-        super::I64Vector::from_slot(&self._tab, Schema::VT_FEATURES)
+        super::I64Vector::from_slot(self._tab, Schema::VT_FEATURES)
     }
 }
 

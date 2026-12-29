@@ -222,7 +222,7 @@ impl<'a> Tensor<'a> {
     /// If omitted, default to row-major order (C-like).
     #[inline]
     pub fn strides(&self) -> Option<super::I64Vector<'a>> {
-        super::I64Vector::from_slot(&self._tab, Tensor::VT_STRIDES)
+        super::I64Vector::from_slot(self._tab, Tensor::VT_STRIDES)
     }
     /// The location and size of the tensor's data
     #[inline]

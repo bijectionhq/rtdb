@@ -43,7 +43,7 @@ fn slot_tail<'a>(
     Some(&table.buf()[table.loc() + offset..])
 }
 
-/// A nested table whose fields can be read entirely through checked byte slices.
+/// A verified table whose fields can be read entirely through checked byte slices.
 /// Keep the original buffer because a shared vtable can precede the parent slot.
 #[derive(Clone, Copy, PartialEq)]
 struct WireTable<'a> {
@@ -178,18 +178,19 @@ impl<T: Copy + core::fmt::Debug> core::fmt::Debug for TableVector<'_, T> {
 /// SimpleToVerifyInSlice checks the whole range without walking the elements.
 #[inline]
 fn fixed_vector_slot<'a, T>(
-    table: &flatbuffers::Table<'a>,
+    table: impl Into<WireTable<'a>>,
     slot: flatbuffers::VOffsetT,
 ) -> Option<flatbuffers::Vector<'a, T>>
 where
     T: flatbuffers::SimpleToVerifyInSlice + flatbuffers::Follow<'a> + 'a,
 {
     const { assert!(align_of::<T>() <= align_of::<flatbuffers::UOffsetT>()) };
-    let bytes = slot_tail(table, slot)?;
+    let table = table.into();
+    let bytes = &table.buf[table.position(slot)?..];
     // The parent already enforced its caller's size limit. This flat vector
     // has no nested offsets, so its extent is bounded by the original buffer.
     let opts = flatbuffers::VerifierOptions {
-        max_apparent_size: table.buf().len(),
+        max_apparent_size: table.buf.len(),
         ..Default::default()
     };
     Some(
@@ -209,8 +210,9 @@ pub struct I64Vector<'a, T = i64> {
 
 impl<'a, T: From<i64>> I64Vector<'a, T> {
     #[inline]
-    fn from_slot(table: &flatbuffers::Table<'a>, slot: flatbuffers::VOffsetT) -> Option<Self> {
-        let bytes = slot_tail(table, slot)?;
+    fn from_slot(table: impl Into<WireTable<'a>>, slot: flatbuffers::VOffsetT) -> Option<Self> {
+        let table = table.into();
+        let bytes = &table.buf[table.position(slot)?..];
         let offset = u32::from_le_bytes(*bytes.first_chunk().expect("verified vector offset"));
         let (length, data) = bytes[offset as usize..]
             .split_first_chunk()

@@ -36,6 +36,8 @@ Tables reached only through unions implement `Verifiable` for the parent's check
 These nested tables and `Int` omit standalone `Follow` constructors.
 Their accessors use the FlatBuffers verifier to locate slots in the original buffer, preserving shared vtables on either side of the table.
 Dictionary and sparse index types follow the slot's little-endian forward offset with checked addition.
+Typed record and dictionary batch headers follow checked offsets in the original message buffer.
+Standalone record batches and dictionary data use the same checked slot reader for scalars, vectors and compression.
 Fields and both tensor formats share one mapping from type tags to wrappers.
 `MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
 Message, Schema and Decimal expose shared table references for locating fields.

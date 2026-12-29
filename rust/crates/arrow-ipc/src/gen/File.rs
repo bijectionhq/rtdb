@@ -190,11 +190,11 @@ impl<'a> Footer<'a> {
     }
     #[inline]
     pub fn dictionaries(&self) -> Option<flatbuffers::Vector<'a, Block>> {
-        super::fixed_vector_slot(&self._tab, Footer::VT_DICTIONARIES)
+        super::fixed_vector_slot(self._tab, Footer::VT_DICTIONARIES)
     }
     #[inline]
     pub fn recordBatches(&self) -> Option<flatbuffers::Vector<'a, Block>> {
-        super::fixed_vector_slot(&self._tab, Footer::VT_RECORDBATCHES)
+        super::fixed_vector_slot(self._tab, Footer::VT_RECORDBATCHES)
     }
     /// User-defined metadata
     #[inline]

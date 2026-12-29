@@ -496,7 +496,7 @@ pub enum RecordBatchOffset {}
 /// batch. Some systems call this a "row batch" internally and others a "record
 /// batch".
 pub struct RecordBatch<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> flatbuffers::Follow<'a> for RecordBatch<'a> {
@@ -506,10 +506,7 @@ impl<'a> flatbuffers::Follow<'a> for RecordBatch<'a> {
     #[inline]
     #[allow(unsafe_code)]
     unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
+        Self { _tab: super::WireTable { buf, loc } }
     }
 }
 
@@ -546,13 +543,13 @@ impl<'a> RecordBatch<'a> {
     /// length
     #[inline]
     pub fn length(&self) -> i64 {
-        super::scalar_bytes(&self._tab, RecordBatch::VT_LENGTH)
+        self._tab.scalar(Self::VT_LENGTH)
             .map_or(0, i64::from_le_bytes)
     }
     /// Nodes correspond to the pre-ordered flattened logical schema
     #[inline]
     pub fn nodes(&self) -> Option<flatbuffers::Vector<'a, FieldNode>> {
-        super::fixed_vector_slot(&self._tab, RecordBatch::VT_NODES)
+        super::fixed_vector_slot(self._tab, RecordBatch::VT_NODES)
     }
     /// Buffers correspond to the pre-ordered flattened buffer tree
     ///
@@ -562,12 +559,12 @@ impl<'a> RecordBatch<'a> {
     /// single buffer for the validity (nulls) bitmap
     #[inline]
     pub fn buffers(&self) -> Option<flatbuffers::Vector<'a, Buffer>> {
-        super::fixed_vector_slot(&self._tab, RecordBatch::VT_BUFFERS)
+        super::fixed_vector_slot(self._tab, RecordBatch::VT_BUFFERS)
     }
     /// Optional compression of the message body
     #[inline]
     pub fn compression(&self) -> Option<BodyCompression<'a>> {
-        let _tab = super::WireTable::from(self._tab).child(Self::VT_COMPRESSION)?;
+        let _tab = self._tab.child(Self::VT_COMPRESSION)?;
         Some(BodyCompression { _tab })
     }
     /// Some types such as Utf8View are represented using a variable number of buffers.
@@ -586,7 +583,7 @@ impl<'a> RecordBatch<'a> {
     /// a variable number of buffers, such as BinaryView and Utf8View.
     #[inline]
     pub fn variadicBufferCounts(&self) -> Option<super::I64Vector<'a>> {
-        super::I64Vector::from_slot(&self._tab, RecordBatch::VT_VARIADICBUFFERCOUNTS)
+        super::I64Vector::from_slot(self._tab, RecordBatch::VT_VARIADICBUFFERCOUNTS)
     }
 }
 
@@ -722,7 +719,7 @@ pub enum DictionaryBatchOffset {}
 /// may be spread across multiple dictionary batches by using the isDelta
 /// flag
 pub struct DictionaryBatch<'a> {
-    _tab: flatbuffers::Table<'a>,
+    _tab: super::WireTable<'a>,
 }
 
 impl<'a> DictionaryBatch<'a> {
@@ -746,24 +743,19 @@ impl<'a> DictionaryBatch<'a> {
 
     #[inline]
     pub fn id(&self) -> i64 {
-        super::scalar_bytes(&self._tab, DictionaryBatch::VT_ID)
+        self._tab.scalar(Self::VT_ID)
             .map_or(0, i64::from_le_bytes)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn data(&self) -> Option<RecordBatch<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<RecordBatch>>(DictionaryBatch::VT_DATA, None)
-        }
+        self._tab.child(Self::VT_DATA).map(|_tab| RecordBatch { _tab })
     }
     /// If isDelta is true the values in the dictionary are to be appended to a
     /// dictionary with the indicated id. If isDelta is false this dictionary
     /// should replace the existing dictionary.
     #[inline]
     pub fn isDelta(&self) -> bool {
-        super::scalar_bytes::<1>(&self._tab, DictionaryBatch::VT_ISDELTA)
+        self._tab.scalar::<1>(Self::VT_ISDELTA)
             .is_some_and(|[byte]| byte != 0)
     }
 }
@@ -943,7 +935,8 @@ impl<'a> Message<'a> {
         if self.header_type() != MessageHeader::DictionaryBatch {
             return None;
         }
-        self.header().map(|_tab| DictionaryBatch { _tab })
+        let _tab = super::WireTable::from(self._tab).child(Self::VT_HEADER)?;
+        Some(DictionaryBatch { _tab })
     }
 
     #[inline]
@@ -951,7 +944,8 @@ impl<'a> Message<'a> {
         if self.header_type() != MessageHeader::RecordBatch {
             return None;
         }
-        self.header().map(|_tab| RecordBatch { _tab })
+        let _tab = super::WireTable::from(self._tab).child(Self::VT_HEADER)?;
+        Some(RecordBatch { _tab })
     }
 }
 

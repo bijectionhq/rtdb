@@ -112,6 +112,68 @@ fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
 }
 
 #[test]
+fn dictionary_data_borrows_batch_vectors_and_rejects_a_broken_child_table() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let nodes = builder.create_vector(&[crate::FieldNode::new(12, 3)]);
+    let buffers = builder.create_vector(&[crate::Buffer::new(8, 24)]);
+    let counts = builder.create_vector(&[2_i64]);
+    let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
+        length: 12,
+        nodes: Some(nodes),
+        buffers: Some(buffers),
+        variadicBufferCounts: Some(counts),
+        ..Default::default()
+    });
+    let dictionary = crate::DictionaryBatch::create(&mut builder, &crate::DictionaryBatchArgs {
+        id: -7,
+        data: Some(batch),
+        isDelta: true,
+    });
+    let message = crate::Message::create(&mut builder, &crate::MessageArgs {
+        header_type: crate::MessageHeader::DictionaryBatch,
+        header: Some(dictionary.as_union_value()),
+        ..Default::default()
+    });
+    builder.finish(message, None);
+
+    let bytes = builder.finished_data();
+    let message = crate::root_as_message(bytes).unwrap();
+    assert!(message.header_as_record_batch().is_none());
+    let dictionary = message.header_as_dictionary_batch().unwrap();
+    assert_eq!(dictionary.id(), -7);
+    assert!(dictionary.isDelta());
+    let data = dictionary.data().unwrap();
+    assert_eq!(data.length(), 12);
+    let node = data.nodes().unwrap().get(0);
+    assert_eq!(node.null_count(), 3);
+    assert!(bytes.as_ptr_range().contains(&node.0.as_ptr()));
+    assert_eq!(data.buffers().unwrap().get(0), &crate::Buffer::new(8, 24));
+    assert_eq!(data.variadicBufferCounts().unwrap().get(0), 2);
+
+    let mut malformed = bytes.to_vec();
+    let table = bytes.len() - batch.value() as usize;
+    malformed[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
+    assert!(crate::root_as_message(&malformed).is_err());
+}
+
+#[test]
+fn dictionary_without_data_keeps_the_batch_absent() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let dictionary = crate::DictionaryBatch::create(&mut builder, &Default::default());
+    let message = crate::Message::create(&mut builder, &crate::MessageArgs {
+        header_type: crate::MessageHeader::DictionaryBatch,
+        header: Some(dictionary.as_union_value()),
+        ..Default::default()
+    });
+    builder.finish(message, None);
+    let message = crate::root_as_message(builder.finished_data()).unwrap();
+    let dictionary = message.header_as_dictionary_batch().unwrap();
+    assert_eq!(dictionary.id(), 0);
+    assert!(!dictionary.isDelta());
+    assert!(dictionary.data().is_none());
+}
+
+#[test]
 fn feature_vector_borrows_wire_words_and_preserves_unknown_codes() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let codes = [crate::Feature::COMPRESSED_BODY.0, -0x0102_0304_0506_0708];

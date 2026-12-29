@@ -262,7 +262,7 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// If omitted, default to row-major order (C-like).
     #[inline]
     pub fn indicesStrides(&self) -> Option<super::I64Vector<'a>> {
-        super::I64Vector::from_slot(&self._tab, SparseTensorIndexCOO::VT_INDICESSTRIDES)
+        super::I64Vector::from_slot(self._tab, SparseTensorIndexCOO::VT_INDICESSTRIDES)
     }
     /// The location and size of the indices matrix's data
     #[inline]
@@ -693,7 +693,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     /// ```
     #[inline]
     pub fn indptrBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
-        super::fixed_vector_slot(&self._tab, SparseTensorIndexCSF::VT_INDPTRBUFFERS)
+        super::fixed_vector_slot(self._tab, SparseTensorIndexCSF::VT_INDPTRBUFFERS)
             .expect("required indptrBuffers vector")
     }
     /// The type of values in indicesBuffers
@@ -714,7 +714,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     /// ```
     #[inline]
     pub fn indicesBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
-        super::fixed_vector_slot(&self._tab, SparseTensorIndexCSF::VT_INDICESBUFFERS)
+        super::fixed_vector_slot(self._tab, SparseTensorIndexCSF::VT_INDICESBUFFERS)
             .expect("required indicesBuffers vector")
     }
     /// axisOrder stores the sequence in which dimensions were traversed to
@@ -725,7 +725,7 @@ impl<'a> SparseTensorIndexCSF<'a> {
     /// ```
     #[inline]
     pub fn axisOrder(&self) -> flatbuffers::Vector<'a, i32> {
-        super::fixed_vector_slot(&self._tab, SparseTensorIndexCSF::VT_AXISORDER)
+        super::fixed_vector_slot(self._tab, SparseTensorIndexCSF::VT_AXISORDER)
             .expect("required axisOrder vector")
     }
 }
