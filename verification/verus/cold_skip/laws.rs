@@ -28,6 +28,7 @@ proof fn each_admits(caps: Seq<ForkCap>, n: int, capped_at: u64, time: Timestamp
     ensures caps[i].admits(time, position),
     decreases n,
 {
+    reveal(admitted);
     if i < n - 1 { each_admits(caps, n - 1, capped_at, time, position, i); }
 }
 

@@ -123,6 +123,7 @@ pub proof fn the_net_is_what_was_kept(tallies: Seq<Tally>, grants: Seq<Grants>, 
     decreases n,
 {
     reveal_with_fuel(net, 1);
+    reveal(kept_of_first);
     if n > 0 {
         the_net_is_what_was_kept(tallies, grants, held, n - 1);
         assert(settled(tallies[n - 1], grants[n - 1], Some(held[n - 1])));

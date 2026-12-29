@@ -14,7 +14,7 @@ fn a_time_more_waits_no_less(first: u64, times: u32, most: u64)
     let next = doubled(first, times + 1, most);
     proof {
         let now = twice(times as nat);
-        assert(twice((times + 1) as nat) == 2 * now);
+        assert(twice((times + 1) as nat) == 2 * now) by { reveal(twice); }
         assert(first * (2 * now) >= first * now) by (nonlinear_arith) requires first >= 0, now >= 0;
     }
     assert(next >= wait);

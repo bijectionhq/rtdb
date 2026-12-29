@@ -152,6 +152,7 @@ pub open spec fn settled(tally: Tally, grants: Grants, held: Option<u64>) -> boo
 }
 
 /// The rows kept of the first `n` sources.
+#[verifier::opaque]
 pub open spec fn kept_of_first(tallies: Seq<Tally>, n: int) -> int
     decreases n,
 {
@@ -169,7 +170,11 @@ pub proof fn more_sources_keep_no_fewer(tallies: Seq<Tally>, few: int, many: int
     ensures kept_of_first(tallies, few) <= kept_of_first(tallies, many),
     decreases many - few,
 {
-    if few < many { more_sources_keep_no_fewer(tallies, few, many - 1); }
+    if few < many {
+        assert(kept_of_first(tallies, many) == kept_of_first(tallies, many - 1) + tallies[many - 1].kept)
+            by { reveal(kept_of_first); }
+        more_sources_keep_no_fewer(tallies, few, many - 1);
+    }
 }
 
 impl<S> Accounted<S> {
@@ -304,6 +309,8 @@ pub fn agrees(tally: &Tally, grants: &Grants, held: Option<u64>) -> bool {
 pub fn closes(tallies: &[Tally], recorded: u64) -> bool {
     let mut kept: u64 = 0;
     let mut i: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(kept_of_first(tallies@, 0) == 0) by { reveal(kept_of_first); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= tallies@.len(), kept == kept_of_first(tallies@, i as int),
@@ -313,7 +320,10 @@ pub fn closes(tallies: &[Tally], recorded: u64) -> bool {
     while i < tallies.len() {
         if !adds_up(&tallies[i]) { return false; }
         #[cfg(verus_keep_ghost)]
-        proof! { more_sources_keep_no_fewer(tallies@, i + 1, tallies@.len() as int); }
+        proof! {
+            assert(kept_of_first(tallies@, i + 1) == kept + tallies@[i as int].kept) by { reveal(kept_of_first); }
+            more_sources_keep_no_fewer(tallies@, i + 1, tallies@.len() as int);
+        }
         match kept.checked_add(tallies[i].kept) {
             Some(more) => kept = more,
             None => return false,

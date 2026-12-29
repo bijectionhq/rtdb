@@ -92,6 +92,7 @@ pub proof fn an_undone_row_is_left_out(cap: ForkCap, times: spec_fn(u64) -> Time
 }
 
 /// Every one of the first `n` caps that holds a file admitted at `capped_at` admits the row.
+#[verifier::opaque]
 pub open spec fn admitted(caps: Seq<ForkCap>, n: int, capped_at: u64, time: Timestamp, position: u64) -> bool
     decreases n,
 {
@@ -99,6 +100,7 @@ pub open spec fn admitted(caps: Seq<ForkCap>, n: int, capped_at: u64, time: Time
         && (capped_at <= caps[n - 1].at ==> caps[n - 1].admits(time, position)))
 }
 
+#[verifier::opaque]
 pub open spec fn reached(caps: Seq<ForkCap>, n: int, capped_at: u64, at: int) -> bool
     decreases n,
 {
@@ -212,6 +214,13 @@ impl ForkCap {
     pub fn tightest(caps: &[ForkCap], capped_at: u64) -> Option<ForkCap> {
         let mut found: Option<ForkCap> = None;
         let mut i = 0;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(stands(None, caps@, 0, capped_at)) by {
+                reveal(admitted);
+                reveal(reached);
+            }
+        }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= caps@.len(),
@@ -231,6 +240,7 @@ impl ForkCap {
                 assert forall|time: Timestamp, position: u64|
                     #[trigger] admitted(caps@, i + 1, capped_at, time, position)
                         <==> (found matches Some(c) ==> c.admits(time, position)) by {
+                    reveal(admitted);
                     assert(admitted(caps@, i + 1, capped_at, time, position) == (
                         admitted(caps@, i as int, capped_at, time, position)
                             && (capped_at <= caps@[i as int].at ==> caps@[i as int].admits(time, position))
@@ -239,6 +249,7 @@ impl ForkCap {
                 assert forall|at: int|
                     #[trigger] reached(caps@, i + 1, capped_at, at)
                         <==> (found matches Some(c) ==> c.reaches(at)) by {
+                    reveal(reached);
                     assert(reached(caps@, i + 1, capped_at, at) == (
                         reached(caps@, i as int, capped_at, at)
                             && (capped_at <= caps@[i as int].at ==> caps@[i as int].reaches(at))

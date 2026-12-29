@@ -12,6 +12,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Two to the power of `times`.
+#[verifier::opaque]
 pub(super) open spec fn twice(times: nat) -> nat
     decreases times,
 {
@@ -29,6 +30,7 @@ pub(super) proof fn twice_is_positive(times: nat)
     ensures twice(times) >= 1,
     decreases times,
 {
+    reveal(twice);
     if times > 0 { twice_is_positive((times - 1) as nat); }
 }
 
@@ -56,7 +58,7 @@ pub(super) fn doubled(first: u64, times: u32, most: u64) -> u64 {
         proof! {
             let half = twice((left - 1) as nat);
             twice_is_positive((left - 1) as nat);
-            assert(twice(left as nat) == 2 * half);
+            assert(twice(left as nat) == 2 * half) by { reveal(twice); }
             assert(wait * (2 * half) == (wait + wait) * half) by (nonlinear_arith);
             assert((wait + wait) * half >= wait + wait) by (nonlinear_arith) requires half >= 1, wait >= 0;
         }
@@ -64,7 +66,12 @@ pub(super) fn doubled(first: u64, times: u32, most: u64) -> u64 {
         left -= 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { if wait < most { assert(twice(0) == 1); assert(wait * 1 == wait) by (nonlinear_arith); } }
+    proof! {
+        if wait < most {
+            assert(twice(0) == 1) by { reveal(twice); }
+            assert(wait * 1 == wait) by (nonlinear_arith);
+        }
+    }
     if wait < most { wait } else { most }
 }
 
