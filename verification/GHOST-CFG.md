@@ -44,6 +44,8 @@ The executable comparison does not compare the supertraits of a marker with thos
 For example, dropping `Sized` from `Stored<S>` would let production form `&dyn Stored<S>` even though the proof takes names by value.
 The [keyed adapter check](rtdb/shells/keyed-adapters.json) pins both declarations and the three erased key forms.
 Borrowed names need `Clone` on the borrowed component for `Lent`, while `Stored` alone requires no clone.
+The erased `Lent` marker requires the private `LentForm` so a downstream crate cannot implement it for a reference to its own non-cloneable key.
+The same check pins the three Verus lending relations, including preservation of the prefix for a borrowed pair.
 
 ## Generated codecs
 

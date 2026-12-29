@@ -70,6 +70,11 @@ mod erased {
     pub trait Stored<S>: Sized + StoredForm<S> {}
     impl<S, T: StoredForm<S>> Stored<S> for T {}
 
+    pub trait LentForm<S>: Stored<S> {}
+    impl<T> LentForm<T> for T {}
+    impl<T: Clone> LentForm<T> for &T {}
+    impl<A, T: Clone> LentForm<(A, T)> for (A, &T) {}
+
     /// Borrowing a name for insertion requires a clone of its borrowed component.
     /// ```compile_fail,E0277
     /// use rtdb_storage_encoding::keyed::Lent;
@@ -77,10 +82,14 @@ mod erased {
     /// fn insert<T: Lent<Key>>() {}
     /// insert::<&Key>();
     /// ```
-    pub trait Lent<S>: Stored<S> {}
-    impl<T> Lent<T> for T {}
-    impl<T: Clone> Lent<T> for &T {}
-    impl<A, T: Clone> Lent<(A, T)> for (A, &T) {}
+    /// A caller cannot bypass the clone requirement by implementing the marker for its own key.
+    /// ```compile_fail
+    /// use rtdb_storage_encoding::keyed::Lent;
+    /// struct Key;
+    /// impl Lent<Key> for &Key {}
+    /// ```
+    pub trait Lent<S>: Stored<S> + LentForm<S> {}
+    impl<S, T: LentForm<S>> Lent<S> for T {}
 }
 #[cfg(not(verus_keep_ghost))]
 pub use erased::{Contained, Lent, Ordered, Shown, Stored};
