@@ -148,12 +148,12 @@
     },
     "w43-a03-series-read-candidate": {
       "defect": "Selects candidates from other tables.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if same_table { Some(candidate) } else { None }", "replace": "if !same_table { Some(candidate) } else { None }"}],
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    if same_table { Some(candidate) } else { None }\n}", "replace": "    if !same_table { Some(candidate) } else { None }\n}"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "read_candidate", "category": "postcondition not satisfied"}]
     },
     "w43-a03-series-unit-certificate": {
       "defect": "Attaches keys to an unbound unit.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "if unbound { None } else { Some(keys) }", "replace": "if unbound { Some(keys) } else { None }"}],
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "find": "    if unbound { None } else { Some(keys) }\n}", "replace": "    if unbound { Some(keys) } else { None }\n}"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs", "function": "unit_certificate", "category": "postcondition not satisfied"}]
     },
     "w43-a03-series-removal-span": {
