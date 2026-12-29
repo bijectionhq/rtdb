@@ -135,6 +135,11 @@
     "proof::pipeline::Serving::captures": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
     "proof::reclaim::landed": "verification/verus/restore_spans/reclaim.rs",
     "proof::reclaim::held_back": "verification/verus/restore_spans/reclaim.rs",
+    "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::head": "rust/crates/tx/src/replay/visit.rs",
@@ -153,6 +158,31 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "older_root_covers_restore": {
+      "defect": "A restored history can satisfy a newer coverage requirement with an older root.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need >= have,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "restore_loses_initial_root": {
+      "defect": "The first root after a restore leaves coverage empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "if reaches(held, to) { held } else { to }", "replace": "if held.is_none() || reaches(held, to) { held } else { to }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raised", "category": "postcondition not satisfied"}]
+    },
+    "restore_skips_one_position": {
+      "defect": "Replay resumes two positions beyond the restored head.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "head.checked_add(1)", "replace": "head.checked_add(2)"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "following", "category": "postcondition not satisfied"}]
+    },
+    "restore_rejects_same_epoch": {
+      "defect": "Replay requires an epoch change for each restored record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "    position == next && current_epoch <= entry_epoch\n", "replace": "    position == next && current_epoch < entry_epoch\n"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "admits_entry", "category": "postcondition not satisfied"}]
+    },
+    "restore_compares_only_first_byte": {
+      "defect": "Two database identities with the same first byte pass the restore check.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "        same\n    }", "replace": "        self.0[0] == other.0[0]\n    }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
     "a_read_takes_the_first_row": {
       "defect": "a read by a marker takes the first row",
       "mutate": [

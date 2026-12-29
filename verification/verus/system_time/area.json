@@ -156,6 +156,12 @@
     "proof::operations::same": "rust/crates/erase-ledger/src/operations.rs",
     "proof::operations::order": "rust/crates/erase-ledger/src/operations.rs",
     "proof::operations::missing": "rust/crates/erase-ledger/src/operations.rs",
+    "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
+    "proof::position::same_tx_basis": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::head": "rust/crates/tx/src/replay/visit.rs",
@@ -172,6 +178,36 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx/src/model/granted.rs"
   },
   "controls": {
+    "unmarked_history_refused": {
+      "defect": "Replay refuses an empty coverage requirement.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(_, None) => true,", "replace": "(_, None) => false,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "coverage_keeps_lower_root": {
+      "defect": "Replay retains the lower of two root marks.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "if reaches(held, to) { held } else { to }", "replace": "if reaches(held, to) { to } else { held }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raised", "category": "postcondition not satisfied"}]
+    },
+    "last_position_repeats": {
+      "defect": "Replay admits a successor at the exhausted log head.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "head.checked_add(1)", "replace": "Some(head.checked_add(1).unwrap_or(head))"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "following", "category": "postcondition not satisfied"}]
+    },
+    "older_epoch_admitted": {
+      "defect": "A record at the next position can regress the writer epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "    position == next && current_epoch <= entry_epoch\n", "replace": "    position == next\n"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "admits_entry", "category": "postcondition not satisfied"}]
+    },
+    "recovery_inverts_database_match": {
+      "defect": "Recovery accepts a different database and rejects the original.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "        same\n    }", "replace": "        !same\n    }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
+    "batch_ignores_predecessor_time": {
+      "defect": "A staged batch rejoins a predecessor at the right position but the wrong system time.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "a.tx_id.0 == b.tx_id.0 && a.system_time.0 == b.system_time.0", "replace": "a.tx_id.0 == b.tx_id.0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "same_tx_basis", "category": "postcondition not satisfied"}]
+    },
     "storage_position_key_default": {
       "defect": "The default transaction identifier is negative.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "fn default() -> Self { Self(0) }", "replace": "fn default() -> Self { Self(-1) }"}],

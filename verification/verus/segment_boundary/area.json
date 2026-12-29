@@ -119,6 +119,8 @@
     "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
     "proof::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
     "proof::laws::durable_after_succession": "verification/verus/segment_boundary/laws.rs",
+    "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::head": "rust/crates/tx/src/replay/visit.rs",
@@ -140,6 +142,16 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "missing_root_covers_boundary": {
+      "defect": "An absent mark covers a required root at the segment boundary.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(None, Some(_)) => false,", "replace": "(None, Some(_)) => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "first_root_wins": {
+      "defect": "The boundary ignores a newly visited higher root.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "if reaches(held, to) { held } else { to }", "replace": "held"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raised", "category": "postcondition not satisfied"}]
+    },
     "missing_lookup_loses_uncertainty": {
       "defect": "Report an empty lookup after a failed current read.",
       "mutate": [

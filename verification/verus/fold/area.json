@@ -114,6 +114,9 @@
     "proof::readback::top_in_space": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::readback::admits_masking": "rust/crates/catalog/src/page_names/readback.rs",
     "proof::readback::reference_agrees": "rust/crates/catalog/src/page_names/readback.rs",
+    "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::database::DatabaseId::same": "rust/crates/value/src/database/identity.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
     "proof::visit::Visited::head": "rust/crates/tx/src/replay/visit.rs",
@@ -181,6 +184,21 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "equal_root_refused": {
+      "defect": "A replay that retains the exact covered root fails the coverage check.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need < have,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "last_root_wins": {
+      "defect": "A lower root replaces a higher cut already visited.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "if reaches(held, to) { held } else { to }", "replace": "to"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raised", "category": "postcondition not satisfied"}]
+    },
+    "replay_accepts_foreign_database": {
+      "defect": "A replay from another database passes the identity check.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "        same\n    }", "replace": "        true\n    }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
     "regress_at_the_applied_cut": {
       "defect": "Refuse an exact checkpoint or an anchor at the requested cut.",
       "mutate": [
