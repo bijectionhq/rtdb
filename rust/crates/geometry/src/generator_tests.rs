@@ -471,3 +471,83 @@ fn along_follows_arcs_interpolate_on_nearly_antipodal_geographic_arc() {
         assert!(angle < 1e-13 && (frac - t).abs() < 1e-12, "t={t} angle={angle} frac={frac}");
     }
 }
+
+#[test]
+fn sep_refuses_distance_overflow_and_keeps_null_for_empty_operands() {
+    let huge_unit = json!({
+        "frame": {"kind": "cartesian", "name": "huge", "unit": {"metres_per_unit": 1e300}},
+        "dimensions": {"kind": "xy"},
+        "segments": "coordinate_linear",
+        "numerics": {"topology": "binary64_exact", "distance_absolute_m": 0.001, "distance_relative": 1e-7}
+    });
+    let west = json!({"type": "Point", "coordinates": [-1e10, 0.0]});
+    let east = json!({"type": "Point", "coordinates": [1e10, 0.0]});
+    let overflow = invoke(json!({
+        "operation": "sep",
+        "space": huge_unit,
+        "left": value(west),
+        "right": value(east)
+    }));
+    assert_eq!(overflow["refusal"]["code"], json!("InvalidGeometry"), "{overflow}");
+    assert!(
+        overflow["refusal"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("Distance exceeds the numerical domain")),
+        "{overflow}"
+    );
+
+    // Non-minimal overflowing endpoints on a segment must still yield the finite separation and witness.
+    let line = json!({"type": "LineString", "coordinates": [[-1e10, 0.0], [1e10, 0.0]]});
+    let near = json!({"type": "Point", "coordinates": [1e10, 1.0]});
+    let finite = invoke(json!({
+        "operation": "sep",
+        "space": huge_unit,
+        "left": value(line),
+        "right": value(near)
+    }));
+    assert!(finite.get("refusal").is_none(), "{finite}");
+    assert_eq!(finite["value"]["distance_m"].as_f64(), Some(1e300), "{finite}");
+    assert_eq!(finite["value"]["witness"], json!([[1e10, 0.0], [1e10, 1.0]]), "{finite}");
+
+    // Empty operands still return null, never a refusal.
+    let empty = json!({"type": "GeometryCollection", "geometries": []});
+    let origin = json!({"type": "Point", "coordinates": [0.0, 0.0]});
+    let null_reply = invoke(json!({
+        "operation": "sep",
+        "space": planar(),
+        "left": value(empty),
+        "right": value(origin)
+    }));
+    assert!(null_reply.get("refusal").is_none(), "{null_reply}");
+    assert_eq!(null_reply["value"], json!(null), "{null_reply}");
+
+    // Direct kernel witness and closest_pieces checks at extreme coordinates (`> 1e300`).
+    let metres = crate::GeometrySpace {
+        frame: crate::CoordinateFrame::Cartesian {
+            name: "local".into(),
+            unit: crate::LinearUnit::metre(),
+        },
+        segments: crate::SegmentModel::CoordinateLinear,
+        ..crate::GeometrySpace::wgs84_xy()
+    };
+    let mut work = crate::GeometryWork::default();
+    let none = super::closest_pieces(
+        &metres,
+        &[([-1e308, 0.0], [-1e308, 0.0])],
+        &[([1e308, 0.0], [1e308, 0.0])],
+        &mut work,
+    )
+    .expect("closest_pieces returns Ok(None) on pure overflow");
+    assert!(none.is_none());
+
+    let (x, y, d) = super::witness(
+        &metres,
+        ([-1e308, 0.0], [1e308, 0.0]),
+        ([1e308, 1.0], [1e308, 1.0]),
+        &mut work,
+    )
+    .expect("scaled Cartesian witness");
+    assert_eq!(x, [1e308, 0.0]);
+    assert_eq!(y, [1e308, 1.0]);
+    assert!((d - 1.0).abs() < 1e-9, "{d}");
+}

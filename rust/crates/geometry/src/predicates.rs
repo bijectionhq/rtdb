@@ -590,7 +590,13 @@ pub fn space_point_distance(
         crate::CoordinateFrame::Wgs84 => point_distance(a, b),
         crate::CoordinateFrame::Wgs84Sphere { radius_m } => radius_m.get() * crate::sphere::angle(a, b),
         crate::CoordinateFrame::Cartesian { unit, .. } => {
-            libm::hypot(a[0] - b[0], a[1] - b[1]) * unit.metres_per_unit.get()
+            let largest = [a[0], a[1], b[0], b[1]]
+                .into_iter()
+                .fold(0.0_f64, |most, value| most.max(value.abs()));
+            let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+            libm::hypot((a[0] * scale) - (b[0] * scale), (a[1] * scale) - (b[1] * scale))
+                * unit.metres_per_unit.get()
+                * unscale
         },
     };
     representable(distance)
@@ -608,17 +614,26 @@ fn representable(distance: f64) -> Result<f64, GeometryRefusal> {
 /// Spherical chord balls and latitude gaps both hold lon/lat-linear pieces;
 /// the ellipsoid's smallest curvature radius scales them to WGS84.
 fn distance_lower_bound(space: &crate::GeometrySpace, a: [f64; 4], b: [f64; 4]) -> f64 {
-    let horizontal = predicates_w35_step::apart((a[0], a[2]), (b[0], b[2]));
-    let vertical = predicates_w35_step::apart((a[1], a[3]), (b[1], b[3]));
     match &space.frame {
         crate::CoordinateFrame::Cartesian { unit, .. } => {
             // Below the computed distance. The foot of a point on a segment is
             // rounded to a few ulps of its coordinates, whatever the distance.
             let largest = a.iter().chain(&b).fold(0.0_f64, |largest, side| largest.max(side.abs()));
-            let nearest = libm::hypot(horizontal, vertical) * (1.0 - 1e-12) - 16.0 * f64::EPSILON * largest;
-            predicates_w35_step::at_least_nothing(nearest) * unit.metres_per_unit.get()
+            let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+            let horizontal = predicates_w35_step::apart(
+                (a[0] * scale, a[2] * scale),
+                (b[0] * scale, b[2] * scale),
+            );
+            let vertical = predicates_w35_step::apart(
+                (a[1] * scale, a[3] * scale),
+                (b[1] * scale, b[3] * scale),
+            );
+            let nearest = libm::hypot(horizontal, vertical) * (1.0 - 1e-12)
+                - 16.0 * f64::EPSILON * (largest * scale);
+            predicates_w35_step::at_least_nothing(nearest) * unit.metres_per_unit.get() * unscale
         },
         frame @ (crate::CoordinateFrame::Wgs84 | crate::CoordinateFrame::Wgs84Sphere { .. }) => {
+            let vertical = predicates_w35_step::apart((a[1], a[3]), (b[1], b[3]));
             // A sphere frame measures on the unit sphere these balls live on.
             let (scale, body) = predicates_w35_step::measured_on(frame.sphere_radius_m(), 1.0, LOWER_SCALE, R);
             let ball = |bounds: [f64; 4]| {
@@ -839,10 +854,15 @@ fn height_distance(left: &Geometry, right: &Geometry, a: Pos, b: Pos) -> Result<
             "XYZ distance requires a Cartesian coordinate frame",
         ));
     };
-    let distance = libm::hypot(
-        libm::hypot(a[0] - b[0], a[1] - b[1]) * unit.metres_per_unit.get(),
-        (height(left)? - height(right)?) * vertical_unit.metres_per_unit.get(),
-    );
+    let (za, zb) = (height(left)?, height(right)?);
+    let largest = [a[0], a[1], b[0], b[1], za, zb]
+        .into_iter()
+        .fold(0.0_f64, |most, value| most.max(value.abs()));
+    let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+    let horizontal = libm::hypot((a[0] * scale) - (b[0] * scale), (a[1] * scale) - (b[1] * scale))
+        * unit.metres_per_unit.get();
+    let vertical = ((za * scale) - (zb * scale)) * vertical_unit.metres_per_unit.get();
+    let distance = libm::hypot(horizontal, vertical) * unscale;
     representable(distance)
 }
 
@@ -930,6 +950,93 @@ mod tests {
         let p_east = PreparedGeometry::new(east, Preparation::Metric, &mut work)?;
         let err_prep = p_west_mp.distance(&p_east, &mut work).expect_err("infinite prepared distance");
         assert!(err_prep.message.contains("Distance exceeds the numerical domain"), "{err_prep:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn cartesian_sub_metre_units_agree_across_point_multipoint_and_prepared_distance()
+    -> Result<(), GeometryRefusal> {
+        use super::prepared::{Preparation, PreparedGeometry};
+
+        let foot = LinearUnit {
+            metres_per_unit: crate::Positive::new(0.3048).map_err(crate::invalid)?,
+        };
+        let feet_space = GeometrySpace {
+            frame: CoordinateFrame::Cartesian {
+                name: "feet".into(),
+                unit: foot,
+            },
+            segments: SegmentModel::CoordinateLinear,
+            ..GeometrySpace::wgs84_xy()
+        };
+        let mut work = GeometryWork::default();
+
+        let west = Geometry::new(Kind::Point, Coords::Point([-9e307, 0.0]), feet_space.clone());
+        let east = Geometry::new(Kind::Point, Coords::Point([9e307, 0.0]), feet_space.clone());
+        let expected = 5.4864e307;
+
+        let d_pt = distance(&west, &east, &mut work)?;
+        assert!(((d_pt - expected) / expected).abs() < 1e-12, "{d_pt}");
+
+        let west_mp = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![Some([-9.5e307, 0.0]), Some([-9e307, 0.0])]),
+            feet_space.clone(),
+        );
+        let d_mp = distance(&west_mp, &east, &mut work)?;
+        assert_eq!(d_mp.to_bits(), d_pt.to_bits(), "mp={d_mp} pt={d_pt}");
+
+        for preparation in [Preparation::Metric, Preparation::Topology] {
+            let p_mp = PreparedGeometry::new(west_mp.clone(), preparation, &mut work)?;
+            let p_east = PreparedGeometry::new(east.clone(), preparation, &mut work)?;
+            let d_prep = p_mp.distance(&p_east, &mut work)?;
+            assert_eq!(d_prep.to_bits(), d_pt.to_bits(), "prep={d_prep} pt={d_pt}");
+        }
+
+        // Cartesian XYZ in feet scales without premature overflow too.
+        let feet_xyz = GeometrySpace {
+            frame: CoordinateFrame::Cartesian {
+                name: "feet-xyz".into(),
+                unit: foot,
+            },
+            dimensions: crate::Dimensions::Xyz {
+                vertical: crate::VerticalReference::CartesianAxis,
+                unit: foot,
+            },
+            segments: SegmentModel::CoordinateLinear,
+            ..GeometrySpace::wgs84_xy()
+        };
+        let mut west_xyz = Geometry::new(Kind::Point, Coords::Point([-9e307, 0.0]), feet_xyz.clone());
+        west_xyz.heights = Some(vec![0.0]);
+        let mut east_xyz = Geometry::new(Kind::Point, Coords::Point([9e307, 0.0]), feet_xyz);
+        east_xyz.heights = Some(vec![0.0]);
+        let d_xyz = distance(&west_xyz, &east_xyz, &mut work)?;
+        assert_eq!(d_xyz.to_bits(), d_pt.to_bits(), "xyz={d_xyz} pt={d_pt}");
+
+        // Metres (`1.0`) still refuse true overflow across Point, MultiPoint, and PreparedGeometry.
+        let metre_space = GeometrySpace {
+            frame: CoordinateFrame::Cartesian {
+                name: "metres".into(),
+                unit: LinearUnit::metre(),
+            },
+            segments: SegmentModel::CoordinateLinear,
+            ..GeometrySpace::wgs84_xy()
+        };
+        let m_west = Geometry::new(Kind::Point, Coords::Point([-1e308, 0.0]), metre_space.clone());
+        let m_east = Geometry::new(Kind::Point, Coords::Point([1e308, 0.0]), metre_space.clone());
+        let m_mp = Geometry::new(
+            Kind::MultiPoint,
+            Coords::MultiPoint(vec![Some([-1e308, 0.0])]),
+            metre_space,
+        );
+        let err_pt = distance(&m_west, &m_east, &mut work).expect_err("metre point overflow");
+        let err_mp = distance(&m_mp, &m_east, &mut work).expect_err("metre multipoint overflow");
+        let p_m_mp = PreparedGeometry::new(m_mp, Preparation::Metric, &mut work)?;
+        let p_m_east = PreparedGeometry::new(m_east, Preparation::Metric, &mut work)?;
+        let err_prep = p_m_mp.distance(&p_m_east, &mut work).expect_err("metre prepared overflow");
+        for err in [err_pt, err_mp, err_prep] {
+            assert!(err.message.contains("Distance exceeds the numerical domain"), "{err:?}");
+        }
         Ok(())
     }
 }

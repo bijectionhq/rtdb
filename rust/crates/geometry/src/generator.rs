@@ -484,6 +484,34 @@ fn golden(mut f: impl FnMut(f64) -> Result<f64, GeometryRefusal>) -> Result<(f64
 /// The closest pair of positions on two pieces.
 fn witness(space: &GeometrySpace, a: (Pos, Pos), b: (Pos, Pos), work: &mut GeometryWork) -> Result<(Pos, Pos, f64), GeometryRefusal> {
     work.charge(measurement_step::witness_work())?;
+    if let CoordinateFrame::Cartesian { unit, .. } = &space.frame {
+        let largest = [a.0[0], a.0[1], a.1[0], a.1[1], b.0[0], b.0[1], b.1[0], b.1[1]]
+            .into_iter()
+            .fold(0.0_f64, |most, value| most.max(value.abs()));
+        let (scale, unscale) = if largest > 1e300 { (0.25, 4.0) } else { (1.0, 1.0) };
+        let sa = ([a.0[0] * scale, a.0[1] * scale], [a.1[0] * scale, a.1[1] * scale]);
+        let sb = ([b.0[0] * scale, b.0[1] * scale], [b.1[0] * scale, b.1[1] * scale]);
+        let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
+            let p = along(space, sa, s);
+            golden(|t| {
+                let q = along(space, sb, t);
+                Ok(libm::hypot(p[0] - q[0], p[1] - q[1]))
+            })
+        };
+        let (s, _) = golden(|s| inner(s).map(|(_, d)| d))?;
+        let (t, d) = inner(s)?;
+        let unscaled = |piece: (Pos, Pos), scaled: (Pos, Pos), u: f64| {
+            match measurement_step::piece_end(u <= 0.0, piece.0 == piece.1, u >= 1.0) {
+                PieceEnd::Start => piece.0,
+                PieceEnd::Finish => piece.1,
+                PieceEnd::Interior => {
+                    let p = along(space, scaled, u);
+                    [p[0] * unscale, p[1] * unscale]
+                },
+            }
+        };
+        return Ok((unscaled(a, sa, s), unscaled(b, sb, t), d * unit.metres_per_unit.get() * unscale));
+    }
     let inner = |s: f64| -> Result<(f64, f64), GeometryRefusal> {
         let p = along(space, a, s);
         golden(|t| crate::predicates::space_point_distance(space, p, along(space, b, t)))
@@ -546,7 +574,7 @@ fn sep(space: &GeometrySpace, left: &Term, right: &Term, work: &mut GeometryWork
         return Ok(serde_json::json!({ "distance_m": 0.0, "witness": [at, at], "deviation_m": deviation }));
     }
     let Some((p, q, distance)) = closest_pieces(space, &a_pieces, &b_pieces, work)? else {
-        return Ok(Value::Null);
+        return Err(crate::invalid("Distance exceeds the numerical domain"));
     };
     let (x, y, _) = witness(space, p, q, work)?;
     Ok(serde_json::json!({ "distance_m": distance, "witness": [x, y], "deviation_m": deviation }))
