@@ -145540,6 +145540,209 @@
           "replace": "ensures !covers(on, a, a),",
           "defect": "Says that a mark does not cover itself."
         },
+        "byte_reader_peek_zero": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::peek",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "Some(self.left[0])",
+          "replace": "Some(0)",
+          "defect": "Report zero for every nonempty input."
+        },
+        "byte_reader_finish_one_extra": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::finish",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "if self.left.is_empty() { Ok(()) }",
+          "replace": "if self.left.len() <= 1 { Ok(()) }",
+          "defect": "Accept one trailing byte at the end of a value."
+        },
+        "byte_reader_take_empty": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::take",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "field::take(&mut self.left, length)",
+          "replace": "field::take(&mut self.left, 0)",
+          "defect": "Take an empty slice even for a positive requested length."
+        },
+        "byte_reader_array_limit": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::array",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "a_take_splits(old(self).rest(), N as int); }\n                Ok(part)\n            }\n            None => Err(Misread::Truncated)",
+          "replace": "a_take_splits(old(self).rest(), N as int); }\n                Ok(part)\n            }\n            None => Err(Misread::Limit)",
+          "defect": "Report a limit violation for a truncated fixed-size array."
+        },
+        "byte_reader_u8_flip_low_bit": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u8",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "Ok(part[0])",
+          "replace": "Ok(part[0] ^ 1)",
+          "defect": "Flip the low bit of the consumed byte."
+        },
+        "byte_reader_u16_be_repeat_low": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u16_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "(part[0] as u16) << 8u16",
+          "replace": "(part[1] as u16) << 8u16",
+          "defect": "Use the low byte for both halves of a big-endian word."
+        },
+        "byte_reader_u32_be_overlap": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u32_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "(part[0] as u32) << 24u32",
+          "replace": "(part[0] as u32) << 16u32",
+          "defect": "Place the first two bytes in the same position of a big-endian u32."
+        },
+        "byte_reader_u64_be_repeat_second": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u64_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "(part[0] as u64) << 56u64",
+          "replace": "(part[1] as u64) << 56u64",
+          "defect": "Repeat the second byte in the high byte of a big-endian u64."
+        },
+        "byte_reader_u16_le_drop_high": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u16_le",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "assert(bytes16(number16(part)) == part);\n                }\n                Ok(n)",
+          "replace": "assert(bytes16(number16(part)) == part);\n                }\n                Ok(n as u8 as u16)",
+          "defect": "Discard the upper byte of a little-endian u16."
+        },
+        "byte_reader_u32_le_drop_high": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u32_le",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "assert(bytes32(number32(part)) == part);\n                }\n                Ok(n)",
+          "replace": "assert(bytes32(number32(part)) == part);\n                }\n                Ok(n as u16 as u32)",
+          "defect": "Return only the low half of a little-endian u32."
+        },
+        "byte_reader_u64_le_drop_high": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::u64_le",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "assert(spec_u64_to_le_bytes(spec_u64_from_le_bytes(part)) == part);\n                }\n                Ok(n)",
+          "replace": "assert(spec_u64_to_le_bytes(spec_u64_from_le_bytes(part)) == part);\n                }\n                Ok(n as u32 as u64)",
+          "defect": "Return only the low half of a little-endian u64."
+        },
+        "byte_reader_part_exclude_limit": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::part",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "if length > limit as u64",
+          "replace": "if length >= limit as u64",
+          "defect": "Refuse a part exactly at the inclusive size limit."
+        },
+        "byte_reader_prefixed16_be_swapped": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::prefixed16_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "let length = ahead.u16_be()?;",
+          "replace": "let length = ahead.u16_le()?;",
+          "defect": "Read a big-endian length prefix in little-endian order."
+        },
+        "byte_reader_prefixed16_le_swapped": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::prefixed16_le",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "let length = ahead.u16_le()?;",
+          "replace": "let length = ahead.u16_be()?;",
+          "defect": "Read a little-endian length prefix in big-endian order."
+        },
+        "byte_reader_prefixed32_be_short": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::prefixed32_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "let length = ahead.u32_be()?;",
+          "replace": "let length = ahead.u16_be()? as u32;",
+          "defect": "Consume only two bytes of a four-byte length prefix."
+        },
+        "byte_reader_prefixed64_be_short": {
+          "function": "rtdb_storage_encoding::byte_reader::Reader::prefixed64_be",
+          "file": "rust/crates/storage-encoding/src/byte_reader.rs",
+          "find": "let length = ahead.u64_be()?;",
+          "replace": "let length = ahead.u32_be()? as u64;",
+          "defect": "Consume only four bytes of an eight-byte length prefix."
+        },
+        "byte_sum_of_zero": {
+          "function": "rtdb_storage_encoding::byte_sum::ByteSum::of",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
+          "find": "Self { bytes: Some(bytes) }",
+          "replace": "Self { bytes: Some(0) }",
+          "defect": "Start every allocation sum at zero regardless of the initial size."
+        },
+        "byte_sum_plus_multiply": {
+          "function": "rtdb_storage_encoding::byte_sum::ByteSum::plus",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
+          "find": "bytes.checked_add(more)",
+          "replace": "bytes.checked_mul(more)",
+          "defect": "Multiply the current size by the additional bytes."
+        },
+        "byte_sum_with_ignore_overflow": {
+          "function": "rtdb_storage_encoding::byte_sum::ByteSum::with",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
+          "find": "None => other,",
+          "replace": "None => self,",
+          "defect": "Keep the first sum when the second has already overflowed."
+        },
+        "byte_sum_times_add": {
+          "function": "rtdb_storage_encoding::byte_sum::ByteSum::times",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
+          "find": "bytes.checked_mul(count)",
+          "replace": "bytes.checked_add(count)",
+          "defect": "Add the repetition count to the size of one item."
+        },
+        "byte_sum_get_refuse_all": {
+          "function": "rtdb_storage_encoding::byte_sum::ByteSum::get",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
+          "find": "-> Option<usize> { self.bytes }",
+          "replace": "-> Option<usize> { None }",
+          "defect": "Report overflow even for addressable totals."
+        },
+        "byte_sum_bytes_or_accept_overflow": {
+          "function": "rtdb_storage_encoding::byte_sum::ByteSum::bytes_or",
+          "file": "rust/crates/storage-encoding/src/byte_sum.rs",
+          "find": "None => Err(refuse()),",
+          "replace": "None => Ok(0),",
+          "defect": "Accept an unaddressable total as a zero-byte allocation."
+        },
+        "counter_next_u32_skip": {
+          "function": "rtdb_storage_encoding::counter::next_u32",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "-> Result<u32, E> {\n    match n.checked_add(1)",
+          "replace": "-> Result<u32, E> {\n    match n.checked_add(2)",
+          "defect": "Skip the immediate successor of a 32-bit counter."
+        },
+        "counter_next_u64_reuse": {
+          "function": "rtdb_storage_encoding::counter::next_u64",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "-> Result<u64, E> {\n    match n.checked_add(1)",
+          "replace": "-> Result<u64, E> {\n    match n.checked_add(0)",
+          "defect": "Issue the current 64-bit identifier again."
+        },
+        "counter_next_usize_backwards": {
+          "function": "rtdb_storage_encoding::counter::next_usize",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "-> Result<usize, E> {\n    match n.checked_add(1)",
+          "replace": "-> Result<usize, E> {\n    match n.checked_sub(1)",
+          "defect": "Return the predecessor of a machine-sized counter."
+        },
+        "counter_follows_gap": {
+          "function": "rtdb_storage_encoding::counter::follows",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "before < n && n - before == 1",
+          "replace": "before < n && n - before >= 1",
+          "defect": "Treat every later number as an immediate successor."
+        },
+        "counter_next_or_last_wrap": {
+          "function": "rtdb_storage_encoding::counter::next_or_last",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "if n == u64::MAX { n }",
+          "replace": "if n == u64::MAX { 0 }",
+          "defect": "Wrap the upper bound to zero at the last counter value."
+        },
+        "counter_previous_or_first_skip": {
+          "function": "rtdb_storage_encoding::counter::previous_or_first",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "n.saturating_sub(1)",
+          "replace": "n.saturating_sub(2)",
+          "defect": "Move the lower bound back two positions."
+        },
+        "counter_count_twice": {
+          "function": "rtdb_storage_encoding::counter::count",
+          "file": "rust/crates/storage-encoding/src/counter.rs",
+          "find": "*count = count.saturating_add(1);",
+          "replace": "*count = count.saturating_add(2);",
+          "defect": "Count each unit of work twice before saturation."
+        },
         "byte_reader_short_be16": {
           "function": "rtdb_storage_encoding::byte_reader::begins16_be",
           "file": "rust/crates/storage-encoding/src/byte_reader.rs",
