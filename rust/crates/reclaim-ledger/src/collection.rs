@@ -1208,15 +1208,15 @@ impl<'a> CollectionRecords<'a> {
         let mut current = Retirement::decode(&bytes)?;
         if &current != observed { return Ok(None); }
         current.seals.extend(seals);
-        // The same name cannot change sealing identity across retries.
-        if !current.seals_each_name_once() { return Err(malformed_retirement()); }
-        let tag = if !drop_step::seals_require_replace(current == *observed) {
-            tag
-        } else {
+        let replace = drop_step::seal_write_step(current.seals_each_name_once(), current.seals == observed.seals)
+            .map_err(|drop_step::RecordConflict| malformed_retirement())?;
+        let tag = if replace {
             match self.store.replace(key, &tag, current.encode()?).await? {
                 ReplaceOutcome::Replaced(tag) => tag,
                 ReplaceOutcome::Conflict => return Ok(None),
             }
+        } else {
+            tag
         };
         Ok(Some(RetirementSettlement { store: self.store, at: current.at, key: key.clone(), tag, seals: current.seals.into_iter().collect() }))
     }

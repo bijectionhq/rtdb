@@ -26413,7 +26413,7 @@ rust/crates/reclaim-ledger/src/collection.rs	parse_unit_key	shell	Uses unit_key_
 rust/crates/reclaim-ledger/src/collection.rs	prepare	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	prepare_declared_loss_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	prepare_disposal_completion	shell	thin collection shell; disposal_step::completion decides
-rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	thin collection shell; drop_step::seals_require_replace decides
+rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	Checks the captured revision and passes seal uniqueness and equality to seal_write_step before reusing or replacing its tag.
 rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	published_objects	shell	Iterates covered entries through PublishedRoot::own_object, which excludes imported births and retains the original seal.

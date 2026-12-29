@@ -6,7 +6,7 @@ use crate::disposal_plan::{
     judge_stray_head, later_timestamp, lineage_holds_present, member_missing_birth_record,
     next_disposal_micros, register_matches_cut, should_stream_reach, stray_candidate_kept,
 };
-use crate::drop_step::{RecordAttempt, retirement_cas_step, seals_require_replace};
+use crate::drop_step::{RecordAttempt, RecordConflict, retirement_cas_step, seal_write_step};
 use crate::key_step::{
     RootSend, format_matches, has_retired_leases_to_write, is_record_empty,
     keep_recorded_seal, root_send_step, should_commit_log_tail,
@@ -60,8 +60,14 @@ fn retirement_write_laws() {
     assert(lost == Ok(None));
     let unchanged = retirement_cas_step(RecordAttempt::Unchanged(1));
     assert(unchanged == Ok(Some(true)));
-    let srr = seals_require_replace(true);
-    assert(srr == false);
+    let reuse = seal_write_step(true, true);
+    assert(reuse == Ok(false));
+    let replace = seal_write_step(true, false);
+    assert(replace == Ok(true));
+    let conflict = seal_write_step(false, true);
+    assert(conflict == Err(RecordConflict));
+    let changed_conflict = seal_write_step(false, false);
+    assert(changed_conflict == Err(RecordConflict));
 }
 
 /// COLLECTION-STEPS-3: entry budgets, byte sums, and microsecond clamping never overflow, and ring-scoped claims require a matching seal.

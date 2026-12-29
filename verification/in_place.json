@@ -121936,7 +121936,7 @@
         "rtdb_reclaim_ledger::collection::disposal_step::publishable": "rust/crates/reclaim-ledger/src/collection/disposal_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-        "rtdb_reclaim_ledger::collection::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+        "rtdb_reclaim_ledger::collection::drop_step::seal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::register": "rust/crates/reclaim-ledger/src/collection/edit.rs",
         "rtdb_reclaim_ledger::collection::edit::Edited::staged": "rust/crates/reclaim-ledger/src/collection/edit.rs",
@@ -123666,11 +123666,25 @@
           "replace": "    Some(gone)",
           "defect": "Ends the wait of a disposal while a lease on one of its keys still runs."
         },
-        "equal_seals_are_written_again": {
-          "function": "rtdb_reclaim_ledger::collection::drop_step::seals_require_replace",
+        "a_conflicting_seal_reuses_the_revision": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::seal_write_step",
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "    !same_as_observed\n}",
-          "replace": "    let _ = same_as_observed;\n    true\n}",
+          "find": "if !unique { return Err(RecordConflict); }",
+          "replace": "if !unique { return Ok(false); }",
+          "defect": "Admits an ambiguous seal under the observed tag."
+        },
+        "new_seals_skip_replacement": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::seal_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    Ok(!unchanged)",
+          "replace": "    Ok(false)",
+          "defect": "Reuses the old revision before the new seals are durable."
+        },
+        "equal_seals_are_written_again": {
+          "function": "rtdb_reclaim_ledger::collection::drop_step::seal_write_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "    Ok(!unchanged)",
+          "replace": "    Ok(true)",
           "defect": "Rewrites a retirement record that already holds the same seals."
         },
         "a_projected_erase_is_still_held": {

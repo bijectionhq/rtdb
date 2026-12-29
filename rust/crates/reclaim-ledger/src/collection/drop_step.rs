@@ -56,12 +56,16 @@ pub(super) fn retirement_cas_step(attempt: RecordAttempt) -> Result<Option<bool>
     }
 }
 
-/// Decides whether `prepare_settlement` can reuse the observed tag without rewriting the retirement record.
+/// A second seal for one name invalidates the settlement even on a retry.
+/// Only a consistent extension needs a new revision.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> !same_as_observed,
+    out == Err(RecordConflict) <==> !unique,
+    out == Ok(false) <==> (unique && unchanged),
+    out == Ok(true) <==> (unique && !unchanged),
 ))]
-pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {
-    !same_as_observed
+pub(super) fn seal_write_step(unique: bool, unchanged: bool) -> Result<bool, RecordConflict> {
+    if !unique { return Err(RecordConflict); }
+    Ok(!unchanged)
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

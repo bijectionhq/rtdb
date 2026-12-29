@@ -23,7 +23,7 @@
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-    "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::seal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::inventory_step": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::admit_entry_budget": "rust/crates/gc/src/ring_step.rs",
@@ -335,19 +335,19 @@
         }
       ]
     },
-    "seals_require_replace_inverted": {
+    "seal_write_step_inverted": {
       "defect": "Changed retirement seals skip their durable replace.",
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "find": "pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {\n    !same_as_observed\n}",
-          "replace": "pub(crate) fn seals_require_replace(same_as_observed: bool) -> bool {\n    same_as_observed\n}"
+          "find": "    Ok(!unchanged)",
+          "replace": "    Ok(unchanged)"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
-          "function": "seals_require_replace",
+          "function": "seal_write_step",
           "category": "postcondition not satisfied"
         }
       ]
