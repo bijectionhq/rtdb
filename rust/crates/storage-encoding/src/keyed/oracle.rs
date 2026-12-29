@@ -885,6 +885,22 @@ pub(super) fn enter_pair<T, S: Members<T>>(set: &mut S, first: T, second: T) -> 
 ))]
 pub(super) fn leave_and_check_empty<T, S: Members<T> + EmptyGroup<T>>(set: &mut S, item: &T) -> (bool, bool) {
     let removed = set.leave(item);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((forall|other: T| !#[trigger] set.has(other))
+            == (forall|other: T| other != *item ==> !#[trigger] old(set).has(other))) by {
+            if forall|other: T| !#[trigger] set.has(other) {
+                assert forall|other: T| other != *item implies !old(set).has(other) by {
+                    assert(!set.has(other));
+                };
+            }
+            if forall|other: T| other != *item ==> !#[trigger] old(set).has(other) {
+                assert forall|other: T| !#[trigger] set.has(other) by {
+                    if other != *item { assert(!old(set).has(other)); }
+                };
+            }
+        };
+    }
     (removed, set.is_none())
 }
 
@@ -1004,6 +1020,22 @@ pub(super) fn check_item(prior: &[u32], model: &[u32], probe: u32, item: u32, re
 ))]
 pub(super) fn group_cycle<T: Copy, S: Members<T> + EmptyGroup<T>>(set: &mut S, item: T) -> ((bool, bool), (bool, bool)) {
     let entered = enter_and_check_empty(set, item);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert((forall|other: T| other != item ==> !#[trigger] set.has(other))
+            == (forall|other: T| other != item ==> !#[trigger] old(set).has(other))) by {
+            if forall|other: T| other != item ==> !#[trigger] set.has(other) {
+                assert forall|other: T| other != item implies !old(set).has(other) by {
+                    assert(!set.has(other));
+                };
+            }
+            if forall|other: T| other != item ==> !#[trigger] old(set).has(other) {
+                assert forall|other: T| other != item implies !set.has(other) by {
+                    assert(!old(set).has(other));
+                };
+            }
+        };
+    }
     (entered, leave_and_check_empty(set, &item))
 }
 
@@ -1338,7 +1370,7 @@ fn range_edge(i: u32) -> Option<u32> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires case < 98,
-    ensures out == (edge_at(case / 14), edge_at((case / 2) % 7), case % 2 == 1),
+    ensures out == (edge_at((case / 14) as int), edge_at(((case / 2) % 7) as int), case % 2 == 1),
 ))]
 pub(super) fn range_case(case: u32) -> (Option<u32>, Option<u32>, bool) {
     (range_edge(case / 14), range_edge((case / 2) % 7), case % 2 != 0)
@@ -1371,7 +1403,7 @@ fn previous_cut(i: u32) -> Option<i64> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires case < 30,
-    ensures out == (previous_at(case / 5), instant_at(case % 5)),
+    ensures out == (previous_at((case / 5) as int), instant_at((case % 5) as int)),
 ))]
 pub(super) fn time_case(case: u32) -> (Option<i64>, i64) {
     (previous_cut(case / 5), instant(case % 5))
@@ -1545,7 +1577,7 @@ pub(super) fn record_membership(
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires case < 98,
-    ensures minimum(entries@, entries@.len() as int, edge_at(case / 14), edge_at((case / 2) % 7), case % 2 == 1, out.2),
+    ensures minimum(entries@, entries@.len() as int, edge_at((case / 14) as int), edge_at(((case / 2) % 7) as int), case % 2 == 1, out.2),
         out.1 == (match hit { Some((k, v)) => Some((*k, *v)), None => None }),
         out.0 == (out.1 == out.2),
 ))]
@@ -2420,7 +2452,7 @@ pub(super) fn replay_table<M: Tables<u32, u32>>(
     ensures out.0 == (if case % 2 == 1 { previous } else { found }),
         out.1 == ((case % 2 == 1 ==> refines(previous, found)) && match found {
             None => true,
-            Some(pair) => eligible(pair, edge_at(case / 14), edge_at((case / 2) % 7), case % 2 == 1)
+            Some(pair) => eligible(pair, edge_at((case / 14) as int), edge_at(((case / 2) % 7) as int), case % 2 == 1)
                 && map.held(pair.0) == Some(pair.1),
         }),
 ))]
@@ -3030,7 +3062,7 @@ pub(super) fn from_back(turn: usize) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn < len,
-    ensures out == (if turn % 2 == 0 { turn / 2 } else { len - 1 - turn / 2 }), out < len,
+    ensures out == (if turn % 2 == 0 { (turn / 2) as int } else { len - 1 - turn / 2 }), out < len,
 ))]
 pub(super) fn walk_index(len: usize, turn: usize) -> usize {
     if from_back(turn) { len - 1 - turn / 2 } else { turn / 2 }
@@ -3038,7 +3070,7 @@ pub(super) fn walk_index(len: usize, turn: usize) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn < front@.len(),
-    ensures out == (Some(front@[if turn % 2 == 0 { turn / 2 } else { front@.len() - 1 - turn / 2 }]) == observed),
+    ensures out == (Some(front@[if turn % 2 == 0 { (turn / 2) as int } else { front@.len() - 1 - turn / 2 }]) == observed),
 ))]
 pub(super) fn map_turn(front: &[(u32, u32)], turn: usize, observed: Option<(u32, u32)>) -> bool {
     observed == Some(front[walk_index(front.len(), turn)])
@@ -3046,7 +3078,7 @@ pub(super) fn map_turn(front: &[(u32, u32)], turn: usize, observed: Option<(u32,
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn < front@.len(),
-    ensures out == (Some(front@[if turn % 2 == 0 { turn / 2 } else { front@.len() - 1 - turn / 2 }]) == observed),
+    ensures out == (Some(front@[if turn % 2 == 0 { (turn / 2) as int } else { front@.len() - 1 - turn / 2 }]) == observed),
 ))]
 pub(super) fn set_turn(front: &[u32], turn: usize, observed: Option<u32>) -> bool {
     observed == Some(front[walk_index(front.len(), turn)])
@@ -3342,7 +3374,7 @@ pub(super) fn group_sizes(first: usize, repeated: usize, cleared: usize) -> bool
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn < len,
-    ensures out < len, out == (if turn % 2 == 0 { len - 1 - turn / 2 } else { turn / 2 }),
+    ensures out < len, out == (if turn % 2 == 0 { len - 1 - turn / 2 } else { (turn / 2) as int }),
 ))]
 pub(super) fn mirror_index(len: usize, turn: usize) -> usize {
     len - 1 - walk_index(len, turn)
@@ -3350,7 +3382,7 @@ pub(super) fn mirror_index(len: usize, turn: usize) -> usize {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn < front@.len(),
-    ensures out == (item == Some(front@[if turn % 2 == 0 { front@.len() - 1 - turn / 2 } else { turn / 2 }])),
+    ensures out == (item == Some(front@[if turn % 2 == 0 { front@.len() - 1 - turn / 2 } else { (turn / 2) as int }])),
 ))]
 pub(super) fn mirror_map_turn(front: &[(u32, u32)], turn: usize, item: Option<(u32, u32)>) -> bool {
     item == Some(front[mirror_index(front.len(), turn)])
@@ -3358,7 +3390,7 @@ pub(super) fn mirror_map_turn(front: &[(u32, u32)], turn: usize, item: Option<(u
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires turn < front@.len(),
-    ensures out == (member == Some(front@[if turn % 2 == 0 { front@.len() - 1 - turn / 2 } else { turn / 2 }])),
+    ensures out == (member == Some(front@[if turn % 2 == 0 { front@.len() - 1 - turn / 2 } else { (turn / 2) as int }])),
 ))]
 pub(super) fn mirror_set_turn(front: &[u32], turn: usize, member: Option<u32>) -> bool {
     member == Some(front[mirror_index(front.len(), turn)])
