@@ -438,6 +438,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Read confirmation at a log end
+
+`seat-roll` checks that the same database supplies the state and tip and that a closed or lost log refuses the read.
+A writer needs a live lease or a current segment checked across the observation.
+A reader catches up to the requested end and checks coverage again.
+`certified-read-index` follows that end through certification under the admitted authority and checks the actor's lease on the leased path.
+A suspended read checks the standing and writer epoch after the follower catches up.
+`view-cache` requires the same leading seat and a fresh mask check before a published prefix can answer directly.
+On the actor path, `view-cache` and `page-successors` require the head and ledger mark from the same confirmation.
+
 ## Writer admission, publication and recovery
 
 `group-commit` follows a prepared group's charges, generation and gate ticket into the send.

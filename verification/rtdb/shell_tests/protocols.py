@@ -2280,14 +2280,39 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
-    def test_a_read_index_certifies_the_exact_target_with_one_probe_per_batch(self):
+    def test_fresh_reads_keep_the_log_end_across_role_and_generation_checks(self):
+        for law, original, mutant in (
+            ("the same database supplies the state and tip and only a writing or parked log answers",
+             "self.log.tip(self.database_id())", "self.log.tip(other)"),
+            ("the same database supplies the state and tip and only a writing or parked log answers",
+             'Err(Anomaly::gone("The database has ended"))', "tip"),
+            ("a writer without a lease checks the current segment across the observation",
+             "step::leased(self.closed(), self.writer.leads())", "self.writer.leads()"),
+            ("a writer without a lease checks the current segment across the observation",
+             "before.0, self.writer.generation().segment().0,", "before.0, before.0,"),
+            ("receipt evidence uses the applied prefix after confirming the fresh end",
+             "ReceiptsNow::of_read(&read, self.database.applied_prefix()?)", "Some(cached)"),
+            ("a reader catches up and rechecks the ready head against the same end",
+             "self.database.catch_up(end).await?;", ""),
+            ("a reader catches up and rechecks the ready head against the same end",
+             "self.database.seat.phase.ready().map(|state| state.head.0)", "Some(end.0)"),
+            ("both roles confirm the requested end and a superseded writer withdraws",
+             "Ok(led) => led.is_of(self.database_id()),", "Ok(_) => true,"),
+            ("both roles confirm the requested end and a superseded writer withdraws",
+             "self.database.writes().withdraw_writer();", ""),
+            ("both roles confirm the requested end and a superseded writer withdraws",
+             "self.confirm_as_reader(end).await?", "self.confirm_as_reader(Lsn(0)).await?"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
+
+    def test_a_read_index_certifies_the_exact_end_of_one_fresh_round(self):
         shell = "certified-read-index"
         for law, original, replacements in (
-            ("a read index submits the result of its shared fresh probe",
-             "        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",
-             ("        let _ = self.fresh_cut().await?;\n        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",)),
+            ("a read index submits the exact fresh end when the lease cannot answer",
+             "        let end = self.log.fresh_end().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",
+             ("        let _ = self.log.fresh_end().await?;\n        let end = self.log.fresh_end().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::CertifyReadIndex",)),
             ("the writer certifies the round target under the confirmed seat",
-             "        let read = self.confirm_cut(cut).await?;\n        self.read_index_at(held, read)",
+             "        let read = self.confirm_end(end).await?;\n        self.read_index_at(held, read)",
              ("        let read = self.last_read();\n        self.read_index_at(held, read)",)),
             ("the writer certifies the round target under the confirmed seat",
              "        self.database.require_authority(held)?;\n",
@@ -2300,10 +2325,10 @@ class ProtocolsShellTests(ShellCase):
              "admission.require_scope(db, held.epoch.0, scope.epoch.0)?;",
              ("",)),
             ("a planned head that the published prefix does not answer is confirmed at the round it asked for",
-             "let observed = self.confirmed_prefix(cut).await?;", ("let observed = self.confirmed_prefix(self.last_cut()).await?;",)),
+             "let observed = self.confirmed_prefix(end).await?;", ("let observed = self.confirmed_prefix(self.last_end()).await?;",)),
             ("a recorded receipt is confirmed at a round sent for it",
-             "let read = self.confirm_cut(cut).await?;\n        self.database.require_prefix()?;",
-             ("let read = self.confirm_cut(earlier).await?;\n        self.database.require_prefix()?;",)),
+             "let read = self.confirm_end(end).await?;\n        self.database.require_prefix()?;",
+             ("let read = self.confirm_end(earlier).await?;\n        self.database.require_prefix()?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -2311,10 +2336,10 @@ class ProtocolsShellTests(ShellCase):
         shell = "certified-read-index"
         for law, original, replacements in (
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
-             "confirm_step::leased(head, self.database_id(), applied)",
+             "confirm_step::leased(led, self.database_id(), applied)",
              ("self.last_read",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
-             "and_then(|seat| seat.leased_head())",
+             "and_then(|seat| seat.led())",
              ("and_then(|seat| seat.last_head())",)),
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
              "        if self.database.authority().is_err() { return Ok(None) }\n",
@@ -2325,12 +2350,12 @@ class ProtocolsShellTests(ShellCase):
             ("a leased confirmation answers the applied head only while the actor itself holds the head lease",
              "let Some(read) = self.confirm_leased().await? else { return Ok(None) };",
              ("let read = self.last_read();",)),
-            ("a linearizable read is offered to the head lease while the published seat holds it and otherwise takes the shared fresh round",
-             "        let cut = self.fresh_cut().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { cut, reply }))).await",
-             ("        Err(super::fresh::unprobed())",)),
-            ("a linearizable read is offered to the head lease while the published seat holds it and otherwise takes the shared fresh round",
-             "snapshot.seat.has_head_lease()",
-             ("!snapshot.seat.has_head_lease()",)),
+            ("a linearizable read checks the published lease and falls back to a fresh log end",
+             "        let end = self.log.fresh_end().await?;\n        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::ConfirmRead { end, reply }))).await",
+             ("        Err(rtdb_log::errors::no_writer())",)),
+            ("a linearizable read checks the published lease and falls back to a fresh log end",
+             "snapshot.seat.leads()",
+             ("!snapshot.seat.leads()",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -2430,9 +2455,13 @@ class ProtocolsShellTests(ShellCase):
              "let (handle, head) = reads.suspended_read(db_id).await?;",
              ("let (handle, head) = reads.follow(db_id).await?;",)),
             ("a head without a serving scope is read only under a suspension",
-             "None => scope.suspended_head().await?,", ("None => scope.log.head().await?,",)),
+             "None => scope.suspended().await?,", ("None => scope.log.head().await?,",)),
+            ("a head without a serving scope is read only under a suspension",
+             "if !still_head(opened, checked.writer_epoch()) { return Ok(None); }", ("",)),
             ("the head of a suspended database is refused under a quarantine and once the suspension is lifted",
-             "if !standing.is_suspended() {", ("if false {",)),
+             "observed.standing.require_unquarantined(self.db)?;", ("",)),
+            ("the head of a suspended database is refused under a quarantine and once the suspension is lifted",
+             "if !observed.standing.is_suspended() {", ("if false {",)),
         ):
             self.check_rejected_replacements("certified-read-index", law, original, replacements)
 
