@@ -215,6 +215,7 @@ proof fn torn(rows: Seq<Seq<u8>>, next: Seq<u8>, end: int)
     submessage::interrupted(10, next, end);
     assert(short[0] == 10);
     submessage::with_rows(10, rows, short);
+    assert(submessage::scan(10, short, rows) == None) by { reveal(submessage::scan); }
 }
 
 // The smallest wrapped section has a present empty body and a

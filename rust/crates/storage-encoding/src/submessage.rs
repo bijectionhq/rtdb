@@ -174,6 +174,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     pub open spec fn scan(tag: u8, input: Seq<u8>, seen: Seq<Seq<u8>>) ->
         Option<(Seq<Seq<u8>>, Seq<u8>)>
         decreases input.len(),
@@ -191,9 +192,11 @@ verus! {
         requires
             forall|i: int| 0 <= i < values.len() ==> #[trigger] values[i].len() <= u64::MAX,
         ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, values),
+            (tail.len() == 0 || tail[0] != tag) ==> scan(tag, tail, values) == Some((values, tail)),
         decreases values.len(),
     {
         reveal(rows);
+        reveal(scan);
         if values.len() == 0 {
             assert(rows(tag, values) + tail =~= tail);
             assert(values =~= Seq::<Seq<u8>>::empty());
@@ -278,6 +281,8 @@ pub fn unpack(input: &[u8], tag: u8) -> Option<(Vec<&[u8]>, &[u8])> {
         decreases rest.len(),
     ))]
     while !rest.is_empty() && rest[0] == tag {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(scan); }
         let (body, next) = split(rest, tag)?;
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -290,6 +295,10 @@ pub fn unpack(input: &[u8], tag: u8) -> Option<(Vec<&[u8]>, &[u8])> {
         }
         values.push(body);
         rest = next;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(scan(tag, rest@, borrowed(values@)) == Some((borrowed(values@), rest@))) by { reveal(scan); }
     }
     Some((values, rest))
 }

@@ -324,7 +324,7 @@ pub(super) proof fn no_replay_field(d: Decision<Seq<u8>, Seq<usize>>, suffix: Se
     recover_decision(d);
     submessage::appended(34, decision_bytes(d), rest);
     assert(rest[0] == 40);
-    assert(submessage::scan(74, rest, Seq::empty()) == Some((Seq::empty(), rest)));
+    assert(submessage::scan(74, rest, Seq::empty()) == Some((Seq::empty(), rest))) by { reveal(submessage::scan); }
 }
 
 /// Exact saving inside either nested answer. A surrounding length

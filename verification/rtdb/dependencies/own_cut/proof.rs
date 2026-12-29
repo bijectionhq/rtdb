@@ -204,6 +204,7 @@ proof fn duplicate_pending(first: FlushCut, second: FlushCut)
     let both = submessage::bytes(18, first.wire()) + tail;
     first.exact();
     assert(both[0] == 18 && tail[0] == 18);
+    assert(submessage::scan(10, both, Seq::empty()) == Some((Seq::empty(), both))) by { reveal(submessage::scan); }
     submessage::appended(18, first.wire(), tail);
 }
 
