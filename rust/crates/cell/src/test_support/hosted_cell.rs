@@ -18,13 +18,20 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_store::register::RegisterStore;
 
-use super::cell_logs::CellLogs;
+use super::{cell_logs::CellLogs, keepers::CellKeepers};
+use crate::maintenance::{due_runner::CellDueReporter, due_store::DueStore};
+use rtdb_fold_persisted::derived_kinds::DerivedKinds;
+use rtdb_keys::keyrings::UnitKeyrings;
+use rtdb_maintenance::{MergeConfig, jobs::DomainJobs};
 use crate::standings::CellStandings;
 
 /// Passive: one cell's databases, logged on in-process keepers ([`CellLogs`]) and stored in one storage domain opened
 /// at a [`MemoryBlobStore`] leaf through [`UnitStore::open_provider`], with the lease clock its keyrings and masking
 /// marks are leased on.
+#[derive(Clone)]
 pub struct HostedCell {
+    leaf: Arc<MemoryBlobStore>,
+    incidents: Arc<rtdb_observe::recording::IncidentRecorder>,
     pub memory: Arc<MemoryBudget>,
     pub buffers: Arc<BufferPool>,
     logs: CellLogs,
@@ -34,6 +41,16 @@ pub struct HostedCell {
     lease: Arc<ManualLeaseClock>,
     /// Where the domain keeps its masking marks.
     marks: RegisterStore,
+}
+
+/// The clocks, key home and maintenance policy of a cell opened over an in-memory provider.
+pub struct HostedCellSetup {
+    pub settings: DatabaseSettings,
+    pub keepers: CellKeepers,
+    pub lease: Arc<ManualLeaseClock>,
+    pub keyrings: Arc<UnitKeyrings>,
+    pub merge_config: MergeConfig,
+    pub derived: DerivedKinds,
 }
 
 /// Marks an erase of `db` at `at` that its ledger in `domain` does not hold, as if the entry had been lost.
@@ -64,8 +81,26 @@ impl HostedCell {
         simulated: Option<&rtdb_effects::Effects>,
     ) -> Self {
         let effects = simulated.cloned().unwrap_or_else(rtdb_effects::system::effects);
-        let memory = MemoryBudget::new(64 << 20);
-        let settings = DatabaseSettings {
+        let settings = Self::settings(clock, &effects, 64 << 20, 1 << 20);
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), rtdb_keys::keyrings::key_runtime(&effects)).expect("a key home in memory opens");
+        let setup = HostedCellSetup {
+            settings, keepers: CellLogs::keepers(&effects), lease, keyrings,
+            merge_config: MergeConfig::new(std::env::temp_dir()), derived: DerivedKinds::default(),
+        };
+        let (cell, ()) = Self::assemble(setup, &effects, |space| {
+            let records = ControlRecords::on(registers.clone().unwrap_or_else(RegisterStore::in_memory));
+            let collection = registers.unwrap_or_else(|| RegisterStore::new(space));
+            (records, collection, PoolPorts::isolated(), ())
+        }, |jobs, _| jobs);
+        cell
+    }
+
+    pub fn settings(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, effects: &rtdb_effects::Effects,
+        memory_bytes: usize, buffer_bytes: usize,
+    ) -> DatabaseSettings {
+        DatabaseSettings {
             staging_stock_bytes: 64 << 20,
             monotonic: Arc::clone(effects.monotonic()),
             wall: rtdb_effects::manual::ClosureWall::over(clock),
@@ -73,25 +108,50 @@ impl HostedCell {
             fold_meta_limits: rtdb_fold_persisted::meta::HeadLimits::default(),
             flush_max_age: Duration::from_secs(60),
             cache_bytes: 1 << 20,
-            memory: Arc::clone(&memory),
-            buffer_bytes: 1 << 20,
+            memory: MemoryBudget::new(memory_bytes),
+            buffer_bytes,
             lineage_secrets: Arc::new(rtdb_keys::memory::FixedLineageSecret),
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_writer::DEFAULT_LEGAL_ERASURE_BOUND,
             erase_inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT,
             hold_lease: rtdb_unit_store::lineage::fork_fence::FENCE_LEASE,
-        };
-        let lease = Arc::new(ManualLeaseClock::default());
-        let keyrings = rtdb_keys::memory::memory_keyrings_on(lease.clone(), rtdb_keys::keyrings::key_runtime(&effects)).expect("a key home in memory opens");
-        let (opened, retirement) = MemoryBlobStore::new("test")
+        }
+    }
+
+    /// The reporter and the host both use the same due queue and the collection shares its registers.
+    pub fn reporting(setup: HostedCellSetup, effects: &rtdb_effects::Effects) -> (Self, DueStore) {
+        Self::assemble(setup, effects, |space| {
+            let due = DueStore::new(space);
+            let records = due.control_records();
+            let collection = records.store().clone();
+            let ports = PoolPorts {
+                due_reporter: Some(CellDueReporter::new(
+                    due.clone(), CellLogs::cell(), rtdb_store::register::Pool::new(CellLogs::scope().pool.name.as_str()), "hosted-cell",
+                )),
+                ..PoolPorts::isolated()
+            };
+            (records, collection, ports, due)
+        }, |jobs, opener| jobs.with_head_codec(opener.head_codec()))
+    }
+
+    fn assemble<R>(
+        setup: HostedCellSetup, effects: &rtdb_effects::Effects,
+        connect: impl FnOnce(rtdb_blob::RegisterSpace) -> (ControlRecords, RegisterStore, PoolPorts, R),
+        configure: impl FnOnce(DomainJobs, &DatabaseOpener) -> DomainJobs,
+    ) -> (Self, R) {
+        let HostedCellSetup { settings, keepers, lease, keyrings, merge_config, derived } = setup;
+        let memory = Arc::clone(&settings.memory);
+        let leaf = MemoryBlobStore::new("test");
+        let (opened, retirement) = leaf
             .open_with_retirement(effects.monotonic().clone(), effects.entropy().clone(), &StorageRoot::root())
             .expect("a memory leaf opens at its root");
         let (units, spaces) = UnitStore::open_provider(&std::env::temp_dir(), opened, keyrings, PlaintextTier::Off).expect("a unit store opens over the leaf");
-        let (keys, key_retirement) = LocalKeyService::new(Arc::clone(effects.entropy())).with_retirement();
+        let (keys, key_retirement) = LocalKeyService::new(Arc::clone(units.keys().entropy())).with_retirement();
         let domain = StorageDomain::new("test").unwrap();
-        let incidents: Arc<dyn rtdb_observe::IncidentSink> = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
-        let records = ControlRecords::on(registers.clone().unwrap_or_else(RegisterStore::in_memory));
+        let recorder = Arc::new(rtdb_observe::recording::IncidentRecorder::default());
+        let incidents: Arc<dyn rtdb_observe::IncidentSink> = recorder.clone();
+        let (records, registers, ports, connected) = connect(spaces.registers);
         let standings = Arc::new(CellStandings::new(CellLogs::cell(), records.clone()));
         let collection = Arc::new(rtdb_erasure::DomainCollection::new(
             ByReachability::new(key_retirement),
@@ -101,7 +161,7 @@ impl HostedCell {
                 units: units.clone(),
                 keys: keys.clone(),
                 options: rtdb_erasure::ErasureOptions::new(settings.pass_resources(), Duration::from_secs(5 * 60), rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES),
-                registers: registers.unwrap_or_else(|| RegisterStore::new(spaces.registers)),
+                registers,
                 incidents: Arc::clone(&incidents),
                 terminals: None,
                 objects: ObjectRetirement::new(Arc::new(retirement)),
@@ -113,7 +173,6 @@ impl HostedCell {
             marks.clone(), domain.as_str().to_owned(),
             Arc::clone(units.keys().clock()),
         );
-        let keepers = CellLogs::keepers(&effects);
         let opener = DatabaseOpener::new(OpenerParts {
             log: CellLogs::observer_of(&keepers),
             place: CellLogs::place(),
@@ -126,28 +185,33 @@ impl HostedCell {
             parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents,
             reclaim: collection.clone(),
-            ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::isolated() },
+            ports: PoolPorts { masking_marks: Some(masking_marks), ..ports },
         }).expect("fresh root cache");
-        let jobs = Arc::new(rtdb_maintenance::jobs::DomainJobs::new(
-            rtdb_maintenance::MergeConfig::new(std::env::temp_dir()),
+        let jobs = DomainJobs::new(
+            merge_config,
             domain, units, Arc::clone(opener.page_cache()), Arc::clone(&settings.lineage_secrets), collection.clone(),
-            rtdb_fold_persisted::derived_kinds::DerivedKinds::default(), Arc::clone(&memory),
+            derived, Arc::clone(&memory),
             Arc::clone(&settings.monotonic), Arc::new(rtdb_erasure::ProgressCoverage),
             rtdb_fold_core::erasure::ErasurePolicy::new(rtdb_fold_core::erasure::EraseInflight::DEFAULT), opener.masking_marks().cloned(),
-        ));
+        );
+        let jobs = Arc::new(configure(jobs, &opener));
         let store = Arc::clone(opener.store());
         let logs = CellLogs::new(opener, jobs, store, records, keepers);
-        Self { memory, buffers: logs.storage().buffers(), logs, collection, lease, marks }
+        (Self { memory, buffers: logs.storage().buffers(), logs, collection, lease, marks, leaf, incidents: recorder }, connected)
     }
 
     /// The same cell, whose writers opened from here on run under the cell bound `erase_inflight`.
     pub fn with_erase_inflight(&self, erase_inflight: rtdb_fold_core::erasure::EraseInflight) -> Self {
         let logs = self.logs.with_storage(self.logs.storage().clone().with_erase_inflight(erase_inflight));
-        Self {
-            memory: Arc::clone(&self.memory), buffers: Arc::clone(&self.buffers), logs, collection: Arc::clone(&self.collection),
-            lease: Arc::clone(&self.lease), marks: self.marks.clone(),
-        }
+        Self { logs, ..self.clone() }
     }
+
+    /// Direct provider access for tests of object loss and corruption.
+    pub fn leaf(&self) -> &Arc<MemoryBlobStore> { &self.leaf }
+
+    pub fn take_incidents(&self) -> Vec<rtdb_observe::Incident> { self.incidents.take() }
+
+    pub fn keepers(&self) -> &CellKeepers { self.logs.keeper_clocks() }
 
     /// Lets time pass every write sent so far, so that an erase sent next has its stamp.
     pub fn pass_writes(&self) { self.logs.pass_writes(); }

@@ -57,7 +57,11 @@ pub struct CellLogs {
 
 impl CellLogs {
     /// The keepers of the cell. Every node counts the time of `effects`. The keepers count that of the runtime.
-    pub fn keepers(effects: &rtdb_effects::Effects) -> CellKeepers { CellKeepers::new(&Self::scope(), STARTS_AT, effects.clone()) }
+    pub fn keepers(effects: &rtdb_effects::Effects) -> CellKeepers { Self::keepers_at_least(effects, STARTS_AT) }
+
+    pub fn keepers_at_least(effects: &rtdb_effects::Effects, micros: i64) -> CellKeepers {
+        CellKeepers::new(&Self::scope(), micros.max(STARTS_AT), effects.clone())
+    }
 
     /// The log that an opener here has: that of a process which takes no database over.
     pub fn observer_of(keepers: &CellKeepers) -> Arc<dyn RtdbLog> { keepers.log(OBSERVER, &Self::scope()) }
@@ -92,6 +96,9 @@ impl CellLogs {
     pub fn cell() -> Cell { Cell::new(Self::scope().cell.as_str()) }
 
     pub fn storage(&self) -> &DatabaseOpener { &self.storage }
+
+    /// The keepers whose clocks drive the observer and every writer in this cell.
+    pub fn keeper_clocks(&self) -> &CellKeepers { &self.keepers }
 
     /// The domain's job planning and building, which a writer's job loop dispatches.
     pub fn jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> { &self.jobs }
