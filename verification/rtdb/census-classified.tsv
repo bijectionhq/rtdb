@@ -5709,7 +5709,7 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	awaiting_caller	shell	thin wrapp
 rust/crates/cell/src/lifecycle/acts/terminal.rs	birth_loss_successor	shell	Carries the predecessor version, custody and inherited audience into the successor birth.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	check_drop	shell	Checks the listed database and retained resume before building the drop seal over the observed version.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_act	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 8 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_empty_import_reservation	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 2 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_empty_import_reservation	shell	Reads the reservation before the birth record and releases only the reference returned by empty_reservation.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_quarantine	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), clear_quarantine_locked (this file)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_quarantine_locked	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 6 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	clear_quarantine_seal	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 1 <= 8)
@@ -5719,7 +5719,7 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	drop_act	shell	Dispatches the dr
 rust/crates/cell/src/lifecycle/acts/terminal.rs	drop_database	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	drop_outcome	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	drop_unbound_locked	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 3 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	end_unborn_import	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 8 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	end_unborn_import	shell	Holds the turn through the reservation check and clock read, then acts on watch and import_end_outcome.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	end_unbound	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 4 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	end_unbound_locked	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	fence_unbound_id	shell	Translates the result of the unborn fence into the run reply.
@@ -5731,7 +5731,7 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_unbound_drop_locked	shell
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_unbound_head	shell	Completes the selected drop only for a head with an end decision.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	finish_unread_loss	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	found_lost	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 2 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	import_watch_tag	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 3 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	import_watch_tag	shell	Translates each import watch variant to the matching terminal action tag.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	is_of	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_act	shell	Dispatches the loss run and finishes a prior decision before reporting whether it matches.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_onto	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
@@ -5743,11 +5743,11 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	map_unbound_end	shell	thin wrapp
 rust/crates/cell/src/lifecycle/acts/terminal.rs	name_unbound_head	shell	Returns the observed view if the pending birth could not take its name.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	observe_unbound	shell	Reads the record, caller, loss, head or time requested by the unbound run.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	owes_loss_finish	shell	reads the standing of the loss and the birth record of the lost database; terminal_w29_step::owes_loss_finish decides
-rust/crates/cell/src/lifecycle/acts/terminal.rs	read_import_stands	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 4 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	read_live_import_stands	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	read_import_stands	shell	Passes the head result and gone classification to import_head and inspects any returned head.
+rust/crates/cell/src/lifecycle/acts/terminal.rs	read_live_import_stands	shell	Reads the birth record before the route for a live head and passes the optional reservation to standing.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	record_terminal_evidence	shell	writes the evidence once; another record reopens the head
 rust/crates/cell/src/lifecycle/acts/terminal.rs	require_terminal_standing	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 1 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	retire_unborn_import	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 2 <= 8)
+rust/crates/cell/src/lifecycle/acts/terminal.rs	retire_unborn_import	shell	Arms disposal after import_unborn_retired confirms retirement and leaves a concurrent birth for the next review.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	seal_drop	shell	Executes the locked plan and reads the selected evidence of a sealed drop.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	seal_loss	shell	Seals the declared loss and reports a failure to publish its successor as an uncertain outcome.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	seal_terminal	shell	reads the head, prepares the seal and reads a moved head again; the standing machine decides

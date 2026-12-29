@@ -17295,6 +17295,9 @@
         "rtdb_cell::lifecycle::region_recovery::history::born_step::next_look": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
         "rtdb_cell::lifecycle::region_recovery::history::born_step::read_back": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
         "rtdb_cell::lifecycle::region_recovery::history::born_step::timer_at": "rust/crates/cell/src/lifecycle/region_recovery/history/born_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::import_end_step::empty_reservation": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::import_end_step::import_head": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+        "rtdb_cell::lifecycle::region_recovery::import_end_step::standing": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
         "rtdb_cell::lifecycle::region_recovery::import_end_step::watch": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
         "rtdb_cell::lifecycle::region_recovery::installer::installer_step::binding_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
         "rtdb_cell::lifecycle::region_recovery::installer::installer_step::birth_matches": "rust/crates/cell/src/lifecycle/region_recovery/installer/installer_step.rs",
@@ -18186,6 +18189,27 @@
           "file": "rust/crates/cell/src/control/kek_rotation.rs",
           "find": "newest - replaces <= 1",
           "replace": "newest - replaces <= 2"
+        },
+        "cell_release_unrecorded_import": {
+          "function": "rtdb_cell::lifecycle::region_recovery::import_end_step::empty_reservation",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Some(_) => Reservation::InspectHead,",
+          "replace": "Some(reference) => Reservation::Release(reference),",
+          "defect": "Releases an import route before checking the head when there is no other birth record."
+        },
+        "cell_import_discards_read_error": {
+          "function": "rtdb_cell::lifecycle::region_recovery::import_end_step::import_head",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Err(_) if gone => Ok(None),",
+          "replace": "Err(_) => Ok(None),",
+          "defect": "Treats an unreadable head as an unborn database."
+        },
+        "cell_import_publishes_reserved_birth": {
+          "function": "rtdb_cell::lifecycle::region_recovery::import_end_step::standing",
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Some(true) => Stands::Unpublished,",
+          "replace": "Some(true) => Stands::Published,",
+          "defect": "Reports a recorded birth as published while its route is still reserved."
         },
         "a_running_import_is_fenced": {
           "function": "rtdb_cell::lifecycle::region_recovery::import_end_step::watch",

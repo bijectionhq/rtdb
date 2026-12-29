@@ -17,7 +17,7 @@ fn no_import_is_forgotten(stands: Stands, images_ended: bool) -> (out: Watch)
 fn an_unpublished_import_is_told(recorded: bool) -> (out: Watch)
     ensures out is Tell,
 {
-    watch(if recorded { Stands::Unpublished } else { Stands::Unrecorded }, true)
+    watch(standing(false, if recorded { Some(true) } else { None }), true)
 }
 
 /// **An import that a repeat can finish is left alone.**

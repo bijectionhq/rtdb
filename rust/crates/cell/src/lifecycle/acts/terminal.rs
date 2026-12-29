@@ -14,7 +14,7 @@ use super::*;
 use crate::decide::LossEvidence;
 use rtdb_fold_persisted::obligations::{Disposition, EndDisposition};
 use crate::lifecycle::desk::{DropScope, GenesisDatabase, IdClaim, receipt_of};
-use crate::lifecycle::region_recovery::import_end_step::{Stands, Watch, watch};
+use crate::lifecycle::region_recovery::import_end_step::{self, Reservation, Stands, Watch, watch};
 use rtdb_cell_registers::name::DatabaseName;
 use rtdb_cell_registers::records::{DropRecord, LifecycleOutcome, NamedRecord, TerminalSealEvidenceRecord};
 use crate::seat::SeatKind;
@@ -794,36 +794,35 @@ impl LifecycleActs {
     }
 
     async fn clear_empty_import_reservation(&self, db: Db) -> Result<bool> {
-        let Some(held) = self.records.import_reservation(&self.cell, db).await? else { return Ok(true) };
-        // An import writes its birth record after its storage, so this record is of another birth. The import lost the id to
-        // it and stopped before it gave the route up. Nothing else here is the import's.
-        if self.records.named(&self.cell, db).await?.is_some() {
-            self.records.release_reserved(&self.cell, db, &held).await?;
-            return Ok(true);
+        let held = self.records.import_reservation(&self.cell, db).await?;
+        let recorded = held.is_some() && self.records.named(&self.cell, db).await?.is_some();
+        match import_end_step::empty_reservation(held, recorded) {
+            Reservation::Clear => Ok(true),
+            Reservation::Release(reference) => {
+                self.records.release_reserved(&self.cell, db, &reference).await?;
+                Ok(true)
+            }
+            Reservation::InspectHead => Ok(false),
         }
-        Ok(false)
     }
 
     async fn read_live_import_stands(&self, db: Db, view: &super::HeadView) -> Result<Stands> {
-        if matches!(view.standing, Standing::Ended(_)) {
-            return Ok(Stands::Ended);
-        }
-        if self.records.named(&self.cell, db).await?.is_none() {
-            return Ok(Stands::Unrecorded);
-        }
-        // Read last: an import that publishes meanwhile is not told as unfinished.
-        if self.records.birth_reserved(&self.cell, db).await? {
-            return Ok(Stands::Unpublished);
-        }
-        Ok(Stands::Published)
+        let ended = view.standing.is_ended();
+        // Read the route last so an intervening publication is not reported as unfinished.
+        let reserved = if !ended && self.records.named(&self.cell, db).await?.is_some() {
+            Some(self.records.birth_reserved(&self.cell, db).await?)
+        } else {
+            None
+        };
+        Ok(import_end_step::standing(ended, reserved))
     }
 
     async fn read_import_stands(&self, db: Db) -> Result<Stands> {
-        match self.heads.head_view(db).await {
-            Ok(Some(view)) => self.read_live_import_stands(db, &view).await,
-            Ok(None) => Ok(Stands::Unborn),
-            Err(error) if error.is_gone() => Ok(Stands::Unborn),
-            Err(error) => Err(error),
+        let read = self.heads.head_view(db).await;
+        let gone = read.as_ref().is_err_and(|error| error.is_gone());
+        match import_end_step::import_head(read, gone)? {
+            Some(view) => self.read_live_import_stands(db, &view).await,
+            None => Ok(Stands::Unborn),
         }
     }
 

@@ -11,12 +11,66 @@
     "rust/crates/cell/src/lifecycle/acts/terminal.rs"
   ],
   "required_functions": {
+    "proof::import_end_step::empty_reservation": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+    "proof::import_end_step::import_head": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+    "proof::import_end_step::standing": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
     "proof::import_end_step::watch": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
     "proof::laws::no_import_is_forgotten": "verification/verus/import_end/laws.rs",
     "proof::laws::an_unpublished_import_is_told": "verification/verus/import_end/laws.rs",
     "proof::laws::a_running_import_is_left_alone": "verification/verus/import_end/laws.rs"
   },
   "controls": {
+    "cell_release_unrecorded_import": {
+      "defect": "Releases an import route before checking the head when there is no other birth record.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Some(_) => Reservation::InspectHead,",
+          "replace": "Some(reference) => Reservation::Release(reference),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "function": "empty_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_import_discards_read_error": {
+      "defect": "Treats an unreadable head as an unborn database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Err(_) if gone => Ok(None),",
+          "replace": "Err(_) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "function": "import_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_import_publishes_reserved_birth": {
+      "defect": "Reports a recorded birth as published while its route is still reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "find": "Some(true) => Stands::Unpublished,",
+          "replace": "Some(true) => Stands::Published,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unpublished_import_is_forgotten": {
       "defect": "The timer ends although the route of the database was never published.",
       "mutate": [

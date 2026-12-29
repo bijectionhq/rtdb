@@ -1157,7 +1157,7 @@ The table says what is registered. A run record says what passed.
 | [`image_answer`](../verus/image_answer/area.json) | 11 | 9 | `rust/crates/erase-ledger/src/carried/answer.rs` |
 | [`image_names`](../verus/image_names/area.json) | 4 | 6 | `rust/crates/erase-ledger/src/carried/naming.rs` |
 | [`implied_constants`](../verus/implied_constants/area.json) | 2 | 4 | `rust/crates/plan/src/implied_constants.rs` |
-| [`import_end`](../verus/import_end/area.json) | 4 | 4 | `rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs` |
+| [`import_end`](../verus/import_end/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs` |
 | [`import_run`](../verus/import_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
 | [`index_answer`](../verus/index_answer/area.json) | 4 | 6 | `rust/crates/index/src/answer_rules.rs` |
 | [`index_edit`](../verus/index_edit/area.json) | 4 | 5 | `rust/crates/tx/src/transact/index_change.rs` |
