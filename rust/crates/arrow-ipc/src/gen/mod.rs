@@ -30,6 +30,19 @@ pub mod SparseTensor;
 #[allow(clippy::all)]
 pub mod Tensor;
 
+/// The slice starts at the slot itself, where forward offsets are based.
+#[inline]
+fn slot_tail<'a>(
+    table: &flatbuffers::Table<'a>,
+    slot: flatbuffers::VOffsetT,
+) -> Option<&'a [u8]> {
+    let offset = usize::from(table.vtable().get(slot));
+    if offset == 0 {
+        return None;
+    }
+    Some(&table.buf()[table.loc() + offset..])
+}
+
 /// Only an absent slot uses the schema default.
 /// The verifier has checked the full width of every present scalar.
 #[inline]
@@ -37,10 +50,21 @@ fn scalar_bytes<const N: usize>(
     table: &flatbuffers::Table<'_>,
     slot: flatbuffers::VOffsetT,
 ) -> Option<[u8; N]> {
-    let offset = usize::from(table.vtable().get(slot));
-    if offset == 0 {
-        return None;
-    }
-    let bytes = &table.buf()[table.loc() + offset..];
+    let bytes = slot_tail(table, slot)?;
     Some(*bytes.first_chunk::<N>().expect("verified scalar slot"))
+}
+
+/// FlatBuffers counts UTF-8 bytes, excluding the trailing terminator.
+#[inline]
+fn string_slot<'a>(
+    table: &flatbuffers::Table<'a>,
+    slot: flatbuffers::VOffsetT,
+) -> Option<&'a str> {
+    let bytes = slot_tail(table, slot)?;
+    let offset = u32::from_le_bytes(*bytes.first_chunk().expect("verified string offset"));
+    let (length, data) = bytes[offset as usize..]
+        .split_first_chunk()
+        .expect("verified string length");
+    let length = u32::from_le_bytes(*length) as usize;
+    Some(std::str::from_utf8(&data[..length]).expect("verified UTF-8 string"))
 }

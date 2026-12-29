@@ -70,6 +70,59 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
 }
 
 #[test]
+fn string_slots_preserve_empty_absent_and_embedded_nul_values() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let key = builder.create_string("温度\0°C");
+    let value = builder.create_string("");
+    let pair = crate::KeyValue::create(
+        &mut builder,
+        &crate::KeyValueArgs { key: Some(key), value: Some(value) },
+    );
+    builder.finish(pair, None);
+    let bytes = builder.finished_data();
+    let decoded = flatbuffers::root::<crate::KeyValue>(bytes).unwrap();
+    let key = decoded.key().unwrap();
+    assert_eq!(key, "温度\0°C");
+    assert_eq!(decoded.value(), Some(""));
+    let start = bytes.windows(key.len()).position(|w| w == key.as_bytes()).unwrap();
+    assert_eq!(key.as_ptr(), bytes[start..].as_ptr());
+
+    let mut malformed = bytes.to_vec();
+    malformed[start] = 0xff;
+    assert!(flatbuffers::root::<crate::KeyValue>(&malformed).is_err());
+
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let dim = crate::TensorDim::create(&mut builder, &Default::default());
+    builder.finish(dim, None);
+    let decoded = flatbuffers::root::<crate::TensorDim>(builder.finished_data()).unwrap();
+    assert_eq!(decoded.name(), None);
+}
+
+#[test]
+fn field_and_timestamp_strings_use_their_own_relative_offsets() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let name = builder.create_string("event_time");
+    let timezone = builder.create_string("Europe/Paris");
+    let timestamp = crate::Timestamp::create(
+        &mut builder,
+        &crate::TimestampArgs { timezone: Some(timezone), ..Default::default() },
+    );
+    let field = crate::Field::create(
+        &mut builder,
+        &crate::FieldArgs {
+            name: Some(name),
+            type_type: crate::Type::Timestamp,
+            type_: Some(timestamp.as_union_value()),
+            ..Default::default()
+        },
+    );
+    builder.finish(field, None);
+    let decoded = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    assert_eq!(decoded.name(), Some("event_time"));
+    assert_eq!(decoded.type_as_timestamp().unwrap().timezone(), Some("Europe/Paris"));
+}
+
+#[test]
 fn scalar_slots_preserve_signed_values_and_unknown_enum_codes() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let args = crate::DictionaryEncodingArgs {

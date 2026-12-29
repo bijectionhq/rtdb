@@ -3050,13 +3050,8 @@ impl<'a> Timestamp<'a> {
     /// Whether a timezone string is present indicates different semantics about
     /// the data (see above).
     #[inline]
-    #[allow(unsafe_code)]
     pub fn timezone(&self) -> Option<&'a str> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<&str>>(Timestamp::VT_TIMEZONE, None)
-        }
+        super::string_slot(&self._tab, Timestamp::VT_TIMEZONE)
     }
 }
 
@@ -3342,22 +3337,12 @@ impl<'a> KeyValue<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn key(&self) -> Option<&'a str> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<&str>>(KeyValue::VT_KEY, None)
-        }
+        super::string_slot(&self._tab, KeyValue::VT_KEY)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn value(&self) -> Option<&'a str> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<&str>>(KeyValue::VT_VALUE, None)
-        }
+        super::string_slot(&self._tab, KeyValue::VT_VALUE)
     }
 }
 
@@ -3662,13 +3647,8 @@ impl<'a> Field<'a> {
 
     /// Name is not required, in i.e. a List
     #[inline]
-    #[allow(unsafe_code)]
     pub fn name(&self) -> Option<&'a str> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<&str>>(Field::VT_NAME, None)
-        }
+        super::string_slot(&self._tab, Field::VT_NAME)
     }
     /// Whether or not this field can contain nulls. Should be true in general.
     #[inline]

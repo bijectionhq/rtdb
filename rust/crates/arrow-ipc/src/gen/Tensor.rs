@@ -74,13 +74,8 @@ impl<'a> TensorDim<'a> {
     }
     /// Name of the dimension, optional
     #[inline]
-    #[allow(unsafe_code)]
     pub fn name(&self) -> Option<&'a str> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<&str>>(TensorDim::VT_NAME, None)
-        }
+        super::string_slot(&self._tab, TensorDim::VT_NAME)
     }
 }
 
