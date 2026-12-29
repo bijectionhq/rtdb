@@ -310,30 +310,29 @@ const _: () = {
     assert!(align_of::<SchemaHeader>() == align_of::<FFI_ArrowSchema>());
 };
 
-pub(super) trait ArrowOutput {
-    const RELEASE_OFFSET: usize;
+pub(super) enum ArrowOutput<'a> {
+    Array(&'a MaybeUninit<FFI_ArrowArray>),
+    Schema(&'a MaybeUninit<FFI_ArrowSchema>),
 }
 
-impl ArrowOutput for FFI_ArrowArray {
-    const RELEASE_OFFSET: usize = std::mem::offset_of!(ArrayHeader, release);
+impl ArrowOutput<'_> {
+    /// # Safety
+    /// The caller must initialize the nullable release callback.
+    /// All other fields may be uninitialized.
+    #[allow(unsafe_code)]
+    pub(super) unsafe fn is_owned(&self) -> bool {
+        // SAFETY: each variant projects the release field of its matching repr(C)
+        // header. A raw field address avoids borrowing any uninitialized fields.
+        unsafe {
+            match self {
+                Self::Array(slot) => (&raw const (*slot.as_ptr().cast::<ArrayHeader>()).release).read().is_some(),
+                Self::Schema(slot) => (&raw const (*slot.as_ptr().cast::<SchemaHeader>()).release).read().is_some(),
+            }
+        }
+    }
 }
 
-impl ArrowOutput for FFI_ArrowSchema {
-    const RELEASE_OFFSET: usize = std::mem::offset_of!(SchemaHeader, release);
-}
-
-/// # Safety
-/// T must be an Arrow C header with its nullable release callback initialized at
-/// T::RELEASE_OFFSET. The rest of the output may be uninitialized.
-#[allow(unsafe_code)]
-pub(super) unsafe fn output_owned<T: ArrowOutput>(slot: &MaybeUninit<T>) -> bool {
-    let field = slot.as_ptr().wrapping_byte_add(T::RELEASE_OFFSET).cast::<Option<Release<T>>>();
-    // SAFETY: the repr(C) offset selects the aligned callback for this header type.
-    // Only that initialized field is read, without borrowing the header.
-    unsafe { field.read().is_some() }
-}
-
-#[cfg(all(test, feature = "ephemeral"))]
+#[cfg(test)]
 #[allow(unsafe_code)]
 pub(super) fn empty_outputs() -> (MaybeUninit<FFI_ArrowArray>, MaybeUninit<FFI_ArrowSchema>) {
     let mut array = MaybeUninit::<FFI_ArrowArray>::uninit();
@@ -344,6 +343,26 @@ pub(super) fn empty_outputs() -> (MaybeUninit<FFI_ArrowArray>, MaybeUninit<FFI_A
         (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(None);
     }
     (array, schema)
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
+    extern "C" fn release_array(_: *mut FFI_ArrowArray) {}
+    extern "C" fn release_schema(_: *mut FFI_ArrowSchema) {}
+
+    let (mut array, mut schema) = empty_outputs();
+    // SAFETY: the slots have the matching C layouts. Only release is initialized
+    // and each write replaces it with a callback of the corresponding type.
+    unsafe {
+        assert!(!ArrowOutput::Array(&array).is_owned());
+        assert!(!ArrowOutput::Schema(&schema).is_owned());
+        (&raw mut (*array.as_mut_ptr().cast::<ArrayHeader>()).release).write(Some(release_array));
+        (&raw mut (*schema.as_mut_ptr().cast::<SchemaHeader>()).release).write(Some(release_schema));
+        assert!(ArrowOutput::Array(&array).is_owned());
+        assert!(ArrowOutput::Schema(&schema).is_owned());
+    }
 }
 
 #[allow(unsafe_code)]

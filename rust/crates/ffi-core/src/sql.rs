@@ -231,7 +231,7 @@ where SchemaRequest: From<P> {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
             let out = output(out)?;
-            if arrow::output_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
+            if arrow::ArrowOutput::Schema(out).is_owned() { return Err(invalid("Output Arrow schema is still owned").into()); }
             match request {
                 SchemaRequest::Describe { parameters } => deliver_schema(handles, statement, operation, out, |statement, running| {
                     statement.schema(parameters, running.token())

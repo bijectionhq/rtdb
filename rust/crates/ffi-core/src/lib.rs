@@ -456,7 +456,7 @@ unsafe extern "C" fn cursor_schema<L: Library>(cursor: u64, out: *mut FFI_ArrowS
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?;
-            if arrow::output_owned(out) { return Err(invalid("Output Arrow schema is still owned").into()); }
+            if arrow::ArrowOutput::Schema(out).is_owned() { return Err(invalid("Output Arrow schema is still owned").into()); }
             deliver_cursor_schema(handles.any_cursor(cursor)?, out)
         })
     }
@@ -485,7 +485,7 @@ unsafe extern "C" fn cursor_next<L: Library>(
             let has_batch = output(has_batch)?.write(0);
             let out_array = output(array)?;
             let out_schema = output(schema)?;
-            if arrow::output_owned(out_array) || arrow::output_owned(out_schema) {
+            if arrow::ArrowOutput::Array(out_array).is_owned() || arrow::ArrowOutput::Schema(out_schema).is_owned() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
             handles.cursor_next(cursor, |(array, schema)| {
@@ -503,7 +503,7 @@ unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_
         call::<L>(error, |handles| {
             let has_batch = output(has_batch)?.write(0);
             let out_array = output(array)?;
-            if arrow::output_owned(out_array) {
+            if arrow::ArrowOutput::Array(out_array).is_owned() {
                 return Err(invalid("Output Arrow structs are still owned").into());
             }
             handles.cursor_next_array(cursor, |array| {
