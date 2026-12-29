@@ -68,7 +68,7 @@ fn accepted_bytes_are_what_would_be_written(bytes: &[u8]) {
             if let Some(part) = input.bytes() {
                 if let Some(value) = input.bool() {
                     if input.finished() {
-                        let mut output = Writer::new();
+                        let mut output = Writer::default();
                         output.array(items).i64(number).bytes(part).bool(value);
                         let again = output.finish();
                         assert(again@ =~= bytes@);

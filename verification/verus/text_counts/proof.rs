@@ -7,6 +7,14 @@ use vstd::prelude::*;
 
 verus! {
 
+fn default_corpus_is_valid_without_a_mean() {
+    let stats = counts::TextStatistics::default();
+    let valid = stats.valid();
+    let mean = stats.mean();
+    assert(valid);
+    assert(mean is None);
+}
+
 /// Clipping a requested prefix loses no candidate, including the first outsider.
 fn ranking_covers_every_position<T>(rows: &[T], requested: usize) {
     let prefix = counts::retained(requested, rows.len());

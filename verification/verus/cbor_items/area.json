@@ -36,6 +36,7 @@
     "proof::cbor::Reader::read_text": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Reader::absent": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Reader::at_bytes": "rust/crates/crypto/src/cbor.rs",
+    "proof::cbor::Writer::default": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Writer::new": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Writer::finish": "rust/crates/crypto/src/cbor.rs",
     "proof::cbor::Writer::array": "rust/crates/crypto/src/cbor.rs",
@@ -481,6 +482,23 @@
         {
           "file": "rust/crates/crypto/src/cbor.rs",
           "function": "put_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "default_writer_prefixes_a_null": {
+      "defect": "The default writer emits a null before the first requested item.",
+      "mutate": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { let mut out = Vec::new(); out.push(0xf6); Self(out) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

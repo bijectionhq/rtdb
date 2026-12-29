@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 /// Corpus totals in the read's term order, shared by scoring, ranked snapshots and stability witnesses.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TextStatistics {
     pub documents: i128,
@@ -557,6 +557,16 @@ pub(super) fn divisors() -> [i128; 7] {
     ensures out == total + part,
 ))]
 fn raised(total: i128, part: i128) -> i128 { total + part }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for TextStatistics {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.documents == 0, out.length == 0, out.frequencies@.len() == 0,
+    ))]
+    fn default() -> Self {
+        Self { documents: 0, length: 0, frequencies: Vec::new() }
+    }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl TextStatistics {

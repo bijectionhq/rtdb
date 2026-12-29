@@ -338,6 +338,7 @@ mod tests {
         assert!(!witness.contains(&TextStatistics { frequencies: vec![0, 1, -1], ..full }));
         assert!(!witness.contains(&TextStatistics { frequencies: vec![0, 0, 1], ..center }));
         let empty = TextStatistics::default();
+        assert_eq!(empty, TextStatistics { documents: 0, length: 0, frequencies: vec![] });
         assert!(TextStability::centered(empty.clone(), &[], 0).contains(&empty));
     }
 

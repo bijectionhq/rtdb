@@ -11,6 +11,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::default_corpus_is_valid_without_a_mean": "verification/verus/text_counts/proof.rs",
+    "proof::counts::TextStatistics::default": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextStatistics::mean": "rust/crates/text/src/score/counts.rs",
     "proof::ranking_covers_every_position": "verification/verus/text_counts/proof.rs",
     "proof::counts::rank_partition": "rust/crates/text/src/score/counts.rs",
     "proof::counts::every_outsider": "rust/crates/text/src/score/counts.rs",
@@ -36,6 +39,11 @@
     "proof::counts::within_bands": "rust/crates/text/src/score/counts.rs"
   },
   "controls": {
+    "default_corpus_counts_a_document": {
+      "defect": "The default corpus counts a document before any contribution.",
+      "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"Self { documents: 0, length: 0, frequencies: Vec::new() }","replace":"Self { documents: 1, length: 0, frequencies: Vec::new() }"}],
+      "expect": [{"file":"rust/crates/text/src/score/counts.rs","function":"default","category":"postcondition not satisfied"}]
+    },
     "a_later_term_discards_all_previous_contributions": {
       "defect": "The next slot starts from zero instead of the previous rounded sum.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"total = add(total, term, frequencies[term], length);","replace":"total = add(zero, term, frequencies[term], length);"}],

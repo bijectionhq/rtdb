@@ -586,7 +586,6 @@ fn put_whole(out: &mut Vec<u8>, n: i64) {
 }
 
 /// Appends items to a vector.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Writer(Vec<u8>);
 
@@ -598,6 +597,12 @@ impl Writer {
     pub closed spec fn written(self) -> Seq<u8> { self.0@ }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Writer {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.written() == Seq::<u8>::empty()))]
+    fn default() -> Self { Self::new() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -722,6 +727,14 @@ impl Writer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_writer_emits_only_the_requested_items() {
+        assert!(Writer::default().finish().is_empty());
+        let mut writer = Writer::default();
+        writer.array(2).u8(24).bool(true);
+        assert_eq!(writer.finish(), [0x82, 0x18, 0x18, 0xf5]);
+    }
 
     #[test]
     fn a_list_cannot_claim_more_items_than_bytes_are_left() {

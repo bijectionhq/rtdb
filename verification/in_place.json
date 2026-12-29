@@ -38061,6 +38061,7 @@
         "rtdb_crypto::cbor::Writer::i32": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Writer::i64": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Writer::map": "rust/crates/crypto/src/cbor.rs",
+        "rtdb_crypto::cbor::Writer::default": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Writer::new": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Writer::null": "rust/crates/crypto/src/cbor.rs",
         "rtdb_crypto::cbor::Writer::str": "rust/crates/crypto/src/cbor.rs",
@@ -38703,6 +38704,13 @@
           "find": "    pub fn map(&mut self, entries: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Map, entries);",
           "replace": "    pub fn map(&mut self, entries: u64) -> &mut Self {\n        put_head(&mut self.0, Kind::Tag, entries);",
           "defect": "Begins a map with the head of a tag."
+        },
+        "default_writer_prefixes_a_null": {
+          "function": "rtdb_crypto::cbor::Writer::default",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { let mut out = Vec::new(); out.push(0xf6); Self(out) }",
+          "defect": "The default writer emits a null before the first requested item."
         },
         "cbor_a_writer_starts_with_a_zero": {
           "function": "rtdb_crypto::cbor::Writer::new",
@@ -161172,6 +161180,7 @@
         "rtdb_text::score::counts::TextBounds::scoreable": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextBounds::uniform": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::accumulate": "rust/crates/text/src/score/counts.rs",
+        "rtdb_text::score::counts::TextStatistics::default": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::empty": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
         "rtdb_text::score::counts::TextStatistics::idf_counts": "rust/crates/text/src/score/counts.rs",
@@ -161497,6 +161506,13 @@
           "file": "rust/crates/text/src/score/counts.rs",
           "find": "if !accepted { return false; }",
           "replace": "if !accepted { return true; }"
+        },
+        "default_corpus_counts_a_document": {
+          "function": "rtdb_text::score::counts::TextStatistics::default",
+          "file": "rust/crates/text/src/score/counts.rs",
+          "find": "Self { documents: 0, length: 0, frequencies: Vec::new() }",
+          "replace": "Self { documents: 1, length: 0, frequencies: Vec::new() }",
+          "defect": "The default corpus counts a document before any contribution."
         },
         "the_last_document_has_no_average": {
           "function": "rtdb_text::score::counts::TextStatistics::empty",
