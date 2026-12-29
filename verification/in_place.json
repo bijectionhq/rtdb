@@ -54532,6 +54532,195 @@
           "replace": "ensures !walks(all, rows),",
           "defect": "Reject a walk that covers every row with its stored value."
         },
+        "fold_persisted_field_u64_zero": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%5::put",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "put_number(out, number * 8, self);",
+          "replace": "put_number(out, number * 8, 0);",
+          "defect": "Encode every unsigned 64-bit value as zero."
+        },
+        "fold_persisted_field_u64_bytes_key": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%5::take",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "let read = take_number(bytes, number * 8);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            if read is Err {",
+          "replace": "let read = take_number(bytes, number * 8 + 2);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            if read is Err {",
+          "defect": "Read an unsigned 64-bit value under a length-delimited key."
+        },
+        "fold_persisted_field_u32_truncated": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%6::put",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "put_number(out, number * 8, self as u64);",
+          "replace": "put_number(out, number * 8, self as u16 as u64);",
+          "defect": "Discard the upper sixteen bits before encoding an unsigned 32-bit value."
+        },
+        "fold_persisted_field_u32_rejects_max": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%6::take",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "if held > u32::MAX as u64 {",
+          "replace": "if held >= u32::MAX as u64 {",
+          "defect": "Reject the largest representable unsigned 32-bit value."
+        },
+        "fold_persisted_field_signed_unsigned": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%7::put",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "put_signed(out, number * 8, self);",
+          "replace": "put_number(out, number * 8, self as u64);",
+          "defect": "Encode signed values as unsigned integers without zigzag encoding."
+        },
+        "fold_persisted_field_signed_first_key": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%7::take",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "take_signed(bytes, number * 8);",
+          "replace": "take_signed(bytes, 8);",
+          "defect": "Read every signed value as field one."
+        },
+        "fold_persisted_field_bool_inverted": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%8::put",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "put_number(out, number * 8, if self { 1 } else { 0 });",
+          "replace": "put_number(out, number * 8, if self { 0 } else { 1 });",
+          "defect": "Reverse the wire values for true and false."
+        },
+        "fold_persisted_field_bool_one_false": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%8::take",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok((1, rest)) => Ok((true, rest)),",
+          "replace": "Ok((1, rest)) => Ok((false, rest)),",
+          "defect": "Decode a Boolean one as false."
+        },
+        "fold_persisted_field_fixed_numeric_key": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%9::put",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "put_bytes(out, number * 8 + 2, &self);",
+          "replace": "put_bytes(out, number * 8, &self);",
+          "defect": "Write a fixed array with a numeric key."
+        },
+        "fold_persisted_field_fixed_first_key": {
+          "function": "rtdb_fold_persisted::sections::fields::impl&%9::take",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "take_fixed::<N>(bytes, number * 8 + 2);",
+          "replace": "take_fixed::<N>(bytes, 10);",
+          "defect": "Look for a fixed array only at field one."
+        },
+        "fold_persisted_field_last_checks_whole_message": {
+          "function": "rtdb_fold_persisted::sections::fields::last",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok((value, rest)) => match end(rest) {",
+          "replace": "Ok((value, rest)) => match end(bytes) {",
+          "defect": "Check the entire input for emptiness after consuming the final field."
+        },
+        "fold_persisted_field_one_wrong_number": {
+          "function": "rtdb_fold_persisted::sections::fields::write_one",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "a.put(&mut out, 1);\n    #[cfg(verus_keep_ghost)]",
+          "replace": "a.put(&mut out, 2);\n    #[cfg(verus_keep_ghost)]",
+          "defect": "Write the only field as field two."
+        },
+        "fold_persisted_field_one_reads_second": {
+          "function": "rtdb_fold_persisted::sections::fields::read_one",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "{ last(bytes, 1) }",
+          "replace": "{ last(bytes, 2) }",
+          "defect": "Expect field two in a single-field message."
+        },
+        "fold_persisted_field_two_repeats_first_key": {
+          "function": "rtdb_fold_persisted::sections::fields::write_two",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "b.put(&mut out, 2);\n    #[cfg(verus_keep_ghost)]",
+          "replace": "b.put(&mut out, 1);\n    #[cfg(verus_keep_ghost)]",
+          "defect": "Reuse the first field number for the second value."
+        },
+        "fold_persisted_field_two_restarts": {
+          "function": "rtdb_fold_persisted::sections::fields::read_two",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "let b = last::<B>(rest, 2);",
+          "replace": "let b = last::<B>(bytes, 2);",
+          "defect": "Restart at the beginning when reading the second field."
+        },
+        "fold_persisted_field_three_repeats_second_key": {
+          "function": "rtdb_fold_persisted::sections::fields::write_three",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "c.put(&mut out, 3);",
+          "replace": "c.put(&mut out, 2);",
+          "defect": "Reuse the second field number for the third value."
+        },
+        "fold_persisted_field_three_stale_cursor": {
+          "function": "rtdb_fold_persisted::sections::fields::read_three",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "let c = last::<C>(after_b, 3);",
+          "replace": "let c = last::<C>(after_a, 3);",
+          "defect": "Read the third field from the start of the second."
+        },
+        "fold_persisted_field_maybe_drops_value": {
+          "function": "rtdb_fold_persisted::sections::fields::write_maybe",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Some(a) => write_one(a), None => Vec::new()",
+          "replace": "Some(_) => Vec::new(), None => Vec::new()",
+          "defect": "Emit an empty message for a present optional field."
+        },
+        "fold_persisted_field_maybe_loses_value": {
+          "function": "rtdb_fold_persisted::sections::fields::read_maybe",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "Ok(a) => Ok(Some(a)),",
+          "replace": "Ok(_) => Ok(None),",
+          "defect": "Report a successfully decoded optional field as absent."
+        },
+        "fold_persisted_field_text_wrong_key": {
+          "function": "rtdb_fold_persisted::sections::fields::write_text",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "put_bytes(&mut out, 10, text.as_bytes());",
+          "replace": "put_bytes(&mut out, 18, text.as_bytes());",
+          "defect": "Write text under the second length-delimited key."
+        },
+        "fold_persisted_field_text_numeric_key": {
+          "function": "rtdb_fold_persisted::sections::fields::read_text",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "let read = take_bytes(bytes, 10);",
+          "replace": "let read = take_bytes(bytes, 8);",
+          "defect": "Expect a numeric key for a text field."
+        },
+        "fold_persisted_field_rows_swapped": {
+          "function": "rtdb_fold_persisted::sections::fields::push_rows",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "let body = write_two(a, b);",
+          "replace": "let body = write_two(b, a);",
+          "defect": "Reverse the values in each repeated row."
+        },
+        "fold_persisted_field_rows_repeat_first": {
+          "function": "rtdb_fold_persisted::sections::fields::last_rows",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "match read_two::<A, B>(found[i]) {",
+          "replace": "match read_two::<A, B>(found[0]) {",
+          "defect": "Decode the first row again for every later row."
+        },
+        "fold_persisted_field_many_wrong_number": {
+          "function": "rtdb_fold_persisted::sections::fields::write_many",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "push_rows(Vec::new(), 1, rows)",
+          "replace": "push_rows(Vec::new(), 2, rows)",
+          "defect": "Write unheaded rows under field two."
+        },
+        "fold_persisted_field_many_reads_second": {
+          "function": "rtdb_fold_persisted::sections::fields::read_many",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "{ last_rows(bytes, 1) }",
+          "replace": "{ last_rows(bytes, 2) }",
+          "defect": "Expect unheaded rows under field two."
+        },
+        "fold_persisted_field_headed_omits_head": {
+          "function": "rtdb_fold_persisted::sections::fields::write_headed",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "push_rows(write_one(head), 2, rows)",
+          "replace": "push_rows(Vec::new(), 2, rows)",
+          "defect": "Drop the required head before writing repeated rows."
+        },
+        "fold_persisted_field_headed_reuses_head_key": {
+          "function": "rtdb_fold_persisted::sections::fields::read_headed",
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "last_rows::<A, B>(rest, 2)",
+          "replace": "last_rows::<A, B>(rest, 1)",
+          "defect": "Expect the rows to reuse the field number of the head."
+        },
         "fold_persisted_field_distinct_endings": {
           "function": "rtdb_fold_persisted::sections::fields::ends",
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
