@@ -24,6 +24,26 @@
     "proof::laws::conflicting_session_names_take_precedence": "verification/verus/w50_a18_steps/laws.rs"
   },
   "controls": {
+    "allow_insert_key": {
+      "defect": "Allow a supplied key on an insert with a source.",
+      "mutate": [{"file": "verification/verus/w50_a18_steps/laws.rs", "find": "<==> (update && source.is_some())", "replace": "<==> source.is_some()"}],
+      "expect": [{"file": "verification/verus/w50_a18_steps/laws.rs", "function": "supplied_key_needs_an_update_source", "category": "postcondition not satisfied"}]
+    },
+    "omit_location": {
+      "defect": "Discard the location supplied for a projected update.",
+      "mutate": [{"file": "verification/verus/w50_a18_steps/laws.rs", "find": "entry(iid, Some(value))", "replace": "entry::<I, L>(iid, None)"}],
+      "expect": [{"file": "verification/verus/w50_a18_steps/laws.rs", "function": "located_update_preserves_identity", "category": "postcondition not satisfied"}]
+    },
+    "ignore_forwarding": {
+      "defect": "Apply local session reuse rules to a forwarded request.",
+      "mutate": [{"file": "verification/verus/w50_a18_steps/laws.rs", "find": "refusal(bearer, cookie, mismatch, true)", "replace": "refusal(bearer, cookie, mismatch, false)"}],
+      "expect": [{"file": "verification/verus/w50_a18_steps/laws.rs", "function": "forwarding_never_reuses_a_session", "category": "postcondition not satisfied"}]
+    },
+    "ignore_mismatch": {
+      "defect": "Drop the name mismatch before choosing the session refusal.",
+      "mutate": [{"file": "verification/verus/w50_a18_steps/laws.rs", "find": "refusal(Bearer::Session, true, true, forwarded)", "replace": "refusal(Bearer::Session, true, false, forwarded)"}],
+      "expect": [{"file": "verification/verus/w50_a18_steps/laws.rs", "function": "conflicting_session_names_take_precedence", "category": "postcondition not satisfied"}]
+    },
     "w50-a18-insert-iid": {
       "defect": "Carries the source IID into an insert.",
       "mutate": [

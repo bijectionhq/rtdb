@@ -32,6 +32,36 @@
     "proof::laws::an_overlaid_patch_uses_the_published_target": "verification/verus/w50_a12_steps/laws.rs"
   },
   "controls": {
+    "skip_closure": {
+      "defect": "Use the presence of a name as proof of closure.",
+      "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "check_unit_survival_spec(closed, retiring)", "replace": "check_unit_survival_spec(named, retiring)"}],
+      "expect": [{"file": "verification/verus/w50_a12_steps/laws.rs", "function": "named_departure_preserves_the_closure_result", "category": "postcondition not satisfied"}]
+    },
+    "seat_zero_epoch": {
+      "defect": "Treat epoch zero as seated when registration is also zero.",
+      "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "requires epoch != 0, registered <= epoch,", "replace": "requires registered <= epoch,"}],
+      "expect": [{"file": "verification/verus/w50_a12_steps/laws.rs", "function": "a_seated_writer_needs_tenure_even_without_a_wait", "category": "postcondition not satisfied"}]
+    },
+    "fence_open_head": {
+      "defect": "Check a closed head in place of the open head.",
+      "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "!is_fenced_spec(true, recorded, root)", "replace": "!is_fenced_spec(false, recorded, root)"}],
+      "expect": [{"file": "verification/verus/w50_a12_steps/laws.rs", "function": "an_open_head_never_supplies_a_witness_for_a_waiting_upload", "category": "postcondition not satisfied"}]
+    },
+    "drop_live_edge": {
+      "defect": "Discard the live fork edge when checking inherited birth.",
+      "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "!replaces_birth_spec(true, true)", "replace": "!replaces_birth_spec(false, true)"}],
+      "expect": [{"file": "verification/verus/w50_a12_steps/laws.rs", "function": "a_live_edge_survives_even_a_fenced_head", "category": "postcondition not satisfied"}]
+    },
+    "reuse_seen_flag": {
+      "defect": "Retry the sketch read with the pre-audit seen flag.",
+      "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "!read_sketch_spec(allowed, true)", "replace": "!read_sketch_spec(allowed, seen)"}],
+      "expect": [{"file": "verification/verus/w50_a12_steps/laws.rs", "function": "an_audited_sketch_is_never_read_twice", "category": "postcondition not satisfied"}]
+    },
+    "omit_overlay": {
+      "defect": "Resolve the base page without the published overlay.",
+      "mutate": [{"file": "verification/verus/w50_a12_steps/laws.rs", "find": "resolve_leaf_spec(base, page, Some(target))", "replace": "resolve_leaf_spec(base, page, None)"}],
+      "expect": [{"file": "verification/verus/w50_a12_steps/laws.rs", "function": "an_overlaid_patch_uses_the_published_target", "category": "postcondition not satisfied"}]
+    },
     "w50-a12-reviews-named-departure": {
       "defect": "Require a fresh family reading even when no named version leaves.",
       "mutate": [

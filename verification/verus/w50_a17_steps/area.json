@@ -21,6 +21,21 @@
     "proof::laws::whole_block_requires_admission": "verification/verus/w50_a17_steps/laws.rs"
   },
   "controls": {
+    "compare_peer_to_itself": {
+      "defect": "Compare the peer key to itself despite a differing writer byte.",
+      "mutate": [{"file": "verification/verus/w50_a17_steps/laws.rs", "find": "ensures !same_writer(peer, writer),", "replace": "ensures !same_writer(peer, peer),"}],
+      "expect": [{"file": "verification/verus/w50_a17_steps/laws.rs", "function": "a_different_byte_excludes_the_source", "category": "postcondition not satisfied"}]
+    },
+    "ignore_entry_wait": {
+      "defect": "Report load while waiting for entry.",
+      "mutate": [{"file": "verification/verus/w50_a17_steps/laws.rs", "find": "load_eligible(Some(draining || waiting))", "replace": "load_eligible(Some(draining))"}],
+      "expect": [{"file": "verification/verus/w50_a17_steps/laws.rs", "function": "waiting_for_entry_suppresses_load", "category": "postcondition not satisfied"}]
+    },
+    "bypass_whole_block": {
+      "defect": "Let selection admission authorize a partial block sum.",
+      "mutate": [{"file": "verification/verus/w50_a17_steps/laws.rs", "find": "whole && ((unmasked && unrestricted) || selected_admitted)", "replace": "(whole && unmasked && unrestricted) || selected_admitted"}],
+      "expect": [{"file": "verification/verus/w50_a17_steps/laws.rs", "function": "whole_block_requires_admission", "category": "postcondition not satisfied"}]
+    },
     "w50-a17-source-writer": {
       "defect": "Accept a handoff with a different writer key.",
       "mutate": [

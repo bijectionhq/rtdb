@@ -22,6 +22,21 @@
     "proof::laws::enlarging_a_scope_preserves_root_admission": "verification/verus/w50_a16_steps/laws.rs"
   },
   "controls": {
+    "lose_seed": {
+      "defect": "Discard the existing seed when the ordinal moves.",
+      "mutate": [{"file": "verification/verus/w50_a16_steps/laws.rs", "find": "seed_position(Some(seed), position)", "replace": "seed_position(None, position)"}],
+      "expect": [{"file": "verification/verus/w50_a16_steps/laws.rs", "function": "moved_index_keeps_generation", "category": "postcondition not satisfied"}]
+    },
+    "forget_reservation": {
+      "defect": "Classify a reservation failure as a forgotten retry.",
+      "mutate": [{"file": "verification/verus/w50_a16_steps/laws.rs", "find": "requires forgotten(failure),", "replace": "requires forgotten(failure) || failure == Failure::Reservation,"}],
+      "expect": [{"file": "verification/verus/w50_a16_steps/laws.rs", "function": "retry_never_forgets_a_reservation", "category": "postcondition not satisfied"}]
+    },
+    "shrink_scope": {
+      "defect": "Allow the enlarged scope to shrink to zero keys.",
+      "mutate": [{"file": "verification/verus/w50_a16_steps/laws.rs", "find": "admits_scope(ancestor, keys), keys <= more", "replace": "admits_scope(ancestor, keys), more <= keys"}],
+      "expect": [{"file": "verification/verus/w50_a16_steps/laws.rs", "function": "enlarging_a_scope_preserves_root_admission", "category": "postcondition not satisfied"}]
+    },
     "w50-a16-report": {
       "defect": "Treats loss of the retry record as a transient outage.",
       "mutate": [

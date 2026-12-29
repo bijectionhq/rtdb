@@ -26,6 +26,26 @@
     "proof::laws::only_a_terminator_skips_the_metadata_charge": "verification/verus/w50_a19_steps/laws.rs"
   },
   "controls": {
+    "skip_parent_check": {
+      "defect": "Allow a complete search miss to justify a self-parent edge.",
+      "mutate": [{"file": "verification/verus/w50_a19_steps/laws.rs", "find": "requires can_be_parent(child, parent), search(found, ordinal)", "replace": "requires search(found, ordinal)"}],
+      "expect": [{"file": "verification/verus/w50_a19_steps/laws.rs", "function": "new_edge_needs_a_distinct_parent_and_a_complete_miss", "category": "postcondition not satisfied"}]
+    },
+    "insert_on_hit": {
+      "defect": "Treat a search hit as an insertion point.",
+      "mutate": [{"file": "verification/verus/w50_a19_steps/laws.rs", "find": "requires gap(Ok(index), at),", "replace": "requires gap(Err(index), at),"}],
+      "expect": [{"file": "verification/verus/w50_a19_steps/laws.rs", "function": "a_hit_never_inserts_twice", "category": "postcondition not satisfied"}]
+    },
+    "drop_write_guard": {
+      "defect": "Drop the replacement guard and admit a create.",
+      "mutate": [{"file": "verification/verus/w50_a19_steps/laws.rs", "find": "guarded(Some(tag), bytes, write)", "replace": "guarded(None, bytes, write)"}],
+      "expect": [{"file": "verification/verus/w50_a19_steps/laws.rs", "function": "replacement_preserves_guard_and_body", "category": "postcondition not satisfied"}]
+    },
+    "skip_one_byte": {
+      "defect": "Exempt a one-byte message from the metadata charge.",
+      "mutate": [{"file": "verification/verus/w50_a19_steps/laws.rs", "find": "payload(length) == None <==> length == 0", "replace": "payload(length) == None <==> length <= 1"}],
+      "expect": [{"file": "verification/verus/w50_a19_steps/laws.rs", "function": "only_a_terminator_skips_the_metadata_charge", "category": "postcondition not satisfied"}]
+    },
     "w50-a19-distinct": {
       "defect": "Reverses the self-parent refusal.",
       "mutate": [

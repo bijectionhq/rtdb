@@ -30,6 +30,26 @@
     "proof::laws::a_quiet_roster_and_one_answer_preserve_progress": "verification/verus/w50_a15_steps/laws.rs"
   },
   "controls": {
+    "ignore_unsettled": {
+      "defect": "Allow a required walk while the member is unsettled.",
+      "mutate": [{"file": "verification/verus/w50_a15_steps/laws.rs", "find": "requires walk_required(known, unsettled),", "replace": "requires walk_required(known, false),"}],
+      "expect": [{"file": "verification/verus/w50_a15_steps/laws.rs", "function": "required_walk_cannot_start_without_an_interned_member", "category": "postcondition not satisfied"}]
+    },
+    "accept_negative_lookup": {
+      "defect": "Accept a negative lookup as proof of publication.",
+      "mutate": [{"file": "verification/verus/w50_a15_steps/laws.rs", "find": "requires in_register(membership),", "replace": "requires membership.is_some(),"}],
+      "expect": [{"file": "verification/verus/w50_a15_steps/laws.rs", "function": "publication_requires_a_coordinate_and_a_positive_lookup", "category": "postcondition not satisfied"}]
+    },
+    "omit_root_name": {
+      "defect": "Encode an explicitly named root as an omitted parent.",
+      "mutate": [{"file": "verification/verus/w50_a15_steps/laws.rs", "find": "parent_field::<u128>(true, None)", "replace": "parent_field::<u128>(false, None)"}],
+      "expect": [{"file": "verification/verus/w50_a15_steps/laws.rs", "function": "a_named_root_database_differs_from_an_omitted_parent", "category": "postcondition not satisfied"}]
+    },
+    "reverse_cut_order": {
+      "defect": "Propagate erase coverage backward to an earlier cut.",
+      "mutate": [{"file": "verification/verus/w50_a15_steps/laws.rs", "find": "covered(version, at), at <= later", "replace": "covered(version, at), later <= at"}],
+      "expect": [{"file": "verification/verus/w50_a15_steps/laws.rs", "function": "a_covered_erase_stays_covered_at_a_later_cut", "category": "postcondition not satisfied"}]
+    },
     "w50-a15-needs-reach": {
       "defect": "Walks despite an unsettled retirement.",
       "mutate": [

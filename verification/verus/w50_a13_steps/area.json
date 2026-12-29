@@ -20,6 +20,16 @@
     "proof::laws::consumed_piece_adds_nothing": "verification/verus/w50_a13_steps/laws.rs"
   },
   "controls": {
+    "reuse_fresh_slot": {
+      "defect": "Reuse the last slot for a fresh row.",
+      "mutate": [{"file": "verification/verus/w50_a13_steps/laws.rs", "find": "shared_slot(true, staged(before, Some(value)).len() as usize)", "replace": "shared_slot(false, staged(before, Some(value)).len() as usize)"}],
+      "expect": [{"file": "verification/verus/w50_a13_steps/laws.rs", "function": "appended_slot_is_last", "category": "postcondition not satisfied"}]
+    },
+    "advance_consumed_slot": {
+      "defect": "Advance past the last slot after consuming an already claimed piece.",
+      "mutate": [{"file": "verification/verus/w50_a13_steps/laws.rs", "find": "Some((before.len() - 1) as usize)", "replace": "Some(before.len() as usize)"}],
+      "expect": [{"file": "verification/verus/w50_a13_steps/laws.rs", "function": "consumed_piece_adds_nothing", "category": "postcondition not satisfied"}]
+    },
     "w50-a13-stage-run": {
       "defect": "Accepts a missing run as part of an intact file.",
       "mutate": [
