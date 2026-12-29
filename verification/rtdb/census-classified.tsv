@@ -17609,7 +17609,7 @@ rust/crates/frame-evidence/src/audit.rs	write_point	shell	SHA-256 hashing, canon
 rust/crates/frame-evidence/src/audit.rs	write_timestamp	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	write_u32	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
 rust/crates/frame-evidence/src/audit.rs	write_utf8	shell	SHA-256 hashing, canonical row byte emission, and audit orchestration delegating checks to bound_step, placed::contains_at, and admit_segment
-rust/crates/frame-evidence/src/certificate.rs	admit_page	shell	hold_stands, scan_start and page_turn decide around the verified page
+rust/crates/frame-evidence/src/certificate.rs	admit_page	shell	Binds the prior hold with hold_stands and scan_start, verifies the selected page, then passes both tokens and both window ends to page_turn.
 rust/crates/frame-evidence/src/certificate.rs	anomaly	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	authenticate	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	begins_segment	shell	first_batch, birth_matches_database and predecessor_allowed decide; names each refusal
@@ -17644,7 +17644,7 @@ rust/crates/frame-evidence/src/certificate.rs	single_log	shell	Logkeeper wire de
 rust/crates/frame-evidence/src/certificate.rs	verified_opening	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	verify	shell	FrameVerifier projects the signed position through the header coordinates. Without a proof writer_evidence::by_writer grades the seal; a supplied one goes to CommitProof::verify with the frame seal and trust.
 rust/crates/frame-evidence/src/certificate.rs	verify_idle_clock	shell	Asks the header to check any idle witness against this frame position and keeper evidence.
-rust/crates/frame-evidence/src/certificate.rs	verify_single_log_owner_cut	shell	is_within, is_of_one_table and holds_a_cell decide; dispatches by the kind of read
+rust/crates/frame-evidence/src/certificate.rs	verify_single_log_owner_cut	shell	Opens the signed frame and dispatches by read kind. The owner path uses is_within and home_page before reading the time witness.
 rust/crates/frame-evidence/src/certificate.rs	verify_single_log_time_witness	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	verify_writer	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	without_window	shell	names the refusal by the kind of read

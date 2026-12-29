@@ -367,6 +367,9 @@ class HistoryShellTests(ShellCase):
 
     def test_r105_scan_and_reuse_mutants(self):
         for shell, law, original, mutant in (
+            ('scan-page-window-proof', 'R105 a scan turns at the verified window end with the supplied and returned tokens',
+             'page_step::page_turn(window.end, requested.end, after, next)',
+             'page_step::page_turn(window.end, requested.end, None, next)'),
             ('scan-page-window-proof', 'R105 every scan proof starts at the covered boundary and stays within the requested cells',
              '!page_step::page_continues(selection.tables.len(), &selection.windows, window, covered_from) {',
              '!page_step::page_continues(selection.tables.len(), &selection.windows, window, window.start) {'),

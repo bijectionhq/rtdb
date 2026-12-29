@@ -70123,6 +70123,8 @@
         "rtdb_frame_evidence::certificate::certificate_w32_step::is_of_one_table": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::is_within": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::page_continues": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::fresh_token": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_w32_step::home_page": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::page_turn": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::same_end": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
         "rtdb_frame_evidence::certificate::certificate_w32_step::scan_start": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
@@ -71402,6 +71404,27 @@
           "find": "    after <= through\n",
           "replace": "    after < through\n",
           "defect": "A cursor at the very end of the shown prefix is refused."
+        },
+        "w32_c08_certificate_empty_token": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::fresh_token",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "if token.is_empty() { return false; }",
+          "replace": "if token.is_empty() { return true; }",
+          "defect": "Accepts an empty scan continuation."
+        },
+        "w32_c08_certificate_foreign_owner": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::home_page",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "owner == home && is_of_one_table(tables) && holds_a_cell(window.start, window.end_wide())",
+          "replace": "is_of_one_table(tables) && holds_a_cell(window.start, window.end_wide())",
+          "defect": "Admits a page of a foreign owner on the Home log."
+        },
+        "w32_c08_certificate_reused_token": {
+          "function": "rtdb_frame_evidence::certificate::certificate_w32_step::page_turn",
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "!complete && fresh_token(after, token)",
+          "replace": "!complete && fresh_token(None, token)",
+          "defect": "Advances a scan on the token that was just consumed."
         },
         "w32_c08_certificate_page_turn": {
           "function": "rtdb_frame_evidence::certificate::certificate_w32_step::page_turn",

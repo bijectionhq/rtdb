@@ -5,7 +5,8 @@
         "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
-        "R105 every scan proof starts at the covered boundary and stays within the requested cells": "if\\s+!page_step::page_continues\\(selection\\.tables\\.len\\(\\),\\s+&selection\\.windows,\\s+window,\\s+covered_from\\)\\s+\\{\\s*return\\s+Err\\(Invalid::ScanWindow\\);"
+        "R105 every scan proof starts at the covered boundary and stays within the requested cells": "if\\s+!page_step::page_continues\\(selection\\.tables\\.len\\(\\),\\s+&selection\\.windows,\\s+window,\\s+covered_from\\)\\s+\\{\\s*return\\s+Err\\(Invalid::ScanWindow\\);",
+        "R105 a scan turns at the verified window end with the supplied and returned tokens": "match \\(page_step::page_turn\\(window\\.end, requested\\.end, after, next\\), next\\) \\{\\s*\\(Turn::Last, _\\) => Ok\\(\\(verified, None\\)\\),\\s*\\(Turn::Next\\(start\\), Some\\(token\\)\\) => Ok\\(\\(verified, Some\\(ScanContinuation \\{\\s*request: self, incarnation: state\\.incarnation_lsn, token: token\\.to_vec\\(\\), start,\\s*\\}\\)\\)\\),\\s*_ => Err\\(Invalid::ScanWindow\\),"
       }
     }
   ]

@@ -30,6 +30,8 @@
     "proof::certificate_w32_step::hold_stands": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::same_end": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::page_continues": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::fresh_token": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+    "proof::certificate_w32_step::home_page": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::page_turn": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::is_within": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
     "proof::certificate_w32_step::holds_a_cell": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
@@ -364,6 +366,57 @@
         {
           "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
           "function": "page_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_empty_token": {
+      "defect": "Accepts an empty scan continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "if token.is_empty() { return false; }",
+          "replace": "if token.is_empty() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "fresh_token",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_foreign_owner": {
+      "defect": "Admits a page of a foreign owner on the Home log.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "owner == home && is_of_one_table(tables) && holds_a_cell(window.start, window.end_wide())",
+          "replace": "is_of_one_table(tables) && holds_a_cell(window.start, window.end_wide())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "home_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w32_c08_certificate_reused_token": {
+      "defect": "Advances a scan on the token that was just consumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "find": "!complete && fresh_token(after, token)",
+          "replace": "!complete && fresh_token(None, token)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_w32_step.rs",
+          "function": "page_turn",
           "category": "postcondition not satisfied"
         }
       ]

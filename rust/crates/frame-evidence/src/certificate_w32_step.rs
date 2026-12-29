@@ -35,6 +35,10 @@ pub(super) enum EmbeddedCut {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+pub(super) open spec fn fresh(after: Option<&[u8]>, token: &[u8]) -> bool {
+    token@.len() > 0 && match after { Some(previous) => token@ != previous@, None => true }
+}
+
 pub(super) open spec fn turned(end: Option<u64>, asked: Option<u64>, token: Option<bool>) -> Turn {
     match (end, token) {
         (_, None) => if end == asked { Turn::Last } else { Turn::Refused },
@@ -86,14 +90,26 @@ pub(super) fn same_end(one: Option<u64>, other: Option<u64>) -> bool {
     }
 }
 
-/// What follows a page that ends at `end` of a scan that `asked` for cells up to its own end. `token` says whether the reply has
-/// a token for the next page, and whether that one is fresh.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == turned(end, asked, token)))]
-pub(super) fn page_turn(end: Option<u64>, asked: Option<u64>, token: Option<bool>) -> Turn {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh(after, token)))]
+fn fresh_token(after: Option<&[u8]>, token: &[u8]) -> bool {
+    if token.is_empty() { return false; }
+    let Some(previous) = after else { return true };
+    let repeated = previous == token;
+    #[cfg(verus_keep_ghost)]
+    proof! { if repeated { assert(previous@ =~= token@); } }
+    !repeated
+}
+
+/// An unfinished scan advances only on a nonempty token distinct from the one just consumed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == turned(end, asked, match next {
+    Some(token) => Some(fresh(after, token)),
+    None => None,
+})))]
+pub(super) fn page_turn(end: Option<u64>, asked: Option<u64>, after: Option<&[u8]>, next: Option<&[u8]>) -> Turn {
     let complete = same_end(end, asked);
-    match (end, token) {
+    match (end, next) {
         (_, None) => if complete { Turn::Last } else { Turn::Refused },
-        (Some(cell), Some(fresh)) => if !complete && fresh { Turn::Next(cell) } else { Turn::Refused },
+        (Some(cell), Some(token)) => if !complete && fresh_token(after, token) { Turn::Next(cell) } else { Turn::Refused },
         (None, Some(_)) => Turn::Refused,
     }
 }
@@ -114,6 +130,11 @@ pub(super) fn holds_a_cell(start: u64, end: u128) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> tables == 1))]
 pub(super) fn is_of_one_table(tables: usize) -> bool {
     tables == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> owner == home && tables == 1 && window.stands()))]
+pub(super) fn home_page(owner: u32, home: u32, tables: usize, window: CellRange) -> bool {
+    owner == home && is_of_one_table(tables) && holds_a_cell(window.start, window.end_wide())
 }
 
 /// A scan covers one requested window of one table, beginning each nonempty page at the held boundary.

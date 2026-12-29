@@ -508,8 +508,7 @@ impl ScanRequest {
             frame, self.cut.database_id(), self.cut.position(), &selected,
             &ReadKind::ScanPage { covered_from: start }, &mut state.clone(), None,
         )?;
-        let fresh = next.map(|token| !token.is_empty() && next != after);
-        match (page_step::page_turn(window.end, requested.end, fresh), next) {
+        match (page_step::page_turn(window.end, requested.end, after, next), next) {
             (Turn::Last, _) => Ok((verified, None)),
             (Turn::Next(start), Some(token)) => Ok((verified, Some(ScanContinuation {
                 request: self, incarnation: state.incarnation_lsn, token: token.to_vec(), start,
@@ -617,8 +616,7 @@ pub fn verify_single_log_owner_cut(
     let owner_page = match kind {
         ReadKind::OwnerPage { after, owner, witness } => {
             if !page_step::is_within(*after, v) { return Err(Invalid::Feed); }
-            if *owner != HOME_OWNER || !page_step::is_of_one_table(selection.tables.len()) { return Err(Invalid::Owners); }
-            require_cells(window)?;
+            if !page_step::home_page(*owner, HOME_OWNER, selection.tables.len(), *window) { return Err(Invalid::Owners); }
             let time = verify_single_log_time_witness(frame, &opened, state.incarnation_lsn, database, v, witness.as_ref(), keepers)?;
             Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time })
         }
@@ -1783,6 +1781,15 @@ mod tests {
     }
 
     #[test]
+    fn a_home_page_requires_one_table_and_at_least_one_cell() {
+        let last = CellRange { start: u64::MAX, end: None };
+        assert!(super::page_step::home_page(HOME_OWNER, HOME_OWNER, 1, last));
+        assert!(!super::page_step::home_page(HOME_OWNER + 1, HOME_OWNER, 1, last));
+        assert!(!super::page_step::home_page(HOME_OWNER, HOME_OWNER, 2, last));
+        assert!(!super::page_step::home_page(HOME_OWNER, HOME_OWNER, 1, CellRange { start: 5, end: Some(5) }));
+    }
+
+    #[test]
     fn only_the_held_scan_can_advance_at_the_exact_next_cell() {
         let verifier = TestVerifier::standard();
         let signer = Signer::from_seed(&[31; 32]);
@@ -1798,6 +1805,11 @@ mod tests {
         let (_, held) = request.clone().admit_page(&state, &frame, first, None, None, Some(b"a")).unwrap();
         let held = held.as_ref();
         assert!(held.is_some());
+        let middle = CellRange { start: 12, end: Some(13) };
+        let advance = |token: &[u8]| request.clone().admit_page(&state, &frame, middle, held, Some(b"a"), Some(token));
+        assert_eq!(advance(b""), Err(Invalid::ScanWindow));
+        assert_eq!(advance(b"a"), Err(Invalid::ScanWindow));
+        assert_eq!(advance(b"b").unwrap().1.unwrap().start, 13);
         assert_eq!(request.clone().admit_page(&state, &frame, first, None, None, None), Err(Invalid::ScanWindow));
         assert_eq!(request.clone().admit_page(&state, &frame, last, None, Some(b"a"), None), Err(Invalid::ScanWindow));
         let resume = |request: super::ScanRequest, state: &ClientState, window, token: &[u8]| {
