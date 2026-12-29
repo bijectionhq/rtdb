@@ -13,11 +13,29 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::independent_chain": "verification/verus/w43_a11_steps/laws.rs",
+    "proof::laws::skipped_and_completed_scans": "verification/verus/w43_a11_steps/laws.rs",
+    "proof::laws::extending_a_record": "verification/verus/w43_a11_steps/laws.rs",
     "proof::transaction_sql_w43_step::reads_here": "rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs",
     "proof::index_settlement_w43_step::needs_routers": "rust/crates/tx/src/index_settlement_w43_step.rs",
     "proof::cbor_record_w43_step::record_end": "rust/crates/storage-encoding/src/cbor_record_w43_step.rs"
   },
   "controls": {
+    "w43-a11-ignore-child-read": {
+      "defect": "A literal parent with no stable expression masks a child that reads tables.",
+      "mutate": [{"file": "verification/verus/w43_a11_steps/laws.rs", "find": "!local_read(parent) && !local_read(child)", "replace": "!local_read(parent)"}],
+      "expect": [{"file": "verification/verus/w43_a11_steps/laws.rs", "function": "independent_chain", "category": "postcondition not satisfied"}]
+    },
+    "w43-a11-skipped-scan-needs-router": {
+      "defect": "A skipped index scan triggers a router read.",
+      "mutate": [{"file": "verification/verus/w43_a11_steps/laws.rs", "find": "local_read(observation) && !router_read(observation)", "replace": "local_read(observation) && router_read(observation)"}],
+      "expect": [{"file": "verification/verus/w43_a11_steps/laws.rs", "function": "skipped_and_completed_scans", "category": "postcondition not satisfied"}]
+    },
+    "w43-a11-stale-trailing-length": {
+      "defect": "The decoder reports the old trailing byte count after the record grows.",
+      "mutate": [{"file": "verification/verus/w43_a11_steps/laws.rs", "find": "end_result(longer) == Err(longer)", "replace": "end_result(longer) == Err(remaining)"}],
+      "expect": [{"file": "verification/verus/w43_a11_steps/laws.rs", "function": "extending_a_record", "category": "postcondition not satisfied"}]
+    },
     "w43-a11-transaction-sql-reads-here": {
       "defect": "Treats an operator outside the literal set as independent of tables.",
       "mutate": [

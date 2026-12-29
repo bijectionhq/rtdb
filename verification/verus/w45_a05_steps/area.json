@@ -11,12 +11,24 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_buffered_relation_tests_intersection": "verification/verus/w45_a05_steps/laws.rs",
+    "proof::laws::only_covered_by_shares_the_unbuffered_shortcut": "verification/verus/w45_a05_steps/laws.rs",
     "proof::spatial_w45_step::SpatialRelation::accepts_distance": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
     "proof::spatial_w45_step::SpatialRelation::point_predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
     "proof::spatial_w45_step::SpatialRelation::predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
     "proof::spatial_w45_step::admits_centre": "rust/crates/read/src/query/spatial/spatial_w45_step.rs"
   },
   "controls": {
+    "w45-a05-buffered-containment": {
+      "defect": "A radius query requires containment instead of intersection.",
+      "mutate": [{"file": "verification/verus/w45_a05_steps/laws.rs", "find": "topology(relation) is Intersects", "replace": "topology(relation) is Within"}],
+      "expect": [{"file": "verification/verus/w45_a05_steps/laws.rs", "function": "a_buffered_relation_tests_intersection", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-reverse-covered-by": {
+      "defect": "The point shortcut reverses the stored point and query region.",
+      "mutate": [{"file": "verification/verus/w45_a05_steps/laws.rs", "find": "topology(relation) is CoveredBy", "replace": "topology(relation) is Covers"}],
+      "expect": [{"file": "verification/verus/w45_a05_steps/laws.rs", "function": "only_covered_by_shares_the_unbuffered_shortcut", "category": "postcondition not satisfied"}]
+    },
     "w45-a05-spatial-accepts-distance": {
       "defect": "Accepts a distance on CoveredBy.",
       "mutate": [

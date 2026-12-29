@@ -2191,7 +2191,7 @@ The table says what is registered. A run record says what passed.
 | [`w43_a08_steps`](../verus/w43_a08_steps/area.json) | 2 | 1 | `rust/crates/recovery-proof/src/cell/cell_w43_step.rs` |
 | [`w43_a09_steps`](../verus/w43_a09_steps/area.json) | 6 | 4 | `rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs` |
 | [`w43_a10_steps`](../verus/w43_a10_steps/area.json) | 2 | 1 | `rust/crates/fold-persisted/src/catalog/pages/root/root_w43_step.rs` |
-| [`w43_a11_steps`](../verus/w43_a11_steps/area.json) | 3 | 3 | `rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs`, `rust/crates/storage-encoding/src/cbor_record_w43_step.rs`, `rust/crates/tx/src/index_settlement_w43_step.rs` |
+| [`w43_a11_steps`](../verus/w43_a11_steps/area.json) | 6 | 6 | `rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs`, `rust/crates/storage-encoding/src/cbor_record_w43_step.rs`, `rust/crates/tx/src/index_settlement_w43_step.rs` |
 | [`w43_a14_steps`](../verus/w43_a14_steps/area.json) | 3 | 1 | `rust/crates/submit/src/submit/sorts.rs` |
 | [`w43_a15_steps`](../verus/w43_a15_steps/area.json) | 8 | 5 | `rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs` |
 | [`w43_a16_steps`](../verus/w43_a16_steps/area.json) | 6 | 3 | `rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs`, `rust/crates/read/src/filter/operand/operand_w43_step.rs` |
@@ -2202,15 +2202,15 @@ The table says what is registered. A run record says what passed.
 | [`w44_a01_steps`](../verus/w44_a01_steps/area.json) | 6 | 3 | `rust/crates/deploy-config/src/secret_step.rs`, `rust/crates/identity-aws/src/accounts_w44_step.rs` |
 | [`w44_a03_steps`](../verus/w44_a03_steps/area.json) | 7 | 4 | `rust/crates/domain/src/endpoint_step.rs` |
 | [`w44_a08_steps`](../verus/w44_a08_steps/area.json) | 5 | 3 | `rust/crates/s3/src/registers/registers_w44_step.rs` |
-| [`w44_a10_steps`](../verus/w44_a10_steps/area.json) | 2 | 2 | `rust/crates/cell/src/agent/admission/admission_w44_step.rs` |
-| [`w44_a11_steps`](../verus/w44_a11_steps/area.json) | 1 | 1 | `rust/crates/storage-encoding/src/proto_field_w44_step.rs` |
-| [`w44_a12_steps`](../verus/w44_a12_steps/area.json) | 1 | 1 | `rust/crates/storage-encoding/src/scratch_w44_step.rs` |
+| [`w44_a10_steps`](../verus/w44_a10_steps/area.json) | 5 | 5 | `rust/crates/cell/src/agent/admission/admission_w44_step.rs` |
+| [`w44_a11_steps`](../verus/w44_a11_steps/area.json) | 3 | 3 | `rust/crates/storage-encoding/src/proto_field_w44_step.rs` |
+| [`w44_a12_steps`](../verus/w44_a12_steps/area.json) | 3 | 3 | `rust/crates/storage-encoding/src/scratch_w44_step.rs` |
 | [`w44_a13_steps`](../verus/w44_a13_steps/area.json) | 5 | 2 | `rust/crates/storage-encoding/src/value/value_w44_step.rs` |
 | [`w44_a14_steps`](../verus/w44_a14_steps/area.json) | 9 | 6 | `rust/crates/query/src/sections/read/answer_step.rs` |
 | [`w44_a15_steps`](../verus/w44_a15_steps/area.json) | 4 | 2 | `rust/crates/submit/src/submit/submit_step.rs` |
 | [`w44_a17_steps`](../verus/w44_a17_steps/area.json) | 4 | 2 | `rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs`, `rust/crates/wire/src/pool_relay_step.rs` |
 | [`w45_a04_steps`](../verus/w45_a04_steps/area.json) | 25 | 27 | `rust/crates/history/src/admission/admission_step.rs`, `rust/crates/history/src/proof_w45_step.rs`, `rust/crates/history/src/proto/restore_scope_change.rs`, `rust/crates/history/src/proto/wire.rs` |
-| [`w45_a05_steps`](../verus/w45_a05_steps/area.json) | 4 | 4 | `rust/crates/read/src/query/spatial/spatial_w45_step.rs` |
+| [`w45_a05_steps`](../verus/w45_a05_steps/area.json) | 6 | 6 | `rust/crates/read/src/query/spatial/spatial_w45_step.rs` |
 | [`w45_a06_steps`](../verus/w45_a06_steps/area.json) | 4 | 2 | `rust/crates/client/src/database/database_w45_step.rs` |
 | [`w45_a13_steps`](../verus/w45_a13_steps/area.json) | 4 | 3 | `rust/crates/adapter-services/src/data/service_w45_step.rs` |
 | [`w45_a15_steps`](../verus/w45_a15_steps/area.json) | 3 | 1 | `rust/crates/crypto/src/signing_key/signing_key_w45_step.rs` |

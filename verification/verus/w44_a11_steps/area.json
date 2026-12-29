@@ -11,9 +11,21 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::changing_wire_type": "verification/verus/w44_a11_steps/laws.rs",
+    "proof::laws::advancing_one_field": "verification/verus/w44_a11_steps/laws.rs",
     "proof::proto_field_w44_step::field_number": "rust/crates/storage-encoding/src/proto_field_w44_step.rs"
   },
   "controls": {
+    "w44-a11-wire-bit-in-field": {
+      "defect": "The highest wire type bit contributes to the second key's field number.",
+      "mutate": [{"file": "verification/verus/w44_a11_steps/laws.rs", "find": "number_of(second) == number_of(first)", "replace": "second as int / 4 == number_of(first)"}],
+      "expect": [{"file": "verification/verus/w44_a11_steps/laws.rs", "function": "changing_wire_type", "category": "postcondition not satisfied"}]
+    },
+    "w44-a11-advance-by-key-stride": {
+      "defect": "Advancing the encoded key by eight advances the field number by eight.",
+      "mutate": [{"file": "verification/verus/w44_a11_steps/laws.rs", "find": "number_of(first) + 1", "replace": "number_of(first) + 8"}],
+      "expect": [{"file": "verification/verus/w44_a11_steps/laws.rs", "function": "advancing_one_field", "category": "postcondition not satisfied"}]
+    },
     "w44-a11-proto-field-number": {
       "defect": "Drops the lowest field bit along with the wire type, reporting field one as zero.",
       "mutate": [

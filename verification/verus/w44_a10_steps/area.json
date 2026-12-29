@@ -11,10 +11,28 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::waiting_requires_a_live_place": "verification/verus/w44_a10_steps/laws.rs",
+    "proof::laws::rereading_cannot_lengthen_a_wait": "verification/verus/w44_a10_steps/laws.rs",
+    "proof::laws::last_tick_reaches_the_deadline": "verification/verus/w44_a10_steps/laws.rs",
     "proof::admission_w44_step::tick_nanos": "rust/crates/cell/src/agent/admission/admission_w44_step.rs",
     "proof::admission_w44_step::next_wait": "rust/crates/cell/src/agent/admission/admission_w44_step.rs"
   },
   "controls": {
+    "w44-a10-wait-without-signal": {
+      "defect": "A positive budget permits waiting without a notification target.",
+      "mutate": [{"file": "verification/verus/w44_a10_steps/laws.rs", "find": "((signal is Some) && remaining > 0)", "replace": "(remaining > 0)"}],
+      "expect": [{"file": "verification/verus/w44_a10_steps/laws.rs", "function": "waiting_requires_a_live_place", "category": "postcondition not satisfied"}]
+    },
+    "w44-a10-reuse-old-delay": {
+      "defect": "A fresh budget reading keeps the earlier delay even when the remaining budget shrinks below it.",
+      "mutate": [{"file": "verification/verus/w44_a10_steps/laws.rs", "find": "wait_for(Some(signal), after) == Some((signal, delay(after)))", "replace": "wait_for(Some(signal), after) == Some((signal, delay(before)))"}],
+      "expect": [{"file": "verification/verus/w44_a10_steps/laws.rs", "function": "rereading_cannot_lengthen_a_wait", "category": "postcondition not satisfied"}]
+    },
+    "w44-a10-full-final-tick": {
+      "defect": "The final wait takes a full 50 ms even when only one nanosecond remains.",
+      "mutate": [{"file": "verification/verus/w44_a10_steps/laws.rs", "find": "Some((signal, remaining as u64))", "replace": "Some((signal, 50_000_000u64))"}],
+      "expect": [{"file": "verification/verus/w44_a10_steps/laws.rs", "function": "last_tick_reaches_the_deadline", "category": "postcondition not satisfied"}]
+    },
     "w44-a10-admission-tick-nanos": {
       "defect": "Shortens the pace tick when the deadline is more than 50 ms away.",
       "mutate": [

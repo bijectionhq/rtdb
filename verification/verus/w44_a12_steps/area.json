@@ -11,9 +11,21 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::successive_growth": "verification/verus/w44_a12_steps/laws.rs",
+    "proof::laws::successive_limits": "verification/verus/w44_a12_steps/laws.rs",
     "proof::scratch_w44_step::retain_buffer": "rust/crates/storage-encoding/src/scratch_w44_step.rs"
   },
   "controls": {
+    "w44-a12-retain-by-initial-size": {
+      "defect": "Retention uses the initial capacity even after the allocation grows past the limit.",
+      "mutate": [{"file": "verification/verus/w44_a12_steps/laws.rs", "find": "<==> fits(second, limit)", "replace": "<==> fits(first, limit)"}],
+      "expect": [{"file": "verification/verus/w44_a12_steps/laws.rs", "function": "successive_growth", "category": "postcondition not satisfied"}]
+    },
+    "w44-a12-retain-by-larger-limit": {
+      "defect": "The larger retention limit overrides the smaller one.",
+      "mutate": [{"file": "verification/verus/w44_a12_steps/laws.rs", "find": "if first <= second { first } else { second }", "replace": "if first >= second { first } else { second }"}],
+      "expect": [{"file": "verification/verus/w44_a12_steps/laws.rs", "function": "successive_limits", "category": "postcondition not satisfied"}]
+    },
     "w44-a12-value-retain-buffer": {
       "defect": "Discards a buffer exactly at the retention limit.",
       "mutate": [
