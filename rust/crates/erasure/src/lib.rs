@@ -29,6 +29,8 @@ pub mod purge;
 pub(crate) mod searched_step;
 pub mod settlement;
 mod storage;
+#[cfg(test)]
+mod test_log;
 
 pub use domain_collection::{CollectionParts, DomainCollection, TerminalRetentionReader};
 pub use passes::collection::{Audit, ByReachability, Collected, DisposalProgress, HistoryWriter, Reclamation};

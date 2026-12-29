@@ -771,7 +771,6 @@ async fn list(store: &UnitStore, directories: impl IntoIterator<Item = ScopedObj
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bytes::Bytes;
     use rtdb_log::State;
     use rtdb_storage_encoding::coord::Lsn;
 
@@ -898,8 +897,8 @@ mod tests {
         let store = rtdb_unit_store::memory::units();
         let parent = Uuid::from_u128(1);
         let fork = Uuid::from_u128(2);
-        let closed = State::Closed { through: Lsn(1) };
-        let ended = EndedDatabase::checked(fork, Some(&closed), DisposalEnd::UnsealedFork { end: 1 }, Lsn(0), None).unwrap();
+        let closed = State::Closed { through: Lsn(0) };
+        let ended = EndedDatabase::checked(fork, Some(&closed), DisposalEnd::UnsealedFork { end: 0 }, Lsn(0), None).unwrap();
         assert!(terminal(ended, &lineage::lineage(&store, fork).await.unwrap()).is_err());
         lineage::record_child(&store, parent, fork, rtdb_lineage::Birth::Fork { at: 7, as_of: None }, None, rtdb_lineage::BornOn::default())
             .await.unwrap();
