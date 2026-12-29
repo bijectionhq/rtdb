@@ -1,5 +1,5 @@
 {
-  "summary": "A failed write leaves the writer on its seat without authority to decide. Repeated failures preserve its epoch, opened seat, prefix and admission state.",
+  "summary": "A failed write leaves the writer on its seat without authority to decide. Repeated failures preserve its epoch, opened seat, prefix and admission state. Recovery keeps the writer's residency and any park in force. A late failure after departure preserves the release or redirection.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/seat.rs"
   ],
@@ -9,6 +9,16 @@
     "silent"
   ],
   "required_functions": {
+    "proof::occupancy::SeatOccupancy::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::phase::Phase::occupancy": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::phase::Phase::depart": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::phase::Phase::parking": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::phase::Phase::hold_batches": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::laws::recovery_keeps_the_resident_epoch": "verification/verus/seat_serving/laws.rs",
+    "proof::laws::recovery_after_departure": "verification/verus/seat_serving/laws.rs",
+    "proof::laws::recovery_during_parking": "verification/verus/seat_serving/laws.rs",
     "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
@@ -38,6 +48,56 @@
     "proof::laws::repeated_failures_preserve_the_seat": "verification/verus/seat_serving/laws.rs"
   },
   "controls": {
+    "hide_resident_epoch": {
+      "defect": "An occupied seat reports no epoch during recovery.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::Occupied(held) => Some(held.0),", "replace": "Self::Occupied(_) => None,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "keep_older_residency": {
+      "defect": "A recovering writer keeps an older residency as well as its own.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::Occupied(held) => held.0 == epoch,", "replace": "Self::Occupied(held) => held.0 >= epoch,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
+    "release_recovering_epoch": {
+      "defect": "The current writer releases its own residency.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "find": "Self::Occupied(held) => held.0 != epoch,", "replace": "Self::Occupied(held) => held.0 >= epoch,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/occupancy.rs", "function": "releases", "category": "postcondition not satisfied"}]
+    },
+    "vacate_writing_seat": {
+      "defect": "A writer still on the seat appears withdrawn.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "find": "Phase::Writing { occupant, .. } => SeatOccupancy::Occupied(WriterEpoch(occupant.seated.epoch())),", "replace": "Phase::Writing { .. } => SeatOccupancy::Vacated,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "function": "occupancy", "category": "postcondition not satisfied"}]
+    },
+    "lose_redirect_on_departure": {
+      "defect": "A handoff discards the redirect to the successor.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "find": "Departure::HandedOff => Phase::HandedOff { prefix },", "replace": "Departure::HandedOff => Phase::Unseated { prefix },"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "function": "depart", "category": "postcondition not satisfied"}]
+    },
+    "hide_park_during_recovery": {
+      "defect": "A writer holding batches reports no park.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "find": "Admits::NothingWhileParking => true,", "replace": "Admits::NothingWhileParking => false,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "function": "parking", "category": "postcondition not satisfied"}]
+    },
+    "leave_batches_open": {
+      "defect": "Starting a park continues to admit batches.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "find": "mode, admits: Admits::NothingWhileParking, seated };", "replace": "mode, admits: Admits::Batches, seated };"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/seat/view.rs", "function": "hold_batches", "category": "postcondition not satisfied"}]
+    },
+    "infer_vacancy_from_failure": {
+      "defect": "The caller treats a suspended decision as withdrawal.",
+      "mutate": [{"file": "verification/verus/seat_serving/laws.rs", "find": "let resident = seat.occupancy();", "replace": "let resident = crate::occupancy::SeatOccupancy::Vacated;"}],
+      "expect": [{"file": "verification/verus/seat_serving/laws.rs", "function": "recovery_keeps_the_resident_epoch", "category": "assertion failed"}]
+    },
+    "ignore_departure_destination": {
+      "defect": "The caller always unseats the writer even when asked to redirect.",
+      "mutate": [{"file": "verification/verus/seat_serving/laws.rs", "find": "let _ = seat.depart(to);", "replace": "let _ = seat.depart(Departure::Unseated);"}],
+      "expect": [{"file": "verification/verus/seat_serving/laws.rs", "function": "recovery_after_departure", "category": "assertion failed"}]
+    },
+    "resume_batches_after_failure": {
+      "defect": "The caller ends the park before retrying the interrupted flush.",
+      "mutate": [{"file": "verification/verus/seat_serving/laws.rs", "find": "let parking = seat.parking();", "replace": "seat.end_parking(false);\n    let parking = seat.parking();"}],
+      "expect": [{"file": "verification/verus/seat_serving/laws.rs", "function": "recovery_during_parking", "category": "assertion failed"}]
+    },
     "reject_equal_coverage": {
       "defect": "Replay rejects a root already covered exactly.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need < have,"}],
