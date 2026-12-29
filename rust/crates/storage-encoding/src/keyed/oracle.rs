@@ -4815,3 +4815,122 @@ pub(super) fn shared_set_fork(removed: Option<u32>, saved: bool, live: bool, siz
 pub(super) fn last_extreme(last: Option<u32>, low: Option<u32>, high: Option<u32>, size: usize) -> bool {
     size == 0 && low.is_none() && high.is_none() && last == Some(11)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip + 1 < rows@.len() {
+        low == Some(rows@[skip as int]) && high == Some(rows@[rows@.len() - 1 - skip])
+    } else { low is None && high is None }),
+))]
+pub(super) fn map_trimmed(
+    rows: &[(u32, u32)], skip: usize, low: Option<(u32, u32)>, high: Option<(u32, u32)>,
+) -> bool {
+    if skip_used(rows.len(), skip) == rows.len() { return walk_exhausted(low, high); }
+    map_skip(rows, skip, low, high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip + 1 < rows@.len() {
+        low == Some(rows@[skip as int]) && high == Some(rows@[rows@.len() - 1 - skip])
+    } else { low is None && high is None }),
+))]
+pub(super) fn set_trimmed(
+    rows: &[u32], skip: usize, low: Option<u32>, high: Option<u32>,
+) -> bool {
+    if skip_used(rows.len(), skip) == rows.len() { return walk_exhausted(low, high); }
+    set_skip(rows, skip, low, high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match fourth {
+        None => true,
+        Some(row) => third is Some && third->Some_0.0 < row.0,
+    }),
+))]
+pub(super) fn page_fourth(third: Option<(u32, u32)>, fourth: Option<(u32, u32)>) -> bool {
+    match (third, fourth) {
+        (_, None) => true,
+        (Some(a), Some(b)) => b.0 > a.0,
+        (None, Some(_)) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original == Some(9u32) && reversed == Some(5u32)
+        && least == Some((3u32, 8u32)) && odd == Some((7u32, 5u32))),
+))]
+pub(super) fn duplicate_reversal(
+    original: Option<u32>, reversed: Option<u32>, least: Option<(u32, u32)>, odd: Option<(u32, u32)>,
+) -> bool {
+    least == Some((3, 8)) && odd == Some((7, 5)) && reversed == Some(5) && original == Some(9)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match found {
+        Some(key) => lo < key && key <= hi && visits == key - lo,
+        None => visits == (if lo < hi { hi - lo } else { 0int }),
+    }),
+))]
+pub(super) fn threshold_prefix(lo: i32, hi: i32, found: Option<i32>, visits: usize) -> bool {
+    match found {
+        Some(key) => key > lo && key <= hi && key as i128 - lo as i128 == visits as i128,
+        None if hi > lo => hi as i128 - lo as i128 == visits as i128,
+        None => visits == 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live == fork + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn detached_size(live: usize, fork: usize, held: Option<u32>) -> bool {
+    if held.is_some() { live > 0 && live - 1 == fork } else { fork == live }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits == (if left is Some { 1int } else { 0int })
+        + (if left_next is Some { 1int } else { 0int }) + (if right is Some { 1int } else { 0int })),
+))]
+pub(super) fn time_split_count(hits: usize, left: Option<i64>, left_next: Option<i64>, right: Option<i64>) -> bool {
+    time_count(left, left_next, right, None) == hits
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held is Some && selected == Some((key, held->Some_0))),
+))]
+pub(super) fn rank_selection(key: u32, held: Option<u32>, selected: Option<(u32, u32)>) -> bool {
+    match held { Some(value) => selected == Some((key, value)), None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old == Some(6u32) && updated == Some(7u32) && saved == Some(6u32) && size == 1),
+))]
+pub(super) fn alias_exchange(old: Option<u32>, updated: Option<u32>, saved: Option<u32>, size: usize) -> bool {
+    size == 1 && saved == Some(6) && old == Some(6) && updated == Some(7)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (inserted && !removed && highest && !lowest && size == 1),
+))]
+pub(super) fn tag_boundary(inserted: bool, removed: bool, highest: bool, lowest: bool, size: usize) -> bool {
+    size == 1 && highest && !lowest && !removed && inserted
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!same && live_only == 0 && saved_only == 1),
+))]
+pub(super) fn group_difference(same: bool, live_only: usize, saved_only: usize) -> bool {
+    saved_only == 1 && live_only == 0 && !same
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (displaced is None && live && saved && size == 1),
+))]
+pub(super) fn shared_reentry(displaced: Option<u32>, live: bool, saved: bool, size: usize) -> bool {
+    live && saved && size == 1 && displaced.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (low == Some(0u32) && high == Some(11u32) && left == 1 && right == 2),
+))]
+pub(super) fn extreme_split(low: Option<u32>, high: Option<u32>, left: usize, right: usize) -> bool {
+    left == 1 && right == 2 && high == Some(11) && low == Some(0)
+}
