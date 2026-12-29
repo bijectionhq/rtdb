@@ -29,6 +29,11 @@
     "proof::contract_step::AbortSeen::publication": "rust/crates/blob/src/contract_step.rs"
   },
   "controls": {
+    "identify_receipts_by_first_byte": {
+      "defect": "Conflate distinct receipts with the same leading byte in an ordered section.",
+      "mutate": [{"file": "verification/verus/w28_c06_steps/laws.rs", "find": "of(items[one])@ == of(items[other])@,", "replace": "of(items[one])@[0] == of(items[other])@[0],"}],
+      "expect": [{"file": "verification/verus/w28_c06_steps/laws.rs", "function": "a_receipt_stands_once", "category": "postcondition not satisfied"}]
+    },
     "w28_c06_ignore_argument_order": {
       "defect": "Always restore arguments in evaluation order.",
       "mutate": [{"file": "verification/verus/w28_c06_steps/laws.rs", "find": "in_order(left_first, first, second)", "replace": "in_order(true, first, second)"}],

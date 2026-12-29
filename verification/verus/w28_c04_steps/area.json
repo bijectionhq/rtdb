@@ -13,6 +13,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::ticket_step::sums_grow": "rust/crates/flight-sql/src/ticket_step.rs",
     "proof::reclaim_step::record": "rust/crates/writer-retention/src/reclaim_step.rs",
     "proof::ticket_step::with_text": "rust/crates/flight-sql/src/ticket_step.rs",
     "proof::ticket_step::text": "rust/crates/flight-sql/src/ticket_step.rs",
@@ -34,6 +35,16 @@
     "proof::laws::one_write_names_one_tip": "verification/verus/w28_c04_steps/laws.rs"
   },
   "controls": {
+    "charge_every_additional_part": {
+      "defect": "Require a strictly larger total even for an additional zero-byte part.",
+      "mutate": [{"file": "rust/crates/flight-sql/src/ticket_step.rs", "find": "ensures 0 <= sum_of(parts, some) <= sum_of(parts, more),", "replace": "ensures 0 <= sum_of(parts, some) <= sum_of(parts, more),\n        some < more ==> sum_of(parts, some) < sum_of(parts, more),"}],
+      "expect": [{"file": "rust/crates/flight-sql/src/ticket_step.rs", "function": "sums_grow", "category": "postcondition not satisfied"}]
+    },
+    "reverse_prior_deletions": {
+      "defect": "Read earlier deletion decisions in reverse order after recording a new candidate.",
+      "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "recorded(lists, decision).0[i] == lists.0[i]", "replace": "recorded(lists, decision).0[i] == lists.0[lists.0.len() - 1 - i]"}],
+      "expect": [{"file": "verification/verus/w28_c04_steps/laws.rs", "function": "no_decision_moves_an_earlier_one", "category": "postcondition not satisfied"}]
+    },
     "w28_c04_count_deletes_twice": {
       "defect": "Count deletions twice and omit retained candidates.",
       "mutate": [{"file": "verification/verus/w28_c04_steps/laws.rs", "find": "recorded(lists, decision).1.len()", "replace": "recorded(lists, decision).0.len()"}],

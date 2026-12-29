@@ -15,6 +15,11 @@
     "proof::laws::a_turn_starts_one_effect_at_most": "verification/verus/w28_c12_steps/laws.rs"
   },
   "controls": {
+    "dispatch_round_twice": {
+      "defect": "Append a second copy of the effects of a single membership turn.",
+      "mutate": [{"file": "verification/verus/w28_c12_steps/laws.rs", "find": "effects(starts).len() <= 1", "replace": "(effects(starts) + effects(starts)).len() <= 1"}],
+      "expect": [{"file": "verification/verus/w28_c12_steps/laws.rs", "function": "a_turn_starts_one_effect_at_most", "category": "postcondition not satisfied"}]
+    },
     "w28_c12_rounds_started": {
       "defect": "Drops the round that a turn starts.",
       "mutate": [

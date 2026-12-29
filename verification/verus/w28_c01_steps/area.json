@@ -11,12 +11,23 @@
     "silent"
   ],
   "required_functions": {
+    "proof::zeros::one_shape_has_one_length": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::list": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::zeros::by_zeros": "rust/crates/storage-encoding/src/order/zeros.rs",
     "proof::laws::one_shape_reads_the_same_from_either_side": "verification/verus/w28_c01_steps/laws.rs",
     "proof::laws::a_negative_zero_is_below_the_other": "verification/verus/w28_c01_steps/laws.rs"
   },
   "controls": {
+    "count_right_scalars_from_next_member": {
+      "defect": "Skip the current member when counting signs on the right.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "find": "ensures listed_from(a, at).len() == listed_from(b, at).len(),", "replace": "ensures listed_from(a, at).len() == listed_from(b, at).len(),\n        listed_from(a, at).len() == listed_from(b, at + 1).len(),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/order/zeros.rs", "function": "one_shape_has_one_length", "category": "postcondition not satisfied"}]
+    },
+    "restart_shape_comparison": {
+      "defect": "Treat matching suffixes as evidence that the earlier members also match.",
+      "mutate": [{"file": "verification/verus/w28_c01_steps/laws.rs", "find": "ensures one_shape(b, a, at),", "replace": "ensures one_shape(b, a, 0),"}],
+      "expect": [{"file": "verification/verus/w28_c01_steps/laws.rs", "function": "one_shape_reads_the_same_from_either_side", "category": "postcondition not satisfied"}]
+    },
     "w28_c01_lose_zero_sign": {
       "defect": "Compare two positive zeros by dropping the sign of the first operand.",
       "mutate": [{"file": "verification/verus/w28_c01_steps/laws.rs", "find": "listed_from(Zeros::Scalar(true), 0)", "replace": "listed_from(Zeros::Scalar(false), 0)"}],

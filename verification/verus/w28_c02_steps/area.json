@@ -25,6 +25,11 @@
     "proof::laws::a_shorter_file_fits": "verification/verus/w28_c02_steps/laws.rs"
   },
   "controls": {
+    "exclude_exact_fit": {
+      "defect": "Reject a file whose length equals the largest addressable size.",
+      "mutate": [{"file": "verification/verus/w28_c02_steps/laws.rs", "find": "ensures sketches_step::fits(short),", "replace": "ensures short < usize::MAX,"}],
+      "expect": [{"file": "verification/verus/w28_c02_steps/laws.rs", "function": "a_shorter_file_fits", "category": "postcondition not satisfied"}]
+    },
     "w28_c02_product_halves": {
       "defect": "Changes the places of the two halves.",
       "mutate": [

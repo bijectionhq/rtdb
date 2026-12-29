@@ -40,6 +40,36 @@
     "proof::laws::a_smaller_document_costs_no_more": "verification/verus/w27_c08_steps/laws.rs"
   },
   "controls": {
+    "truncate_join_at_first_end": {
+      "defect": "Keep the first upper bound when a touching range extends it.",
+      "mutate": [{"file": "verification/verus/w27_c08_steps/laws.rs", "find": "ensures has(first, joined_end(end, hi), key) ==", "replace": "ensures has(first, end, key) =="}],
+      "expect": [{"file": "verification/verus/w27_c08_steps/laws.rs", "function": "a_joined_range_holds_what_the_two_held", "category": "postcondition not satisfied"}]
+    },
+    "start_disjoint_range_at_previous_end": {
+      "defect": "Include the first key of the gap in the second range.",
+      "mutate": [{"file": "verification/verus/w27_c08_steps/laws.rs", "find": "!(has(lo, hi, end))", "replace": "!(has(end, hi, end))"}],
+      "expect": [{"file": "verification/verus/w27_c08_steps/laws.rs", "function": "ranges_that_do_not_meet_leave_a_gap", "category": "postcondition not satisfied"}]
+    },
+    "discard_failed_fire_retry": {
+      "defect": "Treat a failed fire as having no retry time.",
+      "mutate": [{"file": "verification/verus/w27_c08_steps/laws.rs", "find": "tenure_step::fired(held, Some(at))", "replace": "tenure_step::fired(held, None)"}],
+      "expect": [{"file": "verification/verus/w27_c08_steps/laws.rs", "function": "a_failed_fire_owes_a_page", "category": "postcondition not satisfied"}]
+    },
+    "reset_repair_before_fire": {
+      "defect": "Start the fire from a settled queue even when a page was already owed.",
+      "mutate": [{"file": "verification/verus/w27_c08_steps/laws.rs", "find": "tenure_step::fired(held, fire)", "replace": "tenure_step::fired(Repair::Settled, fire)"}],
+      "expect": [{"file": "verification/verus/w27_c08_steps/laws.rs", "function": "no_act_drops_an_owed_page", "category": "postcondition not satisfied"}]
+    },
+    "ignore_changes_during_listing": {
+      "defect": "Settle a listing that changed underneath the reader when no retry was scheduled.",
+      "mutate": [{"file": "verification/verus/w27_c08_steps/laws.rs", "find": "tenure_step::listed(again, changed, at)", "replace": "tenure_step::listed(again, false, at)"}],
+      "expect": [{"file": "verification/verus/w27_c08_steps/laws.rs", "function": "only_a_quiet_listing_settles", "category": "postcondition not satisfied"}]
+    },
+    "allow_pages_during_sweep": {
+      "defect": "Use the normal page decision while sweeping after a merge.",
+      "mutate": [{"file": "verification/verus/w27_c08_steps/laws.rs", "find": "tenure_step::pages(true, tenure_step::merged(held, retry))", "replace": "tenure_step::pages(false, tenure_step::merged(held, retry))"}],
+      "expect": [{"file": "verification/verus/w27_c08_steps/laws.rs", "function": "a_sweep_reads_no_page", "category": "postcondition not satisfied"}]
+    },
     "default_union_selects_all_keys": {
       "defect": "An empty union selects every key through a single unbounded range.",
       "mutate": [{

@@ -29,6 +29,16 @@
     "proof::laws::the_parts_around_an_edit_ascend": "verification/verus/w28_c11_steps/laws.rs"
   },
   "controls": {
+    "check_trailing_digit_instead_of_initial": {
+      "defect": "Apply the leading digit exclusion to the final byte of a band name.",
+      "mutate": [{"file": "verification/verus/w28_c11_steps/laws.rs", "find": "!raster_step::digit(name[0])", "replace": "!raster_step::digit(name[name.len() - 1])"}],
+      "expect": [{"file": "verification/verus/w28_c11_steps/laws.rs", "function": "a_name_starts_with_no_digit", "category": "postcondition not satisfied"}]
+    },
+    "allow_empty_name_prefix": {
+      "defect": "Treat a prefix cut before the first byte as a valid identifier.",
+      "mutate": [{"file": "verification/verus/w28_c11_steps/laws.rs", "find": "1 <= length <= name.len()", "replace": "0 <= length <= name.len()"}],
+      "expect": [{"file": "verification/verus/w28_c11_steps/laws.rs", "function": "a_prefix_of_a_name_is_a_name", "category": "postcondition not satisfied"}]
+    },
     "unit_fault_first": {
       "defect": "Reports a bad unit before a duplicate or invalid name.",
       "mutate": [
