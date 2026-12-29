@@ -491,6 +491,7 @@ impl TableFollowups {
     #[expect(clippy::too_many_arguments, reason = "pure post-base table planning inputs")]
     fn plan(
         table: &TableRef, tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+        index_clean_through: Option<Version>,
         first_read: Option<Timestamp>, hits: &UnitHits, cold: Option<(ColdTierPolicy, Option<Timestamp>)>,
         meta: &Option<DbHead>, held: &HeldFiles, idle: &BTreeSet<ObjectName>, turn: u64, target: u64,
         mut planned: Vec<CompactionJob>,
@@ -499,6 +500,10 @@ impl TableFollowups {
             let taken = taken(&planned, &idle);
             planned.extend(plan_purge_jobs(tries, base, witness, mask, hits, &taken, meta.as_ref())?);
             attach_purge_deadlines(&mut planned, hits);
+        }
+        if let Some(clean_through) = index_clean_through {
+            let taken = taken(&planned, &idle);
+            planned.extend(plan_index_erasure_cleanup_jobs(tries, base, witness, mask, &taken, meta.as_ref(), clean_through, turn)?);
         }
         if *table == rtdb_fold_core::temporal::time_map::receipts_table() {
             let retry_floor = meta.as_ref().and_then(DbHead::witnessed_lo);
@@ -584,8 +589,9 @@ pub(crate) async fn plan_catalog_tables<'a>(
     let walk = each(tables, move |table| async move {
         let tries = catalog.tries(table).await?;
         let witness = table_erase_witness(&tries, mask.as_ref(), ancestors);
+        let index_clean_through = index_erasure_clean_through(catalog, table, mask.as_ref(), meta.as_ref()).await?;
         let planned = plan_base_table_jobs(catalog, table, &tries, base, witness, mask.as_ref(), pruning, horizon, meta.as_ref(), held, idle, turn, target)?;
-        TableFollowups::plan(table, &tries, base, witness, mask.as_ref(), first_read, hits, cold, meta, held, idle, turn, target, planned)
+        TableFollowups::plan(table, &tries, base, witness, mask.as_ref(), index_clean_through, first_read, hits, cold, meta, held, idle, turn, target, planned)
     }).await;
     Ok(Planned {
         jobs: offer(walk.done.into_iter().flat_map(|(_, planned)| planned).collect(), &first, exclusive),
@@ -959,6 +965,48 @@ pub fn plan_receipt_reclamation_jobs(
                 dropped_below: None,
                 mask: mask.cloned(),
                 purge: None,
+            })
+        })
+        .collect()
+}
+
+/// The version through which an erase reached the typed table indexed by `table` (`$changes` or `$places`), when
+/// `mask` covers an erase on that table. Files of `table` admitted before that version are rewritten once to drop entries
+/// naming erased rows or emptied places.
+async fn index_erasure_clean_through(
+    catalog: &BoundedCatalog, table: &TableRef, mask: Option<&Arc<LineageErasures>>, meta: Option<&DbHead>,
+) -> Result<Option<Version>> {
+    use rtdb_typed_index::seek::Index;
+
+    let Some((_, indexed)) = Index::named(table) else { return Ok(None) };
+    let Some(mask) = mask.filter(|mask| !mask.is_empty()) else { return Ok(None) };
+    let indexed_ref = indexed.table_ref();
+    if catalog.table_catalog().entry(&indexed_ref).is_none() { return Ok(None); }
+    let touches = mask.names_rows_of(&indexed_ref) || mask.inherits_erase_of(&indexed_ref) || mask.has_closed_units();
+    if !touches { return Ok(None); }
+    let indexed_erase = catalog.tries(&indexed_ref).await?.last_erase();
+    let own_erase = meta.and_then(|head| {
+        let db = head.head().basis.database.0;
+        mask.applied_ledger_mark(db).newest(db).map(Version)
+    });
+    Ok(indexed_erase.max(own_erase).or(Some(Version(1))))
+}
+
+/// Rewrites quiet `$changes` / `$places` files admitted before `clean_through` alone under `mask`, dropping entries
+/// whose row or place has no surviving unmasked version in the indexed table.
+#[expect(clippy::too_many_arguments, reason = "pure planner inputs mirror plan_dropped_table_jobs")]
+fn plan_index_erasure_cleanup_jobs(
+    tries: &TableTries, base: Version, witness: Option<Version>, mask: Option<&Arc<LineageErasures>>,
+    taken: &BTreeSet<ObjectName>, fold: Option<&DbHead>, clean_through: Version, turn: u64,
+) -> Result<Vec<CompactionJob>> {
+    files_in_turn(tries, turn, DROPPED_TABLE_REWRITES_PER_PLAN, taken, witness.is_some(), |file| file.admitted < clean_through)
+        .map(|file| {
+            let input = CompactionInput::from_file(file, tries.table(), fold)?;
+            let output = input.trie.key.renewed()?;
+            Ok(CompactionJob {
+                table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+                inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None,
+                certifies_pruning: false, retry_floor: None, dropped_below: None, mask: mask.cloned(), purge: None,
             })
         })
         .collect()

@@ -78,7 +78,7 @@ impl SeenLog {
         let (state, through) = match state {
             State::Writing(_) => {
                 let root = log.durable_root(id).await.map_err(StorageRefusal::anomaly)?;
-                let open_from = root.map(|root| rtdb_storage_encoding::counter::next_or_last(root.cursor().through().0));
+                let open_from = Some(root.map_or(1, |root| rtdb_storage_encoding::counter::next_or_last(root.cursor().through().0)));
                 return Ok(Self { state: LogState::Serving, through: None, open_from });
             }
             State::Parked { through, .. } => (LogState::Parked, through.0),

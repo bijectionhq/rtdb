@@ -71,7 +71,7 @@ fn the_recorded_request_must_be_original() {
     let request = crate::pipeline::tests::put(9, 1, "recorded");
     let body = RecordedRequest::refused(&request).unwrap();
     let database = [3; 16];
-    let original = Receipt {
+    let original: Receipt = Receipt {
         key: request.key.clone(),
         basis: rtdb_storage_encoding::coord::Cut::new(database, 7),
         system_time: rtdb_value::timestamp::Timestamp(17),

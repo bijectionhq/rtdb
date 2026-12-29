@@ -1,6 +1,6 @@
 //! A three-store cluster whose nodes share a test-controlled time interval.
 
-use std::{sync::{Arc, Mutex}, time::Duration};
+use std::{sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}, time::Duration};
 
 use bijection_effects::Entropy;
 use bytes::Bytes;
@@ -36,6 +36,7 @@ impl ProvenTime {
 struct Timed {
     log: Log,
     time: ProvenTime,
+    trim_held: Arc<AtomicBool>,
 }
 
 impl LogBackend for Timed {
@@ -48,6 +49,16 @@ impl LogBackend for Timed {
     fn trusted_time(&self) -> BoxFuture<'_, std::result::Result<TrustedTime, Refusal>> {
         let sample = *self.time.0.lock().unwrap();
         Box::pin(async move { Ok(sample) })
+    }
+
+    fn trim<'a>(
+        &'a self, cursor: &'a logkeeper::LogCursor, root: logkeeper::Digest32,
+    ) -> BoxFuture<'a, std::result::Result<logkeeper::DurableRoot, logkeeper::WriteError>> {
+        if self.trim_held.load(Ordering::Acquire) {
+            let why = logkeeper::Precondition::StillNeeded { through: cursor.through() };
+            return Box::pin(async move { Err(logkeeper::WriteError::Refused(logkeeper::Refusal::Precondition(why))) });
+        }
+        LogBackend::trim(&self.log, cursor, root)
     }
 }
 
@@ -72,6 +83,7 @@ pub struct TimedCluster {
     clock: Arc<SimMonotonic>,
     entropy: Arc<dyn Entropy>,
     operator: Arc<TestOperator>,
+    trim_held: Arc<AtomicBool>,
 }
 
 impl TimedCluster {
@@ -85,10 +97,12 @@ impl TimedCluster {
         ).unwrap();
         let operator = Arc::new(TestOperator(Signer::from_seed(&[45; 32])));
         media.config.operator_key = Some(operator.0.public_key());
-        Self { media, scope, time, clock: Arc::new(SimMonotonic::new()), entropy, operator }
+        Self { media, scope, time, clock: Arc::new(SimMonotonic::new()), entropy, operator, trim_held: Arc::new(AtomicBool::new(false)) }
     }
 
     pub fn set_interval(&self, lower: i64, upper: i64) { self.time.set_interval(lower, upper); }
+
+    pub fn set_trim_held(&self, held: bool) { self.trim_held.store(held, Ordering::Release); }
 
     pub fn identities(&self) -> Arc<dyn EvidenceVerifier> { self.media.identities() }
 
@@ -99,7 +113,7 @@ impl TimedCluster {
         let log = self.media.client(&self.scope, MemoryNode {
             id, key, access: Access::Writer, monotonic: self.clock.clone(), entropy: self.entropy.clone(), wall: self.media.wall(),
         }).unwrap();
-        Arc::new(Adapter::bind(Timed { log, time: self.time.clone() }))
+        Arc::new(Adapter::bind(Timed { log, time: self.time.clone(), trim_held: Arc::clone(&self.trim_held) }))
     }
 
     /// Close at the committed tip without retiring the segment keys.

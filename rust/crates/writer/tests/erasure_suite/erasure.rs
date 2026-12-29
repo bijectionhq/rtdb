@@ -2089,7 +2089,7 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
-    let (pin, _) = writer.pin_read(rtdb_storage_encoding::coord::Version(1)).await.unwrap();
+    cell.hold_log_trim(true);
     writer.retained_root(None).await.unwrap();
     let collector = || Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
@@ -2112,7 +2112,7 @@ async fn an_erase_reports_its_log_frames_destroyed_only_after_their_segment_is_d
     collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap();
     assert_eq!(found().await, Some(first), "an unchanged finding keeps its first time");
 
-    drop(pin);
+    cell.hold_log_trim(false);
     writer.park_cold().await.unwrap();
     cell.advance_by(100_000_000_000);
     assert_eq!(collector().review_frames(cell.observer_log().as_ref(), DATABASE, DATABASE, position).await.unwrap(), FrameStanding::Settled);
@@ -2288,7 +2288,7 @@ async fn frames_still_held_at_the_deadline_margin_raise_an_incident_and_stay_owe
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
-    let (_pin, _) = writer.pin_read(rtdb_storage_encoding::coord::Version(1)).await.unwrap();
+    cell.hold_log_trim(true);
     writer.retained_root(None).await.unwrap();
     let collector = Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector.run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
@@ -3097,7 +3097,7 @@ async fn a_closed_head_settles_no_frames_until_the_witness_passes_the_erase() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(put_many(1, 1..=2)).await.unwrap();
     cell.erase(&writer, erase(3, 1)).await.unwrap();
-    let (_pin, _) = writer.pin_read(rtdb_storage_encoding::coord::Version(1)).await.unwrap();
+    cell.hold_log_trim(true);
     writer.retained_root(None).await.unwrap();
     let (position, _) = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap()
         .into_iter().next().unwrap();

@@ -385,6 +385,8 @@ async fn opened(units: &UnitStore, unit: &rtdb_blob::key::ObjectKey) -> Vec<Vec<
 
 fn slices() -> TableName { TableName::new("app", "slices").unwrap() }
 
+fn texts() -> TableName { TableName::new("app", "texts").unwrap() }
+
 fn samples() -> TableName { TableName::new("app", "samples").unwrap() }
 
 /// The adapter table with a column and an index of each kind, and a total that keeps what an erase takes.
@@ -425,10 +427,10 @@ fn full_row(markers: &Markers, value: &str) -> adapter::Mutation {
 
 /// A row alone in its place, whose name only the text statistics of the place can hold after the row's versions are gone.
 fn text_row(markers: &Markers, text: &str) -> adapter::Mutation {
-    let adapter::Mutation::Put { table, mut row } = put_unit(b"text", b"text", &markers.unit()) else { unreachable!() };
+    let adapter::Mutation::Put { mut row, .. } = put_unit(b"text", b"text", &markers.unit()) else { unreachable!() };
     row.key.prefix = markers.bytes("text.place");
     row.columns.insert("text".into(), adapter::Term::Value(CellValue::Utf8(text.into())));
-    adapter::Mutation::Put { table, row }
+    adapter::Mutation::Put { table: texts(), row }
 }
 
 fn slice(markers: &Markers) -> adapter::Mutation {
@@ -480,6 +482,13 @@ async fn write(schedule: Schedule) -> Written {
     world.cell.at(10 * DAY);
     let mut valid = indexed_by_value();
     (valid.table, valid.valid_mode) = (slices(), ValidMode::Period);
+    let mut text_table = indexed_by_value();
+    text_table.table = texts();
+    text_table.columns.push(ColumnDef { name: "text".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    text_table.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text { column: "text".into(), analyzer: Default::default(), filter_fields: Vec::new() },
+    });
     let series = TableDef {
         table: samples(), valid_mode: ValidMode::Instant, expires: true,
         columns: ["value", "label"].map(|name| ColumnDef { name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None }).into(),
@@ -488,7 +497,7 @@ async fn write(schedule: Schedule) -> Written {
     applied(&world, &mut root, epoch, 1, vec![
         // The kept total sums a field of the rows with a unit, so the definition says that no unit covers it.
         adapter::Mutation::DefineWithCoverage { def: every_index(), visibility: None, uncovered_fields: [COUNT.to_owned()].into() },
-        adapter::Mutation::Define(valid), adapter::Mutation::Define(series),
+        adapter::Mutation::Define(valid), adapter::Mutation::Define(text_table), adapter::Mutation::Define(series),
     ]).await;
     // The kept total has the sum of two rows, so that it does not repeat the number of one.
     let mut pair = put_unit(&markers.bytes("pair.key"), b"pair", &unit);
@@ -524,7 +533,7 @@ async fn write(schedule: Schedule) -> Written {
     }
     if schedule.compacted {
         let before = stored_with_unit(&world.cell, &root, &unit).await;
-        for (key, day) in [(31, 110), (32, 111), (33, 112), (34, 113)] {
+        for (key, day) in [(31, 130), (32, 131), (33, 132), (34, 133)] {
             world.cell.at(day * DAY);
             publish_root(&mut root, key).await;
             compact_except(&world.cell, &mut root, |_| false).await;

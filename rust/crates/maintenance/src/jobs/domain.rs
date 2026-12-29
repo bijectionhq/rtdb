@@ -1343,8 +1343,17 @@ impl DomainJobs {
         let erasures = self.chain_erasures(&chain, &request.ledger).await?;
         let erased = Arc::clone(&erasures.value);
         let publication = self.publication(db_id, root, meta.lineage_id(), uploads);
+        let mut resident_tables = vec![job.table().clone()];
+        if let JobKind::Compaction { table, .. } = job
+            && let Some((_, indexed)) = rtdb_typed_index::seek::Index::named(table)
+        {
+            let indexed_ref = indexed.table_ref();
+            if catalog.table_catalog().entry(&indexed_ref).is_some() {
+                resident_tables.push(indexed_ref);
+            }
+        }
         let head = HeadState::from_parts((*catalog).clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), self.lineage_keys(db_id).await?)?
-            .make_resident(std::slice::from_ref(job.table())).await?
+            .make_resident(&resident_tables).await?
             .with_lineage_erasures(Arc::clone(&erased));
         let built = self.build_offered(db_id, request, &head, erased, &publication.store, cancellation).await?;
         match finalize_job_execution(cancellation.is_cancelled(), built.is_some()) {

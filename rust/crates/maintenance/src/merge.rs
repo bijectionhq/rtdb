@@ -14,7 +14,7 @@ mod publication;
 pub(crate) mod row_heap;
 mod schema;
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, sync::Arc};
 
 use arrow_schema::DataType;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
@@ -255,6 +255,27 @@ struct MergePlan {
     source_precedence: Vec<usize>,
 }
 
+/// Surviving row keys and places of the typed table indexed by a `$changes` or `$places` compaction job.
+struct IndexSurvivors {
+    kind: rtdb_typed_index::seek::Index,
+    kept_keys: BTreeSet<Vec<u8>>,
+    kept_places: BTreeSet<Vec<u8>>,
+}
+
+impl IndexSurvivors {
+    fn keeps(&self, event: &PageEvent) -> bool {
+        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, value::Value};
+        use rtdb_typed_index::seek::Index;
+
+        if event.op != EventOp::Put { return true; }
+        let Ok(Value::Binary(entry)) = event.put_cell("_id", &LogicalType::Scalar(ScalarType::Binary)).map(|v| v.into_owned()) else { return true };
+        match self.kind {
+            Index::Places => self.kept_places.contains(&entry),
+            Index::Changes | Index::Units | Index::Expires => self.kind.row_of(&entry).is_none_or(|row_key| self.kept_keys.contains(&row_key)),
+        }
+    }
+}
+
 /// What a merge carries from one task to the next.
 struct MergeRun {
     job: Arc<CompactionJob>,
@@ -266,6 +287,7 @@ struct MergeRun {
     tallies: Vec<Tally>,
     /// Whether an input holds an erase.
     marker: bool,
+    survivors: Option<Arc<IndexSurvivors>>,
 }
 
 /// The rows of one page, after the input that holds it and its place there.
@@ -566,6 +588,66 @@ impl SegmentCompactor {
         Ok(initial)
     }
 
+    async fn index_survivors(&self, job: &CompactionJob, basis: &Snapshot, cancellation: &CancellationToken) -> Result<Option<Arc<IndexSurvivors>>> {
+        use rtdb_fold_persisted::persisted::{PageReader, cold_run_trie};
+        use rtdb_storage_encoding::{logical::{LogicalType, ScalarType}, row_key::split_key, value::Value};
+        use rtdb_typed_index::seek::{Index, places_key};
+
+        let Some((kind, indexed)) = Index::named(&job.table) else { return Ok(None) };
+        let Some(mask) = job.mask.as_deref().filter(|mask| !mask.is_empty()) else { return Ok(None) };
+        let indexed_ref = indexed.table_ref();
+        if basis.table_entry(&indexed_ref).is_none() { return Ok(None); }
+        let storage = self.projections.as_ref().map(|(_, pool)| Arc::clone(pool))
+            .unwrap_or_else(|| Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&self.store), 0, Arc::clone(&self.monotonic))));
+        let mut tries: Vec<rtdb_catalog::CatalogTrie> = basis.trie_entries(&indexed_ref)?.into_iter().cloned().collect();
+        if let Some(archive) = basis.cold_archive(&indexed_ref) {
+            for summary in &archive.manifests {
+                let manifest = rtdb_catalog::read_cold_manifest(self.store.as_ref(), &summary.manifest_key, &self.memory).await?;
+                for entry in &manifest.entries {
+                    tries.push(cold_run_trie(basis, &indexed_ref, entry).await?);
+                }
+            }
+        }
+        let binary = LogicalType::Scalar(ScalarType::Binary);
+        let (mut kept_keys, mut kept_places) = (BTreeSet::new(), BTreeSet::new());
+        for trie in &tries {
+            if cancellation.is_cancelled() { return Err(crate::closed()); }
+            let reader = PageReader::for_trie(&storage, trie)?;
+            let (mut file, _res) = match reader.open_event_file(&self.memory).await {
+                Ok(opened) => opened,
+                Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
+                Err(error) => return Err(error),
+            };
+            let pages = file.page_count();
+            let cap = trie.fork_cap;
+            for page in 0..pages {
+                if cancellation.is_cancelled() { return Err(crate::closed()); }
+                let funded = read_event_page(&mut file, page, &self.memory)?;
+                let batch = EventBatch::new(funded.as_record_batch().clone())?;
+                for row in 0..batch.len() {
+                    let header = batch.header(row)?;
+                    if header.op != EventOp::Put { continue; }
+                    if let Some(cap) = cap {
+                        let version = header.version().transaction_version().0;
+                        if cap.leaves(false, header.system_from, Some(version), header.valid_time.lower().0, header.valid_time.upper().0).is_none() {
+                            continue;
+                        }
+                    }
+                    let event = batch.borrow_event(row)?;
+                    let op = rtdb_fold_persisted::erasure::masked_event_op(mask, &indexed_ref, header, || {
+                        rtdb_catalog::erasure_units_of(&indexed_ref, &event, &self.memory)
+                    })?;
+                    if op != Some(EventOp::Put) { continue; }
+                    if let Ok(Value::Binary(key)) = event.put_cell("_id", &binary).map(|v| v.into_owned()) {
+                        if let Some((place, _)) = split_key(&key) { kept_places.insert(places_key(&place)); }
+                        kept_keys.insert(key);
+                    }
+                }
+            }
+        }
+        Ok(Some(Arc::new(IndexSurvivors { kind, kept_keys, kept_places })))
+    }
+
     async fn merge_inputs(&self, job: &CompactionJob, basis: &Snapshot, label_column: Option<&str>, spill: &Arc<SpillRegion>,
         retained_data: &Arc<MemoryBudget>, retained_metadata: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Merged> {
         let (mut inputs, metadata) = self.open_inputs(job, spill, retained_data, retained_metadata, cancellation).await?;
@@ -581,12 +663,13 @@ impl SegmentCompactor {
         let mut retain = merge_step::retains_pages(initial_schema.supports_retention(), tasks.len(), retain_multiple);
         let plan = MergePlan { tasks, source_precedence };
         let rebuild = self.output_projections(job, basis);
+        let survivors = self.index_survivors(job, basis, cancellation).await?;
         loop {
             let mut initial = self.first_output(job, spill, initial_recency, &initial_schema, label_column, rebuild.as_ref())?;
             if !retain {
                 initial.start_spill(&self.memory, cancellation)?;
             }
-            match self.merge_tasks(job, &mut inputs, &plan, initial, rebuild.as_ref(), cancellation).await {
+            match self.merge_tasks(job, &mut inputs, &plan, initial, rebuild.as_ref(), survivors.as_ref(), cancellation).await {
                 // The next task can run out of scratch before it can spill the retained pages.
                 Err(error) if merge_step::spills_retained(retain, retain_multiple, error.is_memory_exhausted()) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
@@ -658,7 +741,8 @@ impl SegmentCompactor {
     /// The rows that the mask of the job leaves, each redacted as it says, and what the read of each one's cells gave where that
     /// is not the whole row. A row that the mask took is gone by then, so its erase makes the file whole again.
     fn unmasked_rows(
-        &self, job: &CompactionJob, input: &InputSegment, page: usize, mut events: Vec<PageEvent>, tally: &mut Tally,
+        &self, job: &CompactionJob, input: &InputSegment, page: usize, mut events: Vec<PageEvent>,
+        survivors: Option<&IndexSurvivors>, tally: &mut Tally,
     ) -> Result<(Vec<PageEvent>, Vec<UnreadRow>)> {
         let mut stays = |found: Found| row_stays(tally, &found);
         let mut unread = Vec::new();
@@ -668,7 +752,7 @@ impl SegmentCompactor {
                 let erase = event.op == EventOp::Erase;
                 let left = rtdb_fold_persisted::erasure::mask_page_for_compaction(mask, &job.table, event, input.data_digest, page, |event| {
                     rtdb_catalog::erasure_units_of(&job.table, event, &self.memory)
-                })?;
+                })? && survivors.is_none_or(|survivors| survivors.keeps(event));
                 if stays(Found::Mask { erase, stays: left }) {
                     events.swap(row, retained);
                     retained += 1;
@@ -714,7 +798,8 @@ impl SegmentCompactor {
     #[expect(clippy::too_many_arguments, reason = "one page of one input, and what the merge asks of its rows")]
     fn masked_page(
         &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &[u8],
-        positions: EventPositionLayout, indexed: bool, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
+        positions: EventPositionLayout, indexed: bool, survivors: Option<&IndexSurvivors>,
+        charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
         let events = self.read_rows(job, input, &place, path, charges, tally)?;
@@ -722,7 +807,7 @@ impl SegmentCompactor {
         let events = rows_under_cap(input, events, tally);
         let events = self.living_rows(job, input, events, charges, tally)?;
         let events = unexpired_rows(job, events, tally)?;
-        let (mut events, unread) = self.unmasked_rows(job, input, page, events, tally)?;
+        let (mut events, unread) = self.unmasked_rows(job, input, page, events, survivors, tally)?;
         for row in unread {
             self.judge_unread(job, input, page, row, indexed)?;
         }
@@ -735,7 +820,7 @@ impl SegmentCompactor {
     }
 
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut Vec<InputSegment>, plan: &MergePlan, initial: MergeOutput,
-        rebuild: Option<&OutputProjections<'_>>, cancellation: &CancellationToken) -> Result<Merged> {
+        rebuild: Option<&OutputProjections<'_>>, survivors: Option<&Arc<IndexSurvivors>>, cancellation: &CancellationToken) -> Result<Merged> {
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
@@ -743,6 +828,7 @@ impl SegmentCompactor {
         let mut run = MergeRun {
             job: Arc::new(job.clone()), positions, historical_ceiling, outputs: vec![initial],
             tallies: vec![Tally::default(); inputs.len()], marker: false,
+            survivors: survivors.cloned(),
         };
         for input in inputs.iter_mut() { input.units.restart(); }
         for task in &plan.tasks {
@@ -763,6 +849,7 @@ impl SegmentCompactor {
         let mut tallies = std::mem::take(&mut run.tallies);
         let executor = self.clone();
         let read_job = Arc::clone(&run.job);
+        let survivors = run.survivors.clone();
         let positions = run.positions;
         let path = if merge_w35_step::job_path_leads(read_job.part.len(), task.path.len()) { read_job.part.clone() } else { task.path.clone() };
         let requests = task.pages.clone();
@@ -773,7 +860,7 @@ impl SegmentCompactor {
                 if token.is_cancelled() { return Err(crate::closed()); }
                 let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
                 let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
-                let events = executor.masked_page(&read_job, input, page, &path, positions, indexed, &mut charges, tally)?;
+                let events = executor.masked_page(&read_job, input, page, &path, positions, indexed, survivors.as_deref(), &mut charges, tally)?;
                 Ok((page.segment, page.page, events))
             }).collect::<Result<Vec<_>>>();
             (readers, pages.map(|pages| (pages, charges, tallies)))
