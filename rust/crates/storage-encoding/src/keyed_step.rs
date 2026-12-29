@@ -33,6 +33,12 @@ pub(super) open spec fn ends_after<K>(edge: Edge<K>, below: bool, at: bool) -> b
     match edge { Edge::Open => true, Edge::Past(_) => below, Edge::Upto(_) => below || at }
 }
 
+/// A persistent set returns the old item on either kind of edit.
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.displacement
+pub(super) open spec fn displacement_changed<T>(old_item: Option<T>, removing: bool) -> bool {
+    match old_item { Some(_) => removing, None => !removing }
+}
+
 }
 
 /// Whether a key can lie above one bound and at or below the other. `crossed` says that the first is not below the second, and is
@@ -134,13 +140,19 @@ fn bound<K>(edge: Edge<K>) -> Bound<K> {
 }
 
 /// Insertion changes membership exactly when it displaced no item.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> replaced is None))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> replaced is None,
+    out == displacement_changed(replaced, false),
+))]
 pub(super) fn is_new<T>(replaced: Option<T>) -> bool {
     replaced.is_none()
 }
 
 /// Removal changes membership exactly when it returned an item.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> removed is Some))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> removed is Some,
+    out == displacement_changed(removed, true),
+))]
 pub(super) fn was_present<T>(removed: Option<T>) -> bool {
     removed.is_some()
 }

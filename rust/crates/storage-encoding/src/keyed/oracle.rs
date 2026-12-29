@@ -8,6 +8,7 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if entry.0 == key { Some(entry.1) } else { None }),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.readRow
 pub(super) fn lookup(entry: (u32, u32), key: u32) -> Option<u32> {
     if entry.0 == key { Some(entry.1) } else { None }
 }
@@ -15,6 +16,7 @@ pub(super) fn lookup(entry: (u32, u32), key: u32) -> Option<u32> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (match value { Some(v) => Some((key, v)), None => None }),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.writeRow
 pub(super) fn replacement(key: u32, value: Option<u32>) -> Option<(u32, u32)> {
     match value { Some(v) => Some((key, v)), None => None }
 }
@@ -23,6 +25,7 @@ pub(super) fn replacement(key: u32, value: Option<u32>) -> Option<(u32, u32)> {
     ensures out == ((after is Some ==> after->Some_0 < key)
         && (through is Some ==> key <= through->Some_0)),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.inRange
 pub(super) fn in_range(key: u32, after: Option<u32>, through: Option<u32>) -> bool {
     let above = match after { Some(lo) => lo < key, None => true };
     let within = match through { Some(hi) => key <= hi, None => true };
@@ -32,6 +35,7 @@ pub(super) fn in_range(key: u32, after: Option<u32>, through: Option<u32>) -> bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (!odd_only || value % 2 == 1),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.accepts
 pub(super) fn passes_filter(value: u32, odd_only: bool) -> bool {
     !odd_only || value % 2 == 1
 }
@@ -143,6 +147,7 @@ pub(super) fn contains(items: &[u32], item: u32) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (existing != removed),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.survives
 pub(super) fn retain_other(existing: u32, removed: u32) -> bool {
     existing != removed
 }
@@ -171,6 +176,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == eligible(entry, after, through, odd),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.eligible
 fn candidate(entry: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
     in_range(entry.0, after, through) && passes_filter(entry.1, odd)
 }
@@ -215,6 +221,7 @@ pub(super) fn first(entries: &[(u32, u32)], after: Option<u32>, through: Option<
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if held is None { Some(step) } else { None }),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.insertProposal
 pub(super) fn insert_if_absent(held: Option<u32>, step: u32) -> Option<u32> {
     match held { None => Some(step), Some(_) => None }
 }
@@ -232,20 +239,25 @@ pub(super) fn increment(held: Option<u32>) -> Option<u32> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (present != !removing),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.changes
 pub(super) fn membership_changes(present: bool, removing: bool) -> bool {
     if removing { present } else { !present }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if probe == edited { written } else { previous }),
+        out == super::defined_entry(edited, probe, previous, written),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.value
 pub(super) fn value_after(probe: u32, edited: u32, previous: Option<u32>, written: Option<u32>) -> Option<u32> {
     if probe == edited { written } else { previous }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == ((probe == edited && !removing) || (probe != edited && previous)),
+        out == super::edited_member(probe == edited, previous, removing),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.memberAt
 pub(super) fn member_after(probe: u32, edited: u32, previous: bool, removing: bool) -> bool {
     if probe == edited { !removing } else { previous }
 }
@@ -830,6 +842,7 @@ pub(super) fn first_time(after: Option<i64>, through: i64) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (displaced == prior && current == Some(value)),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.replacementAgrees
 pub(super) fn agrees_replace(prior: Option<u32>, displaced: Option<u32>, current: Option<u32>, value: u32) -> bool {
     displaced == prior && current == Some(value)
 }
@@ -863,7 +876,9 @@ pub(super) fn preserves_selected(
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (current == !removing && changed == (prior != current)),
+        out == super::membership_transition(prior, removing, changed, current),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.transition
 pub(super) fn agrees_membership(prior: bool, removing: bool, changed: bool, current: bool) -> bool {
     changed == membership_changes(prior, removing) && current != removing
 }
@@ -2579,6 +2594,7 @@ pub(super) fn cleared_selection(selected: bool, other: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (repeated && present && !empty),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.repeated
 pub(super) fn repeated_member(repeated: bool, present: bool, empty: bool) -> bool {
     repeated && present && !empty
 }
@@ -3049,6 +3065,7 @@ pub(super) fn cleared_pairs(size: usize, first: bool, sibling: bool, retained: b
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (removed && !present && empty),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.lastRemoval
 pub(super) fn last_member_removed(removed: bool, present: bool, empty: bool) -> bool {
     removed && !present && empty
 }
@@ -3339,6 +3356,7 @@ pub(super) fn alias_state(before: (Option<u32>, Option<u32>), size: usize) -> bo
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (was_empty && !displaced && size == 1 && !empty),
 ))]
+// lean-link: keyed_edits = RTDB.Core.KeyedEdits.firstInsertion
 pub(super) fn group_insert(was_empty: bool, displaced: bool, size: usize, empty: bool) -> bool {
     was_empty && !displaced && size == 1 && !empty
 }

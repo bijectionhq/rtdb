@@ -179,6 +179,18 @@ verus! {
         if other == table { made } else { held }
     }
 
+    /// Read one member after an edit, including probes of unrelated members.
+    // lean-link: keyed_edits = RTDB.Core.KeyedEdits.member
+    pub open spec fn edited_member(same: bool, prior: bool, removing: bool) -> bool {
+        (same && !removing) || (!same && prior)
+    }
+
+    /// A reported change witnesses the transition at the edited member.
+    // lean-link: keyed_edits = RTDB.Core.KeyedEdits.transition
+    pub open spec fn membership_transition(prior: bool, removing: bool, changed: bool, current: bool) -> bool {
+        current == !removing && changed == (prior != current)
+    }
+
     /// `after` holds `made` for `key` (absent for `None`), and for every other key what `before` held.
     pub open spec fn only<K, V, M: Shown<K, V>>(before: M, after: M, key: K, made: Option<V>) -> bool {
         forall|other: K| #[trigger] after.held(other) == defined_entry(key, other, before.held(other), made)
@@ -203,7 +215,7 @@ pub trait Tables<K, V>: Shown<K, V> {
 pub trait Edited<K, V>: Tables<K, V> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures forall|other: K| #[trigger] final(self).held(other)
-            == if other == key { Some(made) } else { old(self).held(other) },
+            == defined_entry(key, other, old(self).held(other), Some(made)),
     ))]
     fn set(&mut self, key: K, made: V);
 }
@@ -213,7 +225,8 @@ pub trait Edited<K, V>: Tables<K, V> {
 pub trait Rows<K, V>: Edited<K, V> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == old(self).held(*key),
-        forall|other: K| #[trigger] final(self).held(other) == if other == *key { None } else { old(self).held(other) },
+        forall|other: K| #[trigger] final(self).held(other)
+            == defined_entry(*key, other, old(self).held(other), None),
     ))]
     fn take(&mut self, key: &K) -> Option<V>;
 }
@@ -250,14 +263,16 @@ pub trait Members<T>: Contained<T> {
     /// Puts `item` in, and answers whether it was not there.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == !old(self).has(item),
-        forall|other: T| #[trigger] final(self).has(other) == (old(self).has(other) || other == item),
+        membership_transition(old(self).has(item), false, out, final(self).has(item)),
+        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),
     ))]
     fn enter(&mut self, item: T) -> bool;
 
     /// Takes `item` out, and answers whether it was there.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == old(self).has(*item),
-        forall|other: T| #[trigger] final(self).has(other) == (old(self).has(other) && other != *item),
+        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),
+        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),
     ))]
     fn leave(&mut self, item: &T) -> bool;
 }
@@ -377,6 +392,9 @@ pub(crate) fn set_probe<S: Ord>(set: &BTreeSet<S>, key: &S) -> bool {
         obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
             &&& btree_set_inv(final(set))
             &&& out == !old(set)@.contains(key)
+            &&& membership_transition(old(set)@.contains(key), false, out, final(set)@.contains(key))
+            &&& forall|other: S| #[trigger] final(set)@.contains(other)
+                == edited_member(other == key, old(set)@.contains(other), false)
             &&& final(set)@ == old(set)@.insert(key)
             &&& forall|other: S| #[trigger] final(set)@.contains(other)
                 == (old(set)@.contains(other) || other == key)
@@ -392,6 +410,9 @@ pub(crate) fn set_enter<S: Ord>(set: &mut BTreeSet<S>, key: S) -> bool {
         obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
             &&& btree_set_inv(final(set))
             &&& out == old(set)@.contains(*key)
+            &&& membership_transition(old(set)@.contains(*key), true, out, final(set)@.contains(*key))
+            &&& forall|other: S| #[trigger] final(set)@.contains(other)
+                == edited_member(other == *key, old(set)@.contains(other), true)
             &&& final(set)@ == old(set)@.remove(*key)
             &&& forall|other: S| #[trigger] final(set)@.contains(other)
                 == (old(set)@.contains(other) && other != *key)
