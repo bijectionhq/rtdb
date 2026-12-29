@@ -5,6 +5,7 @@ use {rtdb_value::error::{Anomaly, FaultKind, Kind}, rtdb_domain::table_versions:
 
 use crate::{Answered, Ask, Continuation, Database, ReadAt, ReadRequest, VerifiedCut, Verify, invalid};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod view_step;
 
 /// One scope of one view.

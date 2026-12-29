@@ -2,6 +2,7 @@
 use crate::{Anomaly, Database, Decision, PinLease, Settlement, Submit, SubmitError, invalid, require_log};
 use rtdb_value::error::Retry;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retry_step;
 use retry_step::Terminal;
 

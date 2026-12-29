@@ -6,6 +6,8 @@
 //! [`Database::changes`] follows a selection from that cut.
 //! [`evidence`] records what a client has verified.
 //! `dev/architecture/client.md` states the contract. This crate holds no runtime, no clock and no transport.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
@@ -13,6 +15,7 @@
 mod analytics;
 pub mod changes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod client_api_step;
 mod decision;
 pub mod evidence;

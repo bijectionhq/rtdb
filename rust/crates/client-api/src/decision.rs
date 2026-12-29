@@ -10,7 +10,9 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decision_w41_step;
 #[allow(unexpected_cfgs)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -73,52 +75,48 @@ impl From<Refusal> for Rejection {
     fn from(reason: Refusal) -> Self { Self(reason) }
 }
 
+// Copy public variants by name, so neither the variant nor any field can be renamed in projection.
+// The remaining arms bind no private payload and must produce a record failure.
+macro_rules! public_details {
+    ($reason:expr;
+     $($unit:ident),*;
+     $($tuple:ident),*;
+     $($named:ident { $($field:ident),+ }),*;
+     $($private:pat => $failure:expr),+ $(,)?) => {
+        match $reason {
+            $(Refusal::$unit => return RejectionDetail::$unit,)*
+            $(Refusal::$tuple(value) => return RejectionDetail::$tuple(Clone::clone(value)),)*
+            $(Refusal::$named { $($field),+ } => return RejectionDetail::$named { $($field: Clone::clone($field)),+ },)*
+            $($private => $failure,)+
+        }
+    };
+}
+
 impl Rejection {
     pub fn key_occupied(&self) -> bool { matches!(self.0, Refusal::KeyConflict) }
 
     /// Project the public facts without disclosing how the judge obtained them.
     pub fn detail(&self) -> RejectionDetail {
-        use RejectionDetail as Detail;
-        match &self.0 {
-            Refusal::OutsideWindow(side) => Detail::OutsideWindow(*side),
-            Refusal::GlobalChanged => Detail::GlobalChanged,
-            Refusal::GlobalChangedAt { guard } => Detail::GlobalChangedAt { guard: *guard },
-            Refusal::NotAfterPredecessor { predecessor } => Detail::NotAfterPredecessor { predecessor: *predecessor },
-            Refusal::LeadsTooFar => Detail::LeadsTooFar,
-            Refusal::ClockExhausted => Detail::ClockExhausted,
-            Refusal::BasisRetired { guard, floor } => Detail::BasisRetired { guard: *guard, floor: *floor },
-            Refusal::BasisAfterPredecessor { guard, predecessor } =>
-                Detail::BasisAfterPredecessor { guard: *guard, predecessor: *predecessor },
-            Refusal::AssertFailed { guard, competitor } => Detail::AssertFailed { guard: *guard, competitor: *competitor },
-            Refusal::InvalidReadWitness { guard, answer_floor } =>
-                Detail::InvalidReadWitness { guard: *guard, answer_floor: *answer_floor },
-            Refusal::Duplicate { table, index, mutation } =>
-                Detail::Duplicate { table: table.clone(), index: index.clone(), mutation: *mutation },
-            Refusal::CounterBound { mutation } => Detail::CounterBound { mutation: *mutation },
-            Refusal::CapacityExceeded(capacity) => Detail::CapacityExceeded(capacity.clone()),
-            Refusal::CounterType { mutation } => Detail::CounterType { mutation: *mutation },
-            Refusal::ZeroVector { mutation } => Detail::ZeroVector { mutation: *mutation },
-            Refusal::Expired { mutation } => Detail::Expired { mutation: *mutation },
-            Refusal::UnknownTable { table } => Detail::UnknownTable { table: table.clone() },
-            Refusal::IndexBuilding { mutation, coverage } => Detail::IndexBuilding { mutation: *mutation, coverage: *coverage },
-            Refusal::InvalidMutation { mutation } => Detail::InvalidMutation { mutation: *mutation },
-            Refusal::IncompatibleDefinition { mutation, table } =>
-                Detail::IncompatibleDefinition { mutation: *mutation, table: table.clone() },
-            Refusal::KeyConflict => Detail::KeyConflict,
-            Refusal::KeyExpired => Detail::KeyExpired,
-            Refusal::InvalidKey => Detail::InvalidKey,
-            Refusal::Erased { mutation, unit } => Detail::Erased { mutation: *mutation, unit: unit.clone() },
-            Refusal::ProtectedRowUnreadable => Detail::ProtectedRowUnreadable,
-            Refusal::ErasedAggregateField => Detail::ErasedAggregateField,
-            Refusal::InvalidPredicate { detail } => Detail::InvalidPredicate { detail: detail.clone() },
-            Refusal::Unauthorized => Detail::Unauthorized,
-            Refusal::Unsupported { feature } => Detail::Unsupported { feature: feature.clone() },
-            Refusal::ConstraintAboveWriter => Detail::ConstraintAboveWriter,
-            Refusal::IncarnationChanged => Detail::IncarnationChanged,
-            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } | Refusal::EvidenceUnavailable
-            | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::RetryUnverifiable { .. }
-            | Refusal::ReservationDeferred { .. } => Detail::Other(self.class()),
-        }
+        use decision_w50_step::Failure;
+        let failure = public_details!(&self.0;
+            GlobalChanged, LeadsTooFar, ClockExhausted, KeyConflict, InvalidKey, ProtectedRowUnreadable,
+            ErasedAggregateField, Unauthorized, ConstraintAboveWriter, IncarnationChanged;
+            OutsideWindow, CapacityExceeded;
+            GlobalChangedAt { guard }, NotAfterPredecessor { predecessor }, BasisRetired { guard, floor },
+            BasisAfterPredecessor { guard, predecessor }, AssertFailed { guard, competitor },
+            InvalidReadWitness { guard, answer_floor }, Duplicate { table, index, mutation },
+            CounterBound { mutation }, CounterType { mutation }, ZeroVector { mutation }, Expired { mutation },
+            UnknownTable { table }, IndexBuilding { mutation, coverage }, InvalidMutation { mutation },
+            IncompatibleDefinition { mutation, table }, Erased { mutation, unit }, InvalidPredicate { detail },
+            Unsupported { feature };
+            Refusal::ReservationDeferred { .. } => Failure::Reservation,
+            Refusal::StoredContradiction { .. } | Refusal::HistoryRegressed { .. } => Failure::InconsistentHistory,
+            Refusal::EvidenceUnavailable | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) => Failure::MissingEvidence,
+            Refusal::KeyExpired => Failure::ExpiredKey,
+            Refusal::RetryUnverifiable { .. } => Failure::UnverifiableRetry,
+        );
+        decision_w50_step::disclosed_class(failure, ErrorClass::UnknownOutcome, ErrorClass::Overloaded, ErrorClass::Unavailable)
+            .map_or(RejectionDetail::KeyExpired, RejectionDetail::Other)
     }
 
     pub fn class(&self) -> ErrorClass {
@@ -460,10 +458,13 @@ mod tests {
             (Refusal::ReservationDeferred { until: Timestamp(29) }, ErrorClass::Overloaded),
         ] {
             let rejection = Rejection::from(reason);
+            assert_eq!(rejection.class(), class);
             assert_eq!(rejection.detail(), Detail::Other(class));
             assert_eq!(format!("{rejection:?}"), format!("{class:?}"));
         }
-        assert_eq!(Rejection::from(Refusal::KeyExpired).detail(), Detail::KeyExpired);
+        let expired = Rejection::from(Refusal::KeyExpired);
+        assert_eq!(expired.class(), ErrorClass::UnknownOutcome);
+        assert_eq!(expired.detail(), Detail::KeyExpired);
         let occupied = Rejection::from(Refusal::KeyConflict);
         assert!(occupied.key_occupied());
         assert_eq!(occupied.detail(), Detail::KeyConflict);

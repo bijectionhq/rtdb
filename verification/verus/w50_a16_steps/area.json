@@ -12,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::decision_w50_step::disclosed_class": "rust/crates/client-api/src/decision/decision_w50_step.rs",
     "proof::decision_w50_step::report": "rust/crates/client-api/src/decision/decision_w50_step.rs",
     "proof::judge_w50_step::reuse_stage": "rust/crates/query/src/judge/judge_w50_step.rs",
     "proof::judge_w50_step::generation": "rust/crates/query/src/judge/judge_w50_step.rs",
@@ -36,6 +37,11 @@
       "defect": "Allow the enlarged scope to shrink to zero keys.",
       "mutate": [{"file": "verification/verus/w50_a16_steps/laws.rs", "find": "admits_scope(ancestor, keys), keys <= more", "replace": "admits_scope(ancestor, keys), more <= keys"}],
       "expect": [{"file": "verification/verus/w50_a16_steps/laws.rs", "function": "enlarging_a_scope_preserves_root_admission", "category": "postcondition not satisfied"}]
+    },
+    "w50-a16-disclosure": {
+      "defect": "Hide public key expiry behind the unknown outcome class.",
+      "mutate": [{"file": "rust/crates/client-api/src/decision/decision_w50_step.rs", "find": "Failure::ExpiredKey => None,", "replace": "Failure::ExpiredKey => Some(unknown),"}],
+      "expect": [{"file": "rust/crates/client-api/src/decision/decision_w50_step.rs", "function": "disclosed_class", "category": "postcondition not satisfied"}]
     },
     "w50-a16-report": {
       "defect": "Treats loss of the retry record as a transient outage.",

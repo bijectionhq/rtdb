@@ -5,6 +5,7 @@ use async_trait::async_trait;
 
 use crate::{Anomaly, Cut, DatabaseId, Timestamp, Version, invalid};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pin_step;
 use pin_step::Cleanup;
 

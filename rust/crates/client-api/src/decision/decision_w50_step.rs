@@ -34,3 +34,18 @@ pub(super) fn report<T>(failure: Failure, unknown: T, overloaded: T, unavailable
         Failure::ExpiredKey | Failure::UnverifiableRetry => unknown,
     }
 }
+
+/// Expiry can be named publicly. Every other record failure discloses only its class.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is None) <==> (failure is ExpiredKey),
+    failure is UnverifiableRetry ==> out == Some(unknown),
+    failure is Reservation ==> out == Some(overloaded),
+    failure is MissingEvidence || failure is InconsistentHistory ==> out == Some(unavailable),
+))]
+pub(super) fn disclosed_class<T>(failure: Failure, unknown: T, overloaded: T, unavailable: T) -> Option<T> {
+    match failure {
+        Failure::ExpiredKey => None,
+        Failure::UnverifiableRetry | Failure::Reservation | Failure::MissingEvidence | Failure::InconsistentHistory =>
+            Some(report(failure, unknown, overloaded, unavailable)),
+    }
+}

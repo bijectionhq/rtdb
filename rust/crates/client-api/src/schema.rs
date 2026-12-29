@@ -11,6 +11,7 @@ use {rtdb_storage_encoding::coord::LogId, rtdb_value::{error::{Anomaly, Retry}, 
 
 use crate::{Database, Decision, ReadRequest, RetryKey, Settlement, SubmitError};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod schema_step;
 use schema_step::Rest;
 

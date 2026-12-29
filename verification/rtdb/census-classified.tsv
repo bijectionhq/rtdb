@@ -7175,6 +7175,7 @@ rust/crates/client-api/src/decision.rs	cause	shell	projects the cause of a refus
 rust/crates/client-api/src/decision.rs	class	shell	Projects decision evidence through decision_w50_step::report and dispatches request refusals and submit anomalies to their own classes.
 rust/crates/client-api/src/decision.rs	closed	shell	maps the answer to a closing request; closed_for_good decides
 rust/crates/client-api/src/decision.rs	closed_for_good	shell	compares the cause with a late window; closes decides
+rust/crates/client-api/src/decision.rs	detail	shell	Copies public fields by name and renders the expiry or class selected by decision_w50_step::disclosed_class.
 rust/crates/client-api/src/decision.rs	fmt	shell	writes the outcome and its anomaly
 rust/crates/client-api/src/decision.rs	key_occupied	shell	Reports whether the judge returned KeyConflict.
 rust/crates/client-api/src/decision.rs	of	shell	moves the evidence into a decision; undecided names the refusals that judge nothing

@@ -34716,6 +34716,177 @@
         }
       }
     },
+    "rust/crates/client-api": {
+      "required": {
+        "rtdb_client_api::client_api_step::commit_cursor": "rust/crates/client-api/src/client_api_step.rs",
+        "rtdb_client_api::client_api_step::page_start": "rust/crates/client-api/src/client_api_step.rs",
+        "rtdb_client_api::client_api_step::same_log": "rust/crates/client-api/src/client_api_step.rs",
+        "rtdb_client_api::decision::decision_step::closes": "rust/crates/client-api/src/decision/decision_step.rs",
+        "rtdb_client_api::decision::decision_step::recovery": "rust/crates/client-api/src/decision/decision_step.rs",
+        "rtdb_client_api::decision::decision_step::settles": "rust/crates/client-api/src/decision/decision_step.rs",
+        "rtdb_client_api::decision::decision_w41_step::receipt_after": "rust/crates/client-api/src/decision/decision_w41_step.rs",
+        "rtdb_client_api::decision::decision_w50_step::disclosed_class": "rust/crates/client-api/src/decision/decision_w50_step.rs",
+        "rtdb_client_api::decision::decision_w50_step::report": "rust/crates/client-api/src/decision/decision_w50_step.rs",
+        "rtdb_client_api::lease::pin_step::Cleanup::handed_off": "rust/crates/client-api/src/lease/pin_step.rs",
+        "rtdb_client_api::lease::pin_step::Cleanup::release_due": "rust/crates/client-api/src/lease/pin_step.rs",
+        "rtdb_client_api::lease::pin_step::Cleanup::settled": "rust/crates/client-api/src/lease/pin_step.rs",
+        "rtdb_client_api::lease::pin_step::extends": "rust/crates/client-api/src/lease/pin_step.rs",
+        "rtdb_client_api::retry_key::retry_step::pin_effect": "rust/crates/client-api/src/retry_key/retry_step.rs",
+        "rtdb_client_api::retry_key::retry_step::spend": "rust/crates/client-api/src/retry_key/retry_step.rs",
+        "rtdb_client_api::schema::schema_step::ends_at": "rust/crates/client-api/src/schema/schema_step.rs",
+        "rtdb_client_api::schema::schema_step::is_each_once": "rust/crates/client-api/src/schema/schema_step.rs",
+        "rtdb_client_api::schema::schema_step::longer": "rust/crates/client-api/src/schema/schema_step.rs",
+        "rtdb_client_api::schema::schema_step::missed": "rust/crates/client-api/src/schema/schema_step.rs",
+        "rtdb_client_api::schema::schema_step::rest": "rust/crates/client-api/src/schema/schema_step.rs",
+        "rtdb_client_api::view::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs"
+      },
+      "controls": {
+        "retry_as_outage": {
+          "function": "rtdb_client_api::decision::decision_w50_step::report",
+          "file": "rust/crates/client-api/src/decision/decision_w50_step.rs",
+          "find": "Failure::ExpiredKey | Failure::UnverifiableRetry => unknown,",
+          "replace": "Failure::ExpiredKey | Failure::UnverifiableRetry => unavailable,"
+        },
+        "hide_public_expiry": {
+          "function": "rtdb_client_api::decision::decision_w50_step::disclosed_class",
+          "file": "rust/crates/client-api/src/decision/decision_w50_step.rs",
+          "find": "Failure::ExpiredKey => None,",
+          "replace": "Failure::ExpiredKey => Some(unknown),"
+        },
+        "w37_c05_decision_settles": {
+          "function": "rtdb_client_api::decision::decision_step::settles",
+          "file": "rust/crates/client-api/src/decision/decision_step.rs",
+          "find": "        Told::Unrecorded => taken,\n",
+          "replace": "        Told::Unrecorded => true,\n"
+        },
+        "w37_c05_decision_closes": {
+          "function": "rtdb_client_api::decision::decision_step::closes",
+          "file": "rust/crates/client-api/src/decision/decision_step.rs",
+          "find": "        Told::Recorded => late,\n",
+          "replace": "        Told::Recorded => true,\n"
+        },
+        "w37_c05_decision_recovery": {
+          "function": "rtdb_client_api::decision::decision_step::recovery",
+          "file": "rust/crates/client-api/src/decision/decision_step.rs",
+          "find": "        Recovered::Excluded\n",
+          "replace": "        Recovered::Decided\n"
+        },
+        "w37_c09_client_api_same_log": {
+          "function": "rtdb_client_api::client_api_step::same_log",
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "if named[at] != own[at] {\n            return false;",
+          "replace": "if named[at] != own[at] {\n            return true;"
+        },
+        "w37_c09_client_api_extends": {
+          "function": "rtdb_client_api::lease::pin_step::extends",
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "    current < requested",
+          "replace": "    current <= requested"
+        },
+        "w37_c09_client_api_handed_off": {
+          "function": "rtdb_client_api::lease::pin_step::Cleanup::handed_off",
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "Self::Placement => Self::InFlight,",
+          "replace": "Self::Placement => Self::Placement,"
+        },
+        "w37_c09_client_api_settled": {
+          "function": "rtdb_client_api::lease::pin_step::Cleanup::settled",
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "(Self::Recorded, true) | (Self::InFlight, false) => Self::Placement,",
+          "replace": "(Self::Recorded, true) | (Self::InFlight, false) => self,"
+        },
+        "w37_c09_client_api_release_due": {
+          "function": "rtdb_client_api::lease::pin_step::Cleanup::release_due",
+          "file": "rust/crates/client-api/src/lease/pin_step.rs",
+          "find": "matches!(self, Self::Placement)",
+          "replace": "matches!(self, Self::Placement | Self::InFlight)"
+        },
+        "w37_c09_client_api_page_start": {
+          "function": "rtdb_client_api::client_api_step::page_start",
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "if !same_database || requested != after || end <= after",
+          "replace": "if !same_database || end <= after"
+        },
+        "w37_c09_client_api_commit_cursor": {
+          "function": "rtdb_client_api::client_api_step::commit_cursor",
+          "file": "rust/crates/client-api/src/client_api_step.rs",
+          "find": "if at <= previous || at > end || events == 0",
+          "replace": "if at < previous || at > end || events == 0"
+        },
+        "w37_c09_client_api_spend": {
+          "function": "rtdb_client_api::retry_key::retry_step::spend",
+          "file": "rust/crates/client-api/src/retry_key/retry_step.rs",
+          "find": "if delay > 0 { return false; }",
+          "replace": "if delay > 1 { return false; }"
+        },
+        "w37_c09_client_api_pin_effect": {
+          "function": "rtdb_client_api::retry_key::retry_step::pin_effect",
+          "file": "rust/crates/client-api/src/retry_key/retry_step.rs",
+          "find": "Terminal::Forgotten => None,",
+          "replace": "Terminal::Forgotten => Some(false),"
+        },
+        "w39_c01_view_is_filled": {
+          "function": "rtdb_client_api::view::view_step::is_filled",
+          "file": "rust/crates/client-api/src/view/view_step.rs",
+          "find": "    rows >= limit\n",
+          "replace": "    rows > limit\n"
+        },
+        "w39_c09_schema_ends_at": {
+          "function": "rtdb_client_api::schema::schema_step::ends_at",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "else { end as i64 }",
+          "replace": "else { now }"
+        },
+        "w39_c09_schema_missed": {
+          "function": "rtdb_client_api::schema::schema_step::missed",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if !unanswered {\n        return 0;\n    }\n    if lost",
+          "replace": "    if !unanswered {\n        return lost;\n    }\n    if lost"
+        },
+        "w39_c09_schema_rest": {
+          "function": "rtdb_client_api::schema::schema_step::rest",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if lost < most { Rest::Pause } else { Rest::GiveUp }\n",
+          "replace": "    Rest::Pause\n"
+        },
+        "w39_c09_schema_longer": {
+          "function": "rtdb_client_api::schema::schema_step::longer",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if pause > longest / 2 { longest } else { pause * 2 }\n",
+          "replace": "    if pause > longest / 2 { longest } else { pause }\n"
+        },
+        "w39_c09_schema_is_each_once": {
+          "function": "rtdb_client_api::schema::schema_step::is_each_once",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    names >= tables\n",
+          "replace": "    true\n"
+        },
+        "schema_skip_without_an_answer": {
+          "function": "rtdb_client_api::schema::schema_step::rest",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "    if moved && !unanswered {\n",
+          "replace": "    if moved {\n"
+        },
+        "schema_fails_to_count_a_miss": {
+          "function": "rtdb_client_api::schema::schema_step::missed",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "if lost < u32::MAX { lost + 1 } else { lost }",
+          "replace": "lost"
+        },
+        "schema_deadline_wraps_at_the_upper_limit": {
+          "function": "rtdb_client_api::schema::schema_step::ends_at",
+          "file": "rust/crates/client-api/src/schema/schema_step.rs",
+          "find": "if end > i64::MAX as i128 { i64::MAX }",
+          "replace": "if end > i64::MAX as i128 { i64::MIN }"
+        },
+        "w41-c10-decision-receipt-after": {
+          "function": "rtdb_client_api::decision::decision_w41_step::receipt_after",
+          "file": "rust/crates/client-api/src/decision/decision_w41_step.rs",
+          "find": "        return held;\n",
+          "replace": "        return None;\n"
+        }
+      }
+    },
     "rust/crates/columnar": {
       "required": {
         "rtdb_columnar::apply::apply_step::column_charge": "rust/crates/columnar/src/apply/apply_step.rs",
