@@ -622,7 +622,10 @@ mod tests {
     use super::*;
 
     fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &[(u32, u32)]) {
-        for key in 0..24 { assert_eq!(oracle::read_value(map, key), oracle::get(plain, key), "{key}"); }
+        for key in 0..24 {
+            let (actual, expected) = oracle::lookup_pair(map, plain, key);
+            assert_eq!(actual, expected, "{key}");
+        }
     }
 
     fn agrees_ascending<M: Ascending<u32, u32>>(map: &M, plain: &[(u32, u32)]) {
@@ -634,8 +637,9 @@ mod tests {
                     let found = oracle::copy_hit(map.first_where(
                         after.as_ref(), through.as_ref(), |_, value| oracle::accepts_value(*value, odd),
                     ));
-                    assert!(oracle::valid_hit(found, after, through, odd));
-                    assert_eq!(found, oracle::first(plain, after, through, odd), "{after:?} {through:?} {odd}");
+                    let expected = oracle::first(plain, after, through, odd);
+                    assert!(oracle::agrees_range(found, expected, after, through, odd),
+                        "{after:?} {through:?} {odd} found={found:?} expected={expected:?}");
                 }
             }
         }
@@ -645,6 +649,8 @@ mod tests {
     fn list_lookup_keeps_the_first_hit_and_range_search_takes_the_least_pair() {
         let mut plain = vec![(7, 9), (3, 8), (7, 5), (1, 3)];
         assert_eq!(oracle::get(&plain, 7), Some(9));
+        assert!(!oracle::agrees_range(Some((7, 9)), Some((7, 5)), Some(1), Some(7), true));
+        assert!(!oracle::agrees_range(None, Some((7, 5)), Some(1), Some(7), true));
         assert_eq!(oracle::first(&plain, Some(1), Some(7), false), Some((3, 8)));
         assert_eq!(oracle::first(&plain, Some(1), Some(7), true), Some((7, 5)));
         let original = plain.clone();
@@ -663,16 +669,16 @@ mod tests {
     #[test]
     fn rejected_cuts_never_open_the_range_and_a_hit_stops_the_scan() {
         let map = BTreeMap::from([(1, 10), (2, 20), (3, 30), (4, 40)]);
-        let mut opened = 0;
         for (lo, hi, expected) in [(3, 2, None), (2, 2, None), (1, 4, Some((&3, &30)))] {
+            let mut opened = 0;
             let got = first_in_bounds(
                 bounds(Some(&lo), Some(&hi)),
                 |range| { opened += 1; map.range::<i32, _>(range) },
                 |_, value| oracle::meets_threshold(value, 30),
             );
             assert_eq!(got, expected);
+            assert_eq!(opened, oracle::range_opens(lo, hi));
         }
-        assert_eq!(opened, 1);
         let visits = std::cell::RefCell::new(Vec::new());
         let hit = map.first_where(Some(&1), Some(&4), |key, value| {
             visits.borrow_mut().push(*key);
@@ -715,9 +721,9 @@ mod tests {
                     plain = oracle::put(&plain, key, None);
                 }
             }
-            assert_eq!(map.len(), plain.len());
             let written = oracle::get(&plain, key);
-            assert!(oracle::size_agrees(prior.len(), map.len(), held.is_some(), written.is_some()));
+            assert_eq!(written, oracle::edited_value(oracle::edit(step), held, step));
+            assert!(oracle::map_size(prior.len(), map.len(), plain.len(), held, written));
             for probe in 0..24 {
                 let model = oracle::get(&plain, probe);
                 let actual = oracle::read_value(&map, probe);
@@ -730,10 +736,7 @@ mod tests {
         alter(&mut map, 3, |held| oracle::discard_value(held, 10));
         assert_eq!(oracle::read_pair(&map, 3, 8), (None, Some(20)));
         assert_eq!(oracle::read_pair(&both, 3, 8), (Some(10), Some(20)));
-        alter(&mut map, 3, |held| {
-            assert_eq!(held, None);
-            Some(11)
-        });
+        alter(&mut map, 3, |held| oracle::fill_missing(held, 11));
         assert_eq!(oracle::read_pair(&map, 3, 8), (Some(11), Some(20)));
         alter(&mut map, 8, oracle::bump_present);
         alter(&mut map, 8, |held| oracle::discard_value(held, 21));
@@ -748,8 +751,12 @@ mod tests {
     fn a_timestamp_search_excludes_the_previous_cut_and_includes_the_last_instant() {
         let times = BTreeMap::from([(i64::MIN, 1), (0, 2), (i64::MAX, 3)]);
         let first = |after: Option<i64>, through: i64| {
-            oracle::hit_time(times.first_where(after.as_ref(), Some(&through), |_, _| true))
+            let time = oracle::hit_time(times.first_where(after.as_ref(), Some(&through), |_, _| true));
+            assert!(oracle::valid_time(time, after, through));
+            time
         };
+        assert!(!oracle::valid_time(Some(i64::MIN), Some(i64::MIN), i64::MAX));
+        assert!(!oracle::valid_time(Some(i64::MAX), None, 0));
         assert_eq!(first(None, i64::MIN), Some(i64::MIN));
         assert_eq!(first(Some(i64::MIN), 0), Some(0));
         assert_eq!(first(Some(0), i64::MAX), Some(i64::MAX));
@@ -778,7 +785,7 @@ mod tests {
         let (one, other) = (String::from("one"), String::from("other"));
         change_one(&mut map, &one, |held| oracle::insert_one(held, ())).unwrap();
         assert_eq!(change_one(&mut map, &one, |held| oracle::insert_one(held, "taken")), Err("taken"));
-        assert_eq!((Tables::get(&map, &&one), Tables::get(&map, &&other)), (Some(&1), None));
+        assert_eq!(oracle::borrowed_pair(&map, &&one, &&other), (Some(1), None));
     }
 
     fn a_set_is_a_list<S: Members<u32> + Default + Clone>(holds: impl Fn(&S, u32) -> bool) {
@@ -794,7 +801,7 @@ mod tests {
             let changed = oracle::membership_changes(there, removing);
             assert_eq!(oracle::apply_membership(&mut set, item, removing), changed);
             oracle::update_set(&mut plain, item, removing);
-            assert!(oracle::size_agrees(prior.len(), plain.len(), there, !removing));
+            assert!(oracle::set_size(prior.len(), plain.len(), there, removing));
             for probe in 0..=11 {
                 let model = oracle::contains(&plain, probe);
                 let actual = holds(&set, probe);
@@ -803,7 +810,7 @@ mod tests {
             }
         }
         for (set, plain) in before {
-            for item in 0..=11 { assert_eq!(holds(&set, item), oracle::contains(&plain, item), "{item}"); }
+            for item in 0..=11 { assert!(oracle::agrees_snapshot(&plain, item, holds(&set, item)), "{item}"); }
         }
     }
 
@@ -816,7 +823,7 @@ mod tests {
         let (mut set, mut pairs) = (S::default(), Pairs::default());
         let (one, other) = (String::from("one"), String::from("other"));
         assert_eq!(oracle::enter_twice(&mut set, &one), (true, false));
-        assert!(holds(&set, &one) && !holds(&set, &other));
+        assert!(oracle::only_selected(holds(&set, &one), holds(&set, &other)));
         assert!(!set.leave(&&other));
         assert_eq!(oracle::leave_twice(&mut set, &&one), (true, false));
         assert!(!holds(&set, &one));
@@ -825,9 +832,11 @@ mod tests {
         assert_eq!(oracle::leave_then_enter(&mut pairs, (1, &other)), (false, true));
         let equal = one.clone();
         assert_eq!(oracle::enter_then_leave(&mut pairs, (1, &equal)), (false, true));
-        assert!(!pair_holds(&pairs, 1, &one) && pair_holds(&pairs, 2, &one) && pair_holds(&pairs, 1, &other));
+        assert!(oracle::isolated_removal(
+            pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one), pair_holds(&pairs, 1, &other),
+        ));
         assert_eq!(oracle::leave_pair(&mut pairs, &(2, &equal), &(2, &one)), (true, false));
-        assert!(pair_holds(&pairs, 1, &other) && !pair_holds(&pairs, 2, &other));
+        assert!(oracle::only_selected(pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other)));
         assert!(pairs.enter((2, &other)));
         assert_eq!(oracle::leave_pair(&mut pairs, &(1, &other), &(2, &other)), (true, true));
     }

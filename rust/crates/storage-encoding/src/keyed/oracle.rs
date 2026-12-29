@@ -651,3 +651,121 @@ pub(super) fn new_group<T, S: EmptyGroup<T>>() -> (S, bool) {
     let empty = group.is_none();
     (group, empty)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == map.held(key),
+        match out.1 {
+            None => forall|i: int| 0 <= i < entries@.len() ==> (#[trigger] entries@[i]).0 != key,
+            Some(v) => exists|i: int| 0 <= i < entries@.len() && entries@[i] == (key, v)
+                && (forall|j: int| 0 <= j < i ==> (#[trigger] entries@[j]).0 != key),
+        },
+))]
+pub(super) fn lookup_pair<M: Tables<u32, u32>>(
+    map: &M, entries: &[(u32, u32)], key: u32,
+) -> (Option<u32>, Option<u32>) {
+    (read_value(map, key), get(entries, key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == expected && (found is Some ==> eligible(found->Some_0, after, through, odd))),
+))]
+pub(super) fn agrees_range(
+    found: Option<(u32, u32)>, expected: Option<(u32, u32)>, after: Option<u32>, through: Option<u32>, odd: bool,
+) -> bool {
+    valid_hit(found, after, through, odd) && found == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (time is Some ==> (after is Some ==> after->Some_0 < time->Some_0)
+        && time->Some_0 <= through),
+))]
+pub(super) fn valid_time(time: Option<i64>, after: Option<i64>, through: i64) -> bool {
+    match time {
+        None => true,
+        Some(t) => t <= through && match after { Some(start) => start < t, None => true },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lo < hi { 1usize } else { 0usize }),
+))]
+pub(super) fn range_opens(lo: i32, hi: i32) -> usize {
+    if lo >= hi { 0 } else { 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match op {
+        Edit::Replace => Some(step),
+        Edit::Insert => if held is None { Some(step) } else { held },
+        Edit::Increment => match held {
+            None => Some(1u32),
+            Some(v) => if v == u32::MAX { None } else { Some((v + 1) as u32) },
+        },
+        Edit::KeepEven => if held is Some && held->Some_0 % 2 == 0 { held } else { None },
+        Edit::Remove => None,
+    },
+))]
+pub(super) fn edited_value(op: Edit, held: Option<u32>, step: u32) -> Option<u32> {
+    match op {
+        Edit::Replace => Some(step),
+        Edit::Insert => match held { Some(_) => held, None => Some(step) },
+        Edit::Increment => increment(held),
+        Edit::KeepEven => keep_even(held),
+        Edit::Remove => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == model && before as int + (if written is Some { 1int } else { 0int })
+        == actual as int + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn map_size(before: usize, actual: usize, model: usize, held: Option<u32>, written: Option<u32>) -> bool {
+    actual == model && size_agrees(before, actual, held.is_some(), written.is_some())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before as int + (if removing { 0int } else { 1int })
+        == after as int + (if present { 1int } else { 0int })),
+))]
+pub(super) fn set_size(before: usize, after: usize, present: bool, removing: bool) -> bool {
+    size_agrees(before, after, present, !removing)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == snapshot@.contains(item)),
+))]
+pub(super) fn agrees_snapshot(snapshot: &[u32], item: u32, observed: bool) -> bool {
+    observed == contains(snapshot, item)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selected && !other),
+))]
+pub(super) fn only_selected(selected: bool, other: bool) -> bool {
+    selected && !other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!removed && same_suffix && same_prefix),
+))]
+pub(super) fn isolated_removal(removed: bool, same_suffix: bool, same_prefix: bool) -> bool {
+    !removed && same_suffix && same_prefix
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(*selected), map.held(*other)),
+))]
+pub(super) fn borrowed_pair<K, M: Tables<K, u32>>(map: &M, selected: &K, other: &K) -> (Option<u32>, Option<u32>) {
+    let first = match map.get(selected) { Some(v) => Some(*v), None => None };
+    let second = match map.get(other) { Some(v) => Some(*v), None => None };
+    (first, second)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires held is None,
+    ensures out == Some(value),
+))]
+pub(super) fn fill_missing(held: Option<u32>, value: u32) -> Option<u32> {
+    assert!(held.is_none());
+    Some(value)
+}
