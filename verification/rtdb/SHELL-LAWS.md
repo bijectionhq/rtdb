@@ -411,7 +411,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`terraform-outputs`](shells/terraform-outputs.json) | 0 | 0 | `terraform_outputs` | `**/terraform` |
 | [`text-labels`](shells/text-labels.json) | 5 | 0 | - | `tx` |
 | [`text-scoring`](shells/text-scoring.json) | 23 | 0 | - | `text` |
-| [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 86 | 0 | - | `fold-persisted`, `query`, `read`, `text-epochs`, `tx`, `writer` |
+| [`text-statistics-epoch`](shells/text-statistics-epoch.json) | 86 | 0 | - | `fold-persisted`, `query`, `read`, `text-epochs`, `tx`, `tx-derive`, `writer` |
 | [`threshold-root`](shells/threshold-root.json) | 1 | 0 | - | `grpc` |
 | [`time-window`](shells/time-window.json) | 4 | 0 | - | `tx`, `writer` |
 | [`timed-global`](shells/timed-global.json) | 5 | 0 | - | `tx`, `writer` |
@@ -438,6 +438,13 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Typed text corrections in tx-derive
+
+After `5405c3711d`, `text-statistics-epoch` follows the correction evidence from `republish_erased_corpora` into `collect_erased_places`.
+The replacement corpus uses the snapshot's lineage masks extended with staged erases and exact versions at the same cut.
+For a write at a corrected place, `join_erase` assigns the source changes to that key and place before the author can publish a separate edit.
+The controls discard the correction evidence, bypass the overlay, reset the erase ordinal or empty the joined changes.
 
 ## Read admission through the seated writer
 

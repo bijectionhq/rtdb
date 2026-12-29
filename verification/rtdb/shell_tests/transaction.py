@@ -1249,6 +1249,21 @@ class TransactionShellTests(ShellCase):
             ("",),
         )
         self.check_rejected_replacements(
+            "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
+            "let erasures = erased_lineage_overlay(write, effects, snapshot, cut)?;",
+            ("let erasures = snapshot.lineage_erasures().as_ref().clone();",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "replacement statistics are rebuilt under complete staged and exact-version erase masks",
+            "EraseMark { time: cut.system_time, version: cut.basis.position(), ordinal }",
+            ("EraseMark { time: cut.system_time, version: cut.basis.position(), ordinal: 0 }",),
+        )
+        self.check_rejected_replacements(
+            "text-statistics-epoch", "an erase with complete source evidence never clears or rebuilds its typed place",
+            "collect_erased_places(effects, meta, corrected);",
+            ("collect_erased_places(effects, meta, None);",),
+        )
+        self.check_rejected_replacements(
             "text-statistics-epoch", "an erase with complete source evidence never clears or rebuilds its typed place",
             "if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }",
             ("", "if corrected.is_some() { continue; }"),
@@ -1450,6 +1465,8 @@ class TransactionShellTests(ShellCase):
              ("Ok(TextEraseCorrections::new(cut, BTreeMap::new())?)",)),
             ("same-cut writes at a corrected place join the source evidence before publication",
              "join_erase(&mut text_publication, &target.key, &place, changes);", ("",)),
+            ("same-cut writes at a corrected place join the source evidence before publication",
+             "edit.changes = changes;", ("edit.changes = SourceDeltas::new();",)),
             ("the erase of the same decision gets the changes of the place that it corrects, for both engines",
              "join_erase(publication, &target.key, &place, changes);", ("",)),
             ("rare and mixed document frequencies include exactly the admitted posting contributions",
