@@ -17855,6 +17855,9 @@ rust/crates/frame-evidence/src/retained.rs	tip	shell	Projects the current head a
 rust/crates/frame-evidence/src/retained.rs	verify_page	shell	Forwards authentication and maps the error and end from ChainPage.
 rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	Supplies nonempty retained evidence to ChainPage under a verified tip.
 rust/crates/frame-evidence/src/retained.rs	walk	shell	Starts from ClaimedEnd::after_head, bounds each fetched page and submits it to ChainPage with the issued continuation.
+rust/crates/frame-evidence/src/stored_frame.rs	decode	shell	Reads the record tag and big-endian length, delegates the partition to record_step::split_opening and decodes the opening.
+rust/crates/frame-evidence/src/stored_frame.rs	encode	shell	Projects the canonical readback and header facts to record_step for admission and byte assembly.
+rust/crates/frame-evidence/src/stored_frame.rs	invalid	shell	Constructs the typed STORED_FRAME anomaly for an invalid opening.
 rust/crates/frame-evidence/src/unborn.rs	bytes	shell	writes the parts of a receipt in their order
 rust/crates/frame-evidence/src/unborn.rs	child	shell	reads the names and the id of the database
 rust/crates/frame-evidence/src/unborn.rs	decode	shell	reads the parts of a receipt in their order; is_whole refuses more bytes

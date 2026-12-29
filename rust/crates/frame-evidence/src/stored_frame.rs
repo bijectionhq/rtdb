@@ -6,7 +6,10 @@
 use bytes::Bytes;
 use rtdb_value::{canonical, error::{Anomaly, Result}};
 
-use crate::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameHeader, FrameOpening};
+use crate::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameOpening};
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod record_step;
 
 const RECORD: &[u8; 12] = b"RTDB-RECORD\x04";
 
@@ -21,34 +24,22 @@ impl StoredFrame {
         let rest = body.strip_prefix(RECORD).ok_or_else(invalid)?;
         let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(invalid)?;
         let length = usize::try_from(u32::from_be_bytes(*length)).map_err(|_| invalid())?;
-        let (opening, ciphertext) = rest.split_at_checked(length).ok_or_else(invalid)?;
+        let (opening, ciphertext) = record_step::split_opening(rest, length).ok_or_else(invalid)?;
         Ok(Self { opening: FrameOpening::decode(opening)?, ciphertext: body.slice_ref(ciphertext) })
     }
 
     /// Only an opening that reads back as itself is written, and only within the room that a record leaves for it.
     pub fn encode(&self) -> Result<Bytes> {
         let opening = self.opening.encode()?;
-        if !canonical::decodes_to(&self.opening, &opening, |bytes| FrameOpening::decode(bytes).ok(), |read, own| read == own) {
-            return Err(invalid());
-        }
-        let overhead = RECORD.len() + 4 + opening.len();
-        if overhead > self.overhead_limit() { return Err(invalid()); }
-        let length = u32::try_from(opening.len()).map_err(|_| invalid())?;
-        let mut bytes = Vec::with_capacity(overhead + self.ciphertext.len());
-        bytes.extend_from_slice(RECORD);
-        bytes.extend_from_slice(&length.to_be_bytes());
-        bytes.extend_from_slice(&opening);
-        bytes.extend_from_slice(&self.ciphertext);
-        Ok(bytes.into())
-    }
-
-    fn overhead_limit(&self) -> usize {
-        match &self.opening.header {
-            header if header.is_genesis() => FRAME_OVERHEAD_MAX,
-            // An idle frame carries the evidence of its time, and the limit of a whole record bounds it.
-            FrameHeader::Continuing(_) if self.opening.header.idle_witness().is_some() => usize::MAX,
-            _ => CONTINUING_FRAME_OVERHEAD_MAX,
-        }
+        let canonical = canonical::decodes_to(
+            &self.opening, &opening, |bytes| FrameOpening::decode(bytes).ok(), |read, own| read == own,
+        );
+        let header = &self.opening.header;
+        let limit = record_step::overhead_limit(
+            header.is_genesis(), header.idle_witness().is_some(), FRAME_OVERHEAD_MAX, CONTINUING_FRAME_OVERHEAD_MAX,
+        );
+        let length = record_step::opening_length(canonical, RECORD.len() + 4, opening.len(), limit).ok_or_else(invalid)?;
+        Ok(record_step::record_bytes(RECORD, &length.to_be_bytes(), &opening, &self.ciphertext).into())
     }
 }
 
@@ -59,7 +50,32 @@ fn invalid() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates};
+    use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
+
+    #[test]
+    fn only_a_canonical_opening_within_the_selected_limit_is_written() {
+        use record_step::{opening_length, overhead_limit};
+        assert_eq!(overhead_limit(true, false, 64, 32), 64);
+        assert_eq!(overhead_limit(false, true, 64, 32), usize::MAX);
+        let limit = overhead_limit(false, false, 64, 32);
+        assert_eq!(opening_length(true, 16, 16, limit), Some(16));
+        assert_eq!(opening_length(true, 16, 17, limit), None);
+        assert_eq!(opening_length(false, 16, 16, limit), None);
+        assert_eq!(opening_length(true, 16, 0, 15), None);
+    }
+
+    #[test]
+    fn the_length_excludes_the_prefix_and_an_empty_ciphertext_is_valid() {
+        let mut stored = frame();
+        stored.ciphertext = Bytes::new();
+        let opening = stored.opening.encode().unwrap();
+        let bytes = stored.encode().unwrap();
+        assert_eq!(&bytes[..12], RECORD);
+        assert_eq!(&bytes[12..16], &(opening.len() as u32).to_be_bytes());
+        assert_eq!(&bytes[16..], &opening[..]);
+        assert_eq!(StoredFrame::decode(&bytes).unwrap(), stored);
+        assert!(StoredFrame::decode(&bytes.slice(..bytes.len() - 1)).is_err());
+    }
 
     fn frame() -> StoredFrame {
         StoredFrame {

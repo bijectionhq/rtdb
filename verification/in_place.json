@@ -64797,6 +64797,10 @@
         "rtdb_frame_evidence::retained_step::marker_observed": "rust/crates/frame-evidence/src/retained_step.rs",
         "rtdb_frame_evidence::retained_step::tip_agrees": "rust/crates/frame-evidence/src/retained_step.rs",
         "rtdb_frame_evidence::retained_step::versions_follow_birth": "rust/crates/frame-evidence/src/retained_step.rs",
+        "rtdb_frame_evidence::stored_frame::record_step::opening_length": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+        "rtdb_frame_evidence::stored_frame::record_step::overhead_limit": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+        "rtdb_frame_evidence::stored_frame::record_step::record_bytes": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+        "rtdb_frame_evidence::stored_frame::record_step::split_opening": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::counted": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::is_whole": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
         "rtdb_frame_evidence::unborn::unborn_step::length_bytes": "rust/crates/frame-evidence/src/unborn/unborn_step.rs",
@@ -65642,6 +65646,34 @@
           "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_w35_step.rs",
           "find": "    asked > 0 && version == asked\n",
           "replace": "    version == asked\n"
+        },
+        "stored_frame_opening_length": {
+          "function": "rtdb_frame_evidence::stored_frame::record_step::opening_length",
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "opening <= limit - prefix",
+          "replace": "opening < limit - prefix",
+          "defect": "The encoder rejects an opening that exactly fills its allowance."
+        },
+        "stored_frame_overhead_limit": {
+          "function": "rtdb_frame_evidence::stored_frame::record_step::overhead_limit",
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "else if idle { usize::MAX }",
+          "replace": "else if idle { continuing_limit }",
+          "defect": "An idle witness is charged against the ordinary continuing header allowance."
+        },
+        "stored_frame_record_bytes": {
+          "function": "rtdb_frame_evidence::stored_frame::record_step::record_bytes",
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "    bytes\n}",
+          "replace": "    bytes.push(0);\n    bytes\n}",
+          "defect": "The encoder appends an extra byte to the ciphertext."
+        },
+        "stored_frame_split_opening": {
+          "function": "rtdb_frame_evidence::stored_frame::record_step::split_opening",
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "if length > body.len()",
+          "replace": "if length >= body.len()",
+          "defect": "The decoder refuses an opening followed by empty ciphertext."
         },
         "w39_c09_unborn_counted": {
           "function": "rtdb_frame_evidence::unborn::unborn_step::counted",
