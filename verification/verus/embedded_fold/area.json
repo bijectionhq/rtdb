@@ -53,6 +53,8 @@
     "proof::fold_step::write_times": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::sweeps_fewer": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::fewer_rows": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::whole_due_page": "rust/crates/embedded/src/fold_step.rs",
+    "proof::fold_step::next_expiry_known": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::starts_over": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::at_head": "rust/crates/embedded/src/fold_step.rs",
     "proof::fold_step::erase_image": "rust/crates/embedded/src/fold_step.rs",
@@ -674,6 +676,74 @@
         {
           "file": "rust/crates/embedded/src/fold_step.rs",
           "function": "fewer_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_full_page_complete": {
+      "defect": "Treat a full page of due entries as proof that no more entries are due.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "due_count != page_size",
+          "replace": "due_count <= page_size"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "whole_due_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_reuse_partial_page": {
+      "defect": "Reuse the next expiry when the page did not cover all due entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "whole && submitted == nominated && !passed",
+          "replace": "submitted == nominated && !passed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "next_expiry_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_reuse_shortened_batch": {
+      "defect": "Skip the unsubmitted suffix after a batch was shortened.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "whole && submitted == nominated && !passed",
+          "replace": "whole && submitted <= nominated && !passed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "next_expiry_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_reuse_after_pass": {
+      "defect": "Ignore passed entries when reusing the next expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "find": "whole && submitted == nominated && !passed",
+          "replace": "whole && submitted == nominated"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/fold_step.rs",
+          "function": "next_expiry_known",
           "category": "postcondition not satisfied"
         }
       ]

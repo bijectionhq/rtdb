@@ -442,7 +442,7 @@ impl Local {
             self.passed_expiries.extend(deadlines.pop());
             return Ok(Swept { cut: None, next: self.next_after_sweep(now)? });
         };
-        let known = whole && deadlines.len() == nominated && self.passed_expiries.is_empty();
+        let known = fold_step::next_expiry_known(whole, deadlines.len(), nominated, !self.passed_expiries.is_empty());
         Ok(Swept { cut, next: if known { next } else { self.next_after_sweep(now)? } })
     }
 
@@ -496,7 +496,7 @@ impl Local {
         let due = deadlines.partition_point(|entry| fold_step::due(entry.at_micros, now.0));
         let next = deadlines.get(due).map(|entry| Timestamp(entry.at_micros));
         deadlines.truncate(due);
-        Ok(DuePage { deadlines, next, whole: due != SWEEP_PAGE_SIZE })
+        Ok(DuePage { deadlines, next, whole: fold_step::whole_due_page(due, SWEEP_PAGE_SIZE) })
     }
 
     /// The cut of a decided sweep, which has none where nothing was left to end, or no answer if the batch is too large
@@ -651,6 +651,15 @@ mod tests {
         assert!(!expiry_candidate(false, false, true));
         assert!(due(4, 4));
         assert!(!due(5, 4));
+    }
+
+    #[test]
+    fn only_a_complete_sweep_without_passed_entries_knows_the_next_expiry() {
+        assert!(whole_due_page(0, 4));
+        assert!(next_expiry_known(whole_due_page(3, 4), 3, 3, false));
+        assert!(!next_expiry_known(whole_due_page(4, 4), 4, 4, false));
+        assert!(!next_expiry_known(true, 1, 3, false));
+        assert!(!next_expiry_known(true, 3, 3, true));
     }
 
     #[test]

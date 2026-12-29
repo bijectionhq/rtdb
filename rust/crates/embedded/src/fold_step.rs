@@ -448,6 +448,20 @@ pub(crate) fn fewer_rows(rows: usize) -> Option<usize> {
     if rows > 1 { Some(rows / 2) } else { None }
 }
 
+/// A full page of due entries leaves the following deadline unknown.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> due_count == page_size))]
+pub(crate) fn whole_due_page(due_count: usize, page_size: usize) -> bool {
+    due_count != page_size
+}
+
+/// A shortened batch or a passed entry can leave an earlier deadline than the page reported.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> (!whole || submitted != nominated || passed),
+))]
+pub(crate) fn next_expiry_known(whole: bool, submitted: usize, nominated: usize, passed: bool) -> bool {
+    whole && submitted == nominated && !passed
+}
+
 /// Whether the sweeps that went on behind a passed entry start over: none behind it is due by `now`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (next is None || next->0 > now)))]
 pub(crate) fn starts_over(next: Option<i64>, now: i64) -> bool {
