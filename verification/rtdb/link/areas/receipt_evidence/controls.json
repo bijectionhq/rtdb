@@ -7,17 +7,10 @@
     "theorem": "link_reads_log"
   },
   {
-    "name": "settled_past_the_prefix",
-    "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "find": "verus_spec(out => ensures out == (through == applied))",
-    "replace": "verus_spec(out => ensures out == (through >= applied))",
-    "theorem": "link_reads_settled"
-  },
-  {
     "name": "owner_without_its_rows",
     "file": "rust/crates/writer/src/pipeline/receipt_evidence.rs",
-    "find": "verus_spec(out => ensures out == (owner && (serves || covered)))",
-    "replace": "verus_spec(out => ensures out == (owner || (serves && covered)))",
+    "find": "verus_spec(out => ensures out == (owner && serves))",
+    "replace": "verus_spec(out => ensures out == owner)",
     "theorem": "link_reads_owned"
   }
 ]

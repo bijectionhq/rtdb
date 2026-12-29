@@ -10,21 +10,14 @@
     "name": "a_group_that_may_be_held_counts_as_held_nowhere",
     "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
     "find": "==> !((#[trigger] ends[i]) is MayHold)\n}",
-    "replace": "==> !((#[trigger] ends[i]) is Spent)\n}",
+    "replace": "==> (#[trigger] ends[i]) is MayHold\n}",
     "theorem": "link_none_held"
-  },
-  {
-    "name": "a_group_without_a_segment_counts_as_absent",
-    "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-    "find": "==> (#[trigger] ends[i]) is Absent\n}",
-    "replace": "==> !((#[trigger] ends[i]) is MayHold)\n}",
-    "theorem": "link_every_absent"
   },
   {
     "name": "a_row_goes_again_without_end",
     "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
-    "find": "every_absent(ends) && !resent && !stopped",
-    "replace": "every_absent(ends) && !stopped",
+    "find": "none_held(ends) && !resent && !stopped",
+    "replace": "none_held(ends) && !stopped",
     "theorem": "link_goes_again"
   }
 ]

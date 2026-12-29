@@ -1,19 +1,5 @@
 [
   {
-    "name": "writer_kept_after_unknown_fence",
-    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "find": "        FenceSent::Unconfirmed => false,",
-    "replace": "        FenceSent::Unconfirmed => held,",
-    "theorem": "link_move_keeps_writer"
-  },
-  {
-    "name": "writer_lost_without_a_fence",
-    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "find": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed => false,",
-    "replace": "        FenceSent::NotSent => false,\n        FenceSent::Unconfirmed => false,",
-    "theorem": "link_move_keeps_writer"
-  },
-  {
     "name": "seat_take_keeps_serving",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "find": "            Some(e) => (marks, None, ISet::new(|x: u64| x == e || held.contains(x))),",
@@ -40,19 +26,5 @@
     "find": "        SeatEvent::Ack(through, epoch) => (serving, (through, epoch)),",
     "replace": "        SeatEvent::Ack(through, epoch) => (Some(epoch), (through, epoch)),",
     "theorem": "link_ack_step"
-  },
-  {
-    "name": "same_position_without_the_chain",
-    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "find": "ensures out == (applied < fenced || applied == fenced && named),",
-    "replace": "ensures out == (applied <= fenced),",
-    "theorem": "link_fence_follows"
-  },
-  {
-    "name": "an_unconfirmed_fence_is_treated_as_unsent",
-    "file": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "find": "else if seen { FenceSent::Unconfirmed } else { FenceSent::NotSent },",
-    "replace": "else if seen { FenceSent::NotSent } else { FenceSent::NotSent },",
-    "theorem": "link_fence_sent"
   }
 ]

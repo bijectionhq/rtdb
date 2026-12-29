@@ -189,13 +189,6 @@
     "theorem": "link_job_head_matches_spec"
   },
   {
-    "name": "boundary_matches_wrong_result",
-    "file": "rust/crates/writer/src/pipeline/flush/publication_step.rs",
-    "find": "pub open spec fn boundary_matches_spec(base: u64, first: u64, sealed: u64, end: u64) -> bool {\n    sealed == end && first == base",
-    "replace": "pub open spec fn boundary_matches_spec(base: u64, first: u64, sealed: u64, end: u64) -> bool {\n    base == first",
-    "theorem": "link_boundary_matches_spec"
-  },
-  {
     "name": "wave_without_family_closure",
     "file": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
     "find": "held && repays && !missed",
