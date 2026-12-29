@@ -35911,6 +35911,34 @@
           "find": "nulls_in(cells) == 0 <==> !cells.contains(true),",
           "replace": "nulls_in(cells) == 0 <==> !cells.contains(false),",
           "defect": "Takes a column without a NULL for one without a value."
+        },
+        "columnar_prefix_stays_in_the_rest": {
+          "function": "rtdb_columnar::ipc::message_place::a_prefix_is_a_front",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "prefix_of(continuation) <= input.len() && rest == input.skip(prefix_of(continuation)),",
+          "replace": "prefix_of(continuation) <= input.len() && rest == input,",
+          "defect": "Leaves the prefix in the bytes behind it."
+        },
+        "columnar_metadata_loses_its_padding": {
+          "function": "rtdb_columnar::ipc::message_place::a_written_message_is_read",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "== Some((metadata + zeros_of(padding), body + rest)),",
+          "replace": "== Some((metadata, body + rest)),",
+          "defect": "Reads the metadata of a message without its padding."
+        },
+        "columnar_whole_weighs_more_than_itself": {
+          "function": "rtdb_columnar::memory::memory_step::a_part_weighs_no_more",
+          "file": "rust/crates/columnar/src/memory/memory_step.rs",
+          "find": "built_bytes_spec(before, array, buffers, part) <= built_bytes_spec(before, array, buffers, whole),",
+          "replace": "built_bytes_spec(before, array, buffers, part) < built_bytes_spec(before, array, buffers, whole),",
+          "defect": "Says that a part that is the whole weighs less than it."
+        },
+        "columnar_no_rows_open_a_run": {
+          "function": "rtdb_columnar::run_ends::opened_grows",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "ensures opened(joins, i) <= opened(joins, j), i > 0 ==> opened(joins, i) >= 1,",
+          "replace": "ensures opened(joins, i) <= opened(joins, j), opened(joins, i) >= 1,",
+          "defect": "Says that a run is open before the first row."
         }
       }
     },
@@ -37057,6 +37085,48 @@
           "find": "== measured(content.len() as u32, content + tail),",
           "replace": "== measured(content.len() as u32, content),",
           "defect": "Drops the bytes that follow an item."
+        },
+        "crypto_cbor_heads_need_not_agree": {
+          "function": "rtdb_crypto::cbor::one_head",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "requires begun(kind, n, tail) == begun(kind, other, behind),\n    ensures n == other, tail == behind,",
+          "replace": "requires begun(kind, n, tail) == begun(kind, other, behind),\n    ensures n != other, tail == behind,",
+          "defect": "Reads two numbers from one CBOR head."
+        },
+        "crypto_cbor_parts_need_not_agree": {
+          "function": "rtdb_crypto::cbor::one_part",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "ensures bytes == other, tail == behind,",
+          "replace": "ensures bytes != other, tail == behind,",
+          "defect": "Reads two byte strings from one CBOR part."
+        },
+        "crypto_der_contents_need_not_agree": {
+          "function": "rtdb_crypto::der_step::one_item",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "ensures tag == tag2, content == content2, tail == tail2,",
+          "replace": "ensures tag == tag2, content != content2, tail == tail2,",
+          "defect": "Reads two contents from one DER item."
+        },
+        "crypto_der_lengths_need_not_agree": {
+          "function": "rtdb_crypto::der_step::one_length",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "ensures n == other, tail == behind,",
+          "replace": "ensures n != other, tail == behind,",
+          "defect": "Reads two lengths from one DER length field."
+        },
+        "crypto_framed_rest_need_not_agree": {
+          "function": "rtdb_crypto::keyed_message::framed_apart",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "ensures one == other, after == behind,",
+          "replace": "ensures one == other, after != behind,",
+          "defect": "Reads two texts behind one framed part."
+        },
+        "crypto_tagged_payloads_need_not_agree": {
+          "function": "rtdb_crypto::keyed_message::tagged_apart",
+          "file": "rust/crates/crypto/src/keyed_message.rs",
+          "find": "ensures tag == other, payload == behind,",
+          "replace": "ensures tag == other, payload != behind,",
+          "defect": "Reads two payloads behind one tag."
         }
       }
     },
@@ -50698,6 +50768,34 @@
           "find": "&& (written[i].0 < lower || upper < written[i].0),",
           "replace": "&& written[i].0 < lower,",
           "defect": "Denies each boundary after the span that was overwritten."
+        },
+        "fold_core_lowest_mark_precedes_itself": {
+          "function": "rtdb_fold_core::erasure::named_walk::nothing_precedes_the_lowest",
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "ensures place == lowest() || precedes(lowest(), place),",
+          "replace": "ensures precedes(lowest(), place),",
+          "defect": "Puts the lowest mark before itself."
+        },
+        "fold_core_bounds_take_earlier_marks": {
+          "function": "rtdb_fold_core::erasure::named_walk::the_bounds_hold_one_row",
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "find": "ensures between(Some(&(iid, from)), Some(&(iid, highest())), key) <==> key.0 == iid && precedes(from, key.1),",
+          "replace": "ensures between(Some(&(iid, from)), Some(&(iid, highest())), key) <==> key.0 == iid,",
+          "defect": "Takes the places of a row at or before the one that a walk starts from."
+        },
+        "fold_core_every_cell_starts_before_the_span": {
+          "function": "rtdb_fold_core::temporal::shown_step::cells_follow",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "cell == cells.0 ==> valid_times[cell].0 <= span.0, cell > cells.0 ==> span.0 <= valid_times[cell].0,",
+          "replace": "valid_times[cell].0 <= span.0, cell > cells.0 ==> span.0 <= valid_times[cell].0,",
+          "defect": "Says that every cell of a span starts by the start of the span."
+        },
+        "fold_core_cell_holds_the_next_instant": {
+          "function": "rtdb_fold_core::temporal::shown_step::a_cell_has_one_end",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "ensures forall|at: int| valid_times[cell].0 <= at < valid_times[cell + 1].0",
+          "replace": "ensures forall|at: int| valid_times[cell].0 <= at <= valid_times[cell + 1].0",
+          "defect": "Gives the first instant of the next cell the end of this one."
         }
       }
     },
@@ -66452,6 +66550,167 @@
           "find": "if valid(value) { Some(image(value)) } else { None }",
           "replace": "None",
           "defect": "Refuses to write every declaration."
+        },
+        "format_keys_count_needs_fifteen_digits": {
+          "function": "rtdb_format_keys::key_number::a_count_is_a_digit",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "ensures 1 <= numeral(value as int, true).len() <= 16,",
+          "replace": "ensures 1 <= numeral(value as int, true).len() <= 15,",
+          "defect": "Gives the greatest number one hexadecimal digit too few."
+        },
+        "format_keys_whole_text_counts_less_than_itself": {
+          "function": "rtdb_format_keys::key_number::a_longer_text_counts_no_less",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "ensures 0 <= number(text.take(size), hex) <= number(text, hex),",
+          "replace": "ensures 0 <= number(text.take(size), hex) < number(text, hex),",
+          "defect": "Says that a text counts more than its whole prefix."
+        },
+        "format_keys_numeral_leaves_a_digit_unused": {
+          "function": "rtdb_format_keys::key_number::a_numeral_is_short",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "ensures 1 <= numeral(value, hex).len() <= size,",
+          "replace": "ensures 1 <= numeral(value, hex).len() < size,",
+          "defect": "Refuses a numeral that fills its size."
+        },
+        "format_keys_one_is_no_plain_number": {
+          "function": "rtdb_format_keys::key_number::a_plain_text_is_the_numeral",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "0 <= number(text, hex), text[0] != 48 ==> number(text, hex) >= 1, text == numeral(number(text, hex), hex),",
+          "replace": "0 <= number(text, hex), text[0] != 48 ==> number(text, hex) > 1, text == numeral(number(text, hex), hex),",
+          "defect": "Says that the text of one counts more than one."
+        },
+        "format_keys_zero_has_no_zero_digit": {
+          "function": "rtdb_format_keys::key_number::a_numeral_is_plain",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "plain(numeral(value, hex), hex), number(numeral(value, hex), hex) == value, value > 0 ==> numeral(value, hex)[0] != 48,",
+          "replace": "plain(numeral(value, hex), hex), number(numeral(value, hex), hex) == value, numeral(value, hex)[0] != 48,",
+          "defect": "Says that the numeral of zero does not start with a zero."
+        },
+        "format_keys_no_digits_count_above_zero": {
+          "function": "rtdb_format_keys::key_number::digits_are_below",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "ensures 0 <= number(text, false) < power(text.len() as int, false), text == padded(number(text, false), text.len() as int),",
+          "replace": "ensures 0 < number(text, false) < power(text.len() as int, false), text == padded(number(text, false), text.len() as int),",
+          "defect": "Says that every text of digits counts more than zero."
+        },
+        "format_keys_other_text_is_every_numeral": {
+          "function": "rtdb_format_keys::key_number::no_numeral",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "ensures forall|value: u64| text != #[trigger] numeral(value as int, hex),",
+          "replace": "ensures forall|value: u64| text == #[trigger] numeral(value as int, hex),",
+          "defect": "Takes a text that is no numeral for the numeral of every number."
+        },
+        "format_keys_padding_adds_a_digit": {
+          "function": "rtdb_format_keys::key_number::padded_digits_count",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "ensures padded(value, size).len() == size, all_digits(padded(value, size), false), number(padded(value, size), false) == value,",
+          "replace": "ensures padded(value, size).len() == size + 1, all_digits(padded(value, size), false), number(padded(value, size), false) == value,",
+          "defect": "Counts one digit too many in a padded number."
+        },
+        "format_keys_fourth_power_is_the_third": {
+          "function": "rtdb_format_keys::key_number::small_powers",
+          "file": "rust/crates/format-keys/src/key_number.rs",
+          "find": "power(0, false) == 1, power(1, false) == 10, power(2, false) == 100, power(3, false) == 1_000, power(4, false) == 10_000,",
+          "replace": "power(0, false) == 1, power(1, false) == 10, power(2, false) == 100, power(3, false) == 1_000, power(4, false) == 1_000,",
+          "defect": "Takes the third power of ten for the fourth."
+        },
+        "format_keys_families_share_one_code": {
+          "function": "rtdb_format_keys::ordered_index_key::step::family_code",
+          "file": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+          "find": "ensures written(left) == written(right) <==> left == right,",
+          "replace": "ensures written(left) == written(right),",
+          "defect": "Says that all families are written with the same bytes."
+        },
+        "format_keys_family_ignores_its_last_byte": {
+          "function": "rtdb_format_keys::ordered_index_key::step::read_family",
+          "file": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+          "find": "reading(bytes) is Some <==> bytes.0 == 8 || (bytes.0 < 8 && bytes.1 == 0 && bytes.2 == 0),",
+          "replace": "reading(bytes) is Some <==> bytes.0 == 8 || (bytes.0 < 8 && bytes.1 == 0),",
+          "defect": "Reads a plain family whose last byte is not zero."
+        },
+        "format_keys_scale_is_below_itself": {
+          "function": "rtdb_format_keys::ordered_index_key::step::scale_in_order",
+          "file": "rust/crates/format-keys/src/ordered_index_key_step.rs",
+          "find": "(biased(a) < biased(b)) == (a < b),",
+          "replace": "(biased(a) < biased(b)) == (a <= b),",
+          "defect": "Orders the byte of a scale before itself."
+        },
+        "format_keys_year_ten_thousand_has_four_digits": {
+          "function": "rtdb_format_keys::table_name::a_year_has_four_digits",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "all_digits(year_text(year), false), year_text(year).len() >= 4, year_text(year).len() == 4 <==> year < 10_000,",
+          "replace": "all_digits(year_text(year), false), year_text(year).len() >= 4, year_text(year).len() == 4 <==> year <= 10_000,",
+          "defect": "Gives the year ten thousand four digits."
+        },
+        "format_keys_no_members_leave_a_mark": {
+          "function": "rtdb_format_keys::table_name::members_stop",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures stops(members_text(named, rest)), named.len() > 0 ==> members_text(named, rest)[0] == 126,",
+          "replace": "ensures stops(members_text(named, rest)), members_text(named, rest)[0] == 126,",
+          "defect": "Expects the mark of a member where no member is named."
+        },
+        "format_keys_piece_is_written_twice": {
+          "function": "rtdb_format_keys::table_name::in_front",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures text.skip(at) == own + text.skip(at + own.len()),",
+          "replace": "ensures text.skip(at) == own + text.skip(at),",
+          "defect": "Repeats a piece in the text that stands behind it."
+        },
+        "format_keys_place_stands_behind_the_rest": {
+          "function": "rtdb_format_keys::table_name::a_place_goes_on",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures place_text(lead, named, rest) == place_text(lead, named, Seq::empty()) + rest,",
+          "replace": "ensures place_text(lead, named, rest) == rest + place_text(lead, named, Seq::empty()),",
+          "defect": "Puts the rest of a name before its place."
+        },
+        "format_keys_owner_drops_the_rest": {
+          "function": "rtdb_format_keys::table_name::an_owner_goes_on",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures owner_text(owned, rest) == owner_text(owned, Seq::empty()) + rest,",
+          "replace": "ensures owner_text(owned, rest) == owner_text(owned, Seq::empty()),",
+          "defect": "Leaves out what follows an owner."
+        },
+        "format_keys_members_drop_the_rest": {
+          "function": "rtdb_format_keys::table_name::members_go_on",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures members_text(named, rest) == members_text(named, Seq::empty()) + rest,",
+          "replace": "ensures members_text(named, rest) == members_text(named, Seq::empty()),",
+          "defect": "Leaves out what follows the members of a pack."
+        },
+        "format_keys_next_member_is_a_group": {
+          "function": "rtdb_format_keys::table_name::one_more_member",
+          "file": "rust/crates/format-keys/src/table_name.rs",
+          "find": "ensures members_text(named.push(next), rest) == members_text(named, seq![126u8] + place_text(108, next, rest)),",
+          "replace": "ensures members_text(named.push(next), rest) == members_text(named, seq![126u8] + place_text(103, next, rest)),",
+          "defect": "Writes the next member of a pack as a group and not as a trie."
+        },
+        "format_keys_filter_word_takes_one_byte": {
+          "function": "rtdb_format_keys::trie::filter_frame::laid_out_length",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "ensures each_has(entries(words), 8), laid_out(words).len() == 8 * words.len(),",
+          "replace": "ensures each_has(entries(words), 8), laid_out(words).len() == words.len(),",
+          "defect": "Counts one byte for each word of a filter."
+        },
+        "format_keys_next_filter_word_goes_first": {
+          "function": "rtdb_format_keys::trie::filter_frame::one_more_word",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "ensures laid_out(words.push(next)) == laid_out(words) + spec_u64_to_le_bytes(next),",
+          "replace": "ensures laid_out(words.push(next)) == spec_u64_to_le_bytes(next) + laid_out(words),",
+          "defect": "Writes the next word of a filter before the others."
+        },
+        "format_keys_filter_parts_change_places": {
+          "function": "rtdb_format_keys::trie::filter_frame::stored_parts",
+          "file": "rust/crates/format-keys/src/trie/filter_frame.rs",
+          "find": "taken(stored(bits, words), 4) == Some((bytes32(bits), laid_out(words))),",
+          "replace": "taken(stored(bits, words), 4) == Some((laid_out(words), bytes32(bits))),",
+          "defect": "Reads the words of a filter where its bit count stands."
+        },
+        "format_keys_parts_go_backwards": {
+          "function": "rtdb_format_keys::trie_place::apart_goes_on",
+          "file": "rust/crates/format-keys/src/trie_place.rs",
+          "find": "ensures apart(first, third),",
+          "replace": "ensures apart(third, first),",
+          "defect": "Puts the last of three ordered parts before the first."
         }
       }
     },
@@ -78044,6 +78303,34 @@
           "find": "ensures !admitted(xs, accepts()),",
           "replace": "ensures admitted(xs, accepts()),",
           "defect": "Admits an entry that has a refused section."
+        },
+        "history_no_fork_imports": {
+          "function": "rtdb_history::lineage::birth::ForkedBirth::a_branch_imports_nothing",
+          "file": "rust/crates/history/src/identity/birth.rs",
+          "find": "ensures origin is Branch ==> self.import() is None,",
+          "replace": "ensures self.import() is None,",
+          "defect": "Says that a fork from a lost database imports nothing."
+        },
+        "history_lost_name_continues_nothing": {
+          "function": "rtdb_history::lineage::birth_image::continues_by_name",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "||| origin matches ForkOrigin::SucceedsLoss { lost, .. } && lost.0@ == child.0@",
+          "replace": "||| false",
+          "defect": "Forgets that a successor may keep the name of the lost database."
+        },
+        "history_digest_has_no_frame": {
+          "function": "rtdb_history::lineage::birth_image::digest_reads",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "digest_image(digest).len() <= 43,",
+          "replace": "digest_image(digest).len() <= 32,",
+          "defect": "Leaves no room for the field number and length before a digest."
+        },
+        "history_birth_terms_change_places": {
+          "function": "rtdb_history::lineage::birth_image::terms_read",
+          "file": "rust/crates/history/src/identity/birth_image.rs",
+          "find": "parse_terms(terms_image(statement, audience)) == Some((statement, audience)),",
+          "replace": "parse_terms(terms_image(statement, audience)) == Some((audience, statement)),",
+          "defect": "Reads the audience of a birth as its statement."
         }
       }
     },
@@ -81529,6 +81816,13 @@
           "find": "PoolTag::Ingress\n    } else {",
           "replace": "PoolTag::Control\n    } else {",
           "defect": "Takes an ingress pool for the control pool."
+        },
+        "identity_writer_has_a_reader_certificate": {
+          "function": "rtdb_identity_records::pool_role::only_a_member_runs_a_writer",
+          "file": "rust/crates/identity-records/src/pool_role.rs",
+          "find": "access == Some(Access::Writer),",
+          "replace": "access == Some(Access::Reader),",
+          "defect": "Lets a certificate for reading run a writer."
         }
       }
     },
@@ -83387,6 +83681,69 @@
           "find": "            is_empty: false,\n            has_unplaced_entry: self",
           "replace": "            is_empty: self.is_empty,\n            has_unplaced_entry: self",
           "defect": "Leaves the map marked empty after it took an entry."
+        },
+        "index_instant_outside_all_spans_counts": {
+          "function": "rtdb_index::derive::entry_changes::count_is_held",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "ensures count(spans, at) == (if held(spans, at) { 1int } else { 0 }),",
+          "replace": "ensures count(spans, at) == (if held(spans, at) { 1int } else { 1 }),",
+          "defect": "Counts a span at an instant that no span holds."
+        },
+        "index_joined_spans_lose_the_second_part": {
+          "function": "rtdb_index::derive::entry_changes::count_joined",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "ensures count(first + then, at) == count(first, at) + count(then, at),",
+          "replace": "ensures count(first + then, at) == count(first, at),",
+          "defect": "Leaves the second part out of a joined count."
+        },
+        "index_missing_slice_counts": {
+          "function": "rtdb_index::derive::entry_changes::one_counts",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "ensures count(one(slice), at) == (match slice { Some(slice) => if inside(slice, at) { 1int } else { 0 }, None => 0 }),",
+          "replace": "ensures count(one(slice), at) == (match slice { Some(slice) => if inside(slice, at) { 1int } else { 0 }, None => 1 }),",
+          "defect": "Counts a slice that is not there."
+        },
+        "index_retraction_changes_nothing": {
+          "function": "rtdb_index::derive::entry_changes::one_more_change",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "== net(changes, at) + if !inside(change.slice, at) { 0int } else if change.asserts { 1 } else { -1 },",
+          "replace": "== net(changes, at) + if !inside(change.slice, at) { 0int } else if change.asserts { 1 } else { 0 },",
+          "defect": "Leaves a retraction out of the net of the changes."
+        },
+        "index_ended_slices_are_counted_twice": {
+          "function": "rtdb_index::derive::entry_changes::an_edit_changes_the_count",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "count(after(slices, part), at) == count(slices, at) - count(slices.subrange(part.start as int, part.end as int), at)",
+          "replace": "count(after(slices, part), at) == count(slices, at) + count(slices.subrange(part.start as int, part.end as int), at)",
+          "defect": "Adds the slices that an edit ended."
+        },
+        "index_first_instant_of_an_edit_survives": {
+          "function": "rtdb_index::derive::entry_changes::the_edges_survive",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "== (if lo <= at < hi { 0 } else { count(slices.subrange(part.start as int, part.end as int), at) }),",
+          "replace": "== (if lo < at < hi { 0 } else { count(slices.subrange(part.start as int, part.end as int), at) }),",
+          "defect": "Keeps the first instant that an edit covers."
+        },
+        "index_basis_slice_starts_late": {
+          "function": "rtdb_index::derive::moves::shows_inside",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "ensures i < basis.len(), basis[i as int].0 <= at < basis[i as int].1,",
+          "replace": "ensures i < basis.len(), basis[i as int].0 < at < basis[i as int].1,",
+          "defect": "Leaves the first instant out of a slice of the basis."
+        },
+        "index_full_search_finds_nothing": {
+          "function": "rtdb_index::router_rules::all_cells_find_all",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "ensures found(trial, u16::MAX as int) == trial.len(),",
+          "replace": "ensures found(trial, u16::MAX as int) == 0,",
+          "defect": "Finds no neighbour when every cell is open."
+        },
+        "index_equal_cells_find_more": {
+          "function": "rtdb_index::router_rules::more_cells_find_more",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "ensures 0 <= found(trial, few) <= found(trial, many) <= trial.len(),",
+          "replace": "ensures 0 <= found(trial, few) < found(trial, many) <= trial.len(),",
+          "defect": "Finds more neighbours in the same number of cells."
         }
       }
     },
@@ -103382,6 +103739,27 @@
           "find": "ensures may_open(ranges, reach, key),",
           "replace": "ensures in_a_range(ranges, key),",
           "defect": "Refuses the keys between two ranges that one place joins."
+        },
+        "query_every_key_extends_the_cursor": {
+          "function": "rtdb_query::sections::ordered_merge::page::suffix_decides",
+          "file": "rust/crates/query/src/sections/ordered_merge/page.rs",
+          "find": "extends(entry(prefix, suffix, tail), prefix + cursor) == (suffix == cursor),",
+          "replace": "extends(entry(prefix, suffix, tail), prefix + cursor),",
+          "defect": "Says that an entry at any suffix extends the cursor."
+        },
+        "query_all_rows_share_a_group": {
+          "function": "rtdb_query::judge::bounds::rows::Groups::one_group",
+          "file": "rust/crates/query/src/judge/bounds/rows.rs",
+          "find": "ensures 0 <= g < count, (g == h) == same(a, b),",
+          "replace": "ensures 0 <= g < count, g == h,",
+          "defect": "Puts rows with different keys in one group."
+        },
+        "query_all_rows_share_a_bound": {
+          "function": "rtdb_query::judge::bounds::charges::Charges::one_group_for_a_bound",
+          "file": "rust/crates/query/src/judge/bounds/charges.rs",
+          "find": "ensures 0 <= g < self.groups@.len(), (g == h) == same(a, b),",
+          "replace": "ensures 0 <= g < self.groups@.len(), g == h,",
+          "defect": "Charges rows of different bounds to one group."
         }
       }
     },
@@ -113270,6 +113648,48 @@
           "find": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.listed || place.prefix_match,",
           "replace": "pub fn takes(by: Places, place: Stands) -> bool {\n    match by {\n        Places::Every => true,\n        Places::Listed => place.listed,\n        Places::Prefixes => place.prefix_match,",
           "defect": "Drops a listed place once the filter also has prefixes."
+        },
+        "read_next_contributor_key_goes_first": {
+          "function": "rtdb_read::count_contributors::ascent::one_more_key",
+          "file": "rust/crates/read/src/count_contributors/ascent.rs",
+          "find": "ensures written(keys.push(next)) == written(keys) + key_bytes(next),",
+          "replace": "ensures written(keys.push(next)) == key_bytes(next) + written(keys),",
+          "defect": "Writes the next contributor key before the others."
+        },
+        "read_last_scale_held_no_rows": {
+          "function": "rtdb_read::query::group_total::decimal_sum::nobody_is_left",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "forall|at: int| #[trigger] state.rows_at(at) == if at == scale { state.held() as int } else { 0 },",
+          "replace": "forall|at: int| #[trigger] state.rows_at(at) == if at == scale { 0int } else { 0 },",
+          "defect": "Says that a sum held no row before its last rows left."
+        },
+        "read_every_change_adds_nothing": {
+          "function": "rtdb_read::query::group_total::decimal_sum::nothing_changes",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "delta == 0 ==> in_finest(unscaled * delta, scale) == 0,",
+          "replace": "in_finest(unscaled * delta, scale) == 0,",
+          "defect": "Says that rows that come or leave add nothing."
+        },
+        "read_no_rows_count_above_zero": {
+          "function": "rtdb_read::query::group_total::decimal_sum::nothing_together_is_nothing_apart",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "together(rows) >= 0,",
+          "replace": "together(rows) > 0,",
+          "defect": "Counts a row in an empty table."
+        },
+        "read_replaced_count_stays": {
+          "function": "rtdb_read::query::group_total::decimal_sum::one_changes",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "ensures together(rows.update(at, next)) == together(rows) - rows[at] + next,",
+          "replace": "ensures together(rows.update(at, next)) == together(rows) + next,",
+          "defect": "Keeps the replaced count of a scale in the total."
+        },
+        "read_only_scale_is_empty": {
+          "function": "rtdb_read::query::group_total::decimal_sum::one_scale_holds_all",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "ensures forall|i: int| 0 <= i < rows.len() && i != at ==> #[trigger] rows[i] == 0,",
+          "replace": "ensures forall|i: int| 0 <= i < rows.len() ==> #[trigger] rows[i] == 0,",
+          "defect": "Says that the scale that holds every row holds none."
         }
       }
     },
