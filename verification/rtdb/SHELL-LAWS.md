@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Fork census and guard ordering
+
+After `34afa4430fd`, `version-time` checks a delete against the full lineage for a tombstone and uses the masks excluding the parent's erases above the fork cut to decide whether the row ended independently.
+The controls swap the two mask sets and challenge the count of lost images.
+`adapter-judge-step` follows the greater of the cut position and the applied version through exact lookup failures and both retirement checks.
+`version-time` requires the same frontier when an inherited erase prevents a guard from reading changes.
+
 ## Reader and pre-takeover root selection
 
 After `ada89640df4`, `seal-evidence` follows the sampled end through both reader opening and the writer's pre-takeover `look`.

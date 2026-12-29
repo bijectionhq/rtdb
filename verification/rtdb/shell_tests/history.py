@@ -2058,6 +2058,29 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("version-time", law, original, mutants)
 
+    def test_fork_census_distinguishes_a_missing_image_from_an_independent_erase(self):
+        law = "a rebuild weighs the cut and excludes ended or independently erased versions"
+        for original, mutants in (
+            ("let all = head.meta.source_erasures(&masks).into_owned();",
+             ("let all = head.meta.source_erasures(&others).into_owned();",)),
+            ("others: head.meta.source_erasures(&others).into_owned()",
+             ("others: head.meta.source_erasures(&masks).into_owned()",)),
+            ("matches!(newest.operation, StoredOperation::Delete(_))", ("true", "false")),
+            ("self.all_slot(table, newest) == Some(Slot::Tombstone)",
+             ("self.slot(table, newest) == Some(Slot::Tombstone)", "self.all_slot(table, newest).is_some()")),
+            ("self.slot(table, newest).is_some()", ("self.all_slot(table, newest).is_some()",)),
+            ("self.all.slot(table, event.iid", ("self.others.slot(table, event.iid",)),
+            ("self.others.slot(table, event.iid", ("self.all.slot(table, event.iid",)),
+            ("HiddenRow::Lost => lost += 1,", ("HiddenRow::Lost => {},",)),
+        ):
+            self.check_rejected_replacements("version-time", law, original, mutants)
+
+    def test_inherited_erase_refusal_uses_the_applied_frontier(self):
+        self.check_rejected_replacements(
+            "version-time", "a typed proof refuses an intersecting inherited erase before using row changes",
+            "let untold = ChangeError::untold(since, latest);",
+            ("let untold = ChangeError::untold(since, Version(head.basis.position()));",))
+
     def test_a_place_range_boundary_is_always_a_whole_cell(self):
         shell = "cell-aligned"
         self.check_rejected_replacements(

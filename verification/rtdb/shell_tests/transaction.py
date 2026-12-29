@@ -4326,6 +4326,18 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("adapter-judge-step", law, original, (replacement,))
 
+    def test_change_basis_retirement_uses_the_applied_frontier(self):
+        law = "table_changes delegates readable-window basis retirement to judge_step::retired_basis"
+        for original, mutant in (
+            ("let latest = view.cut.frontier(view.head.applied_version());", "let latest = Version(head.position());"),
+            ("let head = view.cut;\n    let latest = head.frontier(view.head.applied_version());",
+             "let head = view.cut;\n    let latest = Version(head.basis.position());"),
+            ("basis_held::retired_floor(since.0, raised, retired, latest.0)",
+             "basis_held::retired_floor(since.0, raised, retired, head.basis.position())"),
+            ("ChangeError::Retired { floor: latest }", "ChangeError::Retired { floor: Version(head.basis.position()) }"),
+        ):
+            self.check_rejected_replacements("adapter-judge-step", law, original, (mutant,))
+
     def test_indexed_guards_use_one_retained_selection(self):
         shell = "adapter-judge-step"
         for law, original, replacement in (
