@@ -45,5 +45,7 @@ That macro emits the two Verus impls shared by tagged and untagged codecs.
 The derive test `only_image_specs_and_proofs_depend_on_the_ghost_build` parses generated methods for plain and tagged records, single and multiple variants, and an enum that uses all 256 tags.
 It requires the conditional impls to come from `::vstd::prelude::verus!`.
 It checks that only spec and proof methods appear in the conditional impls and that every expected executable method is unconditional.
+It accepts only `#[verifier::opaque]` on ghost methods and parses each signature before looking for its body.
+A declaration ending in `;` must fail there so the parser cannot take the next executable method's body for the ghost one.
 It walks the executable impls, including signatures and nested statements, allowing only Verus contract and verification attributes under `cfg_attr` and ghost-only `::vstd::prelude::proof!` statements under `cfg`.
 Other macros and attributes in those impls fail the check because they could hide a build choice or rewrite a method.

@@ -702,7 +702,14 @@ mod tests {
             let methods;
             braced!(methods in input);
             while !methods.is_empty() {
-                methods.call(Attribute::parse_outer)?;
+                for attr in methods.call(Attribute::parse_outer)? {
+                    if !matches!(&attr.meta, syn::Meta::Path(path)
+                        if path.leading_colon.is_none()
+                            && path.segments.iter().map(|part| &part.ident).eq(["verifier", "opaque"]))
+                    {
+                        return Err(syn::Error::new_spanned(attr, "unexpected Image method attribute"));
+                    }
+                }
                 methods.parse::<Visibility>()?;
                 let mut mode = methods.call(Ident::parse_any)?;
                 if mode == "open" || mode == "closed" {
@@ -711,9 +718,16 @@ mod tests {
                 if mode != "spec" && mode != "proof" {
                     return Err(syn::Error::new(mode.span(), "expected a spec or proof method"));
                 }
-                methods.parse::<Token![fn]>()?;
-                names.push(methods.parse::<Ident>()?);
+                if !methods.peek(Token![fn]) {
+                    return Err(methods.error("expected fn after the ghost mode"));
+                }
+                let signature = methods.parse::<syn::Signature>()?;
+                names.push(signature.ident);
+                // Only proof methods have Verus contract clauses after their Rust signature.
                 while !methods.peek(syn::token::Brace) {
+                    if mode != "proof" || methods.peek(Token![;]) || methods.peek(Token![fn]) {
+                        return Err(methods.error("expected a ghost method body"));
+                    }
                     methods.parse::<TokenTree>()?;
                 }
                 let body;
@@ -809,6 +823,33 @@ mod tests {
         ] {
             let error = image_methods.parse_str(body).unwrap_err();
             assert!(error.to_string().contains("expected a spec or proof method"), "{body}");
+        }
+    }
+
+    #[test]
+    fn a_ghost_declaration_cannot_hide_the_next_method() {
+        use syn::parse::Parser;
+
+        for body in [
+            "impl Row { spec fn pack(); fn write() {} } impl Image for Row {}",
+            "impl Row {} impl Image for Row { proof fn exact() ensures true; fn read() {} }",
+        ] {
+            let error = image_methods.parse_str(body).unwrap_err();
+            assert!(error.to_string().contains("expected a ghost method body"), "{body}");
+        }
+    }
+
+    #[test]
+    fn ghost_methods_reject_conditional_and_rewriting_attributes() {
+        use syn::parse::Parser;
+
+        for body in [
+            "impl Row { #[cfg(test)] spec fn pack() {} } impl Image for Row {}",
+            "impl Row {} impl Image for Row { #[rewrite] proof fn exact() {} }",
+            "impl Row { #[verifier::opaque(extra)] spec fn pack() {} } impl Image for Row {}",
+        ] {
+            let error = image_methods.parse_str(body).unwrap_err();
+            assert!(error.to_string().contains("unexpected Image method attribute"), "{body}");
         }
     }
 }
