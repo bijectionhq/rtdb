@@ -61,7 +61,20 @@
     "proof::laws::written_digits_fit_a_byte": "verification/verus/w15_c07_steps/laws.rs",
     "proof::text_step::unless_lost": "rust/crates/pg-codec/src/text/text_step.rs",
     "proof::pages_step::read_page_fits": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
-    "proof::pages_step::bounded_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs"
+    "proof::pages_step::bounded_read": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::scan_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::in_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::deliver_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::any_place": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::deliver_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::deliver_interest": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::transition_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::resumed_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::private_resume": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::needs_event_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::naming_line": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::delivery_limit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+    "proof::pages_step::delivery_count": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs"
   },
   "controls": {
     "fragment_costs_no_event": {
@@ -719,6 +732,227 @@
         {
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "function": "bounded_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_rescan_key": {
+      "defect": "A rescan keeps the private commit but drops the key within it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Some((at, key)) => (at, Some(key)),",
+          "replace": "Some((at, _key)) => (at, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "scan_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include_keys_before_start": {
+      "defect": "A later key admits events from commits before the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Some((first, later_key)) => at > first || (at == first && later_key),",
+          "replace": "Some((first, later_key)) => at > first || later_key,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "in_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_delivered_touch": {
+      "defect": "A visible touch is delivered again when no delivery is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "owed && inside && tellable(withheld, visible, images)",
+          "replace": "inside && tellable(withheld, visible, images)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "deliver_touch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "place_every_empty_key": {
+      "defect": "An empty key bypasses the check for an unplaced erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "empty_key && unplaced_erase\n}",
+          "replace": "empty_key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "any_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deliver_marker_outside_window": {
+      "defect": "A marker for the table escapes the requested window.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "same_table && inside && owed\n}",
+          "replace": "same_table && owed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "deliver_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_interest": {
+      "defect": "An interest in scope is delivered even when no delivery is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "same_scope && owed\n}",
+          "replace": "same_scope\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "deliver_interest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_foreign_transition": {
+      "defect": "A matching position in another database supplies the transition.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "same_database && position == event\n}",
+          "replace": "position == event\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "transition_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_every_partial_commit": {
+      "defect": "A partial page resumes even at a different commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "at == after && partial",
+          "replace": "partial"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "resumed_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restart_private_scan_at_zero": {
+      "defect": "A private rescan starts from zero and loses its through position.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Some(key) if empty => Some((through, key)),",
+          "replace": "Some(key) if empty => Some((0, key)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "private_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "force_cursor_for_complete_page": {
+      "defect": "A completed page at the frontier requires an event cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "partial && last == frontier && !has_cursor\n}",
+          "replace": "last == frontier && !has_cursor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "needs_event_cursor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "name_an_unkeyed_line": {
+      "defect": "An unkeyed event retains a line identifier.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if keyed { line } else { None }\n}",
+          "replace": "line\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "naming_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exceed_requested_delivery_limit": {
+      "defect": "A page spends the entire available budget even for a smaller request.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "if requested < available { requested } else { available }",
+          "replace": "available"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "delivery_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_unspent_deliveries": {
+      "defect": "The delivery count reports the remaining budget as spent.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "limit - remaining",
+          "replace": "remaining"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "function": "delivery_count",
           "category": "postcondition not satisfied"
         }
       ]
