@@ -1,8 +1,7 @@
 //! Composition laws for the decisions used by the production callers.
 
-use crate::analytical_step::{Seen, page_limit, seen, time_of};
-
-use crate::upload_step::{CancelSettlement, cancelled};
+use crate::analytical_step::{is_of_page, page_limit, time_of};
+use crate::upload_step::cancelled;
 use vstd::prelude::*;
 
 verus! {
@@ -21,9 +20,18 @@ proof fn a_lower_ceiling_grants_no_more(asked: Option<u64>, low: usize, high: us
 {
 }
 
-/// A reply without an observed version never passes for one that names a version, not even the version of its own cut.
-proof fn an_absence_is_never_read_as_a_version(version: u64, at: u64)
-    ensures seen(None, at) != seen(Some(version), at), seen(None, at) == Seen::NoneThrough(at),
+/// Even matching database and table names cannot authorize a reply at a different cut.
+fn a_reply_names_the_requested_cut(position: u64, at: u64) -> (accepted: bool)
+    ensures accepted <==> position == at,
+{
+    is_of_page(true, position, at, true)
+}
+
+/// An absent object discharges the upload obligation only after a fence.
+proof fn absence_requires_a_fence(fenced: bool, same: bool, own: bool)
+    ensures
+        cancelled(fenced, false, same, own) is Abandoned <==> fenced,
+        cancelled(fenced, false, same, own) is Pending <==> !fenced,
 {
 }
 

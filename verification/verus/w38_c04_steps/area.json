@@ -24,6 +24,31 @@
     "proof::laws::upkeep_writes_nothing_of_a_caller": "verification/verus/w38_c04_steps/laws.rs"
   },
   "controls": {
+    "erase_needs_append": {
+      "defect": "Require an append for every erase instead of a round.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/sorts.rs", "find": "answered(sort, Ask::Erase) ==> answered(sort, Ask::Round)", "replace": "answered(sort, Ask::Erase) ==> answered(sort, Ask::Append)"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/sorts.rs", "function": "sorts_agree", "category": "postcondition not satisfied"}]
+    },
+    "decode_as_unknown": {
+      "defect": "Read every encoded status back as Unknown.",
+      "mutate": [{"file": "verification/verus/w38_c04_steps/laws.rs", "find": "names(number_of(code), code)", "replace": "names(number_of(code), Code::Unknown)"}],
+      "expect": [{"file": "verification/verus/w38_c04_steps/laws.rs", "function": "a_code_is_told_again", "category": "postcondition not satisfied"}]
+    },
+    "compare_different_numbers": {
+      "defect": "Infer identical codes from two unrelated status numbers.",
+      "mutate": [{"file": "verification/verus/w38_c04_steps/laws.rs", "find": "names(number, other)", "replace": "names(number_of(other), other)"}],
+      "expect": [{"file": "verification/verus/w38_c04_steps/laws.rs", "function": "a_number_names_one_code", "category": "postcondition not satisfied"}]
+    },
+    "allow_zero_as_failure": {
+      "defect": "Classify status zero as a failure.",
+      "mutate": [{"file": "verification/verus/w38_c04_steps/laws.rs", "find": "requires number != 0, names(number, code)", "replace": "requires number >= 0, names(number, code)"}],
+      "expect": [{"file": "verification/verus/w38_c04_steps/laws.rs", "function": "an_unknown_number_is_no_success", "category": "postcondition not satisfied"}]
+    },
+    "include_counter_in_upkeep": {
+      "defect": "Classify caller counter additions as writer upkeep.",
+      "mutate": [{"file": "verification/verus/w38_c04_steps/laws.rs", "find": "requires is_upkeep(sort),", "replace": "requires is_upkeep(sort) || sort is AddCounter,"}],
+      "expect": [{"file": "verification/verus/w38_c04_steps/laws.rs", "function": "upkeep_writes_nothing_of_a_caller", "category": "postcondition not satisfied"}]
+    },
     "wire_unknown_becomes_success": {
       "defect": "The transport reports an unknown status as success.",
       "mutate": [

@@ -26,13 +26,13 @@ proof fn an_unknown_number_is_no_success(number: int, code: Code)
 {
 }
 
-/// A page of the upkeep neither takes the place of a caller's counter nor writes state without a label.
+/// Upkeep neither touches a caller's counter nor writes unlabelled state or requests a global operation.
 proof fn upkeep_writes_nothing_of_a_caller(sort: Sort)
     requires is_upkeep(sort),
     ensures
         !answered(sort, Ask::OwnCounter),
         !answered(sort, Ask::Unlabelled),
-        !answered(sort, Ask::Fence),
+        !answered(sort, Ask::Global),
 {
     sorts_agree(sort);
 }

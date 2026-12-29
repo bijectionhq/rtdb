@@ -1,7 +1,8 @@
 {
   "summary": "Pure decisions for the pages of an analytical client and for the obligation of a cancelled upload.",
   "caller_sources": [
-    "rust/crates/adapter-api/src/typed/analytical.rs"
+    "rust/crates/adapter-api/src/typed/analytical.rs",
+    "rust/crates/blob/src/upload.rs"
   ],
   "flags": [
     "--edition",
@@ -11,6 +12,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::upload_step::settle_cancelled_upload": "rust/crates/blob/src/upload/upload_step.rs",
     "proof::analytical_step::fits": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
     "proof::analytical_step::page_budget": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
     "proof::analytical_step::is_plain": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
@@ -18,10 +20,41 @@
     "proof::analytical_step::cut_time": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
     "proof::laws::a_granted_limit_is_granted_again": "verification/verus/w38_c09_steps/laws.rs",
     "proof::laws::a_lower_ceiling_grants_no_more": "verification/verus/w38_c09_steps/laws.rs",
-    "proof::laws::an_absence_is_never_read_as_a_version": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::a_reply_names_the_requested_cut": "verification/verus/w38_c09_steps/laws.rs",
+    "proof::laws::absence_requires_a_fence": "verification/verus/w38_c09_steps/laws.rs",
     "proof::laws::only_the_first_position_has_no_time": "verification/verus/w38_c09_steps/laws.rs"
   },
   "controls": {
+    "abandon_unfenced_upload": {
+      "defect": "Treat an absent readback as final without a provider fence.",
+      "mutate": [{"file": "rust/crates/blob/src/upload/upload_step.rs", "find": "StagedUploadSettlement::Unsettled => {\n            if provider_fenced {", "replace": "StagedUploadSettlement::Unsettled => {\n            if true {"}],
+      "expect": [{"file": "rust/crates/blob/src/upload/upload_step.rs", "function": "settle_cancelled_upload", "category": "postcondition not satisfied"}]
+    },
+    "forget_granted_limit": {
+      "defect": "Request the whole ceiling when repeating a smaller grant.",
+      "mutate": [{"file": "verification/verus/w38_c09_steps/laws.rs", "find": "page_limit(Some(limit as u64), ceiling)", "replace": "page_limit(None, ceiling)"}],
+      "expect": [{"file": "verification/verus/w38_c09_steps/laws.rs", "function": "a_granted_limit_is_granted_again", "category": "postcondition not satisfied"}]
+    },
+    "require_strict_growth": {
+      "defect": "Require an explicit page size to grow when the ceiling rises.",
+      "mutate": [{"file": "verification/verus/w38_c09_steps/laws.rs", "find": "limit <= wider", "replace": "limit < wider"}],
+      "expect": [{"file": "verification/verus/w38_c09_steps/laws.rs", "function": "a_lower_ceiling_grants_no_more", "category": "postcondition not satisfied"}]
+    },
+    "trust_reply_position": {
+      "defect": "Use the reply position as the requested cut.",
+      "mutate": [{"file": "verification/verus/w38_c09_steps/laws.rs", "find": "is_of_page(true, position, at, true)", "replace": "is_of_page(true, position, position, true)"}],
+      "expect": [{"file": "verification/verus/w38_c09_steps/laws.rs", "function": "a_reply_names_the_requested_cut", "category": "postcondition not satisfied"}]
+    },
+    "assume_provider_fenced": {
+      "defect": "Abandon an absent upload even when the fence is unconfirmed.",
+      "mutate": [{"file": "verification/verus/w38_c09_steps/laws.rs", "find": "cancelled(fenced, false, same, own) is Abandoned", "replace": "cancelled(true, false, same, own) is Abandoned"}],
+      "expect": [{"file": "verification/verus/w38_c09_steps/laws.rs", "function": "absence_requires_a_fence", "category": "postcondition not satisfied"}]
+    },
+    "untimed_first_commit": {
+      "defect": "Treat the first committed position as untimed.",
+      "mutate": [{"file": "verification/verus/w38_c09_steps/laws.rs", "find": "is None <==> at == 0", "replace": "is None <==> at <= 1"}],
+      "expect": [{"file": "verification/verus/w38_c09_steps/laws.rs", "function": "only_the_first_position_has_no_time", "category": "postcondition not satisfied"}]
+    },
     "w38_c09_analytical_fits": {
       "defect": "Decodes a request one byte over the ceiling or more.",
       "mutate": [
