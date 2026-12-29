@@ -36,6 +36,17 @@ fn an_ephemeral_database_runs_sql_and_closes() {
 }
 
 #[test]
+fn ephemeral_open_clears_the_handle_before_reading_the_name() {
+    let malformed = rtdb_ffi_core::RtdbSlice { data: std::ptr::null(), length: 1 };
+    for name in [malformed, given(b"\xff")] {
+        let (mut database, mut error) = (7, 0);
+        let status = unsafe { (abi().database_open_ephemeral)(name, MEMORY, &mut database, &mut error) };
+        assert_eq!(database, 0);
+        refused(status, error, "rtdb.ffi/invalid-argument");
+    }
+}
+
+#[test]
 fn a_database_without_memory_is_refused() {
     let (mut database, mut error) = (7, 0);
     let status = unsafe { (abi().database_open_ephemeral)(given("ephemeral"), 0, &mut database, &mut error) };

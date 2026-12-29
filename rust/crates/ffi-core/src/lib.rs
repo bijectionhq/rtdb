@@ -235,7 +235,7 @@ static ABI: RtdbAbi = RtdbAbi {
     bytes: handle_result::<RtdbAbi, slots::ReadBytes, _>,
     error_bytes: handle_result::<RtdbAbi, slots::ErrorBytes, _>,
     database_open: database_open::<RtdbAbi>,
-    database_open_ephemeral,
+    database_open_ephemeral: database_request::<RtdbAbi, slots::OpenEphemeral>,
     database_status: handle_result::<RtdbAbi, slots::DatabaseStatus, _>,
     database_drive: database_request::<RtdbAbi, slots::Drive>,
     write_open: database_request::<RtdbAbi, slots::OpenWrite>,
@@ -402,30 +402,17 @@ unsafe extern "C" fn database_open<L: Library>(
     }
 }
 
-#[cfg(feature = "ephemeral")]
 #[allow(unsafe_code)]
-unsafe extern "C" fn database_open_ephemeral(name: RtdbSlice, memory_bytes: usize, out: *mut u64, error: *mut u64) -> i32 {
-    unsafe {
-        call::<RtdbAbi>(error, |handles| {
-            let out = output(out)?.write(0);
-            let region = region::EmbeddedRegion::open_ephemeral(bytes(name).and_then(text)?, memory_bytes)?;
-            *out = handles.insert(Handle::Database(Arc::new(region::DatabaseHandle(region))))?;
-            Ok(())
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseRequest>(
-    database: u64, request: RtdbSlice, out: *mut u64, error: *mut u64,
+unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseSlot>(
+    first: A::First, second: A::Second, out: *mut u64, error: *mut u64,
 ) -> i32 {
-    // SAFETY: the caller lends distinct writable slots and an immutable request for this call.
-    // The safe operation can return only a handle, never a borrow of the request.
+    // SAFETY: the caller lends distinct writable slots and one immutable span.
+    // Both slot signatures forward that span unchanged. Only a handle escapes.
     unsafe {
         call::<L>(error, |handles| {
             let out = output(out)?.write(0);
-            let database = handles.durable(database)?;
-            *out = (A::RUN)(handles, database, bytes(request)?)?;
+            let (context, span) = A::resolve(handles, first, second)?;
+            *out = (A::EXECUTE)(handles, context, bytes(span)?)?;
             Ok(())
         })
     }

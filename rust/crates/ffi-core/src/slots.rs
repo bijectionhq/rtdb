@@ -11,6 +11,45 @@ pub(super) trait DatabaseRequest {
     const RUN: Request;
 }
 
+/// Resolve the non-buffer argument before the ABI borrows the caller's span.
+pub(super) trait DatabaseSlot {
+    type First: Copy;
+    type Second: Copy;
+    type Context;
+    fn resolve(handles: &'static Handles, first: Self::First, second: Self::Second) -> Answer<(Self::Context, RtdbSlice)>;
+    const EXECUTE: fn(&'static Handles, Self::Context, &[u8]) -> Answer<u64>;
+}
+
+impl<T: DatabaseRequest> DatabaseSlot for T {
+    type First = u64;
+    type Second = RtdbSlice;
+    type Context = Arc<durable::Durable>;
+
+    fn resolve(handles: &'static Handles, database: u64, request: RtdbSlice) -> Answer<(Self::Context, RtdbSlice)> {
+        Ok((handles.durable(database)?, request))
+    }
+
+    const EXECUTE: Request = T::RUN;
+}
+
+#[cfg(feature = "ephemeral")]
+pub(super) enum OpenEphemeral {}
+#[cfg(feature = "ephemeral")]
+impl DatabaseSlot for OpenEphemeral {
+    type First = RtdbSlice;
+    type Second = usize;
+    type Context = usize;
+
+    fn resolve(_: &'static Handles, name: RtdbSlice, memory_bytes: usize) -> Answer<(usize, RtdbSlice)> {
+        Ok((memory_bytes, name))
+    }
+
+    const EXECUTE: fn(&'static Handles, usize, &[u8]) -> Answer<u64> = |handles, memory_bytes, name| {
+        let region = crate::region::EmbeddedRegion::open_ephemeral(crate::text(name)?, memory_bytes)?;
+        Ok(handles.insert(Handle::Database(Arc::new(crate::region::DatabaseHandle(region))))?)
+    };
+}
+
 pub(super) enum Drive {}
 impl DatabaseRequest for Drive {
     const RUN: Request = |_, database, bytes| {
