@@ -259,6 +259,7 @@ pub enum IndexedGuardError {
 
 /// Why the witness or the held answer of a guard has no judgment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WitnessError {
     Invalid,
     /// The answer is older than each that can still be held.
