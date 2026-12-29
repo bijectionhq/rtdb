@@ -6,6 +6,23 @@
     "silent"
   ],
   "required_functions": {
+    "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
+    "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::replay_order::admits_entry": "rust/crates/tx/src/replay/replay_order.rs",
+    "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
+    "proof::visit::Visited::next": "rust/crates/tx/src/replay/visit.rs",
+    "proof::visit::Visited::replayed": "rust/crates/tx/src/replay/visit.rs",
+    "proof::visit::Replayed::database": "rust/crates/tx/src/replay/visit.rs",
+    "proof::visit::Replayed::image": "rust/crates/tx/src/replay/visit.rs",
+    "proof::visit::Replayed::head": "rust/crates/tx/src/replay/visit.rs",
+    "proof::pipeline::Tip::read": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::pipeline::Tip::opens": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::pipeline::Tip::recovers": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::pipeline::Kept::serving": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
+    "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::confirm_step::ReadThrough::database": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::ReadThrough::through": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::mode::WriterMode::serves_now": "rust/crates/writer/src/pipeline/seat/mode.rs",
@@ -27,6 +44,101 @@
     "proof::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs"
   },
   "controls": {
+    "reject_equal_coverage": {
+      "defect": "Replay rejects a root already covered exactly.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need < have,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "lose_higher_root": {
+      "defect": "A lower root displaces the highest root visited.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "if reaches(held, to) { held } else { to }", "replace": "to"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "raised", "category": "postcondition not satisfied"}]
+    },
+    "skip_next_position": {
+      "defect": "Replay skips the first record after the head.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "head.checked_add(1)", "replace": "head.checked_add(2)"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "following", "category": "postcondition not satisfied"}]
+    },
+    "accept_older_epoch": {
+      "defect": "Replay admits the next position under an older writer epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "    position == next && current_epoch <= entry_epoch\n}", "replace": "    position == next\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "admits_entry", "category": "postcondition not satisfied"}]
+    },
+    "reject_exact_image": {
+      "defect": "Replay refuses an image at the starting position.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if image < start {", "replace": "if image <= start {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "retain_previous_epoch": {
+      "defect": "The visit forgets an advance in writer epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "head: position,\n            epoch,", "replace": "head: position,\n            epoch: self.epoch,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "require_record_after_image": {
+      "defect": "A replay ending at its image cut cannot finish.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if applied != self.head || self.head < self.image || !kept {", "replace": "if applied != self.head || self.head <= self.image || !kept {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "erase_replay_owner": {
+      "defect": "The finished replay reports the zero database for every log.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn database(&self) -> DatabaseId { self.database }", "replace": "pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "report_start_as_image": {
+      "defect": "The replay reports its starting position as the image cut.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "fn image(&self) -> u64 { self.image }", "replace": "fn image(&self) -> u64 { self.start }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "image", "category": "postcondition not satisfied"}]
+    },
+    "report_image_as_head": {
+      "defect": "The replay reports the image cut even after applying later records.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "        self.head\n    }", "replace": "        self.image\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "read_epoch_as_head": {
+      "defect": "The writer records its epoch in place of the log end.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "Self { database, epoch, head }", "replace": "Self { database, epoch, head: epoch.0 }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "reject_exact_open": {
+      "defect": "The writer refuses an installed root exactly at the tip.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "if opened <= self.head {", "replace": "if opened < self.head {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "opens", "category": "postcondition not satisfied"}]
+    },
+    "ignore_landed_claim": {
+      "defect": "Recovery ignores a settled claim beyond the acknowledged end.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "Some(last) if last > acknowledged => last,", "replace": "Some(last) if last > acknowledged => acknowledged,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "recovers", "category": "postcondition not satisfied"}]
+    },
+    "reject_exact_replay_cut": {
+      "defect": "A writer refuses to serve an image at the installed root.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "if replayed.image() > opened {", "replace": "if replayed.image() >= opened {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "serving", "category": "postcondition not satisfied"}]
+    },
+    "accept_foreign_database": {
+      "defect": "The identity check accepts evidence from a different database.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "        same\n    }", "replace": "        true\n    }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
+    "erase_serving_owner": {
+      "defect": "A serving writer reports the zero database for every tip.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn database(&self) -> DatabaseId { self.tip.database }", "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "confirm_short_prefix": {
+      "defect": "A read round answers before the prefix reaches the log end.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs", "find": "Some(at) if end <= at => Confirm::Answer", "replace": "Some(at) if end >= at => Confirm::Answer"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs", "function": "confirm", "category": "postcondition not satisfied"}]
+    },
+    "lease_for_other_database": {
+      "defect": "A lease for another database authorizes a read.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs", "find": "if led.is_of(database) { Some(ReadThrough", "replace": "if !led.is_of(database) { Some(ReadThrough"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs", "function": "leased", "category": "postcondition not satisfied"}]
+    },
+    "erase_read_owner": {
+      "defect": "A confirmed read reports the zero database regardless of its owner.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs", "find": "fn database(&self) -> DatabaseId { self.database }", "replace": "fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
     "server_of_another_database": {
       "defect": "A writer that serves another database is a ground for this one.",
       "mutate": [
