@@ -36,6 +36,7 @@ pub open spec fn third_of(not_before: int, not_after: int) -> int {
 }
 
 /// `pause` doubled `times` times, and never above `ceiling`.
+#[verifier::opaque]
 pub open spec fn doubled(pause: int, ceiling: int, times: nat) -> int
     decreases times,
 {
@@ -134,9 +135,17 @@ pub(crate) fn longest_pause(floor: u64, ceiling: u64, failures: u32) -> u64 {
         decreases left,
     ))]
     while left > 0 {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = if 2 * wait <= ceiling { 2 * wait } else { ceiling as int };
+            assert(doubled(wait as int, ceiling as int, left as nat)
+                == doubled(next, ceiling as int, (left - 1) as nat)) by { reveal(doubled); }
+        }
         wait = if wait <= ceiling / 2 { wait * 2 } else { ceiling };
         left -= 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(doubled(wait as int, ceiling as int, 0) == wait) by { reveal(doubled); } }
     wait
 }
 
