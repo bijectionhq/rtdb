@@ -332,8 +332,8 @@
         "rust/crates/log/src/packet.rs"
       ],
       "require": {
-        "a kept packet opens the requested frame at its own position": "pub fn frame\\(&self, at: Lsn\\) -> Option<&Frame> \\{\\s*self\\.frames\\.get\\(usize::try_from\\(at\\.0\\.checked_sub\\(self\\.first\\.0\\)\\?\\)\\.ok\\(\\)\\?\\)\\s*\\}",
-        "a packet is proved whole and only up to its own last position": "let batch = AppendBatch::new\\(self\\.first, &self\\.frames\\)\\?;\\s*let cursor = log\\.verify_payloads\\(&batch, &self\\.proof\\)\\?;\\s*if cursor\\.through\\(\\) != self\\.last \\|\\| cursor\\.database\\(\\) != self\\.database\\(\\) \\{ return Err\\(StorageRefusal::IntegrityFault\\); \\}\\s*Ok\\(cursor\\)"
+        "a kept packet opens the requested frame at its own position": "pub fn frame\\(&self, at: Lsn\\) -> Option<&Frame> \\{\\s*let offset = adapter_step::packet_offset\\(self\\.first\\.0, self\\.last\\.0, at\\.0\\)\\?;\\s*self\\.frames\\.get\\(usize::try_from\\(offset\\)\\.ok\\(\\)\\?\\)\\s*\\}",
+        "a packet is proved whole and only up to its own last position": "pub fn verify\\(&self, log: &dyn RtdbLog\\) -> Result<LogCursor, StorageRefusal> \\{\\s*let batch = AppendBatch::new\\(self\\.first, &self\\.frames\\)\\?;\\s*let cursor = log\\.verify_payloads\\(&batch, &self\\.proof\\)\\?;\\s*if !adapter_step::packet_cursor\\(self\\.last\\.0, cursor\\.through\\(\\)\\.0, self\\.database == cursor\\.database\\(\\)\\) \\{\\s*return Err\\(StorageRefusal::IntegrityFault\\);\\s*\\}\\s*Ok\\(cursor\\)\\s*\\}"
       }
     },
     {
