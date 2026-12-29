@@ -65592,7 +65592,7 @@
           "replace": "ensures !canonical(chunks.drop_last()),",
           "defect": "Claims that removing the last chunk breaks canonical order."
         },
-        "format_segment_bitmap_chunks_chunks_ascend": {
+        "format_segment_bitmap_chunks_ascend": {
           "function": "rtdb_format::segment_bitmap::chunks::chunks_ascend",
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
           "find": "first_word(chunks[i]) <= first_word(chunks[j]),",
@@ -65612,6 +65612,160 @@
           "find": "chunks == chunks.take(at) + chunks.skip(at),",
           "replace": "chunks == chunks.skip(at) + chunks.take(at),",
           "defect": "Reassembles the suffix ahead of the prefix."
+        },
+        "format_segment_bitmap_chunks_found_in": {
+          "function": "rtdb_format::segment_bitmap::chunks::found_in",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "ensures bits_at(chunks, word) == chunk_bits(chunks[at]),",
+          "replace": "ensures bits_at(chunks, word) == 0,",
+          "defect": "Claim that a word covered by a canonical chunk is empty."
+        },
+        "format_segment_bitmap_chunks_merge_word": {
+          "function": "rtdb_format::segment_bitmap::chunks::merge_word",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "Merge::Without => a & !b,\n        Merge::Both",
+          "replace": "Merge::Without => a & b,\n        Merge::Both",
+          "defect": "Keep the intersection when subtracting the second set."
+        },
+        "format_segment_bitmap_chunks_sound": {
+          "function": "rtdb_format::segment_bitmap::chunks::sound",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "word < WORDS && bits != 0 && bits != u64::MAX",
+          "replace": "word <= WORDS && bits != 0 && bits != u64::MAX",
+          "defect": "Accept a literal one word beyond the identifier space."
+        },
+        "format_segment_bitmap_chunks_follows": {
+          "function": "rtdb_format::segment_bitmap::chunks::follows",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "end < start || (end == start && !both_full)",
+          "replace": "end < start || (end == start && both_full)",
+          "defect": "Allow two adjacent fills to remain separate."
+        },
+        "format_segment_bitmap_chunks_chunk_start": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunk::start",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "Chunk::Fill { word, .. } => word,",
+          "replace": "Chunk::Fill { words, .. } => words,",
+          "defect": "Return the fill length as its starting word."
+        },
+        "format_segment_bitmap_chunks_chunk_end": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunk::end",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "Chunk::Word { word, .. } => word + 1,\n            Chunk::Fill",
+          "replace": "Chunk::Word { word, .. } => word,\n            Chunk::Fill",
+          "defect": "End a literal at its own starting word."
+        },
+        "format_segment_bitmap_chunks_with_capacity": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::with_capacity",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "{ Chunks { held: Vec::with_capacity(chunks) } }",
+          "replace": "{ let mut held = Vec::with_capacity(chunks); held.push(Chunk::Word { word: 0, bits: 1 }); Chunks { held } }",
+          "defect": "Seed a newly allocated bitmap with identifier zero."
+        },
+        "format_segment_bitmap_chunks_as_slice": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::as_slice",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "{ self.held.as_slice() }",
+          "replace": "{ &self.held.as_slice()[0..0] }",
+          "defect": "Expose an empty slice even when the bitmap holds chunks."
+        },
+        "format_segment_bitmap_chunks_last": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::last",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "Some(self.held[self.held.len() - 1])",
+          "replace": "Some(self.held[0])",
+          "defect": "Return the first chunk when the caller asks for the last."
+        },
+        "format_segment_bitmap_chunks_end": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::end",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "match self.last() { Some(chunk) => chunk.end(), None => 0 }",
+          "replace": "match self.last() { Some(chunk) => chunk.end(), None => 1 }",
+          "defect": "Start the next chunk at word one for an empty bitmap."
+        },
+        "format_segment_bitmap_chunks_accept": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::accept",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if !sound(chunk) { return false; }",
+          "replace": "if !sound(chunk) { return true; }",
+          "defect": "Report success after refusing a malformed chunk."
+        },
+        "format_segment_bitmap_chunks_append": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::append",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if bits == 0 || words == 0 { return; }",
+          "replace": "if bits == 0 || words <= 1 { return; }",
+          "defect": "Drop every single-word append."
+        },
+        "format_segment_bitmap_chunks_started": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::started",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "let at = cut::partition_point(self.held.as_slice(), test);\n        at",
+          "replace": "let at = cut::partition_point(self.held.as_slice(), test);\n        if at == 1 { 0 } else { at }",
+          "defect": "Skip the first chunk when it alone has started."
+        },
+        "format_segment_bitmap_chunks_word_bits": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::word_bits",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "return match chunk { Chunk::Word { bits, .. } => bits, Chunk::Fill { .. } => u64::MAX };",
+          "replace": "return match chunk { Chunk::Word { bits, .. } => bits, Chunk::Fill { .. } => 0 };",
+          "defect": "Read a full word as empty."
+        },
+        "format_segment_bitmap_chunks_join": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::join",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "rest[0] = Chunk::Fill { word, words: words + more };",
+          "replace": "rest[0] = Chunk::Fill { word: next, words: more };",
+          "defect": "Lose the left fill when joining touching fills."
+        },
+        "format_segment_bitmap_chunks_set_word": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::set_word",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "_ => self.append(word, 1, bits),",
+          "replace": "_ => self.append(word, 1, 0),",
+          "defect": "Discard the new bits when writing into a gap."
+        },
+        "format_segment_bitmap_chunks_contains": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::contains",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "(self.word_bits(id / 64) >> (id % 64)) & 1 == 1",
+          "replace": "(self.word_bits(id / 64) >> (id % 64)) & 1 == 0",
+          "defect": "Report membership for a clear bit."
+        },
+        "format_segment_bitmap_chunks_insert": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::insert",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if (bits >> place) & 1 == 1 { return false; }",
+          "replace": "if (bits >> place) & 1 == 1 { return true; }",
+          "defect": "Report a duplicate insertion as a new identifier."
+        },
+        "format_segment_bitmap_chunks_remove": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::remove",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if (bits >> place) & 1 != 1 { return false; }",
+          "replace": "if (bits >> place) & 1 != 1 { return true; }",
+          "defect": "Report removal of an absent identifier."
+        },
+        "format_segment_bitmap_chunks_stretch": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::stretch",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "return (0, WORDS - word);",
+          "replace": "return (u64::MAX, WORDS - word);",
+          "defect": "Treat the gap after the last chunk as full."
+        },
+        "format_segment_bitmap_chunks_passed": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::passed",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "if self.held[next].end() > word { break; }",
+          "replace": "if self.held[next].end() >= word { break; }",
+          "defect": "Stop on a chunk whose exclusive end has already been reached."
+        },
+        "format_segment_bitmap_chunks_merged": {
+          "function": "rtdb_format::segment_bitmap::chunks::Chunks::merged",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "out.append(word, run, merge_word(side, left, right));",
+          "replace": "out.append(word, run, merge_word(side, right, left));",
+          "defect": "Reverse the operands of bitmap subtraction."
         },
         "format_segment_bitmap_chunks_joined_are_canonical": {
           "function": "rtdb_format::segment_bitmap::chunks::joined_are_canonical",
@@ -66383,6 +66537,34 @@
           "file": "rust/crates/format/src/list_ends.rs",
           "find": "into_offsets(self) -> Vec<i32> { self.ends }",
           "replace": "into_offsets(self) -> Vec<i32> { Vec::new() }"
+        },
+        "format_packed_cells_cuts_new": {
+          "function": "rtdb_format::packed_cells::Cuts::new",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "offsets.push(0);",
+          "replace": "offsets.push(1);",
+          "defect": "Start the first cell one byte into the buffer."
+        },
+        "format_packed_cells_cuts_push": {
+          "function": "rtdb_format::packed_cells::Cuts::push",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "match self.total().checked_add(length) {",
+          "replace": "match self.total().checked_add(length / 2) {",
+          "defect": "Advance the cut by only half the cell length."
+        },
+        "format_packed_cells_with_capacity": {
+          "function": "rtdb_format::packed_cells::PackedCells::with_capacity",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "offsets: Cuts::new(cells).offsets, data: Vec::with_capacity(bytes)",
+          "replace": "offsets: Vec::with_capacity(cells), data: Vec::with_capacity(bytes)",
+          "defect": "Omit the initial zero offset from empty packed cells."
+        },
+        "format_packed_cells_push": {
+          "function": "rtdb_format::packed_cells::PackedCells::push",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "if cell.len() > u32::MAX as usize - held { return false; }",
+          "replace": "if cell.len() > u32::MAX as usize - held { return true; }",
+          "defect": "Report a successful append when the offset would overflow."
         },
         "format_packed_cells_uses_initial_cut": {
           "function": "rtdb_format::packed_cells::Cuts::total",
@@ -67382,6 +67564,27 @@
           "file": "rust/crates/format/src/dod/page.rs",
           "find": "offset: data.len() as u64",
           "replace": "offset: 0"
+        },
+        "format_segment_bitmap_wire_read_number": {
+          "function": "rtdb_format::segment_bitmap::wire::read_number",
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "Ok(number) => Ok(number),",
+          "replace": "Ok(number) => Ok(if number == 1 { 0 } else { number }),",
+          "defect": "Decode the number one as zero."
+        },
+        "format_segment_bitmap_wire_read_chunk": {
+          "function": "rtdb_format::segment_bitmap::wire::read_chunk",
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "if payload >= 64 { return Err(Malformed::Bit); }",
+          "replace": "if payload >= 63 { return Err(Malformed::Bit); }",
+          "defect": "Reject a singleton in the highest valid bit position."
+        },
+        "format_segment_bitmap_wire_read_set": {
+          "function": "rtdb_format::segment_bitmap::wire::read_set",
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "if count > rest.len() as u64 / 2 { return Err(Malformed::Count); }",
+          "replace": "if count >= rest.len() as u64 / 2 { return Err(Malformed::Count); }",
+          "defect": "Reject a set that uses exactly two bytes per chunk."
         },
         "truncated_bitmap_number_is_reported_as_overflow": {
           "function": "rtdb_format::segment_bitmap::wire::Malformed::reason",
@@ -70213,6 +70416,41 @@
           "find": "ensures followed(before, code) == Some(value) <==> code == code_of(before, value),",
           "replace": "ensures followed(before, code) == Some(value) <==> code != code_of(before, value),",
           "defect": "Says that every code but the right one leads to the value."
+        },
+        "format_timeseries_retraction_frame_read_bitmap": {
+          "function": "rtdb_format::timeseries::retraction_frame::read_bitmap",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "if length > MAX_BITMAP_BYTES { return Err(Misread::BitmapLimit); }",
+          "replace": "if length >= MAX_BITMAP_BYTES { return Err(Misread::BitmapLimit); }",
+          "defect": "Reject a bitmap at the inclusive size limit."
+        },
+        "format_timeseries_retraction_frame_write_bitmap": {
+          "function": "rtdb_format::timeseries::retraction_frame::write_bitmap",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "varint::append(out, bitmap.len() as u64);",
+          "replace": "varint::append(out, 0u64);",
+          "defect": "Prefix nonempty bitmaps with a zero length."
+        },
+        "format_timeseries_retraction_frame_read_delta": {
+          "function": "rtdb_format::timeseries::retraction_frame::read_delta",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "Ok(DeltaFrame { version, bitmap })",
+          "replace": "Ok(DeltaFrame { version: Version(!version.0), bitmap })",
+          "defect": "Complement the decoded delta version."
+        },
+        "format_timeseries_retraction_frame_write_delta": {
+          "function": "rtdb_format::timeseries::retraction_frame::write_delta",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "field::put_u64(out, frame.version.0);",
+          "replace": "field::put_u64(out, 0u64);",
+          "defect": "Store every delta at version zero."
+        },
+        "format_timeseries_retraction_frame_read_retractions": {
+          "function": "rtdb_format::timeseries::retraction_frame::read_retractions",
+          "file": "rust/crates/format/src/timeseries/retraction_frame.rs",
+          "find": "if rest.len() != 0 { return Err(Misread::Trailing); }",
+          "replace": "if rest.len() > 1 { return Err(Misread::Trailing); }",
+          "defect": "Accept one trailing byte after a complete retraction frame."
         },
         "retraction_bitmap_swaps_its_tail": {
           "function": "rtdb_format::timeseries::retraction_frame::a_stored_bitmap_reads_back",
