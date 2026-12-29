@@ -19,6 +19,7 @@ verus! {
 pub open spec fn share(step: Step, at: int) -> int { if step.0.0 <= at { step.1 as int } else { 0 } }
 
 /// The total of the steps at or before `at`.
+#[verifier::opaque]
 pub open spec fn total(steps: Seq<Step>, at: int) -> int
     decreases steps.len(),
 {
@@ -26,6 +27,7 @@ pub open spec fn total(steps: Seq<Step>, at: int) -> int
 }
 
 /// What the steps add up to, whatever their instants.
+#[verifier::opaque]
 pub open spec fn sum(steps: Seq<Step>) -> int
     decreases steps.len(),
 {
@@ -40,6 +42,7 @@ pub proof fn total_splits(a: Seq<Step>, b: Seq<Step>, at: int)
     ensures total(a + b, at) == total(a, at) + total(b, at),
     decreases b.len(),
 {
+    reveal(total);
     if b.len() == 0 {
         assert(a + b =~= a);
     } else {
@@ -52,6 +55,7 @@ pub proof fn total_splits(a: Seq<Step>, b: Seq<Step>, at: int)
 pub proof fn total_pushes(steps: Seq<Step>, step: Step, at: int)
     ensures total(steps.push(step), at) == total(steps, at) + share(step, at),
 {
+    reveal(total);
     assert(steps.push(step).drop_last() =~= steps);
 }
 
@@ -88,6 +92,7 @@ pub proof fn total_settles(steps: Seq<Step>, a: int, b: int)
     ensures total(steps, a) == total(steps, b),
     decreases steps.len(),
 {
+    reveal(total);
     if steps.len() > 0 {
         assert(steps.last() == steps[steps.len() - 1]);
         assert forall|i: int| 0 <= i < steps.drop_last().len() implies
@@ -129,7 +134,7 @@ pub(super) fn raises(steps: &[Step]) -> bool {
     let mut held = 0i128;
     let mut i = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(steps@.take(0) =~= Seq::empty()); }
+    proof! { assert(sum(steps@.take(0)) == 0) by { reveal(sum); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= steps@.len(),
@@ -144,7 +149,7 @@ pub(super) fn raises(steps: &[Step]) -> bool {
             let next = steps@.take(i as int + 1);
             assert(next.drop_last() =~= steps@.take(i as int));
             assert(next.last() == steps@[i as int]);
-            assert(sum(next) == held + steps@[i as int].1);
+            assert(sum(next) == held + steps@[i as int].1) by { reveal(sum); }
         }
         held += steps[i].1 as i128;
         i += 1;
@@ -160,6 +165,8 @@ pub(super) fn raises(steps: &[Step]) -> bool {
 pub(super) fn count_at(steps: &[Step], at: Timestamp) -> u64 {
     let mut sum = 0i128;
     let mut i = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(total(steps@.take(0), at.0 as int) == 0) by { reveal(total); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= steps@.len(),
@@ -239,6 +246,10 @@ fn add(held: &mut Vec<Step>, time: Timestamp, step: i64) -> bool {
 fn add_all(held: &mut Vec<Step>, steps: &[Step], floor: Timestamp) -> bool {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = held@; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: int| #[trigger] total(steps@.take(0), at) == 0 by { reveal(total); }
+    }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -281,8 +292,17 @@ fn add_all(held: &mut Vec<Step>, steps: &[Step], floor: Timestamp) -> bool {
 ))]
 pub(super) fn merge(left: &[Step], right: &[Step], floor: Timestamp) -> Option<Vec<Step>> {
     let mut held: Vec<Step> = Vec::new();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: int| #[trigger] total(held@, at) == 0 by { reveal(total); }
+    }
     if !add_all(&mut held, left, floor) || !add_all(&mut held, right, floor) { return None; }
     let mut merged: Vec<Step> = Vec::new();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(merged@ =~= held@.take(0));
+        assert forall|at: int| #[trigger] total(merged@, at) == 0 by { reveal(total); }
+    }
     let mut running = 0i64;
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
