@@ -85,7 +85,7 @@
     "proof::acknowledged::Settled::database": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::offset": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::Settled::same": "rust/crates/writer/src/acknowledged.rs",
-    "proof::acknowledged::same_commit": "rust/crates/writer/src/acknowledged.rs",
+    "proof::acknowledged::same_digest": "rust/crates/writer/src/acknowledged.rs",
     "proof::acknowledged::stored": "rust/crates/writer/src/acknowledged.rs",
     "proof::publish_order::ConfirmedNow::released": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
     "proof::publish_order::Released::holds": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -643,11 +643,12 @@
       }]
     },
     "swap_frame_identity": {
+      "defect": "Replace the submitted digest with zero.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }, digest, commit }",
-          "replace": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }, digest: [0; 32], commit }"
+          "find": "else { charge }, digest }",
+          "replace": "else { charge }, digest: [0; 32] }"
         }
       ],
       "expect": [
@@ -658,11 +659,12 @@
         }
       ]
     },
-    "drop_stored_length": {
+    "drop_stored_charge": {
+      "defect": "Charge a single byte for all records.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }",
+          "find": "charge: if charge == 0 { 1 } else { charge }",
           "replace": "charge: 1"
         }
       ],
@@ -675,11 +677,12 @@
       ]
     },
     "waive_empty_payload": {
+      "defect": "Let an empty frame bypass accounting.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "charge: if bytes.is_empty() { 1 } else { bytes.len() as u64 }",
-          "replace": "charge: bytes.len() as u64"
+          "find": "charge: if charge == 0 { 1 } else { charge }",
+          "replace": "charge"
         }
       ],
       "expect": [
@@ -4524,7 +4527,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }",
+          "find": "if at.0 != stored_at.0 || !same_digest(&frame.digest, &held) { return false; }",
           "replace": "if at.0 != stored_at.0 { return false; }"
         }
       ],
@@ -4540,8 +4543,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }",
-          "replace": "if !same_commit(&frame.commit, &held) { return false; }"
+          "find": "if at.0 != stored_at.0 || !same_digest(&frame.digest, &held) { return false; }",
+          "replace": "if !same_digest(&frame.digest, &held) { return false; }"
         }
       ],
       "expect": [
@@ -5243,8 +5246,8 @@
         }
       ]
     },
-    "same_commit_always_true": {
-      "defect": "`same_commit` always ends with the answer `true`.",
+    "same_digest_always_true": {
+      "defect": "`same_digest` always ends with the answer `true`.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
@@ -5255,7 +5258,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "function": "same_commit",
+          "function": "same_digest",
           "category": "postcondition not satisfied"
         }
       ]

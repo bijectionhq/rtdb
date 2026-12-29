@@ -737,7 +737,6 @@ fn publication<W, Project: Fn(&W) -> (Lsn, WriterEpoch)>(
             &&& #[trigger] published@[i].write == frames@[i].write
             &&& published@[i].charge == frames@[i].charge
             &&& published@[i].digest == frames@[i].digest
-            &&& published@[i].commit == frames@[i].commit
         } by {}
     }
 }
@@ -754,11 +753,11 @@ spec fn stamped(cut: Cut, observed: Lsn, frames: Seq<Frame<Append>>) -> bool {
 }
 
 /// The log settled exactly the records sealed from these frames, in order: each at the frame's own position and with the
-/// frame's own plaintext commitment.
+/// frame's own digest.
 spec fn sealed_as<R>(frames: Seq<Frame<Append>>, records: Seq<R>, model: spec_fn(R) -> (Lsn, [u8; 32])) -> bool {
     &&& frames.len() == records.len()
     &&& forall|i: int| 0 <= i < frames.len() ==>
-        model(#[trigger] records[i]) == (frames[i].write.opened().0, frames[i].commit)
+        model(#[trigger] records[i]) == (frames[i].write.opened().0, frames[i].digest)
 }
 
 /// A strictly ordered integer sequence needs at least one version per step.
@@ -1227,11 +1226,11 @@ fn pack_rule() {
     assert(defer && !flush);
 }
 
-fn one_record<W>(write: W, stored: &[u8], identity: [u8; 32], commit: [u8; 32]) {
-    let frame = Frame::new(write, stored, identity, commit);
-    assert(frame.write == write && frame.digest == identity && frame.commit == commit);
+fn one_record<W>(write: W, charge: u64, identity: [u8; 32]) {
+    let frame = Frame::new(write, charge, identity);
+    assert(frame.write == write && frame.digest == identity);
     assert(frame.charge > 0);
-    assert(frame.charge == if stored.len() == 0 { 1 } else { stored.len() as u64 });
+    assert(frame.charge == if charge == 0 { 1 } else { charge });
 }
 
 fn input_entries_use_one_writer_epoch_and_contiguous_positions() {
