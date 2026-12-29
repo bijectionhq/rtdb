@@ -97648,7 +97648,6 @@
         "rtdb_query::sections::read::bound_step::awaits_calibration": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::counts_whole_ranges": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::current_slice": "rust/crates/query/src/sections/read/bound_step.rs",
-        "rtdb_query::sections::read::bound_step::filters_versions": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::is_fragment": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::is_full": "rust/crates/query/src/sections/read/bound_step.rs",
         "rtdb_query::sections::read::bound_step::mass_left": "rust/crates/query/src/sections/read/bound_step.rs",
@@ -97749,7 +97748,6 @@
         "rtdb_query::sections::read::read_w31_step::next_left": "rust/crates/query/src/sections/read/read_w31_step.rs",
         "rtdb_query::sections::read::read_w31_step::reads_group": "rust/crates/query/src/sections/read/read_w31_step.rs",
         "rtdb_query::sections::read::read_w31_step::stopped_probe_step": "rust/crates/query/src/sections/read/read_w31_step.rs",
-        "rtdb_query::sections::read::read_w31_step::total_span": "rust/crates/query/src/sections/read/read_w31_step.rs",
         "rtdb_query::sections::read::read_w32_step::resumed_fact": "rust/crates/query/src/sections/read/read_w32_step.rs",
         "rtdb_query::sections::read::read_w32_step::told_ceiling": "rust/crates/query/src/sections/read/read_w32_step.rs",
         "rtdb_query::sections::read::read_w42_step::access_flags": "rust/crates/query/src/sections/read/read_w42_step.rs",
@@ -100145,13 +100143,6 @@
           "replace": "    finite || nonnegative",
           "defect": "A negative finite score enters text ranking."
         },
-        "read_w31_step_total_span": {
-          "function": "rtdb_query::sections::read::read_w31_step::total_span",
-          "file": "rust/crates/query/src/sections/read/read_w31_step.rs",
-          "find": "if moving { all } else { selected }",
-          "replace": "if moving { selected } else { all }",
-          "defect": "A moving total only admits versions in its initial valid window."
-        },
         "typed_registry_matches": {
           "function": "rtdb_query::sections::read::answer_step::registry_matches",
           "file": "rust/crates/query/src/sections/read/answer_step.rs",
@@ -100544,13 +100535,6 @@
           "find": "pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {\n    !grouped && in_ranges",
           "replace": "pub(super) fn counts_whole_ranges(grouped: bool, in_ranges: bool) -> bool {\n    in_ranges",
           "defect": "Counts groups by whole ranges."
-        },
-        "w19_c04_read_filters_versions": {
-          "function": "rtdb_query::sections::read::bound_step::filters_versions",
-          "file": "rust/crates/query/src/sections/read/bound_step.rs",
-          "find": "&& labelled && !grouped",
-          "replace": "&& labelled",
-          "defect": "Looks at each version of a group that tells its label."
         },
         "w19_c04_read_is_fragment": {
           "function": "rtdb_query::sections::read::bound_step::is_fragment",

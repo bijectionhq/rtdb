@@ -63,8 +63,6 @@ impl<'a> TotalBasis<'a> {
         Self::new(&def.index(name)?.kind, predicate, None, frame, live_at, access, visibility)
     }
 
-    pub(crate) fn folds_expiry(&self) -> bool { self.folds }
-
     pub(crate) fn window(&self) -> ValidSlice { self.valid.section_window() }
 
     fn admits_carry(&self, place: &[u8]) -> bool { total::admits_carry(self.access, self.place_is_label, place) }

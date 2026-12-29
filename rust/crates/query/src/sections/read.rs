@@ -3592,26 +3592,13 @@ fn total_inputs<S: SectionSource>(
     Ok(TotalInputs { ranges, grouped, kept, recheck_at })
 }
 
-async fn total_versions<S: SectionSource>(
-    captured: &S, defined: &Defined, basis: &TotalBasis<'_>, frame: TotalFrame, reads: &[IndexRead<'_>],
-    ranges: &[KeyRange], arity: usize, budget: &mut S::Budget,
-) -> Result<BTreeSet<VersionId>> {
-    let mut rows = BTreeSet::new();
-    let valid = read_w31_step::total_span(frame.moving_valid_time, basis.valid, ValidSelect::All);
-    for read in reads {
-        rows.extend(rtdb_index::total::group_rows(read, ranges, valid.section_window(), frame.live_at.0, arity)?);
-    }
-    admitted_versions(captured, defined, rows, RowTime::At(frame.live_at), budget).await
-}
-
 // Each owner's wide partial, combined exactly; the overflow policy acts once, on the combination (SHARD-v2 R35).
-fn total_partials<'a>(
-    reads: Vec<IndexRead<'a>>, ranges: &[KeyRange], frame: TotalFrame, window: rtdb_index::section::ValidSlice,
-    sums: &[String], admitted: Option<&'a BTreeSet<VersionId>>, recheck_at: &mut Option<Timestamp>, mut work: Option<&mut QueryWork>,
+fn total_partials(
+    reads: Vec<IndexRead<'_>>, ranges: &[KeyRange], frame: TotalFrame, window: rtdb_index::section::ValidSlice,
+    sums: &[String], recheck_at: &mut Option<Timestamp>, mut work: Option<&mut QueryWork>,
 ) -> (Vec<rtdb_index::section::WideSummary>, rtdb_index::section::ContributorDigest) {
     let mut contributors = rtdb_index::section::ContributorDigest::default();
     let partials: Vec<_> = reads.into_iter().map(|read| {
-        let read = read.with_admitted_versions(admitted);
         let next = ranges.iter().filter_map(|range| read.total_boundary(range, window, frame.live_at.0, frame.moving_valid_time))
             .min().map(Timestamp);
         *recheck_at = sooner(*recheck_at, next);
@@ -3640,14 +3627,12 @@ async fn total_answer<S: SectionSource>(
     let basis = TotalBasis::new(kind, predicate, members, Some(frame), frame.live_at, access, label_column)
         .ok_or_else(|| invalid_predicate("No total projection"))?;
     let inputs = total_inputs(captured, &key, &basis, frame, places, group, sums, grouped_label.map(|label| access.is_allowed()), budget)?;
-    let filter = basis.folds_expiry();
-    read_total(captured, defined, predicate, frame, &basis, key, inputs, group.len(), sums, overflow, access, filter, budget, work).await
+    read_total(captured, predicate, frame, &basis, key, inputs, sums, overflow, access, budget, work).await
 }
 
 async fn read_total<S: SectionSource>(
-    captured: &S, defined: &Defined, predicate: &Predicate, frame: TotalFrame, basis: &TotalBasis<'_>, key: SectionKey,
-    inputs: TotalInputs, arity: usize, sums: &[String], overflow: &rtdb_index::total::Overflow, access: RowAccess,
-    filter: bool, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
+    captured: &S, predicate: &Predicate, frame: TotalFrame, basis: &TotalBasis<'_>, key: SectionKey, inputs: TotalInputs,
+    sums: &[String], overflow: &rtdb_index::total::Overflow, access: RowAccess, budget: &mut S::Budget, mut work: Option<&mut QueryWork>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let TotalInputs { ranges, grouped, kept, mut recheck_at } = inputs;
     let footprint = |key, ranges, recheck_at, summary, contributors: rtdb_index::section::ContributorDigest| ReadFootprint {
@@ -3664,12 +3649,7 @@ async fn read_total<S: SectionSource>(
     let reach = held_windows::range_reach(access.is_allowed());
     let owned = Held::open_owners(captured, &key, &ranges, reach, budget).await?;
     let reads: Vec<_> = owned.sections().map(ReadSections::read).collect();
-    let admitted = if filter {
-        Some(total_versions(captured, defined, basis, frame, &reads, &ranges, arity, budget).await?)
-    } else { None };
-    let (partials, contributors) = total_partials(
-        reads, &ranges, frame, basis.window(), sums, admitted.as_ref(), &mut recheck_at, work.as_deref_mut(),
-    );
+    let (partials, contributors) = total_partials(reads, &ranges, frame, basis.window(), sums, &mut recheck_at, work.as_deref_mut());
     let total = rtdb_index::total::combine(&partials, sums.len()).add(&grouped);
     let summary = SummaryWitness::total(&total, *overflow, contributors);
     if let Some(work) = work && let Ok(count) = u64::try_from(total.rows) {

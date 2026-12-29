@@ -5,13 +5,10 @@
 mod total_step;
 use total_step as step;
 
-use std::collections::BTreeSet;
-
 use rtdb_storage_encoding::exact_sum::coefficient::{self, Coefficient};
 use rtdb_storage_encoding::index_key::KeyRange;
 use {rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
-use crate::derive::{entry_row, sliced_entry_key};
 use crate::section::{ContributorDigest, IndexRead, ValidSlice, WideSummary};
 use serde::{Deserialize, Serialize};
 
@@ -69,18 +66,6 @@ pub fn add_kept(count: u64, kept: u64) -> Result<u64> {
     step::add_count(count, kept).ok_or_else(|| Anomaly::from_code(
         Kind::Incorrect(IncorrectKind::NumericValueOutOfRange).code(), "A kept total exceeds the count domain",
     ))
-}
-
-/// The rows with live entries in the selected groups.
-pub fn group_rows(
-    read: &IndexRead<'_>, ranges: &[KeyRange], window: ValidSlice, now: i64, arity: usize,
-) -> Result<BTreeSet<Vec<u8>>> {
-    ranges.iter().flat_map(|range| read.scan_valid(range, window, now)).map(|entry| {
-        sliced_entry_key(&entry.key).and_then(|key| entry_row(key, arity)).ok_or_else(|| Anomaly::from_code(
-            crate::errors::CORRUPT_SECTION,
-            "A summarized projection has an invalid entry",
-        ))
-    }).collect()
 }
 
 /// One owner's wide contribution to a total over `ranges`: counts and signed sums before any overflow policy. Nothing

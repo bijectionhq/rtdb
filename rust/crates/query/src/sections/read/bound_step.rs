@@ -94,13 +94,6 @@ pub(super) fn mass_left(left: u64, rows: u64) -> Option<u64> {
     if rows <= left { Some(left - rows) } else { None }
 }
 
-/// Whether a total has to look at each version: its reader sees some labels alone, and neither the group nor a fold of
-/// expired rows tells the label.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (labelled && !folds_expiry && !grouped)))]
-pub(super) fn filters_versions(folds_expiry: bool, labelled: bool, grouped: bool) -> bool {
-    !folds_expiry && labelled && !grouped
-}
-
 /// Whether a join reports work: its reader keeps time, and some part of it ran.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (clocked && parts > 0)))]
 pub(super) fn reports_parts(clocked: bool, parts: usize) -> bool {

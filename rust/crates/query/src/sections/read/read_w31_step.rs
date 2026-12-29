@@ -55,15 +55,6 @@ pub(super) fn moving_boundary<T>(moving: bool, next: Option<T>) -> Option<T> {
     if moving { next } else { None }
 }
 
-/// A moving total must also admit versions that enter its window later.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    moving ==> out == all,
-    !moving ==> out == selected,
-))]
-pub(super) fn total_span<T>(moving: bool, selected: T, all: T) -> T {
-    if moving { all } else { selected }
-}
-
 #[cfg(test)]
 #[test]
 fn only_moving_totals_look_beyond_the_selected_window() {
