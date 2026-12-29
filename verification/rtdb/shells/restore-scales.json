@@ -76,7 +76,7 @@
       ],
       "require": {
         "the lifecycle restore crosses its storage port as a version": "Restore \\{\\s+expected_version: u64,\\s+target_position: Version,",
-        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: logkeeper_contract::HeadVersion\\) -> Result<RestoreFrontier>;"
+        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: u64\\) -> Result<RestoreFrontier>;"
       }
     },
     {
@@ -93,7 +93,7 @@
         "rust/crates/cell/src/lifecycle/acts/reads.rs"
       ],
       "require": {
-        "the point of a fork at the head is the frontier of a reader there": "Ok\\(Some\\(self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(head\\.version\\)\\)\\.await\\?\\.version\\)\\)"
+        "the point of a fork at the head is the frontier of a reader there": "Ok\\(Some\\(self\\.heads\\.restore_frontier\\(db, head\\.version\\)\\.await\\?\\.version\\)\\)"
       }
     },
     {
@@ -233,7 +233,7 @@
         "rust/crates/cell/src/lifecycle/acts/restoration.rs"
       ],
       "require": {
-        "a restore is admitted against the recorded frontier of the head version that it read": "let HeadView \\{ version, position, writer_epoch: head_epoch, standing: current, \\.\\. \\} =\\s*acts\\.heads\\.head_view\\(db\\)\\.await\\?\\.ok_or_else\\(rtdb_log::no_head\\)\\?;[\\s\\S]*?let recorded = acts\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s*let RestoreFrontier \\{ version: frontier, last_commit, \\.\\. \\} = recorded;[\\s\\S]*?\\}, &current, last_commit, sender\\) \\{[\\s\\S]*?self\\.judged = Some\\(Judged \\{ version, position, standing: current, recorded, admitted, source \\}\\);\\s*Ok\\(Told::Admitted \\{ frontier: frontier\\.0 \\}\\)"
+        "a restore is admitted against the recorded frontier of the head version that it read": "let HeadView \\{ version, position, writer_epoch: head_epoch, standing: current, \\.\\. \\} =\\s*acts\\.heads\\.head_view\\(db\\)\\.await\\?\\.ok_or_else\\(rtdb_log::no_head\\)\\?;[\\s\\S]*?let recorded = acts\\.heads\\.restore_frontier\\(db, version\\)\\.await\\?;\\s*let RestoreFrontier \\{ version: frontier, last_commit, \\.\\. \\} = recorded;[\\s\\S]*?\\}, &current, last_commit, sender\\) \\{[\\s\\S]*?self\\.judged = Some\\(Judged \\{ version, position, standing: current, recorded, admitted, source \\}\\);\\s*Ok\\(Told::Admitted \\{ frontier: frontier\\.0 \\}\\)"
       }
     },
     {
