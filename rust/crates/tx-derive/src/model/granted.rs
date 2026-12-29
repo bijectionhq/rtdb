@@ -42,7 +42,8 @@ pub struct AssignedTime {
 }
 
 /// Why a grant gives a decision no time.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ungranted {
     /// The head already holds a decision later than the grant's predecessor.
@@ -455,8 +456,10 @@ mod tests {
             predecessor: Some(Timestamp(i64::MAX - 1)),
             request: TimeReq::Observed(9), lead: None,
         };
-        assert_eq!(GrantedTime::at_head(head, Timestamp(9), Some(last)), Err(Ungranted::Refused(TimeRefusal::Exhausted)));
-        assert_eq!(GrantedTime::at_head(head, Timestamp::MAX, None), Err(Ungranted::Refused(TimeRefusal::Exhausted)));
+        let failure = GrantedTime::at_head(head, Timestamp(9), Some(last)).unwrap_err();
+        let reported = failure;
+        assert_eq!(reported, Ungranted::Refused(TimeRefusal::Exhausted));
+        assert_eq!(GrantedTime::at_head(head, Timestamp::MAX, None), Err(failure));
         let stale = GrantedTime { predecessor: Some(Timestamp(16)), request: TimeReq::Observed(32), ..last };
         assert_eq!(GrantedTime::at_head(head, Timestamp(32), Some(stale)), Err(Ungranted::Uncovered));
     }

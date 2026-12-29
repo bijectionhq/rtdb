@@ -505,10 +505,16 @@ fn given(head: TimedCut, now: Timestamp, supplied: Option<GrantedTime>) -> (out:
         None => None,
     },
 {
-    match GrantedTime::at_head(head, now, supplied) {
+    let decision = GrantedTime::at_head(head, now, supplied);
+    match &decision {
         Ok(assigned) => Some(Ok(assigned.time())),
-        Err(Ungranted::Refused(reason)) => Some(Err(reason)),
-        Err(Ungranted::Uncovered) => None,
+        Err(failure) => {
+            let reported = *failure;
+            match reported {
+                Ungranted::Refused(reason) => Some(Err(reason)),
+                Ungranted::Uncovered => None,
+            }
+        },
     }
 }
 

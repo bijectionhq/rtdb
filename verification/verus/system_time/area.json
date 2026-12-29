@@ -281,6 +281,23 @@
         }
       ]
     },
+    "given_loses_the_clock_refusal": {
+      "defect": "Reading a borrowed grant decision treats a clock refusal as an uncovered head.",
+      "mutate": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "find": "Ungranted::Refused(reason) => Some(Err(reason)),",
+          "replace": "Ungranted::Refused(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "given",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_given_time_is_not_told": {
       "defect": "a time that was granted is not told",
       "mutate": [
