@@ -17,6 +17,16 @@
     "proof::laws::only_an_unread_end_can_be_possible_without_evidence": "verification/verus/w46_a11_steps/laws.rs"
   },
   "controls": {
+    "w46-a11-unread-evidence": {
+      "defect": "Mark a witnessed version end as unread.",
+      "mutate": [{"file": "verification/verus/w46_a11_steps/laws.rs", "find": "end == ShownEnd::At(at), !unread(end)", "replace": "end == ShownEnd::At(at), unread(end)"}],
+      "expect": [{"file": "verification/verus/w46_a11_steps/laws.rs", "function": "matching_evidence_identifies_the_version_end", "category": "postcondition not satisfied"}]
+    },
+    "w46-a11-readable-candidate": {
+      "defect": "Accept a readable end without matching evidence and reject an unread one.",
+      "mutate": [{"file": "verification/verus/w46_a11_steps/laws.rs", "find": "may_end(seq![end], at) <==> unread(end)", "replace": "may_end(seq![end], at) <==> !unread(end)"}],
+      "expect": [{"file": "verification/verus/w46_a11_steps/laws.rs", "function": "only_an_unread_end_can_be_possible_without_evidence", "category": "postcondition not satisfied"}]
+    },
     "w46-a11-is-unread": {
       "defect": "An endless version raises the unread warning.",
       "mutate": [

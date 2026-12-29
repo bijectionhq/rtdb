@@ -28,6 +28,21 @@
     "proof::reason::by_detail": "rust/crates/value/src/error/reason.rs"
   },
   "controls": {
+    "w46-a09-invert-detail": {
+      "defect": "Report a detail precisely when it differs from the selected identity.",
+      "mutate": [{"file": "verification/verus/w46_a09_steps/laws.rs", "find": ") == identifies(detail, asked)", "replace": ") != identifies(detail, asked)"}],
+      "expect": [{"file": "verification/verus/w46_a09_steps/laws.rs", "function": "selected_detail_is_reported", "category": "postcondition not satisfied"}]
+    },
+    "w46-a09-wrong-resource": {
+      "defect": "Name a different overloaded resource on the wire.",
+      "mutate": [{"file": "verification/verus/w46_a09_steps/laws.rs", "find": "wire_name(kind) == KindName::Overload(dimension)", "replace": "wire_name(kind) != KindName::Overload(dimension)"}],
+      "expect": [{"file": "verification/verus/w46_a09_steps/laws.rs", "function": "overload_keeps_its_dimension", "category": "postcondition not satisfied"}]
+    },
+    "w46-a09-lose-birth": {
+      "defect": "Discard the original log birth after two reuses.",
+      "mutate": [{"file": "verification/verus/w46_a09_steps/laws.rs", "find": "ensures same_origin(stream, placement, last, first)", "replace": "ensures !same_origin(stream, placement, last, first)"}],
+      "expect": [{"file": "verification/verus/w46_a09_steps/laws.rs", "function": "reuse_preserves_birth", "category": "postcondition not satisfied"}]
+    },
     "w46-a09-error-identity": {
       "defect": "Drops a declared public detail in favor of its family.",
       "mutate": [

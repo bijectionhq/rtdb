@@ -19,6 +19,21 @@
     "proof::interests_w46_step::checked": "rust/crates/adapter-services/src/protocol/interests_w46_step.rs"
   },
   "controls": {
+    "w46-a16-stateful-reader": {
+      "defect": "Make the reader without a coordinator stateful.",
+      "mutate": [{"file": "verification/verus/w46_a16_steps/laws.rs", "find": "plan(None, empty).stateless,", "replace": "!plan(None, empty).stateless,"}],
+      "expect": [{"file": "verification/verus/w46_a16_steps/laws.rs", "function": "local_and_reader_differ_only_in_role", "category": "postcondition not satisfied"}]
+    },
+    "w46-a16-lose-coordinator": {
+      "defect": "Make a reconstructed coordinator stateless.",
+      "mutate": [{"file": "verification/verus/w46_a16_steps/laws.rs", "find": "!second.stateless && second.parallel_slices == count", "replace": "second.stateless && second.parallel_slices == count"}],
+      "expect": [{"file": "verification/verus/w46_a16_steps/laws.rs", "function": "coordinator_round_trip", "category": "postcondition not satisfied"}]
+    },
+    "w46-a16-both-lapsed": {
+      "defect": "Reject the combined request only if both batches have lapsed interests.",
+      "mutate": [{"file": "verification/verus/w46_a16_steps/laws.rs", "find": "verdict(a, failed_a) is None || verdict(b, failed_b) is None", "replace": "verdict(a, failed_a) is None && verdict(b, failed_b) is None"}],
+      "expect": [{"file": "verification/verus/w46_a16_steps/laws.rs", "function": "checking_disjoint_batches", "category": "postcondition not satisfied"}]
+    },
     "w46-a16-coordinator-slices": {
       "defect": "Replaces the configured coordinator fan-out with a single slice.",
       "mutate": [

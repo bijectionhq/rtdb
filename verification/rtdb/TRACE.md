@@ -2220,16 +2220,16 @@ The table says what is registered. A run record says what passed.
 | [`w45_c04_steps`](../verus/w45_c04_steps/area.json) | 9 | 4 | `rust/crates/adapter-services/src/data/service/feed_codec/feed_codec_w45_step.rs`, `rust/crates/format/src/batch_ipc/slice/slice_w45_step.rs` |
 | [`w45_c07_steps`](../verus/w45_c07_steps/area.json) | 5 | 2 | `rust/crates/adapter-api/src/proof/proof_w45_step.rs` |
 | [`w45_c10_steps`](../verus/w45_c10_steps/area.json) | 8 | 4 | `rust/crates/cell-registers/src/records/domain_media/domain_media_w45_step.rs`, `rust/crates/query/src/catalog_relation/catalog_relation_w45_step.rs` |
-| [`w46_a01_steps`](../verus/w46_a01_steps/area.json) | 6 | 3 | `rust/crates/cell/src/lifecycle/acts/birth/birth_w46_step.rs`, `rust/crates/trust/src/authorization/authorization_w46_step.rs` |
-| [`w46_a03_steps`](../verus/w46_a03_steps/area.json) | 4 | 2 | `rust/crates/cell/src/maintenance/succession/succession_w46_step.rs` |
-| [`w46_a04_steps`](../verus/w46_a04_steps/area.json) | 5 | 2 | `rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs` |
-| [`w46_a07_steps`](../verus/w46_a07_steps/area.json) | 8 | 7 | `rust/crates/flight-sql/src/execute_w46_step.rs`, `rust/crates/trust/src/principal/principal_w46_step.rs` |
-| [`w46_a09_steps`](../verus/w46_a09_steps/area.json) | 14 | 11 | `rust/crates/value/src/error/class.rs`, `rust/crates/value/src/error/public.rs`, `rust/crates/value/src/error/reason.rs`, `rust/crates/value/src/error_w46_step.rs`, `rust/crates/writer-retention/src/retention_w46_step.rs` |
-| [`w46_a10_steps`](../verus/w46_a10_steps/area.json) | 7 | 4 | `rust/crates/format/src/statistics_w46_step.rs` |
-| [`w46_a11_steps`](../verus/w46_a11_steps/area.json) | 4 | 2 | `rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs` |
-| [`w46_a13_steps`](../verus/w46_a13_steps/area.json) | 5 | 3 | `rust/crates/fold-persisted/src/history/index_rows_w46_step.rs`, `rust/crates/pg-codec/src/text_w46_step.rs` |
-| [`w46_a15_steps`](../verus/w46_a15_steps/area.json) | 5 | 2 | `rust/crates/blob/src/io_lane_w46_step.rs` |
-| [`w46_a16_steps`](../verus/w46_a16_steps/area.json) | 5 | 2 | `rust/crates/adapter-services/src/protocol/interests_w46_step.rs`, `rust/crates/wire/src/analytical_w46_step.rs` |
+| [`w46_a01_steps`](../verus/w46_a01_steps/area.json) | 6 | 6 | `rust/crates/cell/src/lifecycle/acts/birth/birth_w46_step.rs`, `rust/crates/trust/src/authorization/authorization_w46_step.rs` |
+| [`w46_a03_steps`](../verus/w46_a03_steps/area.json) | 4 | 4 | `rust/crates/cell/src/maintenance/succession/succession_w46_step.rs` |
+| [`w46_a04_steps`](../verus/w46_a04_steps/area.json) | 5 | 5 | `rust/crates/writer/src/pipeline/expiry/owner/owner_w46_step.rs` |
+| [`w46_a07_steps`](../verus/w46_a07_steps/area.json) | 8 | 10 | `rust/crates/flight-sql/src/execute_w46_step.rs`, `rust/crates/trust/src/principal/principal_w46_step.rs` |
+| [`w46_a09_steps`](../verus/w46_a09_steps/area.json) | 14 | 14 | `rust/crates/value/src/error/class.rs`, `rust/crates/value/src/error/public.rs`, `rust/crates/value/src/error/reason.rs`, `rust/crates/value/src/error_w46_step.rs`, `rust/crates/writer-retention/src/retention_w46_step.rs` |
+| [`w46_a10_steps`](../verus/w46_a10_steps/area.json) | 7 | 7 | `rust/crates/format/src/statistics_w46_step.rs` |
+| [`w46_a11_steps`](../verus/w46_a11_steps/area.json) | 4 | 4 | `rust/crates/erasure/src/passes/erasure/expiry_names/expiry_names_w46_step.rs` |
+| [`w46_a13_steps`](../verus/w46_a13_steps/area.json) | 5 | 5 | `rust/crates/fold-persisted/src/history/index_rows_w46_step.rs`, `rust/crates/pg-codec/src/text_w46_step.rs` |
+| [`w46_a15_steps`](../verus/w46_a15_steps/area.json) | 5 | 5 | `rust/crates/blob/src/io_lane_w46_step.rs` |
+| [`w46_a16_steps`](../verus/w46_a16_steps/area.json) | 5 | 5 | `rust/crates/adapter-services/src/protocol/interests_w46_step.rs`, `rust/crates/wire/src/analytical_w46_step.rs` |
 | [`w46_c04_steps`](../verus/w46_c04_steps/area.json) | 2 | 3 | `rust/crates/embedded/src/registered/registered_w46_step.rs` |
 | [`w47_a01_steps`](../verus/w47_a01_steps/area.json) | 18 | 14 | `rust/crates/blob/src/provider/provider_w47_step.rs`, `rust/crates/outbound/src/errors/errors_w47_step.rs` |
 | [`w47_a03_steps`](../verus/w47_a03_steps/area.json) | 6 | 6 | `rust/crates/pg-codec/src/text/column_w47_step.rs` |

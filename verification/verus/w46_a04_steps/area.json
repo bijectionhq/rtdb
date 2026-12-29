@@ -18,6 +18,21 @@
     "proof::laws::unread_rows_still_obey_the_window": "verification/verus/w46_a04_steps/laws.rs"
   },
   "controls": {
+    "w46-a04-behind-cursor": {
+      "defect": "Place an eligible readable page behind the sweep cursor.",
+      "mutate": [{"file": "verification/verus/w46_a04_steps/laws.rs", "find": "ensures\n        past_cursor,", "replace": "ensures\n        !past_cursor,"}],
+      "expect": [{"file": "verification/verus/w46_a04_steps/laws.rs", "function": "readable_page_ends_by_the_clock", "category": "postcondition not satisfied"}]
+    },
+    "w46-a04-two-deadlines": {
+      "defect": "Assign distinct last deadlines to the same readable page.",
+      "mutate": [{"file": "verification/verus/w46_a04_steps/laws.rs", "find": "ensures first == second", "replace": "ensures first != second"}],
+      "expect": [{"file": "verification/verus/w46_a04_steps/laws.rs", "function": "readable_deadline_is_unique", "category": "postcondition not satisfied"}]
+    },
+    "w46-a04-exclude-through": {
+      "defect": "Exclude an unread row at the inclusive sweep boundary.",
+      "mutate": [{"file": "verification/verus/w46_a04_steps/laws.rs", "find": "(at <= through && past_cursor)", "replace": "(at < through && past_cursor)"}],
+      "expect": [{"file": "verification/verus/w46_a04_steps/laws.rs", "function": "unread_rows_still_obey_the_window", "category": "postcondition not satisfied"}]
+    },
     "w46-a04-owner-expires-together": {
       "defect": "Nominates a readable row even when another slice remains live.",
       "mutate": [

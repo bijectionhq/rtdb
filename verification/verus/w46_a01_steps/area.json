@@ -20,6 +20,21 @@
     "proof::laws::a_fork_cannot_reuse_its_parent": "verification/verus/w46_a01_steps/laws.rs"
   },
   "controls": {
+    "w46-a01-reject-earlier": {
+      "defect": "Reject the earlier sample despite a fresh later release.",
+      "mutate": [{"file": "verification/verus/w46_a01_steps/laws.rs", "find": "fresh(before_root_deadline, earlier, expiry)", "replace": "!fresh(before_root_deadline, earlier, expiry)"}],
+      "expect": [{"file": "verification/verus/w46_a01_steps/laws.rs", "function": "release_at_a_later_sample_covers_an_earlier_one", "category": "postcondition not satisfied"}]
+    },
+    "w46-a01-extend-permit": {
+      "defect": "Allow a bound permit to outlive a deadline.",
+      "mutate": [{"file": "verification/verus/w46_a01_steps/laws.rs", "find": "ensures !(bound(read, same_token) && fresh(before_root_deadline, later, expiry))", "replace": "ensures bound(read, same_token) && fresh(before_root_deadline, later, expiry)"}],
+      "expect": [{"file": "verification/verus/w46_a01_steps/laws.rs", "function": "the_permit_cannot_extend_either_deadline", "category": "postcondition not satisfied"}]
+    },
+    "w46-a01-reuse-parent": {
+      "defect": "Treat a parent as a distinct child history.",
+      "mutate": [{"file": "verification/verus/w46_a01_steps/laws.rs", "find": "!separate_histories(parent, parent)", "replace": "separate_histories(parent, parent)"}],
+      "expect": [{"file": "verification/verus/w46_a01_steps/laws.rs", "function": "a_fork_cannot_reuse_its_parent", "category": "postcondition not satisfied"}]
+    },
     "w46-a01-read-bound": {
       "defect": "Lets a read permit release a page for another token.",
       "mutate": [

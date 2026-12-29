@@ -20,6 +20,21 @@
     "proof::laws::presence_overrides_byte_storage": "verification/verus/w46_a10_steps/laws.rs"
   },
   "controls": {
+    "w46-a10-double-count": {
+      "defect": "Count a selected union leg twice.",
+      "mutate": [{"file": "verification/verus/w46_a10_steps/laws.rs", "find": ") == count as int,", "replace": ") == 2 * (count as int),"}],
+      "expect": [{"file": "verification/verus/w46_a10_steps/laws.rs", "function": "one_selected_leg_contributes_once", "category": "postcondition not satisfied"}]
+    },
+    "w46-a10-strict-growth": {
+      "defect": "Require the merged count to grow even with an empty right leg.",
+      "mutate": [{"file": "verification/verus/w46_a10_steps/laws.rs", "find": "total(left, right) >= left", "replace": "total(left, right) > left"}],
+      "expect": [{"file": "verification/verus/w46_a10_steps/laws.rs", "function": "merging_list_legs_preserves_each_count", "category": "postcondition not satisfied"}]
+    },
+    "w46-a10-both-presence": {
+      "defect": "Require both presence indicators to override byte storage.",
+      "mutate": [{"file": "verification/verus/w46_a10_steps/laws.rs", "find": "is Presence) <==> physical || extension", "replace": "is Presence) <==> physical && extension"}],
+      "expect": [{"file": "verification/verus/w46_a10_steps/laws.rs", "function": "presence_overrides_byte_storage", "category": "postcondition not satisfied"}]
+    },
     "format_statistics_w46_step_names_children": {
       "defect": "Leaves the child of a set at its old file position when the leaf moves.",
       "mutate": [

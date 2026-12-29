@@ -17,6 +17,16 @@
     "proof::succession_w46_step::pending": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs"
   },
   "controls": {
+    "w46-a03-require-both-timers": {
+      "defect": "Require both expiry and index work to submit a birth batch.",
+      "mutate": [{"file": "verification/verus/w46_a03_steps/laws.rs", "find": "(first && expiring) || (indexes && stages > 0)", "replace": "(first && expiring) && (indexes && stages > 0)"}],
+      "expect": [{"file": "verification/verus/w46_a03_steps/laws.rs", "function": "birth_batch", "category": "postcondition not satisfied"}]
+    },
+    "w46-a03-extra-forward": {
+      "defect": "Forward one more entry than the generation lists.",
+      "mutate": [{"file": "verification/verus/w46_a03_steps/laws.rs", "find": "forwarded.len() == listed.len()", "replace": "forwarded.len() == listed.len() + 1"}],
+      "expect": [{"file": "verification/verus/w46_a03_steps/laws.rs", "function": "handover_batch", "category": "postcondition not satisfied"}]
+    },
     "w46-a03-succession-at-birth": {
       "defect": "Wakes a newborn with expiring rows even when it did not inherit the first expiry timer.",
       "mutate": [

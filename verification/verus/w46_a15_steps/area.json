@@ -18,6 +18,21 @@
     "proof::laws::lane_shares": "verification/verus/w46_a15_steps/laws.rs"
   },
   "controls": {
+    "w46-a15-two-slots": {
+      "defect": "Restrict three priority queues to two slots.",
+      "mutate": [{"file": "verification/verus/w46_a15_steps/laws.rs", "find": "rank(queue) < 3", "replace": "rank(queue) < 2"}],
+      "expect": [{"file": "verification/verus/w46_a15_steps/laws.rs", "function": "queue_has_one_slot", "category": "postcondition not satisfied"}]
+    },
+    "w46-a15-reverse-service": {
+      "defect": "Give earlier slots less service than later ones.",
+      "mutate": [{"file": "verification/verus/w46_a15_steps/laws.rs", "find": "weight(rank(first)) > weight(rank(second))", "replace": "weight(rank(first)) < weight(rank(second))"}],
+      "expect": [{"file": "verification/verus/w46_a15_steps/laws.rs", "function": "priority_orders_service", "category": "postcondition not satisfied"}]
+    },
+    "w46-a15-replay-share": {
+      "defect": "Halve the replay lane share.",
+      "mutate": [{"file": "verification/verus/w46_a15_steps/laws.rs", "find": "weight(rank(Queue::Replay)) == 4", "replace": "weight(rank(Queue::Replay)) == 2"}],
+      "expect": [{"file": "verification/verus/w46_a15_steps/laws.rs", "function": "lane_shares", "category": "postcondition not satisfied"}]
+    },
     "w46-a15-io-lane-priority-index": {
       "defect": "Replay shares the background slot instead of preceding it.",
       "mutate": [

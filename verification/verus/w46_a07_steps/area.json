@@ -22,6 +22,21 @@
     "proof::principal_w46_step::table_read_rights": "rust/crates/trust/src/principal/principal_w46_step.rs"
   },
   "controls": {
+    "w46-a07-deny-role": {
+      "defect": "Deny the table role witnessed by a covered nonempty request.",
+      "mutate": [{"file": "verification/verus/w46_a07_steps/laws.rs", "find": "table_role(Some(count))", "replace": "!table_role(Some(count))"}],
+      "expect": [{"file": "verification/verus/w46_a07_steps/laws.rs", "function": "binding_witnesses_a_table_role", "category": "postcondition not satisfied"}]
+    },
+    "w46-a07-bind-empty": {
+      "defect": "Bind an empty request to a grant.",
+      "mutate": [{"file": "verification/verus/w46_a07_steps/laws.rs", "find": "!permitted(false, covered(grant, Seq::empty()))", "replace": "permitted(false, covered(grant, Seq::empty()))"}],
+      "expect": [{"file": "verification/verus/w46_a07_steps/laws.rs", "function": "an_empty_request_cannot_bind", "category": "postcondition not satisfied"}]
+    },
+    "w46-a07-inspect-with-params": {
+      "defect": "Require parameters for a reading SHOW to redeem its cursor.",
+      "mutate": [{"file": "verification/verus/w46_a07_steps/laws.rs", "find": "(show && !params)", "replace": "(show && params)"}],
+      "expect": [{"file": "verification/verus/w46_a07_steps/laws.rs", "function": "only_reading_shows_can_redeem_a_cursor", "category": "postcondition not satisfied"}]
+    },
     "trust_table_reader_claims_control": {
       "defect": "Allows a single-table reader to acquire database control.",
       "mutate": [

@@ -19,6 +19,16 @@
     "proof::laws::tagged_timestamp_keeps_its_zone": "verification/verus/w46_a13_steps/laws.rs"
   },
   "controls": {
+    "w46-a13-exclude-uuid": {
+      "defect": "Exclude the UUID reader from native tagged inputs.",
+      "mutate": [{"file": "verification/verus/w46_a13_steps/laws.rs", "find": "input is Temporal || input == Input::Plain(Plain::Uuid)", "replace": "input is Temporal"}],
+      "expect": [{"file": "verification/verus/w46_a13_steps/laws.rs", "function": "tagged_text_has_a_native_reader", "category": "postcondition not satisfied"}]
+    },
+    "w46-a13-drop-zone": {
+      "defect": "Associate a zoned timestamp reader with an unzoned type.",
+      "mutate": [{"file": "verification/verus/w46_a13_steps/laws.rs", "find": "Temporal::TimestampTz) <==> (ty is TimestampTz)", "replace": "Temporal::TimestampTz) <==> (ty is Timestamp)"}],
+      "expect": [{"file": "verification/verus/w46_a13_steps/laws.rs", "function": "tagged_timestamp_keeps_its_zone", "category": "postcondition not satisfied"}]
+    },
     "w46-a13-reader-for": {
       "defect": "Reads a four-byte integer as a two-byte integer.",
       "mutate": [
