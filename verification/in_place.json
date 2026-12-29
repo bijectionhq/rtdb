@@ -123168,6 +123168,237 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "read_page_starts_with_row": {
+          "function": "rtdb_read::read::page_bytes::PageBytes::new",
+          "file": "rust/crates/read/src/read/page_bytes.rs",
+          "find": "Self { cap, kept: 0, holds_row: false }",
+          "replace": "Self { cap, kept: 0, holds_row: true }",
+          "defect": "Mark an empty page as holding a row."
+        },
+        "read_page_reports_usage_as_cap": {
+          "function": "rtdb_read::read::page_bytes::PageBytes::cap",
+          "file": "rust/crates/read/src/read/page_bytes.rs",
+          "find": "fn cap(&self) -> u64 { self.cap }",
+          "replace": "fn cap(&self) -> u64 { self.kept }",
+          "defect": "Report the bytes already used as the page ceiling."
+        },
+        "read_page_refuses_exact_row": {
+          "function": "rtdb_read::read::page_bytes::PageBytes::take",
+          "file": "rust/crates/read/src/read/page_bytes.rs",
+          "find": "if needed > self.cap {",
+          "replace": "if needed >= self.cap {",
+          "defect": "Refuse a row that exactly fills the page with its cursor."
+        },
+        "read_page_forgets_prior_parts": {
+          "function": "rtdb_read::read::page_bytes::PageBytes::holds",
+          "file": "rust/crates/read/src/read/page_bytes.rs",
+          "find": "self.kept += part;",
+          "replace": "self.kept = part;",
+          "defect": "Charge only the last accepted part of a whole page."
+        },
+        "read_page_rejects_exact_cursor": {
+          "function": "rtdb_read::read::page_bytes::PageBytes::ends_with",
+          "file": "rust/crates/read/src/read/page_bytes.rs",
+          "find": "beside <= self.cap - self.kept",
+          "replace": "beside < self.cap - self.kept",
+          "defect": "Reject a cursor that fills the remaining space exactly."
+        },
+        "read_ranked_cut_disagrees": {
+          "function": "rtdb_read::read::batch_cut::stands_at",
+          "file": "rust/crates/read/src/read/batch_cut.rs",
+          "find": "CursorCut::Ranked(_) => Stands::PageEnded,",
+          "replace": "CursorCut::Ranked(_) => Stands::Disagrees,",
+          "defect": "Report a request disagreement when a ranked page leaves its cut."
+        },
+        "read_series_reverses_id_order": {
+          "function": "rtdb_read::read::series::pages::beside",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "Ordering::Equal => lex::compare(a.1, b.1),",
+          "replace": "Ordering::Equal => lex::compare(b.1, a.1),",
+          "defect": "Reverse the order of series IDs within one place."
+        },
+        "read_series_staged_wins_tie": {
+          "function": "rtdb_read::read::series::pages::picked",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "matches!(beside(other, key), Ordering::Less)",
+          "replace": "matches!(beside(other, key), Ordering::Less | Ordering::Equal)",
+          "defect": "Choose the staged series when its address matches the stored series."
+        },
+        "read_series_waits_past_prefix": {
+          "function": "rtdb_read::read::series::pages::waits",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "    out\n}",
+          "replace": "    !out\n}",
+          "defect": "Wait for the prefix after passing its range."
+        },
+        "read_series_restarts_at_lower_bound": {
+          "function": "rtdb_read::read::series::pages::from_cursor",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "Ordering::Equal => Some(if lo < at { at } else { lo }),",
+          "replace": "Ordering::Equal => Some(if lo < at { lo } else { at }),",
+          "defect": "Start the cursor series at the earlier of the cursor and the lower bound."
+        },
+        "read_series_inverts_cursor_state": {
+          "function": "rtdb_read::read::series::pages::begun",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "Turn { found: !cursor, shown: 0, more: false }",
+          "replace": "Turn { found: cursor, shown: 0, more: false }",
+          "defect": "Treat a supplied cursor as already found and a missing cursor as pending."
+        },
+        "read_series_replay_shows_sample": {
+          "function": "rtdb_read::read::series::pages::met",
+          "file": "rust/crates/read/src/read/series/pages.rs",
+          "find": "if reading.replay { return (turn, false, next); }",
+          "replace": "if reading.replay { return (turn, true, next); }",
+          "defect": "Show a sample during evidence replay."
+        },
+        "read_series_loses_unstaged_window": {
+          "function": "rtdb_read::read::series::step::gap",
+          "file": "rust/crates/read/src/read/series/step.rs",
+          "find": "None => Some((lo, hi)),",
+          "replace": "None => None,",
+          "defect": "Skip the committed window when there is no staged start."
+        },
+        "read_series_repeats_forward_start": {
+          "function": "rtdb_read::read::series::step::rest",
+          "file": "rust/crates/read/src/read/series/step.rs",
+          "find": "} else {\n        if at < hi { Some((at + 1, hi)) }",
+          "replace": "} else {\n        if at < hi { Some((at, hi)) }",
+          "defect": "Keep the consumed instant in the remaining forward window."
+        },
+        "read_series_includes_deadline": {
+          "function": "rtdb_read::read::series::verdict::stands",
+          "file": "rust/crates/read/src/read/series/verdict.rs",
+          "find": "Some(end) => time < end, None => true",
+          "replace": "Some(end) => time <= end, None => true",
+          "defect": "Keep a sample visible at its deadline."
+        },
+        "read_series_preserves_zero_lifetime": {
+          "function": "rtdb_read::read::series::verdict::ends_at",
+          "file": "rust/crates/read/src/read/series/verdict.rs",
+          "find": "if offset <= 0 { return Some(i64::MIN); }",
+          "replace": "if offset < 0 { return Some(i64::MIN); }",
+          "defect": "Allow a staged sample with zero lifetime to retain its original deadline."
+        },
+        "read_series_first_uses_later_end": {
+          "function": "rtdb_read::read::series::verdict::first_end",
+          "file": "rust/crates/read/src/read/series/verdict.rs",
+          "find": "Some(if left < right { left } else { right })",
+          "replace": "Some(if left > right { left } else { right })",
+          "defect": "Use the later finite deadline for the interval shared by both samples."
+        },
+        "read_series_last_uses_earlier_end": {
+          "function": "rtdb_read::read::series::verdict::last_end",
+          "file": "rust/crates/read/src/read/series/verdict.rs",
+          "find": "Some(if left < right { right } else { left })",
+          "replace": "Some(if left > right { right } else { left })",
+          "defect": "End the union of two finite lifetimes at the earlier deadline."
+        },
+        "read_series_ignores_closed_unit": {
+          "function": "rtdb_read::read::series::verdict::sees",
+          "file": "rust/crates/read/src/read/series/verdict.rs",
+          "find": "sample.admitted && !sample.closed && stands(sample.deadline, time)",
+          "replace": "sample.admitted && stands(sample.deadline, time)",
+          "defect": "Show an unexpired admitted sample even when a unit is closed."
+        },
+        "read_series_expires_run_at_first_end": {
+          "function": "rtdb_read::read::series::verdict::judged",
+          "file": "rust/crates/read/src/read/series/verdict.rs",
+          "find": "if !stands(run.latest, time) ||",
+          "replace": "if !stands(run.earliest, time) ||",
+          "defect": "Hide the entire run when only its earliest deadline has passed."
+        },
+        "read_rows_resume_strict_scan": {
+          "function": "rtdb_read::query::premise::may_go_on",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "Inside::StrictScan => matches!(kind, Kind::StrictScan),",
+          "replace": "Inside::StrictScan => matches!(kind, Kind::StrictScan | Kind::Rows),",
+          "defect": "Allow a row page to resume inside a strict scan."
+        },
+        "read_staged_members_allowed": {
+          "function": "rtdb_read::query::premise::refused",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if asked.members && asked.staged { return Some(Refusal::Members); }",
+          "replace": "if asked.members && asked.staged { return None; }",
+          "defect": "Accept a staged read of indexed set members."
+        },
+        "read_cursor_omits_place": {
+          "function": "rtdb_read::query::premise::position_fits",
+          "file": "rust/crates/read/src/query/premise.rs",
+          "find": "if !carried.place { !carried.start }",
+          "replace": "if !carried.place { true }",
+          "defect": "Accept a cursor with a start but no place."
+        },
+        "read_count_refuses_zero": {
+          "function": "rtdb_read::query::group_total::counts::counted",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "Some(next) => if next < 0 { Err(Refusal::InvalidMultiplicity) }",
+          "replace": "Some(next) => if next <= 0 { Err(Refusal::InvalidMultiplicity) }",
+          "defect": "Reject the removal of the final copy of a row."
+        },
+        "read_batch_refuses_max_count": {
+          "function": "rtdb_read::query::group_total::counts::next_count",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "else if next > i64::MAX as i128 {",
+          "replace": "else if next >= i64::MAX as i128 {",
+          "defect": "Reject a batch whose resulting count is exactly the largest signed count."
+        },
+        "read_batch_starts_with_movement": {
+          "function": "rtdb_read::query::group_total::counts::RowsMoved::none",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "Self { by: 0 }",
+          "replace": "Self { by: 1 }",
+          "defect": "Start an empty batch with one added row."
+        },
+        "read_batch_loses_previous_weights": {
+          "function": "rtdb_read::query::group_total::counts::RowsMoved::add",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "match self.by.checked_add(weight as i128) {",
+          "replace": "match 0i128.checked_add(weight as i128) {",
+          "defect": "Replace the accumulated batch weight with the latest weight."
+        },
+        "read_relation_starts_full": {
+          "function": "rtdb_read::query::group_total::counts::HeldRows::within",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "Self { live: 0, max }",
+          "replace": "Self { live: max, max }",
+          "defect": "Initialize a relation with its full allowance of rows already live."
+        },
+        "read_row_reverses_weight": {
+          "function": "rtdb_read::query::group_total::counts::HeldRows::take_row",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "self.take(RowsMoved { by: weight as i128 })",
+          "replace": "self.take(RowsMoved { by: -(weight as i128) })",
+          "defect": "Apply a row change with the opposite sign."
+        },
+        "read_relation_refuses_last_slot": {
+          "function": "rtdb_read::query::group_total::counts::HeldRows::take",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "if next > self.max as i128 {",
+          "replace": "if next >= self.max as i128 {",
+          "defect": "Refuse a batch that reaches the row limit exactly."
+        },
+        "read_count_restarts_on_change": {
+          "function": "rtdb_read::query::group_total::counts::advance",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "*count = counted(*count, delta)?;",
+          "replace": "*count = counted(0, delta)?;",
+          "defect": "Apply the change to zero instead of the current count."
+        },
+        "read_charge_accepts_sum_overflow": {
+          "function": "rtdb_read::query::group_total::counts::checked_add_u64",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "Some(sum) => Ok(sum),\n        None => Err(Refusal::MemoryBound),",
+          "replace": "Some(sum) => Ok(sum),\n        None => Ok(u64::MAX),",
+          "defect": "Saturate an overflowing byte charge instead of refusing it."
+        },
+        "read_charge_adds_instead_of_scaling": {
+          "function": "rtdb_read::query::group_total::counts::checked_mul_u64",
+          "file": "rust/crates/read/src/query/group_total/counts.rs",
+          "find": "match a.checked_mul(b) {",
+          "replace": "match a.checked_add(b) {",
+          "defect": "Add the item count to the size instead of multiplying them."
+        },
         "decimal_equal_rows_change_total": {
           "function": "rtdb_read::query::group_total::decimal_sum::the_rows_decide_the_answer",
           "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
