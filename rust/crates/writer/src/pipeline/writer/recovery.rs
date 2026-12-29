@@ -771,6 +771,7 @@ mod tests {
         assert!(db.db_log.seat().unwrap().witnessed.pending_lower().is_some());
 
         // Second transaction carries W0 onto `seed_lsn + 1`, commits on keepers, but the region withholds the outcome.
+        region.refuse(Some(rtdb_domain::write_fence::WriteRefusal::Unwitnessed));
         region.withhold_next_answer();
         let unknown_req = put(2, 2, "unknown-committed");
         let err = db.apply_transaction(&unknown_req).await.unwrap_err();
@@ -781,6 +782,7 @@ mod tests {
         assert!(db.seat.phase.recovering());
 
         // Authoritative recovery settles the withheld claim, replays `seed_lsn + 1`, confirms W0 was folded inside it, and clears W0.
+        region.refuse(None);
         db.writes().recover_writer().await.unwrap();
         let writer = db.seat.phase.serving().unwrap();
         assert_eq!(writer.acknowledged, Lsn(seed_lsn.0 + 1));

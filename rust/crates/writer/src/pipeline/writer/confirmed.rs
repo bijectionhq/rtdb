@@ -87,7 +87,10 @@ mod tests {
     async fn a_confirmed_prefix_covers_its_target_and_requires_an_open_seat() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.options.flush_max_age = std::time::Duration::from_secs(60);
+        writer.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
+        let handle = WriterHandle::new(writer);
         let receipt = handle.transact(put(1, 1, "committed")).await.unwrap();
         handle.confirm_read().await.unwrap();
         let end = handle.log.fresh_end().await.unwrap();
@@ -108,7 +111,10 @@ mod tests {
     async fn reads_confirm_at_the_last_commit_with_a_lease_and_without_one() {
         let cell = Cell::new();
         cell.create(DATABASE).await;
-        let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.options.flush_max_age = std::time::Duration::from_secs(60);
+        writer.flush_cut.policy.max_age = std::time::Duration::from_secs(60);
+        let handle = WriterHandle::new(writer);
         let receipt = handle.transact(put(1, 1, "committed")).await.unwrap();
         assert!(handle.confirm_read().await.unwrap().0 >= receipt.basis.position());
         let index = handle.certify_read_index(None).await.unwrap();

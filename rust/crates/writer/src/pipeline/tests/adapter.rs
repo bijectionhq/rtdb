@@ -5620,6 +5620,8 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
     fork_database(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let gate = Gate::new();
     let mut fork = cell.logs.gated_writer(CHILD, 1, &gate).await.unwrap();
+    fork.options.flush_max_age = Duration::from_secs(60);
+    fork.flush_cut.policy.max_age = Duration::from_secs(60);
     let fork_epoch = fork.writes().adapter_writer().await.unwrap().epoch;
     assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
     end_idle_hold(&fork).await;

@@ -2510,6 +2510,7 @@ impl FlushRead<'_> {
         let Some(reporter) = self.database.options.due_reporter.clone() else { return Ok(()) };
         let authority = self.database.authority()?;
         self.database.require_live_seat()?;
+        self.database.db_log.seat().ok_or_else(no_writer)?.require_current().await.map_err(StorageRefusal::anomaly)?;
         let (position, set) = self.database.erasure().due_report(true, Disposition::Serving).await?;
         if !plan_step::collection_report_still_current(
             self.database.authority()?.epoch == authority.epoch,

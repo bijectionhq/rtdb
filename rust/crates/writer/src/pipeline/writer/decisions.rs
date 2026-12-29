@@ -1953,6 +1953,7 @@ pub(super) mod tests {
 
             let request = put(1, 1, "original");
             let original = database.apply_transaction(&request).await.unwrap();
+            region.refuse(Some(rtdb_domain::write_fence::WriteRefusal::Unwitnessed));
             region.withhold_next_answer();
             let unknown = cell.erase(&mut database, &crate::pipeline::tests::erase(2, 1)).await.unwrap_err();
             assert_eq!(unknown.code, crate::errors::WRITE_OUTCOME_UNKNOWN);
@@ -1964,6 +1965,7 @@ pub(super) mod tests {
                 "the prefix still holds the receipt the stored erase follows");
             refuses(database.retry_transaction(&request, TransactionOrder::Local, premises, None).await.unwrap_err());
 
+            region.refuse(None);
             let seat = database.db_log.seat().unwrap().clone();
             let applied = database.state().head;
             match then {

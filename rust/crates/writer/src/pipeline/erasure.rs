@@ -1356,6 +1356,10 @@ impl ErasureView<'_> {
         if !erasure_step::report_authority_valid(true, self.seat_fenced()) {
             return Ok(false);
         }
+        let Some(seat) = self.database.db_log.seat() else { return Ok(false) };
+        if seat.require_current().await.is_err() {
+            return Ok(false);
+        }
         let (position, set) = self.due_report(false, rtdb_fold_persisted::obligations::Disposition::Serving).await?;
         if !erasure_step::report_still_valid(self.authority_epoch(), expected, position.writer_epoch, self.seat_fenced()) {
             return Ok(false);
