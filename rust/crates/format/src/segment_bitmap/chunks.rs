@@ -136,6 +136,7 @@ pub proof fn clear_between(chunks: Seq<Chunk>, at: int, word: int)
     ensures bits_at(chunks, word) == 0,
     decreases chunks.len(),
 {
+    reveal(bits_at);
     if chunks.len() > 0 {
         let last = chunks.len() - 1;
         let rest = chunks.drop_last();
@@ -154,6 +155,8 @@ pub proof fn clear_between(chunks: Seq<Chunk>, at: int, word: int)
             if at < last { assert(rest[at] == chunks[at]); }
             clear_between(rest, at, word);
         }
+        assert(!covers_word(chunks.last(), word));
+        assert(bits_at(chunks, word) == bits_at(rest, word));
     }
 }
 
@@ -163,6 +166,7 @@ pub proof fn found_in(chunks: Seq<Chunk>, at: int, word: int)
     ensures bits_at(chunks, word) == chunk_bits(chunks[at]),
     decreases chunks.len(),
 {
+    reveal(bits_at);
     let last = chunks.len() - 1;
     if at < last {
         chunks_ascend(chunks, at, last);
@@ -197,6 +201,7 @@ pub proof fn joined_bits(left: Seq<Chunk>, right: Seq<Chunk>, word: int)
     ensures bits_at(left + right, word) == if bits_at(right, word) != 0 { bits_at(right, word) } else { bits_at(left, word) },
     decreases right.len(),
 {
+    reveal(bits_at);
     if right.len() == 0 {
         assert(left + right =~= left);
     } else {

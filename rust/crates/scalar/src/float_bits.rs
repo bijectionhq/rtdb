@@ -115,9 +115,12 @@ verus! {
             scale(k) == vstd::arithmetic::power2::pow2(k),
         decreases k,
     {
+        reveal(scale);
         if k == 0 {
+            assert(scale(k) == 1);
             vstd::arithmetic::power2::lemma2_to64();
         } else {
+            assert(scale(k) == 2 * scale((k - 1) as nat));
             scale_pow2((k - 1) as nat);
             vstd::arithmetic::power2::lemma_pow2_unfold(k);
         }

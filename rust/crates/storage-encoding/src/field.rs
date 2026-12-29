@@ -101,7 +101,9 @@ pub open spec fn each_has(entries: Seq<Seq<u8>>, width: int) -> bool {
 pub proof fn one_more_entry(entries: Seq<Seq<u8>>, next: Seq<u8>)
     ensures joined(entries.push(next)) == joined(entries) + next,
 {
+    reveal(joined);
     assert(entries.push(next).drop_last() =~= entries);
+    assert(entries.push(next).last() == next);
 }
 
 pub proof fn joined_length(entries: Seq<Seq<u8>>, width: int)
@@ -109,6 +111,7 @@ pub proof fn joined_length(entries: Seq<Seq<u8>>, width: int)
     ensures joined(entries).len() == width * entries.len(),
     decreases entries.len(),
 {
+    reveal(joined);
     let count = entries.len() as int;
     if count == 0 {
         assert(width * count == 0) by (nonlinear_arith) requires count == 0;
@@ -118,6 +121,7 @@ pub proof fn joined_length(entries: Seq<Seq<u8>>, width: int)
             assert(before[i] == entries[i]);
         }
         joined_length(before, width);
+        assert(joined(entries) == joined(before) + entries.last());
         assert(width * count == width * (count - 1) + width) by (nonlinear_arith);
     }
 }
@@ -137,6 +141,8 @@ pub proof fn same_entries(a: Seq<Seq<u8>>, b: Seq<Seq<u8>>, width: int)
         assert forall|i: int| 0 <= i < q.len() implies (#[trigger] q[i]).len() == width by { assert(q[i] == b[i]); }
         joined_length(p, width);
         joined_length(q, width);
+        assert(joined(a) == joined(p) + a.last()) by { reveal(joined); }
+        assert(joined(b) == joined(q) + b.last()) by { reveal(joined); }
         a_part_is_taken(joined(p), a.last());
         a_part_is_taken(joined(q), b.last());
         assert(joined(p).len() == joined(q).len());

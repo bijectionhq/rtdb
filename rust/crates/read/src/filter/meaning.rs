@@ -270,6 +270,7 @@ pub proof fn a_selected_row_has_a_named_id(filter: Filter, row: spec_fn(Column) 
 {
     if pins(filter) { a_true_test_names_its_id(filter, row, id); }
     if let Filter::And(terms) = filter {
+        assert(all_of(terms, row, terms@.len()) == Some(true)) by { reveal(truth); }
         connectives(terms, row, terms@.len());
         assert forall|i: int| 0 <= i < terms@.len() && pins(#[trigger] terms@[i]) implies names(terms@[i], id@) by {
             assert(truth(terms@[i], row) == Some(true));
@@ -282,6 +283,7 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
     requires pins(term), truth(term, row) == Some(true), row(Column::Id) == Value::Id(id),
     ensures names(term, id@),
 {
+    reveal(truth);
     match term {
         Filter::Compare { value, .. } => leaf::ties(row(Column::Id), value),
         Filter::In { values, .. } => {

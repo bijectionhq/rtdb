@@ -65,8 +65,12 @@ pub proof fn ten_to_positive(exponent: nat)
     ensures ten_to(exponent) >= 1,
     decreases exponent,
 {
+    reveal(ten_to);
     if exponent > 0 {
         ten_to_positive((exponent - 1) as nat);
+        assert(ten_to(exponent) == 10 * ten_to((exponent - 1) as nat));
+    } else {
+        assert(ten_to(exponent) == 1);
     }
 }
 
@@ -148,6 +152,7 @@ pub proof fn ten_to_add(a: nat, b: nat)
     ensures ten_to(a + b) == ten_to(a) * ten_to(b),
     decreases a,
 {
+    reveal(ten_to);
     if a == 0 {
         assert(ten_to(0) == 1);
     } else {

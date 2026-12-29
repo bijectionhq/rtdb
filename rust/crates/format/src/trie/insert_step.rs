@@ -158,6 +158,7 @@ verus! {
     pub(crate) open spec fn times(rows: Seq<u32>, row: u32) -> nat { rows.to_multiset().count(row) }
 
     /// The rows of the one leaf that `iid` leads to.
+    #[verifier::opaque]
     pub(crate) open spec fn reached<N: Layer>(node: N, iid: Seq<u8>) -> Seq<u32>
         decreases 64 - path_of(node).len(),
     {
@@ -324,6 +325,7 @@ verus! {
         ensures row_in_path(row, path_of(node), iid_at),
         decreases 64 - path_of(node).len(),
     {
+        reveal(well);
         match node.shape() {
             Shape::Leaf { path, data, log } => {
                 leaf_holds(node, row);
@@ -352,6 +354,8 @@ verus! {
         ensures times(reached(node, iid_at(row)), row) == holds(node, row),
         decreases 64 - path_of(node).len(),
     {
+        reveal(well);
+        reveal(reached);
         match node.shape() {
             Shape::Leaf { .. } => { leaf_holds(node, row); },
             Shape::Branch { path, children } => {
@@ -367,6 +371,8 @@ verus! {
                 }
                 assert(0 <= digit < 4);
                 if let Some(child) = children[digit] {
+                    assert(path.len() < path_of(child).len() <= 64);
+                    assert(reached(node, iid_at(row)) == reached(child, iid_at(row)));
                     a_held_row_is_reached(child, row, iid_at);
                 } else {
                     assert(times(Seq::<u32>::empty(), row) == 0);
