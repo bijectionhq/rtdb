@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_schema_vocab::control_modes::{AccessMode, CommitMode};
-use {rtdb_storage_encoding::coord::Cut, rtdb_domain::cut_selection::FloorHeld};
+use rtdb_storage_encoding::coord::Cut;
 use rtdb_storage_encoding::instant_text::Instant;
 use rtdb_tx_contract::{scheduled_operation::ScheduledWrite, values::{SqlArguments, SqlBinding, TxOp}};
 use rtdb_tx_contract::transaction_api::submission::{SubmitOptions, UserMetadata};
@@ -25,23 +25,25 @@ use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, placement::{CommitKey, SessionPlacement}, query_basis::QueryBasis, session_write::{OpenWrite, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
 use crate::portable::floor_step::lets_go;
-use end_step::{Ended, Heard as Reply, last_decision, stand_after};
+use end_step::{Ended, last_decision, stand_after};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod end_step;
 mod phase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_state_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod transaction_step;
 
 use phase::ReadPin;
 use session_state_step::{
     CharacteristicsTarget, CommitAction, CommitPhase, DatabaseChangeGate, FixedPinTarget,
     KeyLookupClass, PinClockSource, PinFetchAction, ReadBasisDispatch, ReturningGate,
-    StageApplyAction, SubmitReplyClass, attach_recorded_tx_id, characteristics_is_noop,
+    StageApplyAction, attach_recorded_tx_id, characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target, classify_key_lookup,
-    classify_submit_reply, commit_action, database_change_gate, effective_async_flag,
+    commit_action, database_change_gate, effective_async_flag,
     executes_as_autocommit, fixed_pin_target, next_key_open, pin_clock_source, pin_fetch_action,
-    read_basis_dispatch, resolve_commit_async, returning_gate, should_retry_linearizable,
+    read_basis_dispatch, returning_gate, should_retry_linearizable,
     stage_apply_action, submit_needs_default_tz,
 };
 pub use crate::txn::basis::FailedBy;
@@ -203,14 +205,11 @@ fn require_access(scope: &Scope) -> Result<()> { if takes_writes(scope.access) {
 /// it is, so only a new transaction can answer, as after a serialization failure.
 fn require_seen(basis: QueryBasis<QueryCapture<Database>>) -> Result<QueryBasis<QueryCapture<Database>>> {
     let Some((capture, floor)) = session_state_step::capture_check(basis.capture.as_ref(), basis.await_floor) else { return Ok(basis) };
-    match capture.floor_held(floor) {
-        FloorHeld::Held => Ok(basis),
-        FloorHeld::Undone(undone) => Err(undone),
-        FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(Anomaly::from_code(
-            crate::errors::SERIALIZATION_FAILURE,
-            "The snapshot of this transaction is older than the await token of the session. Roll the transaction back and start it again",
-        )),
-    }
+    transaction_step::floor_seen(capture.floor_held(floor)).map_err(|error| error.unwrap_or_else(|| {
+        Anomaly::from_code(crate::errors::SERIALIZATION_FAILURE,
+            "The snapshot of this transaction is older than the await token of the session. Roll the transaction back and start it again")
+    }))?;
+    Ok(basis)
 }
 
 /// Whether `refusal` says that a restore undid `floor`. A refusal of a snapshot that the statement names carries no floor.
@@ -604,7 +603,7 @@ impl SessionState {
         Ok(())
     }
     /// Whether the session set the access of its transactions to read-only, or to read-write.
-    fn set_read_only(&self) -> Option<bool> { self.settings().default_access().map(|access| access == AccessMode::ReadOnly) }
+    fn set_read_only(&self) -> Option<bool> { transaction_step::default_read_only(self.settings().default_access()) }
     fn lone_access(&self, work: Lone) -> Result<Opens> {
         lone_opens(work, self.clock().is_fixed(), self.set_read_only()).ok_or_else(|| match self.require_live_clock() {
             Err(pinned) => pinned,
@@ -1012,7 +1011,7 @@ impl SessionState {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
             let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, self.commit_key(None)).await
                 .map_err(WriteEnd::into_anomaly)?.applied()?;
-            let CommitResult::Executed(result) = result else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
+            let Some(result) = transaction_step::executed_result(result) else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
             return Ok(Some(result));
         }
         self.stage_operation(operation, false).await?;
@@ -1198,7 +1197,9 @@ impl SessionState {
     /// Submits `operations` to `database`'s writer.
     async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, commit: CommitKey) -> std::result::Result<CommitResult, WriteEnd> {
         let observer = self.service.execution_observer();
-        let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), commit_timer(mode));
+        use rtdb_observe::ExecutionTimer;
+        let timer = transaction_step::commit_timer(mode, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute);
+        let _sample = rtdb_observe::ExecutionSample::new(observer.clone(), timer);
         let next_floor = self.admit_submission(&database).await.map_err(|error| WriteEnd::before(error, unasked(commit.key.is_some())))?;
         self.watch.submits();
         options.user = self.service.user().map(str::to_owned);
@@ -1230,10 +1231,7 @@ impl SessionState {
         })?;
         floor.value.advance(Cut::new(submitted.database.0, position));
         self.read_floor = Some(Arc::new(floor));
-        Ok(match mode {
-            CommitMode::Async => CommitResult::Submitted(submitted),
-            CommitMode::Sync => CommitResult::Executed(submitted.result),
-        })
+        Ok(transaction_step::commit_reply(mode, submitted))
     }
     async fn autonomous(&mut self, mut operations: Vec<TxOp>, options: AutonomousTxOptions, mode: CommitMode) -> Result<CommitResult> {
         self.ensure_open()?;
@@ -1248,16 +1246,16 @@ impl SessionState {
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, None, commit)).await.map_err(WriteEnd::into_anomaly)
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
-        match self.autonomous(operations, options, CommitMode::Async).await? {
-            CommitResult::Submitted(result) => Ok(result),
-            _ => Err(Anomaly::from_code(crate::errors::SUBMIT_RESULT, "Asynchronous submission returned no source position")),
-        }
+        let reply = self.autonomous(operations, options, CommitMode::Async).await?;
+        transaction_step::submitted_result(reply).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::SUBMIT_RESULT, "Asynchronous submission returned no source position")
+        })
     }
     pub async fn execute_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<TransactionResult> {
-        match rtdb_budget::future::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await? {
-            CommitResult::Executed(result) => Ok(result),
-            _ => Err(Anomaly::from_code(crate::errors::EXECUTE_RESULT, "Synchronous execution returned no transaction result")),
-        }
+        let reply = rtdb_budget::future::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await?;
+        transaction_step::executed_result(reply).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::EXECUTE_RESULT, "Synchronous execution returned no transaction result")
+        })
     }
 
     /// Ends the transaction. A failed one is rolled back, and the caller is told that nothing was committed. The settings that
@@ -1276,7 +1274,7 @@ impl SessionState {
         // A commit that is stopped while it waits for its writer keeps nothing either.
         let (before, now) = (scope.before, Arc::clone(&self.settings));
         self.settings = stand_after(Arc::clone(&before), Arc::clone(&now), Ended::Undecided);
-        let resolved_mode = if resolve_commit_async(mode.map(|m| m == CommitMode::Async), options.asynchronous) { CommitMode::Async } else { CommitMode::Sync };
+        let resolved_mode = transaction_step::resolved_mode(mode, options.asynchronous);
         let (operations, reservations): (SessionWrites<Vec<TxOp>>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database().to_owned(), operations, SubmitOptions {
             default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata,
@@ -1348,10 +1346,8 @@ fn classify_looked_up_key(looked: std::result::Result<Option<TransactionResult>,
 }
 
 fn check_capture_not_undone(capture: &Option<QueryCapture<Database>>, await_floor: Option<Cut>) -> Result<()> {
-    if let Some((capture, floor)) = session_state_step::capture_check(capture.as_ref(), await_floor)
-        && let FloorHeld::Undone(undone) = capture.floor_held(floor)
-    {
-        return Err(undone);
+    if let Some((capture, floor)) = session_state_step::capture_check(capture.as_ref(), await_floor) {
+        transaction_step::floor_survived(capture.floor_held(floor))?;
     }
     Ok(())
 }
@@ -1366,13 +1362,6 @@ fn statement_clock_instant(explicit_clock: Option<Instant>, current_time: Instan
     }
 }
 
-fn commit_timer(mode: CommitMode) -> rtdb_observe::ExecutionTimer {
-    match mode {
-        CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit,
-        CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute,
-    }
-}
-
 fn record_tx_error(observer: &Option<Arc<dyn rtdb_observe::ExecutionObserver>>) {
     if let Some(observer) = observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
 }
@@ -1382,11 +1371,7 @@ fn record_submit_decision(earlier: Option<TransactionResult>, submitted: &std::r
         Ok(submitted) => (true, false, Some(submitted.result.clone())),
         Err(error) => (false, error.effect() == OutcomeEffect::NotApplied, None),
     };
-    let heard = match classify_submit_reply(is_ok, not_applied) {
-        SubmitReplyClass::Decided => Reply::Decided,
-        SubmitReplyClass::NotApplied => Reply::NotApplied,
-        SubmitReplyClass::Unknown => Reply::Unknown,
-    };
+    let heard = transaction_step::submission_heard(is_ok, not_applied);
     last_decision(earlier, decided, heard)
 }
 

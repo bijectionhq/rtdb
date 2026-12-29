@@ -148683,6 +148683,15 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::floor_seen": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::floor_survived": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::default_read_only": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::resolved_mode": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::commit_timer": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::commit_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::submitted_result": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::executed_result": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::submission_heard": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::session_state_step::basis_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::schema_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
         "rtdb_session::session::state::session_state_step::snapshot_bytes": "rust/crates/session/src/session/state/session_state_step.rs",
@@ -149083,6 +149092,69 @@
         "rtdb_session::session::state::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs"
       },
       "controls": {
+        "session_floor_seen_defect": {
+          "function": "rtdb_session::session::state::transaction_step::floor_seen",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FloorHeld::HeadBehind | FloorHeld::AskedBefore => Err(None),",
+          "replace": "FloorHeld::HeadBehind | FloorHeld::AskedBefore => Ok(()),",
+          "defect": "Let a transaction reuse a snapshot older than its requested floor."
+        },
+        "session_floor_survived_defect": {
+          "function": "rtdb_session::session::state::transaction_step::floor_survived",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FloorHeld::Undone(error) => Err(error),",
+          "replace": "FloorHeld::Undone(_) => Ok(()),",
+          "defect": "Accept a fresh capture after a restore undid its floor."
+        },
+        "session_default_read_only_defect": {
+          "function": "rtdb_session::session::state::transaction_step::default_read_only",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(AccessMode::ReadWrite) => Some(false),",
+          "replace": "Some(AccessMode::ReadWrite) => None,",
+          "defect": "Lose an explicit read-write default."
+        },
+        "session_resolved_mode_defect": {
+          "function": "rtdb_session::session::state::transaction_step::resolved_mode",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(CommitMode::Sync) => Some(false),",
+          "replace": "Some(CommitMode::Sync) => None,",
+          "defect": "Allow an asynchronous default to override an explicit synchronous commit."
+        },
+        "session_commit_timer_defect": {
+          "function": "rtdb_session::session::state::transaction_step::commit_timer",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitMode::Async => submit,",
+          "replace": "CommitMode::Async => execute,",
+          "defect": "Charge an asynchronous submission to execution."
+        },
+        "session_commit_reply_defect": {
+          "function": "rtdb_session::session::state::transaction_step::commit_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitMode::Async => CommitResult::Submitted(sent),",
+          "replace": "CommitMode::Async => CommitResult::Executed(sent.result),",
+          "defect": "Discard the database identity in a submission receipt."
+        },
+        "session_submitted_result_defect": {
+          "function": "rtdb_session::session::state::transaction_step::submitted_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitResult::Submitted(sent) => Some(sent),",
+          "replace": "CommitResult::Submitted(_) => None,",
+          "defect": "Reject a valid asynchronous receipt."
+        },
+        "session_executed_result_defect": {
+          "function": "rtdb_session::session::state::transaction_step::executed_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitResult::Submitted(_) | CommitResult::NoTransaction => None,",
+          "replace": "CommitResult::Submitted(sent) => Some(sent.result), CommitResult::NoTransaction => None,",
+          "defect": "Accept a submission receipt as a synchronous result."
+        },
+        "session_submission_heard_defect": {
+          "function": "rtdb_session::session::state::transaction_step::submission_heard",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "SubmitReplyClass::Unknown => Heard::Unknown,",
+          "replace": "SubmitReplyClass::Unknown => Heard::NotApplied,",
+          "defect": "Keep an earlier decision visible after a write of unknown fate."
+        },
         "session_unresolved_key_defect": {
           "function": "rtdb_session::session::state::session_state_step::unresolved_key",
           "file": "rust/crates/session/src/session/state/session_state_step.rs",
