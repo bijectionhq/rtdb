@@ -150,6 +150,10 @@ impl HeadAuthority for Trace {
         Ok(true)
     }
 
+    async fn retire_moved_dues(&self, _: &rtdb_cell_registers::records::MoveGuard<'_>) -> Result<()> { Ok(()) }
+
+    async fn run_hygiene(&self, _: Db) -> Result<()> { Ok(()) }
+
     async fn restore_frontier(&self, _db: Db, expected: u64) -> Result<RestoreFrontier> {
         let standing = self.standing.lock();
         assert_eq!(standing.0, expected);
@@ -1373,7 +1377,7 @@ async fn an_act_on_a_living_database_writes_no_due_once_the_head_has_ended() {
         refused(acts.suspend(db, id.clone()).await, "a suspension");
         refused(acts.resume(db, &lifts(4, b"late"), cut, test_resume_order(1)).await, "a resume");
         refused(acts.seal_terminal(db, terminal_evidence(db)).await, "a seal that is not the recorded one");
-        refused(acts.clear_quarantine(db, &[2]).await, "the end of a quarantine");
+        refused(acts.clear_quarantine(db, [2; 32]).await, "the end of a quarantine");
         let time = acts.read(crate::lifecycle::desk::LifecycleRead::RestoreTime { db, as_of_micros: 55 }).await.unwrap_err();
         assert_eq!(time.is_gone(), gone, "the time of a restore after {end:?}: {time}");
         if gone {
@@ -1730,7 +1734,7 @@ async fn a_keeper_move_fence_refuses_fresh_terminal_seal_before_staging_evidence
     let (trace, acts, records, _) = harness((4, 10, Standing::default()));
     let db = Db(Uuid::from_u128(50));
     let id = Uuid::from_u128(62);
-    *trace.standing_refusal.lock() = Some(rtdb_log::moving(id));
+    *trace.standing_refusal.lock() = Some(Anomaly::from_code(rtdb_log::errors::MOVING, format!("database {id} is moving")));
     let refused = acts.seal_terminal(db, terminal_evidence(db)).await.unwrap_err();
     assert_eq!(refused.code, rtdb_log::errors::MOVING);
     let key = records.terminal_evidence_key(&Cell::new("c1"), db, 4).unwrap();

@@ -2,6 +2,7 @@ use rtdb_wire::error::v1::OverloadDimension;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError};
 use crate::protocol::interests::SealedInterests;
 use rtdb_domain::scope::ScopeFilter;
+use std::collections::HashMap;
 use std::sync::{
     Mutex,
     atomic::{AtomicU64, Ordering},
@@ -899,7 +900,8 @@ impl change_feed::ChangeFeedPort for FeedBackend {
     }
 
     async fn page(&self, read: change_feed::FeedRead<'_, u64>) -> Outcome<change_feed::FeedPage> {
-        let lapsed = read.interests.authorities_lapsed(WallTime::from_micros(*self.now.borrow()), |epoch| async move {
+        let now = WallTime::from_micros(*self.now.borrow());
+        let lapsed = read.interests.authorities_lapsed(now, |epoch| async move {
             if self.revoked.lock().unwrap().contains(epoch) {
                 Err(proto::Reason::Forbidden(proto::Empty {}))
             } else {
@@ -2398,6 +2400,7 @@ fn capabilities_state_each_compiled_commit_and_leave_an_unsupplied_one_empty() {
 #[tokio::test]
 async fn seals_after_requires_a_start_and_the_same_database() {
     use proto::seals_after_request::Start;
+    use crate::protocol::decode::cell::DecodedSealsAfter;
     let (mut log, _) = PacketWriter::created(DatabaseId([1; 16]), FrameCoordinates::default()).await;
     let (sealed, _) = shown(&log.commit_group(3, None).await, 2);
     let database_id = head_query(1).database_id;
@@ -2447,7 +2450,7 @@ fn pool_watch_rejects_duplicate_cursors() {
     let prior = decoded.feed.prior.unwrap();
     assert_eq!(prior.cell.as_str(), "c");
     assert_eq!(prior.intervals, decoded.feed.intervals);
-    assert!(prior.cursor.unwrap().is_empty());
+    assert!(prior.cursor.unwrap().cursors().is_empty());
 
     let cursor = proto::PoolWatchDatabaseCursor { database_id: head_query(1).database_id, ..Default::default() };
     assert!(DecodedPoolWatch::try_from(proto::PoolWatchRequest { databases: vec![cursor.clone()], ..request.clone() }).is_ok());

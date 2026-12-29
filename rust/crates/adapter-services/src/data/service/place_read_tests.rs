@@ -13,9 +13,9 @@ use rtdb_auth::{AuthConfig, Authenticator, Method, MethodRule, PolicyGrant, Righ
 use rtdb_cell::seat::Seat;
 use rtdb_database::{
     attached::{LocalAttachment, LocalCatalog},
-    serving::{AttachmentAccess, HostedDatabase, ServingAttachment},
+    serving::{HostedDatabase, ServingAttachment},
 };
-use rtdb_history::attachment::placement::AttachmentGeneration;
+use rtdb_history::attachment::{access::AttachmentAccess, placement::AttachmentGeneration};
 use rtdb_grpc::{admission::AdmissionLayer, origin::RequestOrigin, router::GrpcPathRouter};
 use rtdb_read::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
 use rtdb_submit::submit::{Mutation, PutRow, Submit, Term};
@@ -123,7 +123,7 @@ async fn rows(client: &mut RtdbClient<Channel>, request: rtdb_adapter_api::v1::Q
     let mut read = BTreeSet::new();
     while let Some(reply) = replies.message().await.unwrap() {
         let Some(rtdb_adapter_api::v1::query_frame::Outcome::Page(page)) = reply.outcome else { panic!("expected a page, got {reply:?}") };
-        assert!(page.evidence.is_none() && page.work.is_empty() && page.epochs.is_none() && page.signed_cut.is_none());
+        assert!(page.evidence.is_none() && page.work.is_empty() && page.signed_cut.is_none());
         for answer in &page.answers {
             assert!(answer.witness.is_none());
             let decoded = rtdb_adapter_api::typed::answer(&definition(), answer).unwrap();

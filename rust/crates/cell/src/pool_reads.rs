@@ -512,7 +512,7 @@ mod tests {
             records.put_name(&pool, name, None, &NameRecord::bound(db)).await.unwrap();
         }
         let reads = PoolReads::new(PoolReadsParts {
-            cell, records, views: views(pool, &host), max_followed: 1,
+            cell, records: records.clone(), views: views(pool, &host), max_followed: 1,
         });
         let absent = reads.admit("absent", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err();
         assert!(absent.is_gone());
@@ -576,7 +576,7 @@ mod tests {
         records.create_named(&cell, db, &birth).await.unwrap();
         records.claim_route(&cell, "stopped", &pool, db, true).await.unwrap();
         let reads = PoolReads::new(PoolReadsParts {
-            cell, records, views: views(pool, &host), max_followed: 1,
+            cell, records: records.clone(), views: views(pool, &host), max_followed: 1,
         });
         let under_way = rtdb_cell_registers::errors::DATABASE_UNDER_WAY;
         assert_eq!(reads.admit("stopped", None, None).await.unwrap_err().code, under_way, "nothing was born yet");
@@ -614,7 +614,7 @@ mod tests {
         }
         let cell_name = cell.clone();
         let reads = PoolReads::new(PoolReadsParts {
-            cell, records, views: views(pool, &host), max_followed: 1,
+            cell, records: records.clone(), views: views(pool, &host), max_followed: 1,
         });
         for db in [unnamed, named] {
             let id = DatabaseId::from(db.0);

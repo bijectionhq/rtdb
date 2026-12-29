@@ -131,6 +131,8 @@ impl rtdb_domain::write_fence::CellWriteFence for Unwatched {
     fn check(&self, _: &CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
         unreachable!("the test opens no writer through the node")
     }
+    fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> { None }
+    fn coverage(&self, _: Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> { None }
 }
 
 /// What the recovery region alone still holds.

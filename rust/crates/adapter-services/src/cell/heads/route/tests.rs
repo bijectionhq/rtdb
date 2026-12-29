@@ -349,7 +349,7 @@ async fn a_subscription_tells_a_commit_that_a_keeper_names_before_it_reads_the_h
     writer.commit(2).await;
     source.name(db, 2);
     let started = tokio::time::Instant::now();
-    let (event, _) = subscription.next().await.unwrap().unwrap();
+    let event = subscription.next().await.unwrap().unwrap();
     let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
     assert_eq!(changed.through.unwrap().position.unwrap(), 2);
     assert!(started.elapsed() < rtdb_pool_feed::HEAD_READ_PERIOD);

@@ -669,7 +669,7 @@ mod tests {
             let wire = typed_wire::submit_to_wire(&submit, database, "named", Some(4), None).unwrap();
             assert_eq!(wire.database, "named");
             assert_eq!(wire.database_id.as_ref(), database.0);
-            assert_eq!(wire.writer_epoch, Some(4));
+            assert_eq!(wire.bound, Some(rtdb_adapter_api::v1::transact_request::Bound::of(Some(4))));
             assert_eq!(wire.rows.len(), 2);
             let binding = WriterBinding { database, db_log, epoch: WriterEpoch(4) };
             assert_eq!(lower_data_submit(&binding, &wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap(), submit);

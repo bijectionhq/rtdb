@@ -403,7 +403,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
             // After hand-off a reason alone settles a read and leaves a write open.
             let bare = Refusal::for_verb(*verb, reason.clone(), true);
             assert_eq!(bare.effect(), if verb.is_mutating() { Effect::MayHaveApplied } else { Effect::NotApplied });
-            assert_eq!(Refusal::for_write(*verb, reason.clone().into()), bare);
+            assert_eq!(Refusal::for_write(*verb, WriteRefused::open(reason.clone())), bare);
 
             // Where the writer refused it, mutating verbs mark ambiguous reasons MayHaveApplied.
             let post = Refusal::for_write(*verb, WriteRefused::settled(reason.clone()));
@@ -428,7 +428,7 @@ fn every_reason_and_verb_sets_a_non_unspecified_effect_and_round_trips_through_s
     let recorded = Refusal::recorded(
         Cut {
             database_id: Bytes::from_static(&[1; 16]),
-            position: 7,
+            position: Some(7),
             time_micros: Some(51),
         },
         Reason::AssertFailed(refusal::AssertFailed { guard_index: Some(2), ..Default::default() }),

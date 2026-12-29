@@ -248,7 +248,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
 
     assert!(installer.installed(&intent).await.unwrap().is_none());
     let first = installer.install(&intent, &cut).await.unwrap();
-    let point = ForkPoint {
+    let point = rtdb_history::lineage::ForkPoint {
         cut: rtdb_storage_encoding::coord::TimedCut { basis: rtdb_storage_encoding::coord::Cut::new(SOURCE.into_bytes(), 11), system_time: Timestamp(14) },
     };
     let genesis = |root| rtdb_history::lineage::ForkedBirth::imported(REPLACEMENT.into(), SOURCE.into(), point, root, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).unwrap();

@@ -157,7 +157,7 @@ pub(super) mod tests {
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 4 });
         assert!(matches!(seats.records.create_standing(&seats.cell, lost, &ended).await.unwrap(), CasOutcome::Applied(_)));
         let evidence = decide::LossEvidence {
-            keepers: vec![1, 2], replaced: Vec::new(), terminated: vec!["i-0abc".into(), "i-0def".into()],
+            keepers: vec![1, 2], terminated: vec!["i-0abc".into(), "i-0def".into()],
             statement: "both instances terminated in the console".into(), confirmed: true,
         };
         let terms = BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) };

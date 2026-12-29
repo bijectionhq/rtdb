@@ -467,7 +467,7 @@ mod tests {
             let refused = seats.seat(db, before.version(), permit).await.err().expect("no writer opens");
             assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
             let after = seats.observe(db).await.unwrap().unwrap();
-            assert_eq!((after.log, after.version()), (before.log.clone(), before.version()), "the log and the record are untouched");
+            assert_eq!((&after.log, after.version()), (&before.log, before.version()), "the log and the record are untouched");
             assert!(seats.held(db).is_none());
             if !hot { continue; }
 

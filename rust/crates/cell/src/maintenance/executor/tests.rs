@@ -77,7 +77,7 @@ async fn an_unfinished_collection_of_another_due_outlives_the_node_that_ran_it()
     arm_unfinished(&registers, &cell, &pool, owed, owed, &left).await.unwrap();
     arm_unfinished(&registers, &cell, &pool, done, done, &rtdb_erasure::Collected { pending: 0, ..left }).await.unwrap();
 
-    let restarted = DueStore::on(registers.directory().clone(), rtdb_effects::system::entropy(), None);
+    let restarted = DueStore::on(registers.directory().clone(), rtdb_effects::system::entropy());
     let kinds = async |db: Db| -> Vec<DueKind> {
         restarted.timers().markers_of(&pool, &db.to_string()).await.unwrap().into_iter().map(|marker| marker.kind).collect()
     };
@@ -124,7 +124,7 @@ async fn a_standing_one_log_hold_survives_its_due_until_issuer_seat_settle() {
     let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
 
     let refusal = writer.restore_to(Timestamp(10)).await.unwrap_err();
-    assert_eq!(refusal.code.detail, Some(public::ERASURE_FENCED));
+    assert_eq!(refusal.code.detail, Some(rtdb_value::error::public::ERASURE_FENCED));
     let before = SlotRecord::current(store, issuer).await.unwrap();
     assert_eq!(before.instances, [standing]);
 

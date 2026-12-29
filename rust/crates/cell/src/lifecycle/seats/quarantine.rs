@@ -84,6 +84,6 @@ mod tests {
         assert!(end > 0);
         assert_eq!(seats.verify_quarantine_bound(db, &incident(1)).await.unwrap(), end);
         assert_eq!(seats.verify_quarantine_bound(db, &incident(1)).await.unwrap(), end, "a repeated Clear reads the same end");
-        assert!(writer.flush_now(None).await.is_err(), "the writer that met the fault lost the log");
+        assert!(writer.flush().await.is_err(), "the writer that met the fault lost the log");
     }
 }

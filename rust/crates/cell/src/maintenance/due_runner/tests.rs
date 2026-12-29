@@ -2,7 +2,6 @@ use std::collections::{BTreeSet, VecDeque};
 
 use super::*;
 use crate::maintenance::due_kind::FAILING_AFTER;
-use crate::maintenance::due_queue::RefusedDatabases;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::id::TableRef;
 use tokio::time::Instant;

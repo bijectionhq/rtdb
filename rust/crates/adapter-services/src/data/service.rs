@@ -2035,7 +2035,7 @@ mod tests {
 
         for outcome in [
             Outcome::FloorsAdvanced(proto::RestorableFloorsAdvanced {
-                at: 7, proof: Bytes::new(), interests: vec![1],
+                at: 7, proof: bytes::Bytes::new(), interests: vec![1],
             }),
             Outcome::RetainedFloorAdvanced(proto::RetainedFloorAdvanced {
                 at: 7, retained: Some(proto::RetainedFloor::default()), interests: vec![1],
@@ -2703,7 +2703,7 @@ mod tests {
             rtdb_domain::table_versions::VersionChange { catalog: true, erasure: false, tables: vec![] },
         );
         assert_eq!(learned.cut.as_ref().map(|cut| cut.database_id.as_ref()), Some(db_id.0.as_slice()));
-        assert!(!learned.history_truncated);
+        assert_eq!(learned.history_truncated, Some(false));
         let base = learned.observed.unwrap();
 
         // A table that nothing has written has version 0, whether or not it is defined, and an expected 0 holds for it.
@@ -2746,7 +2746,7 @@ mod tests {
         );
         assert_eq!(stale.expected.as_ref(), Some(&current));
         assert_eq!(stale.cut, applied.cut);
-        assert!(!stale.history_truncated);
+        assert_eq!(stale.history_truncated, Some(false));
         let after = stale.observed.unwrap();
         assert_eq!(after.tables[0].version, Some(2));
 
@@ -2806,7 +2806,7 @@ mod tests {
         let observing = first_page(client.read(read(Some(answered), expect(None, &[("grants", None)]))).await.unwrap()).await;
         assert_eq!((observing.cut.unwrap().position.unwrap(), observing.versions), (answered, None));
         let truncated_mismatch = refused(client.read(read(None, expect(None, &[("grants", Some(2))]))).await.err().unwrap());
-        assert!(truncated_mismatch.history_truncated);
+        assert_eq!(truncated_mismatch.history_truncated, Some(true));
         assert!(truncated_mismatch.cut.as_ref().is_some_and(|cut| cut.position > Some(answered)));
 
         use proto::{history_pin_order::{Action, Hold}, history_pin_receipt::Outcome};

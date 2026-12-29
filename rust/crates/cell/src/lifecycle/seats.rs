@@ -577,7 +577,10 @@ mod tests {
             scope: Some(rtdb_store::register::ScopeRef { database_id: Db(uuid::Uuid::from_u128(1)), writer_epoch: 4 }),
             fence: Some(SuspensionFence { at: rtdb_storage_encoding::coord::Lsn(9), version: Version(109), time_micros: None }),
         });
-        let db = rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1));
+        let db = rtdb_domain::placement::Scope {
+            cell: "cell".to_owned().try_into().unwrap(),
+            pool: rtdb_domain::placement::PoolId::new("domain".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
+        }.db(uuid::Uuid::from_u128(1));
         let refused = erase_only_refusal(grant, &db).expect("a suspended erase seat refuses every other use");
         assert_eq!(refused.code.name, rtdb_value::error::SUSPENDED, "a suspended database held for erase answers suspended, never NotHere");
         assert!(erase_only_refusal(SeatGrant::Serving { retired_through: 0 }, &db).is_none());

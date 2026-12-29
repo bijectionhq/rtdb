@@ -161,11 +161,11 @@ async fn the_receipt_of_a_placed_order_names_the_node_that_first_brought_it() {
         statement: BirthStatement::new([0x5a; 32]).unwrap(),
         audience: fixture.audience(),
         ceilings: Default::default(),
-    }, NodeId::new(node));
+    }, rtdb_store::register::NodeId::new(node));
     let first = placed("node-1").await.unwrap();
     assert_eq!(placed("node-2").await.unwrap(), first);
     let receipt = fixture.desk.records().receipts().read(&fixture.desk.records().receipt_key(&fixture.pool, &order).unwrap()).await.unwrap().unwrap();
-    assert_eq!(receipt.value.brought_by, Some(NodeId::new("node-1")));
+    assert_eq!(receipt.value.brought_by, Some(rtdb_store::register::NodeId::new("node-1")));
 }
 
 #[test]

@@ -680,7 +680,7 @@ mod birth_cut {
         let (cell, pool) = (cell(), PoolSigner::new(1, &[7; 32]));
         let birth = birth_cut_evidence(&begun(successor(SOURCE), LINE).await).unwrap();
         let opened = |issuer: [u8; 16], position: u64, lineage: Vec<proto::ReadCutEvidence>| {
-            let erasure = rtdb_submit::submit::erasure_id(position, 0);
+            let erasure = rtdb_submit::submit::erasure_id(Version(position), 0);
             let mut receipt = proto::ErasureCertificate {
                 erasure_id: Bytes::copy_from_slice(&erasure), erased_at_micros: Some(TIME),
                 status: Some(proto::erasure_certificate::Status::Destroyed as i32), proof: Bytes::new(),

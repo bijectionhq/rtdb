@@ -956,7 +956,7 @@ mod tests {
         let own = PoolAddress::new("cell-a", "pool-b").unwrap();
         let db = rtdb_store::register::Db(uuid::Uuid::from_u128(7));
         let request = Request::Act(crate::lifecycle::desk::LifecycleAct::ClearQuarantine {
-            name: rtdb_cell_registers::name::DatabaseName::parse("orders").unwrap(), db, seal: vec![1],
+            name: rtdb_cell_registers::name::DatabaseName::parse("orders").unwrap(), db, quarantine_digest: [1; 32],
         });
         assert!(admits(&own, &certified(CONTROL_POOL), &request));
         assert!(!admits(&own, &certified("pool-b"), &request), "a node of the pool forwards no act");

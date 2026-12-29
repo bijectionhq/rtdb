@@ -451,7 +451,7 @@ mod tests {
 
     #[test]
     fn a_drop_without_its_order_is_damaged_and_an_ordered_one_names_its_order() {
-        assert_eq!(selected_drop(None).unwrap_err().code(), rtdb_log::errors::HEAD_DAMAGED);
+        assert_eq!(selected_drop(None).unwrap_err().code, rtdb_log::errors::HEAD_DAMAGED);
         let record = DropRecord {
             unreadable_by_micros: 50, admitted_at_micros: None, counters: Default::default(), origin: DropOrigin::default(),
             basis: DropBasis::Ordered { expected_version: 3 },

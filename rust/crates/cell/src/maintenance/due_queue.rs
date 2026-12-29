@@ -52,7 +52,7 @@ async fn cas_env<T: Serialize>(
 /// In-process due-invitation notice hub owned by the node's due runner (no cross-node notice RPC).
 #[derive(Default)]
 pub(crate) struct LocalTimerNotices {
-    subscribers: Mutex<BTreeMap<(Pool, DueBucket), tokio::sync::broadcast::Sender<(DueWork, bool)>>>,
+    pub(crate) subscribers: Mutex<BTreeMap<(Pool, DueBucket), tokio::sync::broadcast::Sender<(DueWork, bool)>>>,
     topology: tokio::sync::Notify,
 }
 

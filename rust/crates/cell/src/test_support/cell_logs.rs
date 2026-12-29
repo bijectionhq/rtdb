@@ -98,6 +98,13 @@ impl CellLogs {
 
     pub fn records(&self) -> &ControlRecords { &self.records }
 
+    pub fn registers(&self) -> crate::maintenance::due_store::DueStore {
+        crate::maintenance::due_store::DueStore::on(
+            rtdb_cell_registers::registers::Registers::on(self.records.store().clone()),
+            rtdb_effects::system::entropy(),
+        )
+    }
+
     /// The logs of the pool as a new process of `node` calls them.
     pub fn pool_log(&self, node: u8) -> ScopedLog { ScopedLog { scope: Self::scope(), log: self.keepers.log(node, &Self::scope()) } }
 

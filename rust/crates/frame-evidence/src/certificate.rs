@@ -1868,7 +1868,7 @@ mod tests {
     }
 
     fn local_header(segment: SegmentId, at: Lsn, version: u64, ordinal: u32, place: LocalPlace) -> FrameHeader {
-        FrameHeader::Local(LocalHeader::new(segment, at, Version(version), ordinal, place, [0x88; 32]).unwrap())
+        FrameHeader::Local(LocalHeader::new(segment, HomeLsn(at.0), Version(version), ordinal, place, [0x88; 32]).unwrap())
     }
 
     #[test]

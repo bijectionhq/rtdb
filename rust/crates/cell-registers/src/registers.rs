@@ -56,7 +56,7 @@ impl Registers {
     /// The registers of a fresh in-memory provider leaf.
     pub fn in_memory() -> Self { Self::on(RegisterStore::in_memory()) }
 
-    fn on(shared: RegisterStore) -> Self {
+    pub fn on(shared: RegisterStore) -> Self {
         Self {
             shared, revocation_observations: Arc::default(),
             route_appender: None,
