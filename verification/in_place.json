@@ -52534,6 +52534,97 @@
           "find": "    let walk = map.iter();\n",
           "replace": "    if map.len() > 1 { return Ok(start); }\n    let walk = map.iter();\n"
         },
+        "publish_reuses_live_input": {
+          "function": "rtdb_fold_core::publish_rule::first_unusable",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if input.again || !input_available(input.live, stands)",
+          "replace": "if !input_available(input.live, stands)",
+          "defect": "Accept a repeated input when its lifetime covers both cuts."
+        },
+        "publish_repeats_fresh_output": {
+          "function": "rtdb_fold_core::publish_rule::first_known",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if outputs[at].life.is_some() || outputs[at].again",
+          "replace": "if outputs[at].life.is_some()",
+          "defect": "Allow a new output name to appear twice in the record."
+        },
+        "publish_hides_unheld_input": {
+          "function": "rtdb_fold_core::publish_rule::first_unheld",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if !inputs[at].held { return Some(at); }",
+          "replace": "if !inputs[at].held { return None; }",
+          "defect": "Report no missing evidence when an input disagrees with the cold manifest."
+        },
+        "publish_empty_outputs_folded": {
+          "function": "rtdb_fold_core::publish_rule::is_folded",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if outputs.len() == 0 { return false; }",
+          "replace": "if outputs.len() == 0 { return true; }",
+          "defect": "Treat a record with no outputs as already folded."
+        },
+        "publish_self_witness": {
+          "function": "rtdb_fold_core::publish_rule::is_true_witness",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "witness.0 < plan.at.0 && witness.0 <= erase.0",
+          "replace": "witness.0 <= plan.at.0 && witness.0 <= erase.0",
+          "defect": "Accept an erase witness at the publication's own version."
+        },
+        "publish_erase_at_publication_base": {
+          "function": "rtdb_fold_core::publish_rule::standing",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "erase_standing(plan.base.0, erase.0, plan.at.0, witness, admitted)",
+          "replace": "erase_standing(plan.at.0, erase.0, plan.at.0, witness, admitted)",
+          "defect": "Use the publication version as the plan base and miss an intervening erase."
+        },
+        "publish_unknown_admission_latest": {
+          "function": "rtdb_fold_core::publish_rule::admissions",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "Some(life) => life.admitted.0, None => 0",
+          "replace": "Some(life) => life.admitted.0, None => u64::MAX",
+          "defect": "Assign the latest possible admission to an input without a lifetime."
+        },
+        "publish_drop_only_already_applied": {
+          "function": "rtdb_fold_core::publish_rule::judge_derived",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "if !new && !drops { return Verdict::AlreadyApplied; }",
+          "replace": "if !new { return Verdict::AlreadyApplied; }",
+          "defect": "Treat a derived publication that only drops files as a replay."
+        },
+        "publish_successor_repeats_settlement": {
+          "function": "rtdb_fold_core::publish_rule::judge_successor",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "let reaches = match settles {\n                Some(through) => through.0 == erase.0 && settled.0 < erase.0,",
+          "replace": "let reaches = match settles {\n                Some(through) => through.0 == erase.0 && settled.0 <= erase.0,",
+          "defect": "Allow a successor to settle the same erase twice."
+        },
+        "publish_first_below_drop_floor": {
+          "function": "rtdb_fold_core::publish_rule::first_version",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "Some(below) => if below.0 > first.0 { below } else { first },",
+          "replace": "Some(below) => if below.0 > first.0 { first } else { below },",
+          "defect": "Take the minimum of the admission version and the drop floor."
+        },
+        "publish_absorbed_erase_still_pending": {
+          "function": "rtdb_fold_core::publish_step::erase_since_plan",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "&& match absorbed {\n            Some(covered) => covered < erase,",
+          "replace": "&& match absorbed {\n            Some(covered) => covered <= erase,",
+          "defect": "Treat an erase exactly covered by the witness as pending."
+        },
+        "publish_excludes_erase_admission": {
+          "function": "rtdb_fold_core::publish_step::erase_witness_covers_input",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "\n    erase <= admitted || witness == Some(erase)\n",
+          "replace": "\n    erase < admitted || witness == Some(erase)\n",
+          "defect": "Require a witness for an input admitted at the erase version."
+        },
+        "publish_masks_tainted_input": {
+          "function": "rtdb_fold_core::publish_step::erase_standing",
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "return EraseStanding::Taints(next);",
+          "replace": "return EraseStanding::Masked;",
+          "defect": "Report the inputs as masked on finding the first uncovered input."
+        },
         "offloads_ahead_of_itself": {
           "function": "rtdb_fold_core::publish_rule::judge_files",
           "file": "rust/crates/fold-core/src/publish_rule.rs",
@@ -186778,6 +186869,90 @@
         "rtdb_writer_index::publication::stock::part_charge": "rust/crates/writer-index/src/publication/stock.rs"
       },
       "controls": {
+        "stage_retains_payload_at_cut": {
+          "function": "rtdb_writer_index::publication_step::lets_payload_go",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "{ epoch <= through && !named }",
+          "replace": "{ epoch < through && !named }",
+          "defect": "Keep an unnamed payload at the inclusive release boundary."
+        },
+        "stage_leases_dead_part": {
+          "function": "rtdb_writer_index::publication_step::may_lease",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "{ live && within_longest(until, earliest) }",
+          "replace": "{ live || within_longest(until, earliest) }",
+          "defect": "Allow a dead lease within the duration limit and a live lease beyond it."
+        },
+        "stage_shortens_longest_lease": {
+          "function": "rtdb_writer_index::publication_step::within_longest",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "|| until <= earliest + LONGEST_LEASE",
+          "replace": "|| until < earliest + LONGEST_LEASE",
+          "defect": "Reject a lease of exactly the maximum duration."
+        },
+        "stage_lapse_live_at_cutoff": {
+          "function": "rtdb_writer_index::publication_step::lapse",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "if at < cutoff {",
+          "replace": "if at <= cutoff {",
+          "defect": "Keep the lease live at its cutoff."
+        },
+        "stage_closes_for_shorter_window": {
+          "function": "rtdb_writer_index::publication_step::closed_for",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "if window < longest { longest } else { window }",
+          "replace": "if window < longest { window } else { longest }",
+          "defect": "Reopen the key after the shorter of the receipt window and the longest lease."
+        },
+        "stage_foreign_without_abandon": {
+          "function": "rtdb_writer_index::publication_step::key_answer",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "if release.by_caller && !release.same { KeyAnswer::Foreign }",
+          "replace": "if !release.same { KeyAnswer::Foreign }",
+          "defect": "Classify a different manifest as foreign even when the caller never abandoned it."
+        },
+        "stage_restore_undoes_lapse": {
+          "function": "rtdb_writer_index::publication_step::release_stands",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "{ !by_caller || !undone }",
+          "replace": "{ !undone }",
+          "defect": "Let a restore undo a release caused by a lapse."
+        },
+        "stage_expiry_excludes_endpoint": {
+          "function": "rtdb_writer_index::publication_step::is_over",
+          "file": "rust/crates/writer-index/src/publication_step.rs",
+          "find": "Some(end) => end <= earliest,",
+          "replace": "Some(end) => end < earliest,",
+          "defect": "Keep a staged part available when the earliest keeper time reaches its lease end."
+        },
+        "stage_refuses_over_limit_reduction": {
+          "function": "rtdb_writer_index::publication::balance::permits",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
+          "find": "next <= used || next <= limit",
+          "replace": "next <= used && next <= limit",
+          "defect": "Refuse a reduction that leaves the balance above the limit and an increase within budget."
+        },
+        "stage_revision_omits_replacement": {
+          "function": "rtdb_writer_index::publication::balance::revise",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
+          "find": "\n    Ok(next)\n",
+          "replace": "\n    Ok(remaining)\n",
+          "defect": "Remove the old contribution without charging its replacement."
+        },
+        "stage_retirement_keeps_charges": {
+          "function": "rtdb_writer_index::publication::balance::retire",
+          "file": "rust/crates/writer-index/src/publication/balance.rs",
+          "find": "\n    Some(remaining)\n",
+          "replace": "\n    Some(used)\n",
+          "defect": "Return the original balance after retiring the charges."
+        },
+        "stage_charge_omits_unit_byte": {
+          "function": "rtdb_writer_index::publication::stock::part_charge",
+          "file": "rust/crates/writer-index/src/publication/stock.rs",
+          "find": "(directory.len() as u64).checked_add(32 + 1 + 32)?",
+          "replace": "(directory.len() as u64).checked_add(32 + 32)?",
+          "defect": "Undercharge each protected unit by one reverse key byte."
+        },
         "w11_publication_flow_step_commit_staging_root_noop_inverts": {
           "function": "rtdb_writer_index::publication_flow_step::commit_staging_root_noop",
           "file": "rust/crates/writer-index/src/publication_flow_step.rs",
