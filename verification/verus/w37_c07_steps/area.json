@@ -283,8 +283,8 @@
       "mutate": [
         {
           "file": "rust/crates/served/src/served/ledger/rows.rs",
-          "find": "ServedRecord::Revoked { db, .. } => *db,",
-          "replace": "ServedRecord::Revoked { .. } => DatabaseId([0u8; 16]),"
+          "find": "| ServedRecord::Revoked { db, .. } => *db,",
+          "replace": "=> *db,\n            ServedRecord::Revoked { .. } => DatabaseId([0u8; 16]),"
         }
       ],
       "expect": [
@@ -376,6 +376,193 @@
         {
           "file": "rust/crates/served/src/served/ledger/rows.rs",
           "function": "settlement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reset_revocation_epoch": {
+      "defect": "A revocation loses its writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "| ServedRecord::Revoked { epoch, .. } => *epoch,",
+          "replace": "=> *epoch,\n            ServedRecord::Revoked { .. } => WriterEpoch(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_end_as_standing": {
+      "defect": "A kept claim reports the surviving end as the position served.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Open(p) | Self::Kept(p, _) => Some(p),\n            Self::Lost(p, _) => p,\n            Self::Empty | Self::Revoked(_) => None,",
+          "replace": "Self::Open(p) | Self::Kept(_, p) => Some(p),\n            Self::Lost(p, _) => p,\n            Self::Empty | Self::Revoked(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_loss_before_revocation": {
+      "defect": "A surviving claim loses its frontier until revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "fn loss(self) -> Option<Lsn> {\n        match self {\n            Self::Lost(_, f) | Self::Revoked(f) => Some(f),",
+          "replace": "fn loss(self) -> Option<Lsn> {\n        match self {\n            Self::Revoked(f) => Some(f),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_prior_maximum": {
+      "defect": "A repeated claim is owed again after its standing maximum is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(p) => Some(p.0),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "owes_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "treat_empty_as_open": {
+      "defect": "An empty cell requests settlement as an open claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Empty => Phase::Empty,",
+          "replace": "Self::Empty => Phase::Open,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopen_a_covered_raise": {
+      "defect": "A raise within the retained end incorrectly reopens the claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Kept(_, e) if rows_step::keeps(position.0, e.0) => (Self::Kept(position, e), None),",
+          "replace": "Self::Kept(_, e) if rows_step::keeps(position.0, e.0) => (Self::Open(position), None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "claimed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exclude_keep_boundary": {
+      "defect": "A surviving end fails to keep a claim at exactly that position.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "if rows_step::keeps(p.0, through.0) { Self::Kept(p, through) } else { Self::Open(p) }",
+          "replace": "if p.0 < through.0 { Self::Kept(p, through) } else { Self::Open(p) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_first_loss": {
+      "defect": "A repeated loss judges the claim again using the later frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(_) => (self, None),",
+          "replace": "Some(_) => Self::judge_loss(self.position(), frontier),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confuse_base_with_epoch": {
+      "defect": "A tail reports the base log position as the writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "pub fn epoch(&self) -> WriterEpoch { self.epoch }",
+          "replace": "pub fn epoch(&self) -> WriterEpoch { WriterEpoch(self.base.0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expose_base_as_standing": {
+      "defect": "A tail exposes its base instead of the standing maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "self.state.position()\n    }",
+          "replace": "Some(self.base)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "finalize_only_revoked_tails": {
+      "defect": "Kept and lost tails remain unsettled.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "rows_step::is_final(self.state.phase())",
+          "replace": "matches!(self.state.phase(), Phase::Revoked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "is_final",
           "category": "postcondition not satisfied"
         }
       ]
