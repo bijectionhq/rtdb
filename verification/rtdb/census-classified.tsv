@@ -17658,14 +17658,14 @@ rust/crates/frame-evidence/src/fence_evidence.rs	binds_head	shell	Passes the roo
 rust/crates/frame-evidence/src/fence_evidence.rs	cell	shell	logkeeper_contract::Checkpoint field accessor and RootBasis binding wrapper
 rust/crates/frame-evidence/src/fence_evidence.rs	durable_point_bytes	shell	Projects the Logkeeper variant into point_bytes with the canonical checkpoint when present.
 rust/crates/frame-evidence/src/fence_evidence.rs	verify	shell	FencedCheckpoint::bind decides the coordinates, and Logkeeper authenticates the evidence of the bound checkpoint in the cell asked for.
-rust/crates/frame-evidence/src/frame_facts.rs	birth	shell	require_aligned decides; open callees: require_aligned (this file), birth (history/src/certificate.rs or history/src/frame_header.rs)
+rust/crates/frame-evidence/src/frame_facts.rs	birth	shell	Forwards the aligned header to FrameHeader::birth for the genesis projection.
 rust/crates/frame-evidence/src/frame_facts.rs	clock	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
 rust/crates/frame-evidence/src/frame_facts.rs	fence_time	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
-rust/crates/frame-evidence/src/frame_facts.rs	home_version	shell	require_aligned decides; the version line names the version; open callees: require_aligned (this file), coordinates (history/src/frame_header.rs)
+rust/crates/frame-evidence/src/frame_facts.rs	home_version	shell	Passes the verified position to FrameCoordinates::version after require_aligned and FrameHeader::coordinates.
 rust/crates/frame-evidence/src/frame_facts.rs	imported	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
 rust/crates/frame-evidence/src/frame_facts.rs	require_aligned	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
 rust/crates/frame-evidence/src/frame_facts.rs	restore_commitment	shell	FrameHeader projection wrapper delegating extension and coordinate checks to frame_header::{header,coordinates}
-rust/crates/frame-evidence/src/frame_facts.rs	verify	shell	authenticate_frame decides; open callees: authenticate_frame (history/src/writer_evidence.rs)
+rust/crates/frame-evidence/src/frame_facts.rs	verify	shell	Constructs VerifiedOpening only after writer_evidence::authenticate_frame accepts the opening, payload and batch path at the supplied position.
 rust/crates/frame-evidence/src/frame_header.rs	audit_row_salt	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	batch_position	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}
 rust/crates/frame-evidence/src/frame_header.rs	checked_idle_witness	shell	SHA-256 domain hashing and FrameHeader/FrameOpening adapter delegating checks to frame_header::{header,commitment,idle_bound,placement,restored,wire}

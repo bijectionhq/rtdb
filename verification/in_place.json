@@ -71033,6 +71033,41 @@
           "replace": "            Self::Genesis { birth: Birth::Created { .. }, .. } => None,\n            Self::Genesis { birth, .. } => Some(*birth),",
           "defect": "Answers only the birth of a fork."
         },
+        "frame_payload_foreign_database": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "database != expected || position != at.0",
+          "replace": "position != at.0",
+          "defect": "Accepts a payload from another database."
+        },
+        "frame_payload_wrong_position": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "position != at.0 || !same_opening",
+          "replace": "!same_opening",
+          "defect": "Accepts the opening at a different log position."
+        },
+        "frame_payload_substituted_opening": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": " || !same_opening { return false; }",
+          "replace": " { return false; }",
+          "defect": "Authenticates a different opening carried at the same position."
+        },
+        "frame_payload_rejects_extension": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "if self.requires_extension() { return true; }",
+          "replace": "if self.requires_extension() { return false; }",
+          "defect": "Rejects an opaque extension before its owner can interpret the version."
+        },
+        "frame_payload_version_overflow": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "let Ok(mapped) = line.version(at) else { return false; };",
+          "replace": "let Ok(mapped) = line.version(at) else { return true; };",
+          "defect": "Accepts an unrepresentable version at the claimed position."
+        },
         "frame_payload_uses_position": {
           "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::payload_step",
           "file": "rust/crates/frame-evidence/src/frame_header/header.rs",

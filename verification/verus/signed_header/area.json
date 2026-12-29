@@ -92,6 +92,91 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "frame_payload_foreign_database": {
+      "defect": "Accepts a payload from another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "database != expected || position != at.0",
+          "replace": "position != at.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "payload_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_payload_wrong_position": {
+      "defect": "Accepts the opening at a different log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "position != at.0 || !same_opening",
+          "replace": "!same_opening"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "payload_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_payload_substituted_opening": {
+      "defect": "Authenticates a different opening carried at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": " || !same_opening { return false; }",
+          "replace": " { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "payload_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_payload_rejects_extension": {
+      "defect": "Rejects an opaque extension before its owner can interpret the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "if self.requires_extension() { return true; }",
+          "replace": "if self.requires_extension() { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "payload_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_payload_version_overflow": {
+      "defect": "Accepts an unrepresentable version at the claimed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "let Ok(mapped) = line.version(at) else { return false; };",
+          "replace": "let Ok(mapped) = line.version(at) else { return true; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "payload_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "frame_payload_uses_position": {
       "defect": "A readable frame accepts the physical position irrespective of its signed version offset.",
       "mutate": [
