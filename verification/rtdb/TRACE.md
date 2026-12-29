@@ -1420,7 +1420,7 @@ The table says what is registered. A run record says what passed.
 | [`puncture_cover`](../verus/puncture_cover/area.json) | 14 | 12 | `rust/crates/keys/src/keyrings/ggm/apart.rs`, `rust/crates/keys/src/keyrings/ggm/cut.rs`, `rust/crates/keys/src/keyrings/ggm/path.rs` |
 | [`purge_proposal`](../verus/purge_proposal/area.json) | 4 | 3 | `rust/crates/erase-ledger/src/purge_archive/receipt_step.rs` |
 | [`purge_window`](../verus/purge_window/area.json) | 8 | 10 | `rust/crates/erasure/src/receipt/window.rs` |
-| [`quarantine_bound`](../verus/quarantine_bound/area.json) | 6 | 4 | `rust/crates/cell/src/lifecycle/seats/quarantine_step.rs`, `rust/crates/writer/src/pipeline/quarantine/bound.rs` |
+| [`quarantine_bound`](../verus/quarantine_bound/area.json) | 6 | 6 | `rust/crates/cell/src/lifecycle/seats/quarantine_step.rs` |
 | [`quarantine_record`](../verus/quarantine_record/area.json) | 4 | 4 | `rust/crates/cell-registers/src/records/quarantine/step.rs` |
 | [`query_names`](../verus/query_names/area.json) | 4 | 5 | `rust/crates/read/src/query/names.rs` |
 | [`query_work_admission`](../verus/query_work_admission/area.json) | 20 | 24 | `rust/crates/adapter-api/src/typed/work/work_step.rs` |

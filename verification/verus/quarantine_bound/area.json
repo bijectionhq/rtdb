@@ -1,29 +1,64 @@
 {
-  "summary": "What a Clear may read of a quarantined log. The withdrawn writer reports the keeper's held seal only when its acknowledged end lies at or before the sent batch's predecessor end (RTDB System.SuccessorCut WriterBound). The cell answers only the order that names the incident on the head, and takes the log from its writer before it reads the end. That the log which was taken holds every acknowledged append is Logkeeper's.",
-  "flags": ["--no-external-by-default", "--triggers-mode", "silent", "--verify-module", "quarantine_step", "--verify-module", "writer_bound", "--verify-module", "laws"],
+  "summary": "Clear checks the incident and takes an open log before reading it. The recovered position must equal the fenced tip. The caller supplies the observation, completes the takeover and reads both positions.",
+  "caller_sources": ["rust/crates/cell/src/lifecycle/seats/quarantine.rs"],
+  "flags": ["--no-external-by-default", "--triggers-mode", "silent", "--verify-module", "quarantine_step", "--verify-module", "laws"],
   "required_functions": {
-    "proof::writer_bound::bounds": "rust/crates/writer/src/pipeline/quarantine/bound.rs",
     "proof::quarantine_step::bound": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
-    "proof::laws::a_reported_held_seal_reaches_every_acknowledged_end": "verification/verus/quarantine_bound/laws.rs",
-    "proof::laws::a_writer_past_the_sent_predecessor_reports_no_held_seal": "verification/verus/quarantine_bound/laws.rs",
+    "proof::quarantine_step::verified_bound_step": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+    "proof::laws::only_the_fenced_tip_is_certified": "verification/verus/quarantine_bound/laws.rs",
+    "proof::laws::reading_the_whole_log_certifies_its_tip": "verification/verus/quarantine_bound/laws.rs",
     "proof::laws::another_incident_touches_no_log": "verification/verus/quarantine_bound/laws.rs",
     "proof::laws::a_log_is_read_only_after_it_was_taken": "verification/verus/quarantine_bound/laws.rs"
   },
   "controls": {
-    "law_drops_the_final_premise": {
-      "defect": "The law forgets that every acknowledged end is at most the end held at withdrawal.",
+    "short_read": {
+      "defect": "A reader behind the fenced tip certifies the log.",
       "mutate": [
         {
-          "file": "verification/verus/quarantine_bound/laws.rs",
-          "find": "    requires match acknowledged { Some(end) => acked <= end, None => true },",
-          "replace": "    requires true,"
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if applied != tip { return None; }",
+          "replace": "if applied > tip { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/quarantine_bound/laws.rs",
-          "function": "a_reported_held_seal_reaches_every_acknowledged_end",
-          "category": "assertion failed"
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "verified_bound_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "later_read": {
+      "defect": "A reader beyond the fenced tip certifies the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if applied != tip { return None; }",
+          "replace": "if applied < tip { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "verified_bound_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "exact_read_refused": {
+      "defect": "The reader rejects the exact fenced tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "find": "if applied != tip { return None; }",
+          "replace": "if applied == tip { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs",
+          "function": "verified_bound_step",
+          "category": "postcondition not satisfied"
         }
       ]
     },
