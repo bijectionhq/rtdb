@@ -2,6 +2,7 @@
   "summary": "Pure decisions for change feed pages, Flight uploads, step meters, summary witnesses, unit sets and side-index registries.",
   "caller_sources": [
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
+    "rust/crates/adapter-feeds/src/retained_batches.rs",
     "rust/crates/flight-sql/src/upload.rs",
     "rust/crates/telemetry/src/metrics/step.rs",
     "rust/crates/read/src/summary_witness.rs",
@@ -88,6 +89,11 @@
     "proof::witness_step::count_moved": "rust/crates/read/src/summary_witness/witness_step.rs"
   },
   "controls": {
+    "ignore_explicit_table_selection": {
+      "defect": "Apply the default table filter even when the reader supplied a table list.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/change_step.rs", "find": "Some(named) => named, None => !system", "replace": "Some(_) => !system, None => !system"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/change_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
     "ignore_first_cut": {
       "defect": "Apply the second drop to the original upper bound, losing the first cut.",
       "mutate": [{"file": "verification/verus/w21_c05_steps/laws.rs", "find": "let ab = change_step::image_limit(first, gen_b, b, written);", "replace": "let ab = change_step::image_limit(through, gen_b, b, written);"}],

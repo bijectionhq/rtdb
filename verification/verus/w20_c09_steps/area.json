@@ -2,6 +2,7 @@
   "summary": "Pure decisions for feed pages, exact sums, believed rows, encounter searches and Top-K heaps.",
   "caller_sources": [
     "rust/crates/adapter-feeds/src/feeds/feed.rs",
+    "rust/crates/adapter-feeds/src/retained_batches.rs",
     "rust/crates/storage-encoding/src/exact_sum.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/believed.rs",
     "rust/crates/geometry/src/encounters.rs",
@@ -103,6 +104,11 @@
     "proof::sum_step::sum_fits": "rust/crates/storage-encoding/src/exact_sum/sum_step.rs"
   },
   "controls": {
+    "skip_all_default_tables": {
+      "defect": "Skip ordinary tables when the reader supplies no table list.",
+      "mutate": [{"file": "rust/crates/adapter-feeds/src/change_step.rs", "find": "Some(named) => named, None => !system", "replace": "Some(named) => named, None => false"}],
+      "expect": [{"file": "rust/crates/adapter-feeds/src/change_step.rs", "function": "follows", "category": "postcondition not satisfied"}]
+    },
     "w20_c09_forget_the_prefix_limit": {
       "defect": "The append accepts the full possible count instead of the paid maximum.",
       "mutate": [{
