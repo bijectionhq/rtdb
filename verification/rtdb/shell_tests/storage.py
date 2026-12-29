@@ -303,7 +303,7 @@ class StorageShellTests(ShellCase):
             ('hold-lease-settle', "a gate ignores an ended issuer's legal hold only as the record releases it, and gates what the record keeps",
              'let units = if hold.units.is_empty() { HeldUnits::All } else', ('let units = if false { HeldUnits::All } else',)),
             ('hold-lease-settle', "a drop states whether somebody may have been told of a hold before its mark closes",
-             'UnconfirmedHolds::open(store, ended.db(), told).await?;', ('',)),
+             'UnconfirmedHolds::open(store, ended.database(), told).await?;', ('',)),
             ('hold-lease-settle', "the cut names the pins of a lost database before they are released",
              'if step::pin_write_step(prior.pin_ids == pins.pin_ids, prior.complete, pins.complete) {', ('if false {',)),
             ('hold-lease-settle', "the pins of a lost database are released only where its cut is recorded",

@@ -3827,8 +3827,8 @@ class ControlPlaneShellTests(ShellCase):
              'decision: hash(b"rtdb/abandoned-birth-decision"),',
              'decision: hash(b"rtdb/abandoned-birth-reservation"),'),
             ("an unborn end keeps its distinct checked ending",
-             "EndKind::Unborn => Ok(CheckedEnding::unborn(db)),",
-             "EndKind::Unborn => Ok(CheckedEnding::dropped(db, end, None)),"),
+             "DisposalEnd::Unborn => Ok(CheckedEnding::unborn(db)),",
+             "DisposalEnd::Unborn => Ok(CheckedEnding::dropped(db, 0, None)),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -4120,7 +4120,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a destruction record covers the Cell and loss it names and no other",
              "if named.loss != lost.loss() || named.source_cell != lost.cell() { return Err(malformed()); }", ("",)),
             ("a disposal names the lost regions before the sweep forgets the family",
-             "collector.name_lost_regions(ended.db()).await?;", ("",)),
+             "collector.name_lost_regions(database).await?;", ("",)),
             ("the issuer's follow-up stays armed while a lost region is outstanding",
              "match regions { Standing::Settled => None, Standing::Owed { review, late, .. } => Some((review, late)) },", ("",)),
         ):
@@ -4817,8 +4817,8 @@ class ControlPlaneShellTests(ShellCase):
     def test_terminal_retention_does_not_allow_disposal_or_folding_or_skip_an_erase(self):
         for law, original, changes in (
             ("held disposal defers before releasing or retiring roots",
-             "return match collector.settle_issuer(&log, ended, &order).await {",
-             ("let _ = match collector.settle_issuer(&log, ended, &order).await {",)),
+             "return match collector.settle_issuer(ended, &order).await {",
+             ("let _ = match collector.settle_issuer(ended, &order).await {",)),
             ("only a witnessed lower bound reaching the deadline releases disposal",
              "Some(lower) if lower >= until => None,", ("Some(lower) if lower + 1 >= until => None,",)),
             ("an erase timer runs the erase pass regardless of lifecycle",

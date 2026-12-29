@@ -75,11 +75,16 @@ class WriterShellTests(ShellCase):
     def test_export_certification_uses_the_observed_end_and_the_requested_cut(self):
         exact = "only the exact exported end and its witnessed epoch release the image"
         barrier = "the census publishes the committed position with its recorded time and required tenure"
+        tenure = "the export reads the tenure record before excluding the root from the suffix"
+        census = "the recovery census scans inclusively and refuses an absent epoch"
         for law, original, mutant in (
             (exact, "certify(position, time.0,", "certify(at.position.0, at.recorded_time.0,"),
             (exact, "cut_epoch.map(|epoch| epoch.0)", "Some(at.writer_epoch.0)"),
-            (exact, "Verdict::Gap => Err(unreachable_cut(ScanError::Gap))", "Verdict::Gap => Ok(self)"),
+            (exact, "Verdict::Gap => Err(unreached_cut())", "Verdict::Gap => Ok(self)"),
             (barrier, "position: committed, recorded_time, writer_epoch", "position: committed, recorded_time: publish.t_through, writer_epoch"),
+            (barrier, "writer_epoch.ok_or_else(unreached_cut)?", "writer_epoch.unwrap_or_default()"),
+            (tenure, "Lsn(export_step::scan_from(root.0, cut.0))", "root.next()"),
+            (census, ".read(database.into(), first, cut)", ".read(database.into(), first, root)"),
         ):
             self.check_rejected_replacements("recovery-certificate", law, original, (mutant,))
 

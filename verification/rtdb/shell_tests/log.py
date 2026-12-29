@@ -912,9 +912,9 @@ class LogShellTests(ShellCase):
             witnessed, ("Some(Witness { lower: (self.storage.options().clock)(), upper: (self.storage.options().clock)() })",),
         )
         for original, replacement in (
-            ("let lineage_destroyed = matches!(birth_records::database_destroyed(self.storage.store(), self.storage.families(), ended.db()).await, Ok(true));",
+            ("let lineage_destroyed = matches!(birth_records::database_destroyed(self.storage.store(), self.storage.families(), ended.database()).await, Ok(true));",
              "let lineage_destroyed = false;"),
-            ("let tombstone_present = matches!(self.storage.disposed(ended.db()).await, Ok(true));", "let tombstone_present = false;"),
+            ("let tombstone_present = matches!(self.storage.disposed(ended.database()).await, Ok(true));", "let tombstone_present = false;"),
             ("retention_hold_active(&ending, tombstone_present, lineage_destroyed, witness)", "Some(ended.retain_until()?)"),
             ("collector_step::hold_released(tombstone_present, lineage_destroyed)", "tombstone_present"),
         ):

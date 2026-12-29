@@ -83,7 +83,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a disposal names the lost regions before the sweep forgets the family": "collector\\.name_lost_regions\\(ended\\.db\\(\\)\\)\\.await\\?;\\s*reclamation\\.settle_birth_attempts\\(ended\\.db\\(\\)\\)\\.await\\?;"
+        "a disposal names the lost regions before the sweep forgets the family": "let database = ended\\.database\\(\\);[\\s\\S]*?collector\\.name_lost_regions\\(database\\)\\.await\\?;\\s*reclamation\\.settle_birth_attempts\\(database\\)\\.await\\?;"
       }
     },
     {
