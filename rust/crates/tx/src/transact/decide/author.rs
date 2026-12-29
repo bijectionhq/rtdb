@@ -20,6 +20,15 @@ use super::super::{Cell, Effects, Row, RowEffect};
 
 pub(crate) type Author = author_step::Writer<Cleared, Engine>;
 
+#[cfg(test)]
+#[test]
+fn the_default_author_can_stage_only_an_empty_batch() {
+    let author = Author::default();
+    assert!(matches!(author, Author::Nobody));
+    assert!(author_step::stage(&author, &[()]).is_err());
+    assert!(author.stages(&[]).is_ok());
+}
+
 impl Author {
     pub(in crate::transact) fn typed(admitted: &Admitted<'_>) -> Self { author_step::client(admitted.cleared()) }
 

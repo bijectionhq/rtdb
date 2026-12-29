@@ -66,7 +66,7 @@ impl CatalogEffect {
 }
 
 /// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Effects {
     pub catalog: Vec<CatalogEffect>,
@@ -96,6 +96,13 @@ impl Effects {
     pub open spec fn applies_nothing(self) -> bool { self.catalog@.len() == 0 && self.rows@.len() == 0 }
 }
 
+}
+
+#[allow(clippy::derivable_impls, reason = "The mounted proof needs the empty branch contract.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Effects {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.applies_nothing()))]
+    fn default() -> Self { Self { catalog: Vec::new(), rows: Vec::new() } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -291,6 +291,14 @@ impl Effects {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn collecting_no_branches_requires_no_write_or_erase_rights() {
+    let effects = std::iter::empty::<Effects>().collect::<Effects>();
+    assert!(effects.is_empty());
+    assert_eq!(effects.used(), EffectUse { writes: false, erases: false });
+}
+
 /// Several branches as one: their catalog effects, then their row effects, each in the order given.
 impl FromIterator<Effects> for Effects {
     fn from_iter<I: IntoIterator<Item = Effects>>(branches: I) -> Self {

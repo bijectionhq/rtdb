@@ -11,6 +11,7 @@
     "proof::effects::RowEffect::does": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::RowEffect::is_erase": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::CatalogEffect::table": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::Effects::default": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::rows": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::catalog": "rust/crates/tx/src/model/effects.rs",
     "proof::effects::Effects::is_empty": "rust/crates/tx/src/model/effects.rs",
@@ -24,6 +25,7 @@
     "proof::submission::GuardedWrite::with_append_mark": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::with_turn": "rust/crates/tx/src/model/submission.rs",
     "proof::submission::GuardedWrite::validates_only": "rust/crates/tx/src/model/submission.rs",
+    "proof::laws::the_default_branch_needs_no_write_or_erase_rights": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_request_without_a_submission_takes_nothing": "verification/verus/guarded_write/laws.rs",
     "proof::laws::a_request_that_only_validates_changes_nothing": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs",
@@ -35,6 +37,24 @@
     "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx/src/model/submission.rs"
   },
   "controls": {
+    "default_branch_may_change_the_catalog": {
+      "defect": "The default branch excludes row effects but still permits declarations.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/effects.rs",
+        "find": "ensures out.applies_nothing()",
+        "replace": "ensures out.rows@.len() == 0"
+      }],
+      "expect": [{"file":"verification/verus/guarded_write/laws.rs","function":"the_default_branch_needs_no_write_or_erase_rights","category":"assertion failed"}]
+    },
+    "default_branch_may_change_rows": {
+      "defect": "The default branch excludes declarations but still permits row writes and erases.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/model/effects.rs",
+        "find": "ensures out.applies_nothing()",
+        "replace": "ensures out.catalog@.len() == 0"
+      }],
+      "expect": [{"file":"verification/verus/guarded_write/laws.rs","function":"the_default_branch_needs_no_write_or_erase_rights","category":"assertion failed"}]
+    },
     "a_placed_erase_is_told_as_a_write": {
       "defect": "An erase of a placed table asks for the right to write.",
       "mutate": [

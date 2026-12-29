@@ -43,6 +43,7 @@
     "proof::pending_step::fits_total": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
     "proof::pending_step::total": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
     "proof::pending_step::include_fields": "rust/crates/fold-persisted/src/live/transaction/pending_step.rs",
+    "proof::author_step::Writer::default": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::author_step::client": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::author_step::client_token": "rust/crates/tx/src/transact/decide/author_step.rs",
     "proof::author_step::engine_token": "rust/crates/tx/src/transact/decide/author_step.rs",
@@ -59,10 +60,20 @@
     "proof::laws::a_new_number_fits_the_reachable_set": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::assembly_capacity_is_independent_of_page_order": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::exactly_one_batch_path_applies": "verification/verus/w24_c15_steps/laws.rs",
+    "proof::laws::the_default_writer_stages_only_empty_batches": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_refusal_cannot_stage_a_batch": "verification/verus/w24_c15_steps/laws.rs",
     "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
+    "default_writer_may_have_engine_authority": {
+      "defect": "The default excludes client clearance but still permits an engine witness.",
+      "mutate": [{
+        "file": "rust/crates/tx/src/transact/decide/author_step.rs",
+        "find": "ensures out is Nobody",
+        "replace": "ensures out is Nobody || out is Engine"
+      }],
+      "expect": [{"file":"verification/verus/w24_c15_steps/laws.rs","function":"the_default_writer_stages_only_empty_batches","category":"assertion failed"}]
+    },
     "a_length_loses_its_bucket": {
       "defect": "A lookup always returns zero instead of the greatest length on the grid that fits.",
       "mutate": [{"file":"rust/crates/text/src/score/counts.rs","find":"    best\n}","replace":"    0\n}"}],

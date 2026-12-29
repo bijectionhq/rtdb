@@ -7,14 +7,20 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Writer<C, E> {
     Client(C),
     Engine(E),
     /// A recorded refusal writes its receipt alone.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Nobody,
+}
+
+#[allow(clippy::derivable_impls, reason = "The mounted proof needs the default writer's staging authority.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<C, E> Default for Writer<C, E> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Nobody))]
+    fn default() -> Self { Self::Nobody }
 }
 
 /// An untyped put is judged as a whole. A unit in any row takes precedence over a binary id.

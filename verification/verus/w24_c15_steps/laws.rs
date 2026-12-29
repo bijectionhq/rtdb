@@ -81,6 +81,12 @@ proof fn exactly_one_batch_path_applies(count: usize, only_batches: bool)
 {
 }
 
+fn the_default_writer_stages_only_empty_batches<C, E, T>(effects: &[T]) {
+    let writer = author_step::Writer::<C, E>::default();
+    let result = author_step::stage(&writer, effects);
+    assert(result is Ok <==> effects@.len() == 0);
+}
+
 proof fn a_refusal_cannot_stage_a_batch(count: usize, only_batches: bool)
     requires author_step::allowed(false, count),
     ensures !pending_step::can_join(count, only_batches), !pending_step::can_reuse(count, only_batches),

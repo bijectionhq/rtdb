@@ -9,6 +9,12 @@ use vstd::prelude::*;
 
 verus! {
 
+fn the_default_branch_needs_no_write_or_erase_rights() {
+    let branch = Effects::default();
+    let used = branch.used();
+    assert(!used.writes && !used.erases);
+}
+
 /// A request without a typed submission takes nothing that the writer binds to one: it stays what was admitted.
 fn a_request_without_a_submission_takes_nothing(
     request: GuardedWrite, decision: Option<Binding>,
