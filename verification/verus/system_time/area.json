@@ -181,6 +181,51 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "automatic_uses_open_endpoint": {
+      "defect": "Assign the reserved maximum timestamp to an observed request.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(automatic == Err(TimeRefusal::Exhausted));", "replace": "assert(automatic == Ok(i64::MAX));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "no_assignment_uses_the_open_endpoint", "category": "assertion failed"}]
+    },
+    "first_discards_observation": {
+      "defect": "Start every finite clock at zero regardless of its observation.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(assigned == if candidate < i64::MAX { Ok(candidate) } else { Err(TimeRefusal::Exhausted) });", "replace": "assert(assigned == if candidate < i64::MAX { Ok(0) } else { Err(TimeRefusal::Exhausted) });"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "first_uses_the_clock", "category": "assertion failed"}]
+    },
+    "advancing_clock_reuses_previous": {
+      "defect": "Reuse the predecessor despite a later observed time.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(assigned == Ok(candidate));", "replace": "assert(assigned == Ok(previous));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "an_advancing_clock_is_used_unchanged", "category": "assertion failed"}]
+    },
+    "settlement_needs_extra_tick": {
+      "defect": "Require a spare tick between a settled time and the next assignment.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(held ==> asked < time);", "replace": "assert(held ==> asked + 1 < time);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_settled_time_gains_no_commit", "category": "assertion failed"}]
+    },
+    "unlimited_hint_uses_observation": {
+      "defect": "Replace an advancing unrestricted hint with the observed clock.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(assigned == Ok(hint));", "replace": "assert(assigned == Ok(observed));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "an_advancing_hint_without_a_lead_limit_is_used_unchanged", "category": "assertion failed"}]
+    },
+    "witness_always_steps": {
+      "defect": "Require a strict step past the witness even when it already exceeds the predecessor.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(upper <= time);", "replace": "assert(upper < time);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor", "category": "assertion failed"}]
+    },
+    "invalid_order_roundtrips": {
+      "defect": "Accept a frame order even when it fails validation.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(decoded == if order.valid(timed_refusal) { Some(order) } else { None });", "replace": "assert(decoded == Some(order));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "order_inverse", "category": "assertion failed"}]
+    },
+    "replay_uses_receipt_as_head": {
+      "defect": "Recover the receipt cut as the predecessor of its own record.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(prior == head);", "replace": "assert(prior == receipt);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "record_replay", "category": "assertion failed"}]
+    },
+    "erase_prefix_never_exhausts_ids": {
+      "defect": "Require an unused notice after the final erase.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "0 <= erased(ops, n) <= ids.len(),", "replace": "0 <= erased(ops, n) < ids.len(),"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "notice_prefix", "category": "postcondition not satisfied"}]
+    },
     "submit_loses_signed_predecessor": {
       "defect": "The typed refusal reports zero instead of the predecessor.",
       "mutate": [{"file": "rust/crates/tx-contract/src/adapter/clock.rs", "find": "predecessor: Timestamp(predecessor),", "replace": "predecessor: Timestamp(0),"}],

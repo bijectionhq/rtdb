@@ -184,6 +184,101 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "empty_replay_advances_cut": {
+      "defect": "Require the cut to advance even when replay takes no records.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "image_cut <= reached(image_cut, taken),", "replace": "image_cut < reached(image_cut, taken),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "reached_bounds", "category": "postcondition not satisfied"}]
+    },
+    "skipped_decision_visible": {
+      "defect": "Show a decision whose version exceeds the installed cut.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "assert(shown is None);", "replace": "assert(shown is Some);"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "a_skipped_decision_is_not_shown", "category": "assertion failed"}]
+    },
+    "retry_charges_aborted_group": {
+      "defect": "Charge a rolled-back group a second time on retry.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "assert(bytes == if retried { before + sum(group@) } else { before as int });", "replace": "assert(bytes == if retried { before + 2 * sum(group@) } else { before as int });"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "retained_after_retry", "category": "assertion failed"}]
+    },
+    "zero_offset_ignores_readback": {
+      "defect": "Allow acknowledgement without readback at zero offset.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "acknowledges_version(at, 0, durable, applied, readback) == (at > 0 && at <= durable && at <= applied && readback),", "replace": "acknowledges_version(at, 0, durable, applied, readback) == (at > 0 && at <= durable && at <= applied),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "acknowledgement_at_offset_zero_is_the_existing_spec", "category": "postcondition not satisfied"}]
+    },
+    "version_as_durable_position": {
+      "defect": "Accept a translated version as a raw position beyond the durable head.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "!acknowledges((lsn + offset) as u64, lsn, lsn, true),", "replace": "acknowledges((lsn + offset) as u64, lsn, lsn, true),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "mixing_a_version_with_a_log_position_refuses_a_durable_record", "category": "postcondition not satisfied"}]
+    },
+    "zero_offset_discards_writer": {
+      "defect": "Drop writer status when interpreting a zero-offset head.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "== expected_readiness(cut, head, linearizable, sealed_mine, target, writer),", "replace": "== expected_readiness(cut, head, linearizable, sealed_mine, target, false),"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "readiness_at_offset_zero_is_the_existing_statement", "category": "postcondition not satisfied"}]
+    },
+    "writable_at_requested_target": {
+      "defect": "Report the requested target as writable before the cut reaches it.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "assert(verdict == Readiness::Writable(cut));", "replace": "assert(verdict == Readiness::Writable(target));"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "readiness_has_no_grant", "category": "assertion failed"}]
+    },
+    "unapplied_seal_grants_writes": {
+      "defect": "Grant writes at a seal ahead of the applied cut.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "assert(verdict is Replaying);", "replace": "assert(verdict is Writable);"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "sealed_but_unapplied_is_never_writable", "category": "assertion failed"}]
+    },
+    "lagging_ack_proves_regression": {
+      "defect": "Infer regression from a lagging acknowledged head on a non-linearizable read.",
+      "mutate": [{"file": "verification/verus/fold/laws.rs", "find": "assert(verdict is AtCut);", "replace": "assert(verdict is Regressed);"}],
+      "expect": [{"file": "verification/verus/fold/laws.rs", "function": "acknowledged_head_cannot_prove_regression", "category": "assertion failed"}]
+    },
+    "fresh_uses_writable_code": {
+      "defect": "Encode a fresh reader with the writable verdict code.",
+      "mutate": [{"file": "verification/verus/fold/projections.rs", "find": "Readiness::Fresh(_) => 2nat,", "replace": "Readiness::Fresh(_) => 1nat,"}],
+      "expect": [{"file": "verification/verus/fold/projections.rs", "function": "readiness_code_commutes", "category": "postcondition not satisfied"}]
+    },
+    "equal_image_collapses_roots": {
+      "defect": "Identify roots at distinct positions solely by their equal images.",
+      "mutate": [{"file": "verification/verus/fold/root_rotation.rs", "find": "ensures !same_root(through, root, later, root),", "replace": "ensures same_root(through, root, later, root),"}],
+      "expect": [{"file": "verification/verus/fold/root_rotation.rs", "function": "a_later_equal_image_is_another_root", "category": "postcondition not satisfied"}]
+    },
+    "prefix_always_shorter": {
+      "defect": "Require a strict decrease in row count even for the full prefix.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "rows(pages, m).len() <= rows(pages, n).len(),", "replace": "rows(pages, m).len() < rows(pages, n).len(),"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "page_prefix", "category": "postcondition not satisfied"}]
+    },
+    "count_includes_base": {
+      "defect": "Count the base as an additional chain step.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "== counted(seed, step, log, base, count),", "replace": "== counted(seed, step, log, base, (count + 1) as nat),"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "linked_is_counted", "category": "postcondition not satisfied"}]
+    },
+    "frames_skip_last_digest": {
+      "defect": "Use the preceding log digest for the last frame in the run.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "assert(all.last() == log(mid + count));", "replace": "assert(all.last() == log(mid + count - 1));"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "linked_frames", "category": "assertion failed"}]
+    },
+    "chain_names_earlier_cuts": {
+      "defect": "Let a chain name every earlier cut as well as its own.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "assert(named.is_some() == (cut == chain.position()));", "replace": "assert(named.is_some() == (cut <= chain.position()));"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "root_chain_covers_its_cut", "category": "assertion failed"}]
+    },
+    "resident_excludes_floor": {
+      "defect": "Require a surviving resident read to start strictly above the trim floor.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "assert(floor <= first);", "replace": "assert(floor < first);"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "resident_after_trim", "category": "assertion failed"}]
+    },
+    "indexed_trim_keeps_partial_window": {
+      "defect": "Keep an indexed window when only its last position survives trimming.",
+      "mutate": [{"file": "verification/verus/fold/journal_checkpoint.rs", "find": "let after = window(kept, new_base, first, last);\n        assert(after.is_some() == (before.is_some() && floor <= first));", "replace": "let after = window(kept, new_base, first, last);\n        assert(after.is_some() == (before.is_some() && floor <= last));"}],
+      "expect": [{"file": "verification/verus/fold/journal_checkpoint.rs", "function": "indexed_trim", "category": "assertion failed"}]
+    },
+    "checkpoint_reverses_segments": {
+      "defect": "Compare checkpoint replay with a log that places the suffix first.",
+      "mutate": [{"file": "verification/verus/fold/foldable_log.rs", "find": "suffix), folded(log, prefix + suffix)),", "replace": "suffix), folded(log, suffix + prefix)),"}],
+      "expect": [{"file": "verification/verus/fold/foldable_log.rs", "function": "commutes", "category": "postcondition not satisfied"}]
+    },
+    "dropped_row_still_wins": {
+      "defect": "Preserve the old decision even after removing its live receipt.",
+      "mutate": [{"file": "verification/verus/fold/foldable_log.rs", "find": "&&& (log.step(early, again).rows)(slot) == Some(2int)", "replace": "&&& (log.step(early, again).rows)(slot) == Some(1int)"}],
+      "expect": [{"file": "verification/verus/fold/foldable_log.rs", "function": "a_live_row_dropped_is_decided_again", "category": "postcondition not satisfied"}]
+    },
     "equal_root_refused": {
       "defect": "A replay that retains the exact covered root fails the coverage check.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need < have,"}],
