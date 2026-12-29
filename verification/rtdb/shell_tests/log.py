@@ -465,7 +465,7 @@ class LogShellTests(ShellCase):
 
     def test_an_upload_stays_until_a_published_root_covers_it(self):
         judged = "an upload is judged by what its claim or its name says it holds, and by the newest published root"
-        tenure = "writing fences earlier epochs through the sampled tip and parking fences the registered epoch through the parked cut"
+        tenure = "only a parked log fences the registered epoch through the parked cut in tenures_ended"
         for law, original, replacement in (
             (judged, "UploadStep { epoch: epoch.0, content, expires }, self.newest, self.ended", "UploadStep { epoch: 0, content, expires }, self.newest, self.ended"),
             (judged, "UploadContent::Version(projected.0)", "UploadContent::Version(projected.0.max(1))"),
@@ -473,8 +473,11 @@ class LogShellTests(ShellCase):
             (judged, "reach.version = read_cover(db, \"version\", self.version_at(db, at).await);", "reach.version = Some(at);"),
             (judged, "Ok(Some(root.version_line()?.version(Lsn(at))?.0))", "Ok(Some(at))"),
             (tenure, "log.state(id)", "log.state(DatabaseId::from(Uuid::nil()))"),
-            (tenure, "WriterFence::installed(generation.epoch().0)", "WriterFence::parked(generation.epoch().0)"),
-            (tenure, "log.tip(id).await.map_err(StorageRefusal::anomaly)?", "Lsn(0)"),
+            (tenure, "Some(State::Writing(_)) | ",
+             "Some(State::Writing(generation)) => (WriterFence::installed(generation.epoch().0), log.tip(id).await.map_err(StorageRefusal::anomaly)?),\n        "),
+            (tenure, "Some(State::Writing(_)) | ",
+             "Some(State::Writing(_)) => (WriterFence::parked(registered), log.tip(id).await.map_err(StorageRefusal::anomaly)?),\n        "),
+            (tenure, "WriterFence::parked(registered), through", "WriterFence::parked(registered), log.tip(id).await.map_err(StorageRefusal::anomaly)?"),
             (tenure, "WriterFence::parked(registered), through", "WriterFence::installed(registered), through"),
             (tenure, "WriterFence::parked(registered), through", "WriterFence::parked(registered), Lsn(0)"),
             (tenure, "| None => return Ok(None),", "| None => (WriterFence::parked(registered), Lsn(0)),"),

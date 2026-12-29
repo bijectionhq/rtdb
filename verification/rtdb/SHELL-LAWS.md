@@ -658,7 +658,8 @@ The collector accounts for missing dependencies before shipping the root and ann
 ## Upload coverage during reclamation
 
 The `lost-roots` shell follows the collector's database observation into the archive floor and checks that the archive uses the lower bound sampled before listing claims.
-For a writing database, the collector reads the writer generation before sampling the tip that bounds earlier writers.
+For a writing database, the collector takes no tenure fence from the log.
+A roll can advance the head version without ending the seated writer's tenure, so sampling the tip after a roll cannot prove that the writer has finished.
 For a parked database, the registered epoch and the parked position supply the fence and its limit.
 A closed, lost or absent log supplies neither, and a failed reading gives no credit toward coverage.
 
