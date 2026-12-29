@@ -8983,3 +8983,142 @@ pub(super) fn swap_restored(
 ) -> bool {
     undo.0 == prior.1 && undo.1 == prior.0 && restored.0 && restored.1 && restored.2
 }
+
+// Seed the persistent map and both membership views from the same sparse row.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|k: u32| #[trigger] final(map).held(k)
+            == (if k == key && value is Some { value } else { old(map).held(k) }),
+        forall|k: u32| #[trigger] final(local).has(k) == (old(local).has(k) || (k == key && value is Some)),
+        forall|k: u32| #[trigger] final(shared).has(k) == (old(shared).has(k) || (k == key && value is Some)),
+))]
+pub(super) fn seed_transfer<M: Edited<u32, u32>, A: Members<u32>, B: Members<u32>>(
+    map: &mut M, local: &mut A, shared: &mut B, key: u32, value: Option<u32>,
+) {
+    seed_row(map, key, value);
+    seed_member(local, key, value);
+    seed_member(shared, key, value);
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures forall|k: u32| #[trigger] final(map).held(k)
+            == (if k == key && value is Some { value } else { old(map).held(k) }),
+        forall|k: u32| #[trigger] final(local).has(k) == (old(local).has(k) || (k == key && indexed(value))),
+        forall|k: u32| #[trigger] final(shared).has(k) == (old(shared).has(k) || (k == key && indexed(value))),
+))]
+pub(super) fn seed_odd_index<M: Edited<u32, u32>, A: Members<u32>, B: Members<u32>>(
+    map: &mut M, local: &mut A, shared: &mut B, key: u32, value: Option<u32>,
+) {
+    seed_row(map, key, value);
+    let odd = odd_payload(value);
+    seed_member(local, key, odd);
+    seed_member(shared, key, odd);
+}
+
+// Undo a move using only its displacement record, without consulting the snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if record.0 is Some { old(map).held(dst) } else { None }),
+        forall|k: u32| #[trigger] final(map).held(k) ==
+            (if record.0 is None { old(map).held(k) }
+             else if k == src { record.0 } else if k == dst { record.1 } else { old(map).held(k) }),
+))]
+pub(super) fn undo_transfer<M: Rows<u32, u32>>(
+    map: &mut M, src: u32, dst: u32, record: (Option<u32>, Option<u32>),
+) -> Option<u32> {
+    if let Some(value) = record.0 {
+        let removed = map.take(&dst);
+        seed_row(map, dst, record.1);
+        map.set(src, value);
+        removed
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (added && old(set).has(dst)),
+        out.1 == (removed && (!old(set).has(src) || (added && src == dst))),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            ((k == src && removed) || (old(set).has(k) && !(k == dst && added))),
+))]
+pub(super) fn undo_member_move<S: Members<u32>>(
+    set: &mut S, src: u32, dst: u32, removed: bool, added: bool,
+) -> (bool, bool) {
+    let cleared = added && set.leave(&dst);
+    let restored = removed && set.enter(src);
+    (cleared, restored)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == old(map).held(src),
+        forall|k: u32| #[trigger] final(map).held(k) == old(map).held(k),
+))]
+pub(super) fn temporary_transfer<M: Rows<u32, u32>>(map: &mut M, src: u32, dst: u32) -> Option<u32> {
+    let record = transfer_row(map, src, dst);
+    undo_transfer(map, src, dst, record)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(src) && (src == dst || !old(set).has(dst)), old(set).has(src)),
+        forall|k: u32| #[trigger] final(set).has(k) == old(set).has(k),
+))]
+pub(super) fn temporary_member_move<S: Members<u32> + EmptyGroup<u32>>(
+    set: &mut S, src: u32, dst: u32,
+) -> (bool, bool) {
+    let (removed, added, _) = transfer_member(set, src, dst);
+    undo_member_move(set, src, dst, removed, added)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(src) == (if src == dst { saved.held(src) } else { None })
+        && map.held(dst) == (if saved.held(src) is Some { saved.held(src) } else { saved.held(dst) })),
+))]
+pub(super) fn transfer_endpoints<M: Tables<u32, u32>>(map: &M, saved: &M, src: u32, dst: u32) -> bool {
+    let moved = read_value(saved, src);
+    let target = match moved { Some(_) => moved, None => read_value(saved, dst) };
+    read_value(map, dst) == target && read_value(map, src) == if src == dst { target } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((key != src && key != dst) ==> (map.held(key) == saved.held(key)
+        && set.has(key) == original.has(key))),
+))]
+pub(super) fn transfer_frame<M: Tables<u32, u32>, S: super::Asked<u32>>(
+    map: &M, saved: &M, set: &S, original: &S, src: u32, dst: u32, key: u32,
+) -> bool {
+    key == src || key == dst ||
+        (read_value(map, key) == read_value(saved, key) && set.holds(&key) == original.holds(&key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == local + (if removed && !added { 1int } else { 0int })
+        && local == shared && (added ==> removed)),
+))]
+pub(super) fn transfer_sizes(before: usize, local: usize, shared: usize, removed: bool, added: bool) -> bool {
+    local == shared && if added { removed && before == local }
+        else if removed { before > 0 && shared == before - 1 } else { before == shared }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (recovered == source && replay == source && moved == source),
+))]
+pub(super) fn transfer_recovery(
+    source: Option<u32>, moved: Option<u32>, recovered: Option<u32>, replay: Option<u32>,
+) -> bool {
+    moved == recovered && recovered == replay && replay == source
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local == (forward.1, forward.0) && shared == local && replay == local),
+))]
+pub(super) fn transfer_reversal(
+    forward: (bool, bool, bool), local: (bool, bool), shared: (bool, bool), replay: (bool, bool),
+) -> bool {
+    local == shared && shared == replay && replay.0 == forward.1 && replay.1 == forward.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same == (true, true, true) && sizes == (before, before, before)),
+))]
+pub(super) fn transfer_restored(before: usize, sizes: (usize, usize, usize), same: (bool, bool, bool)) -> bool {
+    same.0 && same.1 && same.2 && sizes.0 == before && sizes.1 == sizes.0 && sizes.2 == sizes.1
+}
