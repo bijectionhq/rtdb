@@ -337,7 +337,7 @@ mod compact_wal_replay_tests {
         let (ref_frame, _) = codec.encode_record_batch_stream(&row2, &mut emitted, &memory).unwrap();
         let mut self_contained = def_frame.as_slice().to_vec();
         self_contained.extend_from_slice(ref_frame.as_slice());
-        drop(ref_frame);
+        drop((def_frame, ref_frame));
 
         // Crash recovery onto a fresh writer instance.
         let mut recovered = cell.writer(DATABASE, 2).await;

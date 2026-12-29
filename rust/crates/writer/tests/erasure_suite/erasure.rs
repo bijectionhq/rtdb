@@ -4630,9 +4630,7 @@ async fn a_lone_dropped_database_with_a_gap_goes_only_on_a_statement_and_leaves_
     let manifest = rtdb_blob::key::ObjectKey::new(format!(
         "{}/manifest", rtdb_reclaim_ledger::receipt_seals::prefix(storage.domain_name(), DATABASE).unwrap(),
     )).unwrap();
-    let mut empty = b"RTDB-SEAL-INDEX\x03".to_vec();
-    empty.extend_from_slice(&[0_u64.to_be_bytes(); 2].concat());
-    cell.plant(&manifest, bytes::Bytes::from(empty)).await;
+    cell.plant(&manifest, sealing(&[])).await;
 
     let collector = Collector::over(&storage, cell.observer_log());
     let kept = collector.dispose_ordered(&cell.key_retirement, ended, DropOrder::unknown()).await.unwrap_err();

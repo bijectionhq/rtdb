@@ -240,6 +240,8 @@ impl Forks<'_> {
     async fn placement_head(
         &mut self, name: &str, requested: Timestamp, settling: Option<rtdb_history::history_pin::PinSettling>,
     ) -> Result<rtdb_fold_persisted::history::DbHead> {
+        let epoch = self.database.authority()?;
+        self.database.writes().sample_under(epoch).await?;
         loop {
             let meta = self.database.head_under_next_witness()?;
             let Some(rejection) = meta.pin_rejection(name, requested, settling)? else { return Ok(meta) };

@@ -461,7 +461,9 @@ impl Cell {
     /// Lets the keepers' time pass every write `writer` has decided, so an erase it decides next has its stamp.
     pub fn pass_writes_of(&self, writer: &WriterCore) {
         let head = writer.head();
-        let latest = head.cut().system_time.0.max(head.meta.census_fold().moment_time().0);
+        let latest = head.cut().system_time.0
+            .max(head.meta.census_fold().moment_time().0)
+            .max(self.time.load(Ordering::SeqCst));
         self.reach(latest.saturating_add(1));
     }
 

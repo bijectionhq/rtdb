@@ -3379,7 +3379,7 @@ impl Writes<'_> {
 
     /// Asks the log for the time, and refuses where another writer took the seat before it answered. The reading goes into the
     /// next record.
-    async fn sample_under(&mut self, epoch: AppendAuthority) -> Result<rtdb_domain::time::TimeWindow> {
+    pub(super) async fn sample_under(&mut self, epoch: AppendAuthority) -> Result<rtdb_domain::time::TimeWindow> {
         let through = self.database.seat.phase.writer().ok_or_else(no_writer)?.acknowledged;
         let window = self.database.log().time_window().await?;
         self.database.require_settled_epoch(epoch)?;

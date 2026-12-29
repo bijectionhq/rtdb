@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn a_large_root_names_the_largest_section_of_each_part_and_what_helps() {
         let told = told([
-            (RootSection::RowAddresses, TOLD_FROM), (RootSection::InstantSeries, TOLD_FROM - 1), (RootSection::TextCounts, 3 * TOLD_FROM),
+            (RootSection::RowAddresses, TOLD_FROM), (RootSection::Definitions, TOLD_FROM - 1), (RootSection::TextCounts, 3 * TOLD_FROM),
             (RootSection::Globals, 1),
         ]);
         let [page, registers] = told.as_slice() else { panic!("{told:?}") };

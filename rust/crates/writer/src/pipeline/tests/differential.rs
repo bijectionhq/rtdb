@@ -545,7 +545,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
             },
             FrameHeader::Local(_) | FrameHeader::Extension { .. } => panic!("{}: unexpected header at {position}", workload.name),
         }
-        let mut envelope = b"RTDB-RECORD\x03".to_vec();
+        let mut envelope = b"RTDB-RECORD\x04".to_vec();
         envelope.extend((golden.len() as u32).to_be_bytes());
         envelope.extend(golden);
         assert_eq!(&frame.body[..frame.body.len() - stored.ciphertext.len()], envelope.as_slice(),

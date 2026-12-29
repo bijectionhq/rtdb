@@ -540,7 +540,11 @@ impl Authority {
 
     /// Sends the next group behind every group that was sent before it. A group that was sealed for a generation that the log
     /// has left is sealed again first.
-    pub(in crate::pipeline) async fn send(&self, mut batch: Prepared) -> Sending {
+    pub(in crate::pipeline) async fn send(&self, batch: Prepared) -> Sending {
+        Box::pin(self.send_inner(batch)).await
+    }
+
+    async fn send_inner(&self, mut batch: Prepared) -> Sending {
         let generation = self.seat.generation();
         if batch.generation != generation {
             batch = match Box::pin(self.seal_again(batch, generation)).await {

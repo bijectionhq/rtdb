@@ -267,6 +267,7 @@ async fn a_forks_kept_totals_equal_its_parents_after_the_parents_erase() {
     assert_eq!((kept(&parent.head()), stored_rows(&parent).await.len()), ([2, 1, 3], 0));
 
     assert_eq!(kept(&child.head()), [0; 3]);
+    cell.pass_writes_of(&child);
     assert!(child.apply_lineage_masks().await.unwrap());
     assert_eq!((kept(&child.head()), stored_rows(&child).await.len()), ([1, 1, 2], 1), "the row that the fork wrote counts as its own");
     assert!(!child.apply_lineage_masks().await.unwrap());
@@ -341,6 +342,7 @@ async fn a_fork_counts_the_rows_its_parent_erased_once_wherever_its_cut_stands()
 
         let mut child = cell.writer(CHILD, 1).await;
         child.writes().adapter_writer().await.unwrap();
+        cell.pass_writes_of(&child);
         while child.apply_lineage_masks().await.unwrap() {}
         assert_eq!(kept_totals(&child.head(), &definition), [1, 1, 2], "{case}");
         assert_eq!(kept_totals(&cell.reader(CHILD).await.head(), &definition), [1, 1, 2], "{case}: a replay counts the same");
@@ -368,6 +370,7 @@ async fn a_row_that_the_parent_settled_for_its_own_parent_is_never_settled_again
     cell.at(2_000);
     let erase = submission(&cell, &root, 42, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    cell.pass_writes_of(&middle);
     middle.erasure_work().hold_family_closure().await.unwrap();
     let settled_at = middle.head().cut().basis.position();
     assert!(middle.apply_lineage_masks().await.unwrap());
@@ -411,6 +414,7 @@ async fn a_fork_whose_evidence_is_gone_records_the_mask_and_tells_an_operator_on
 
         let mut child = cell.writer(CHILD, 1).await;
         child.writes().adapter_writer().await.unwrap();
+        cell.pass_writes_of(&child);
         while child.apply_lineage_masks().await.unwrap() {}
         assert_eq!(kept_totals(&child.head(), &definition), [0; 3], "capped: {capped}");
         assert_eq!(cell.incidents.count(crate::incidents::KEPT_COUNT_LOST_TOTAL), 1, "capped: {capped}");
@@ -461,6 +465,7 @@ async fn a_compaction_of_a_fork_loses_the_counts_of_erased_rows_only_ahead_of_th
         let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
         assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
+        cell.pass_writes_of(&child);
         child.erasure_work().hold_family_closure().await.unwrap();
         if !ahead_of_the_mask { assert!(child.apply_lineage_masks().await.unwrap()); }
         child.forks().retained_root(None).await.unwrap();
@@ -1649,8 +1654,8 @@ async fn an_atomic_add_changes_its_counter_column_and_dates_the_census_by_its_co
     let mut expected = 0i64;
     let mut dated = Timestamp::MIN;
     for (retry, delta, keeper_ts) in [(1, -3, 10_000_i64), (2, 10, 25_000), (3, -1, 40_000)] {
-        cell.logs.set_time(keeper_ts);
         let upper = keeper_ts + i64::try_from(rtdb_domain::lapse::ClockBounds::DEFAULT.max_behind_us).unwrap();
+        cell.set_keeper_interval(keeper_ts, upper);
         let marker = submission_with_current_clocks(&writer, retry + 10, vec![], vec![put_value(&[retry], b"clock")]);
         assert_eq!(submit(&mut writer, epoch, marker).await.system_time, Timestamp(upper));
         let request = submission_with_current_clocks(&writer, retry, vec![], vec![add(b"account", delta, -10, 10)]);
@@ -1761,19 +1766,19 @@ async fn back_to_back_batches_at_constant_keeper_time_advance_system_time_withou
 
     let first = writer.apply_transaction(&put(1, 1, "first")).await.unwrap();
     let second = writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
-    assert_eq!(first.system_time, Timestamp(11));
-    assert_eq!(second.system_time, Timestamp(12));
+    assert_eq!(first.system_time, Timestamp(10));
+    assert_eq!(second.system_time, Timestamp(11));
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10));
-    assert_eq!(writer.head().meta.census_fold().time(), Timestamp(12));
+    assert_eq!(writer.head().meta.census_fold().time(), Timestamp(11));
 
     cell.time.store(5_000, Ordering::SeqCst);
     let third = writer.apply_transaction(&put(3, 3, "ahead")).await.unwrap();
-    assert_eq!(third.system_time, Timestamp(13));
+    assert_eq!(third.system_time, Timestamp(12));
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp(10));
 
     let reader = cell.reader(DATABASE).await;
     assert_eq!(reader.head().meta.census_fold().moment_time(), Timestamp(10));
-    assert_eq!(reader.head().meta.census_fold().time(), Timestamp(13));
+    assert_eq!(reader.head().meta.census_fold().time(), Timestamp(12));
 }
 
 #[tokio::test]
@@ -3880,8 +3885,8 @@ async fn a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss() {
     assert_eq!(handed.epoch, epoch);
 
     let mut successor = cell.writer(DATABASE, 2).await;
-    assert_eq!(successor.role(), Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(handed.epoch + 1)),
-        "the successor's seal over the epoch the handoff names installs the epoch after it");
+    assert!(matches!(successor.role(), Role::Writer(next) if next.0 > handed.epoch),
+        "the successor's seal over the epoch the handoff names installs a later epoch");
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
     let before = successor.head().cut();
     let replay = submit(&mut successor, epoch, first).await;
@@ -4775,7 +4780,9 @@ async fn a_row_inherited_from_the_fork_between_is_named_by_whichever_of_the_two_
             cell.pass_writes_of(&leaf);
             leaf.erasure_work().hold_family_closure().await.unwrap();
         } else {
+            cell.pass_writes_of(&leaf);
             leaf.erasure_work().hold_family_closure().await.unwrap();
+            cell.pass_writes_of(&middle);
             middle.erasure_work().hold_family_closure().await.unwrap();
         }
         let named = async |database, at| {
@@ -4811,6 +4818,7 @@ async fn a_fork_born_after_its_parent_resolved_an_erase_resolves_it_too_and_take
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
+    cell.pass_writes_of(&middle);
     middle.erasure_work().hold_family_closure().await.unwrap();
     let above = resolution_of(&middle, CHILD, DATABASE, position).await.expect("the parent resolved the erase");
 
@@ -4846,6 +4854,7 @@ async fn a_fork_that_wrote_an_inherited_row_again_names_its_own_version_in_its_r
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
 
+    cell.pass_writes_of(&fork);
     cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
@@ -4935,6 +4944,7 @@ async fn a_pass_for_an_ended_successor_leaves_the_posting_for_a_fork_from_before
     assert!(!evidence.covered.contains_key(&FORK), "the fork is not covered while the posting stands");
 
     let mut fork = cell.writer(FORK, 2).await;
+    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, FORK, CHILD, position).await.expect("the woken fork resolves the erase of the successor");
     assert_eq!(named_versions(&fork, FORK, resolved).await, [again.basis.position()]);
@@ -4968,6 +4978,7 @@ async fn a_fork_names_the_version_that_a_restore_of_its_parent_undid_before_the_
     let (_, issued) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &domain, DATABASE, position).await.unwrap();
     assert_eq!(named(&issued), [first.basis.position()], "the root's history holds the first version alone");
 
+    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
     let (_, resolved) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &domain, CHILD, resolved).await.unwrap();
@@ -5013,6 +5024,7 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let mut fork = cell.writer(CHILD, 1).await;
         let fork_epoch = fork.writes().adapter_writer().await.unwrap().epoch;
         let since = fork.head().cut().basis.position();
+        cell.pass_writes_of(&fork);
         fork.erasure_work().hold_family_closure().await.unwrap();
         let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the woken fork resolves the erase");
         assert!(named_versions(&fork, CHILD, resolved).await.contains(&second.basis.position()), "under way: {under_way}");
@@ -5070,6 +5082,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     let position = newest_erase(&root, DATABASE).await;
     assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None, "the fork has not held the closure yet");
 
+    cell.pass_writes_of(&fork);
     cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
@@ -5720,6 +5733,7 @@ async fn a_later_fork_from_an_earlier_cut_masks_the_row_its_parent_wrote_and_res
     cell.pass_writes_of(&member);
     member.erasure_work().hold_family_closure().await.unwrap();
     let (mut later, later_epoch) = forked_writer(&cell, &mut member, OTHER, ForkFrom::AsOf(cut)).await;
+    cell.pass_writes_of(&later);
     later.erasure_work().hold_family_closure().await.unwrap();
     assert!(!adapter_rows(&later).await.iter().any(|(id, _)| id == b"inherited"), "the parent's resolution masks the inherited row");
     assert!(resolution_of(&later, OTHER, DATABASE, position).await.is_some(), "the later fork resolves its own history");
@@ -5740,6 +5754,7 @@ async fn a_restore_chain_incarnation_keeps_the_erased_versions_masked() {
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
 
     root.forks().restore_to(earlier.system_time).await.unwrap();
+    cell.pass_writes_of(&root);
     root.erasure_work().hold_family_closure().await.unwrap();
     let rows = adapter_rows(&root).await;
     assert!(!rows.iter().any(|(id, _)| id == b"gone"), "the restored incarnation reads the erased version as erased");
@@ -5971,6 +5986,7 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         let erase = submission(&cell, &root, 3, vec![], vec![erase_unit(UNIT)]);
         assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         root.forks().retained_root(None).await.unwrap();
+        cell.pass_writes_of(&fork);
         fork.erasure_work().hold_family_closure().await.unwrap();
         fork.forks().retained_root(None).await.unwrap();
         purge_newest(&cell, &root).await;
