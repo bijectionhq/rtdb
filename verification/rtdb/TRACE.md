@@ -3091,12 +3091,12 @@ The [fold area](link/areas/fold/Equivalences.lean) links the registered scalar c
 Logkeeper's `WriterCore::answer` and `Appended::verify` require a signed endpoint on the packet or its authenticated continuation.
 `Composition.VerifiedAppendEvidence.reported_vote` and `HistoryA.Split.reported_readback` distinguish the signed vote, packet endpoint and later read extent.
 A single packet spanning (1,3] cannot acknowledge a packet ending at 2.
-In `log/src/seat.rs`, `Seat::send_on` takes sealed RTDB frames only, refines the original expectation against the pending one, and verifies the returned claim against the sending segment.
-`SeatedPending::poll` passes that result to `VerifiedGroupObservation::bind` in `log/src/segment_log.rs`.
-A mismatched start, header, database or segment marks the claim unknown, as does a different end.
-`Prepared::acknowledge` uses `SeatedLog::settle_prepared` to check the ordered partition, original inputs, ceiling and sending authority before binding the returned head to the prepared cut.
-A failed settlement is a possibly committed attempt.
-`publish_staged_with_evidence` rechecks the sending writer and packet authority across application and before acknowledgment.
+In `writer/src/home_log.rs`, `LogSeat::send` polls the generation-bound append before returning and records its outcome before notifying the caller.
+`Writer::append_on` checks the database, batch epoch and current generation before submission.
+The sending seat checks the cell fence again before admitting a committed answer.
+`Prepared::acknowledge` checks the claim deadline, binds the verified head to the prepared cut, positions and digests, and builds the committed packet from the submitted frames.
+A failed binding or a lost answer leaves the outcome unknown.
+`publish_accepted` checks the sending authority and verified append before application, after application and before acknowledgment.
 A cancellation during application drops the detached prefix and its occupant together.
 The source bindings do not establish signatures, WAL barrier ordering or receipt of the reply.
 

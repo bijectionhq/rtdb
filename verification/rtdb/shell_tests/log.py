@@ -31,12 +31,17 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("restore-scales", law, original, (mutant,))
 
-    def test_completion_retains_each_committed_range_until_ordered_observation(self):
-        self.check_rejected_replacements(
-            "append-witness", "recovery settles only the replayed interval and rechecks authority",
-            "seat.witnessed.settle_recovered(&confirmed, replayed.witnessed, replayed.witnessed_bound());",
-            ("", "seat.witnessed.settle_recovered(&confirmed, replayed.witnessed, None);"),
-        )
+    def test_recovery_resumes_witnesses_only_from_the_admitted_prefix(self):
+        law = "recovery settles only the replayed interval and rechecks authority"
+        for original, mutant in (
+            ("recovers(acknowledged.0, landed.map(|last| last.0))", "recovers(acknowledged.0, None)"),
+            ("self.restore_prefix(writer_epoch, tip).await?;\n            self.require_current(&seat).await?;",
+             "self.restore_prefix(writer_epoch, tip).await?;"),
+            ("gate.settle_recovered(head).await?;", ""),
+            ("seat.witnessed.resume(state.witnessed, state.witnessed_bound());", "seat.witnessed.resume(state.witnessed, None);"),
+            ("self.database.require_live_append(writer_epoch)?;", ""),
+        ):
+            self.check_rejected_replacements("append-witness", law, original, (mutant,))
 
     def test_home_restore_records_and_chains_its_marker(self):
         shell = "restore-chain"

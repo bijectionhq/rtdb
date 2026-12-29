@@ -438,6 +438,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Writer admission, publication and recovery
+
+`group-commit` follows a prepared group's charges, generation and gate ticket into the send.
+The seat polls the append before returning and lets unfinished work continue if the caller leaves.
+It keeps unknown claims in position order and closes on an unobserved send.
+`append-witness` requires the sending seat to admit the committed answer before the writer binds the verified cursor to the prepared positions and digests.
+Recovery settles outstanding claims, checks the tip against the protected ends and resumes witnesses from the replayed prefix under current authority.
+`image-chain` checks that the fold consumes the verified append before installation.
+`native-decisions` requires ownership after application and again before acknowledgement, with the packet retained at installation.
+
 ## Frame authentication after the opaque payload cutover
 
 In 0981922318 the seal began authenticating the appended payload.

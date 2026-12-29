@@ -991,7 +991,12 @@ class WriterShellTests(ShellCase):
     def test_placed_append_requires_verified_origin_and_current_authority(self):
         stages = "the publication stages take each input from the sending seat and the install"
         for original, replacement in (
-            ("seat.require_settlement(&self.packets)", "Ok::<(), ()>(())"),
+            ("seat.authority() != self.writer_epoch", "false"),
+            ("!seat.owns(&self.verified)", "false"),
+            ("HeldNow::of(self.verified.cursor(), self.group.epoch())", "HeldNow::of(other.cursor(), self.group.epoch())"),
+            ("claim.epoch_of(current)", "Some(claim.group.epoch())"),
+            ("self.database.install_committed(state);", ""),
+            ("self.database.kept_packets.keep(packet, &self.database.options.memory);", ""),
             ("publish_order::owned(&self.group, held).ok_or_else(no_writer)?", "publish_order::owned(&other, held).ok_or_else(no_writer)?"),
             ("database.require_live_seat()?;", ""),
             ("self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch)", "Some(group.epoch())"),
@@ -1830,13 +1835,14 @@ class WriterShellTests(ShellCase):
         for law, original, replacement in (
             ("typed intake charges the submitted decision records before the next arrival",
              "submit.decision_records()", "submit.all_ops().count()"),
-            ('a group commits its charge with its cursor, and a sent claim says whether it holds the pipeline',
+            ("a group commits its charge with its cursor and observes only an admitted send",
              "self.budget = budget;", ""),
-            ('a group commits its charge with its cursor, and a sent claim says whether it holds the pipeline',
+            ("a group commits its charge with its cursor and observes only an admitted send",
              "frames.iter().map(|frame| frame.charge), append", "frames.iter().map(|_| 0), append"),
             ("sealed chunks carry each write with its stored charge and identity in submission order",
-             "Frame::new(frame.write, &frame.record.bytes, frame.digest, frame.record.plain_commit)",
-             "Frame::new(frame.write, &[], frame.digest, frame.record.plain_commit)"),
+             "Frame::new(frame.write, frame.charge, frame.digest)", "Frame::new(frame.write, 0, frame.digest)"),
+            ("sealed chunks carry each write with its stored charge and identity in submission order",
+             "SentRecord { at, digest: frame.digest, frame: frame.frame }", "SentRecord { at, digest: [0; 32], frame: frame.frame }"),
             ("the staged transaction binds its scoped waiter before application",
              "source: tx.receipt(),", "source: &Receipt { replayed: false, ..tx.receipt().clone() },"),
             ("the ordering authority names the queue's receipt namespace",
@@ -1852,11 +1858,13 @@ class WriterShellTests(ShellCase):
             ("the staged transaction binds its scoped waiter before application",
              "&waiter.request, waiter.origin.receipt_namespace()", "&waiter.request, None"),
             ("the staged transaction binds its scoped waiter before application",
-             "AppliedGroup::new(receipts, full_evidence)", "AppliedGroup::new(receipts, None)"),
+             "Ok(published) => Ok((waiters, published))", "Ok(published) => Ok((Vec::new(), published))"),
             ("the logged handoff returns every waiter unless the acknowledged interval matches",
              "accepted.confirms(writer_epoch, through, waiters.len())", "true"),
             ("the waiter count is checked against the issued epoch and exact end",
-             "self.batch.confirms(writer.epoch, through, count)", "self.batch.confirms(writer.epoch, through, 1)"),
+             "self.batch.confirms(self.batch.settled().epoch(), through, count)", "self.batch.confirms(self.batch.settled().epoch(), through, 1)"),
+            ("the waiter count is checked against the issued epoch and exact end",
+             "writer.epoch.0, self.tenure.epoch.0,", "writer.epoch.0, writer.epoch.0,"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
@@ -1923,8 +1931,8 @@ class WriterShellTests(ShellCase):
              "time.settled(sent_at, landed_at);\n        stage.on_landing(0);"),
             ("nothing is sent behind a group that holds, nor past the capacity of the log",
              "flight.back().is_some_and(|batch| batch.sent.holds)", "flight.back().is_some_and(|_| false)"),
-            ('a group commits its charge with its cursor, and a sent claim says whether it holds the pipeline',
-             "let holds = pending.holds();", "let holds = false;"),
+            ("a group commits its charge with its cursor and observes only an admitted send",
+             "Self::finish_ticket(ticket, &sent);", ""),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "AppendFailed::Unknown(_) => Ended::MayHold,", "AppendFailed::Unknown(_) => Ended::Absent,"),
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
@@ -1938,31 +1946,42 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_claimed_wal_work_starts_before_fifo_observation(self):
-        law = "each claimed submit starts a cancellable WAL task before ordered observation and a lost task is unknown"
+    def test_group_admission_and_ticket_follow_the_send(self):
+        law = "a group commits its charge with its cursor and observes only an admitted send"
         for original, replacement in (
-            ("drop(ticket);\n                self.observe_claim", "ticket.unwrap().unsent();\n                self.observe_claim"),
-            ("let task = drive_claim(pending.complete());", "let task = async move { drive_claim(pending.complete()).await };"),
-            ("fn drive_claim<T: Send", "async fn drive_claim<T: Send"),
-            ("AbortOnDropHandle::new(rtdb_effects::task::spawn(work))", "rtdb_effects::task::spawn(work)"),
-            ("task.await.map_err(|_| AppendFailure::Unknown(SegmentLogError::Unavailable))",
-             "task.await.map_err(|_| AppendFailure::Definite(SegmentLogError::Unavailable))"),
-            ("completion_to_observation_us = completed.observation_delay()", "completion_to_observation_us = Duration::ZERO"),
-            ("completed.observe()", "Ok((Lsn(through), None))"),
-            ("Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::MayHold(error))),",
-             "Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Definite { error, batch: Box::new(batch) }),"),
-            ("send_step::TicketAction::Unknown(error) => Sending::Refused(AttemptError::MayHold(error), batch),",
-             "send_step::TicketAction::Unknown(error) => Sending::Refused(AttemptError::SegmentLog(error), batch),"),
+            ("if batch.generation != generation {", "if false {"),
+            ("let sent = match self.seat.admits().await {", "let sent = match Ok(()) {"),
+            ("TicketAction::Publish(held) => drop(held)", "TicketAction::Publish(held) => held.unsent()"),
+            ("TicketAction::Cancel(held) => held.unsent()", "TicketAction::Cancel(held) => drop(held)"),
+            ("seat.close();", ""),
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
-    def test_settlement_survives_each_await_and_requires_the_entire_roll(self):
-        for law, original, replacement in (
-            ("the sending seat admits the verified head before acknowledgement",
-             "seat.settle_prepared(&packets, &self.records)", "Ok(self.records.last().unwrap().0)"),
-            ("the sending seat admits the verified head before acknowledgement",
-             "cut, head, frames, tail, records.as_slice(),",
-             "cut, through, frames, tail, records.as_slice(),"),
+    def test_log_seat_starts_work_in_order_and_keeps_unanswered_claims(self):
+        law = "the seat polls each append before returning and treats a lost answer as unknown"
+        for original, replacement in (
+            ("step::received(self.0.await, Landing::Unknown)", "step::received(self.0.await, Landing::Rolled)"),
+            ("step::closed_after_send(held.closed, self.observed)", "held.closed"),
+            ("held.sending += 1;", ""),
+            ("Sending { seat: Arc::clone(self), observed: false }", "Sending { seat: Arc::clone(self), observed: true }"),
+            ("sending.seat.writer.append_on(generation, batch)", "sending.seat.writer.append(batch)"),
+            ("sending.observed = true;", ""),
+            ("drop(tell.send(landing));", "drop(tell);"),
+            ("(&mut work).now_or_never().is_none()", "true"),
+            ("drop(rtdb_effects::task::spawn(work));", "drop(work);"),
+            ("held.unsettled.insert(place, claim);", ""),
+            ("append.cursor().through().0)));", "0)));"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (replacement,))
+
+    def test_only_the_admitted_append_can_acknowledge_the_prepared_interval(self):
+        law = "the sending seat admits the verified head before acknowledgement"
+        for original, replacement in (
+            ("seat.admits_answer(&verified).await", "true"),
+            ("let head = verified.cursor().through();", "let head = cut.through;"),
+            ("cut, head, frames, tail, &records,", "cut, head, frames, tail, &[],"),
+            ("|record| (record.at, record.digest)", "|record| (record.at, [0; 32])"),
+            ("seat.witnessed.committed(packet.first(), packet.last());", ""),
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
