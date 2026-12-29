@@ -55,11 +55,12 @@ pub(super) fn moving_boundary<T>(moving: bool, next: Option<T>) -> Option<T> {
     if moving { next } else { None }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(verus_keep_ghost)))]
 #[test]
-fn only_moving_totals_look_beyond_the_selected_window() {
-    assert_eq!(total_span(true, 5..6, 0..10), 0..10);
-    assert_eq!(total_span(false, 5..6, 0..10), 5..6);
+fn only_a_moving_total_has_a_boundary() {
+    assert_eq!(moving_boundary(true, Some(7)), Some(7));
+    assert_eq!(moving_boundary::<u32>(true, None), None);
+    assert_eq!(moving_boundary(false, Some(7)), None);
 }
 
 /// Whether a total reads its group. `admitted` says it of the label in the group key, and is absent where there is none.

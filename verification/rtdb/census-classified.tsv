@@ -33686,11 +33686,10 @@ rust/crates/query/src/sections/read.rs	text_rows	shell	Hydrates partition keys a
 rust/crates/query/src/sections/read.rs	text_statistics	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/query/src/sections/read.rs	text_statistics_label	shell	thin constructor or default accessor returning a fixed structural value
 rust/crates/query/src/sections/read.rs	text_times	shell	Projects physical or declared valid time and filters staged rows at the predicate expiry instant.
-rust/crates/query/src/sections/read.rs	total_answer	shell	Resolves the total projection, constructs TotalBasis and passes the filters_versions decision to the owner read.
+rust/crates/query/src/sections/read.rs	total_answer	shell	Resolves the total projection, constructs TotalBasis and passes it with the total inputs to the owner read.
 rust/crates/query/src/sections/read.rs	total_inputs	shell	Builds charged group ranges and combines carries admitted by reads_group, TotalBasis and reads_group_carry.
 rust/crates/query/src/sections/read.rs	total_label	shell	Looks up the stored label key and projects the requested group value for scope admission.
-rust/crates/query/src/sections/read.rs	total_partials	shell	Reads each owner with the admitted versions and combines its contributor digest and next boundary.
-rust/crates/query/src/sections/read.rs	total_versions	shell	Collects candidate rows in the span selected by total_span before resolving their versions.
+rust/crates/query/src/sections/read.rs	total_partials	shell	Reads the total of each owner and combines its contributor digest and next boundary.
 rust/crates/query/src/sections/read.rs	unit_page	shell	walks unit ranges with key_walk and stops at unit_exhausted or a page refusal
 rust/crates/query/src/sections/read.rs	unit_point_rows	shell	thin forwarding shell delegating to its underlying helper or verified rule
 rust/crates/query/src/sections/read.rs	unit_points	shell	thin forwarding shell delegating to its underlying helper or verified rule

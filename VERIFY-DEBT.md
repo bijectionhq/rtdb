@@ -13574,3 +13574,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus area `arrow_values` with its controls.
   - [ ] Run `python3 verification/in_place.py rust/crates/read --verify` and `--controls`.
   - [ ] Run `python3 verification/rtdb/census.py`.
+- `fix(verification): drop the retired total decisions from their Verus areas` (unverified, 2026-12-29):
+  `filters_versions` and `total_span` are gone from the source, so `w19_c04_steps` and `w31_c06_steps` no longer require or mutate them.
+  A test in `read_w31_step.rs` still called `total_span`; it now tests `moving_boundary`.
+  Nothing was compiled, tested or proved, and `census.tsv` was not regenerated.
+  - [ ] Run the Verus areas `w19_c04_steps` and `w31_c06_steps` with their controls.
+  - [ ] Run `cargo test --locked -p rtdb-query only_a_moving_total_has_a_boundary`.
+  - [ ] Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/census.py`.
