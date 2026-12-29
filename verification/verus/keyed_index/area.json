@@ -2435,7 +2435,7 @@
     },
     "oracle_hit_agrees_with_lookup": {
       "defect": "Interchanges a range key and its payload.",
-      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((key, value)) => read_value(map, key) == Some(value)", "replace": "Some((key, value)) => read_value(map, value) == Some(key)"}],
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "match found { None => true, Some((key, value)) => read_value(map, key) == Some(value) }", "replace": "match found { None => true, Some((key, value)) => read_value(map, value) == Some(key) }"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "hit_agrees_with_lookup", "category": "postcondition not satisfied"}]
     },
     "oracle_remaining_pair": {

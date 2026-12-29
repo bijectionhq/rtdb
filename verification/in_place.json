@@ -160523,8 +160523,8 @@
         "keyed_oracle_hit_agrees_with_lookup": {
           "function": "rtdb_storage_encoding::keyed::oracle::hit_agrees_with_lookup",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "Some((key, value)) => read_value(map, key) == Some(value)",
-          "replace": "Some((key, value)) => read_value(map, value) == Some(key)",
+          "find": "match found { None => true, Some((key, value)) => read_value(map, key) == Some(value) }",
+          "replace": "match found { None => true, Some((key, value)) => read_value(map, value) == Some(key) }",
           "defect": "Interchanges a range key and its payload."
         },
         "keyed_oracle_remaining_pair": {
