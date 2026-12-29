@@ -13,13 +13,12 @@ pub extern "C" fn rtdb_embedded_v1() -> *const RtdbEmbeddedAbi {
 
 #[cfg(test)]
 #[test]
+#[forbid(unsafe_code)]
 fn the_directory_header_names_every_slot_in_order() {
     let table = rtdb_embedded_v1();
     assert_eq!(table, rtdb_embedded_v1());
-    assert_eq!(table, rtdb_ffi_core::embedded_abi());
-    // SAFETY: this library returns its static table.
-    #[allow(unsafe_code)]
-    let abi = unsafe { &*table };
+    let abi = rtdb_ffi_core::embedded_abi();
+    assert_eq!(table, std::ptr::from_ref(abi));
     let start = std::mem::offset_of!(RtdbEmbeddedAbi, retain);
     assert_eq!((abi.major, abi.size), (1, size_of::<RtdbEmbeddedAbi>()));
     assert_eq!(abi.size, start + 19 * size_of::<usize>());

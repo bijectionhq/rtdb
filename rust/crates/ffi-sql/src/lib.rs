@@ -13,6 +13,7 @@ pub extern "C" fn rtdb_sql_v1() -> *const RtdbSqlAbi {
 
 #[cfg(test)]
 #[test]
+#[forbid(unsafe_code)]
 fn the_sql_table_carries_the_directory_abi_and_one_query_slot() {
     let abi = rtdb_ffi_core::sql_abi();
     assert_eq!(rtdb_sql_v1(), std::ptr::from_ref(abi));

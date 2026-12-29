@@ -7,16 +7,13 @@ use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_trust::rights::{Right, RightSet};
 use super::*;
+use super::ephemeral_abi as abi;
 use crate::handles::EPHEMERAL;
 
 /// # Safety
 /// Keep the producer's buffers and child pointers valid for the selected range.
 unsafe fn array_header_mut(array: &mut FFI_ArrowArray) -> &mut arrow::ArrayHeader {
     unsafe { &mut *std::ptr::from_mut(array).cast::<arrow::ArrayHeader>() }
-}
-
-fn abi() -> &'static RtdbAbi {
-    unsafe { &*ephemeral_abi() }
 }
 
 type Import = unsafe fn(&mut FFI_ArrowArray, &mut FFI_ArrowSchema, &Arc<MemoryBudget>) -> Result<arrow::BoundArguments>;
@@ -100,7 +97,7 @@ fn abi_v8_table_reports_its_major_and_size() {
     let table = abi();
     assert_eq!(table.major, 8);
     assert_eq!(table.size, std::mem::size_of::<RtdbAbi>());
-    assert_eq!(ephemeral_abi(), table as *const RtdbAbi);
+    assert!(std::ptr::eq(ephemeral_abi(), table));
 }
 
 #[test]

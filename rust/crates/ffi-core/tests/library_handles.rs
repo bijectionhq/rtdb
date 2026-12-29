@@ -4,7 +4,7 @@ mod common;
 use common::{DONE, NOTHING, REFUSED, lent, wire};
 use prost::Message as _;
 
-fn abi() -> &'static rtdb_ffi_core::RtdbEmbeddedAbi { unsafe { &*rtdb_ffi_core::embedded_abi() } }
+use rtdb_ffi_core::embedded_abi as abi;
 
 #[test]
 fn each_library_rejects_the_others_handles_without_releasing_them() {
@@ -17,7 +17,7 @@ fn each_library_rejects_the_others_handles_without_releasing_them() {
         },
         #[cfg(feature = "ephemeral")]
         {
-            let ephemeral = unsafe { &*rtdb_ffi_core::ephemeral_abi() };
+            let ephemeral = rtdb_ffi_core::ephemeral_abi();
             (0xDB, ephemeral.close, ephemeral.release, ephemeral.error_bytes)
         },
     ];

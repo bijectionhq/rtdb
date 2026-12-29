@@ -2,7 +2,7 @@
 
 mod common;
 
-fn abi() -> &'static rtdb_ffi_core::RtdbAbi { unsafe { &*rtdb_ffi_core::ephemeral_abi() } }
+use rtdb_ffi_core::ephemeral_abi as abi;
 
 use arrow_array::Array as _;
 use common::*;

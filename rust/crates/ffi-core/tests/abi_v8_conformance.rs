@@ -2,22 +2,22 @@
 
 mod common;
 
-fn abi() -> &'static rtdb_ffi_core::RtdbAbi { unsafe { &*rtdb_ffi_core::ephemeral_abi() } }
+use rtdb_ffi_core::ephemeral_abi as abi;
 
 use std::sync::Arc;
 use arrow_array::{Array, ffi::FFI_ArrowArray};
 use arrow_schema::{Schema, ffi::FFI_ArrowSchema};
 use common::*;
 use prost::Message;
-use rtdb_ffi_core::{RtdbAbi, ephemeral_abi};
+use rtdb_ffi_core::RtdbAbi;
 use rtdb_read::query::Shape;
 
 const SLOTS: usize = 35;
 
 #[test]
 fn the_table_says_its_major_and_size_and_has_every_slot() {
-    let table = ephemeral_abi();
-    assert_eq!(table, ephemeral_abi());
+    let table = std::ptr::from_ref(abi());
+    assert_eq!(table, std::ptr::from_ref(abi()));
     assert_eq!((abi().major, abi().size), (8, size_of::<RtdbAbi>()));
     assert_eq!((std::mem::offset_of!(RtdbAbi, major), std::mem::offset_of!(RtdbAbi, size)), (0, size_of::<usize>()));
     let head = std::mem::offset_of!(RtdbAbi, retain);

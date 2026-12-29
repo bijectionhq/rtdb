@@ -13,12 +13,11 @@ pub extern "C" fn rtdb_abi_v8() -> *const RtdbAbi {
 
 #[cfg(test)]
 #[test]
+#[forbid(unsafe_code)]
 fn the_ephemeral_artifact_exports_the_complete_table() {
     let table = rtdb_abi_v8();
-    assert_eq!(table, rtdb_ffi_core::ephemeral_abi());
-    // SAFETY: this library returns its static table.
-    #[allow(unsafe_code)]
-    let abi = unsafe { &*table };
+    let abi = rtdb_ffi_core::ephemeral_abi();
+    assert_eq!(table, std::ptr::from_ref(abi));
     assert_eq!((abi.major, abi.size), (8, size_of::<RtdbAbi>()));
     assert_eq!(abi.size, std::mem::offset_of!(RtdbAbi, retain) + 35 * size_of::<usize>());
 }

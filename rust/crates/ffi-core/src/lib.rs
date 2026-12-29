@@ -131,7 +131,7 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
 
 static EMBEDDED: RtdbEmbeddedAbi = directory_table::<RtdbEmbeddedAbi>();
 
-pub fn embedded_abi() -> *const RtdbEmbeddedAbi { &EMBEDDED }
+pub fn embedded_abi() -> &'static RtdbEmbeddedAbi { &EMBEDDED }
 
 /// Directory handles and SQL reads share one registry and one cursor contract.
 #[cfg(feature = "sql")]
@@ -266,7 +266,7 @@ static ABI: RtdbAbi = RtdbAbi {
 };
 
 #[cfg(feature = "ephemeral")]
-pub fn ephemeral_abi() -> *const RtdbAbi {
+pub fn ephemeral_abi() -> &'static RtdbAbi {
     &ABI
 }
 
