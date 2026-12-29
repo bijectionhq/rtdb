@@ -634,10 +634,10 @@ mod tests {
         for &after in &edges {
             for &through in &edges {
                 for odd in [false, true] {
-                    let found = oracle::copy_hit(map.first_where(
+                    let hit = map.first_where(
                         after.as_ref(), through.as_ref(), |_, value| oracle::accepts_value(*value, odd),
-                    ));
-                    let (matches, expected) = oracle::check_range(plain, found, after, through, odd);
+                    );
+                    let (matches, found, expected) = oracle::check_search(plain, hit, after, through, odd);
                     assert!(matches,
                         "{after:?} {through:?} {odd} found={found:?} expected={expected:?}");
                 }
@@ -681,10 +681,9 @@ mod tests {
                         oracle::meets_threshold(value, 30)
                     },
                 );
-                let hit = got.map(|(&k, &v)| (k, v));
-                assert!(oracle::check_scan(lo, hi, opened, hit), "{lo} {hi} {opened} {hit:?}");
                 let visits = visits.into_inner();
-                assert!(oracle::check_visits(lo, hi, &visits), "{lo} {hi} {visits:?}");
+                assert!(oracle::check_trace(lo, hi, opened, got, &visits),
+                    "{lo} {hi} {opened} {got:?} {visits:?}");
             }
         }
         let visits = std::cell::RefCell::new(Vec::new());
@@ -730,26 +729,25 @@ mod tests {
                 }
             }
             let written = oracle::get(&plain, key);
-            assert_eq!(written, oracle::edited_value(oracle::edit(step), held, step));
+            assert_eq!(written, oracle::scheduled_value(step, held));
             assert!(oracle::map_size(prior.len(), map.len(), plain.len(), held, written));
             for probe in 0..24 {
                 let model = oracle::get(&plain, probe);
-                let actual = oracle::read_value(&map, probe);
-                assert!(oracle::agrees_at_key(probe, key, oracle::get(&prior, probe), written, model, actual),
-                    "{probe} model={model:?} actual={actual:?}");
+                let (matches, previous, actual) = oracle::check_probe(&map, &prior, probe, key, written, model);
+                assert!(matches, "{probe} previous={previous:?} model={model:?} actual={actual:?}");
             }
         }
         oracle::write_pair(&mut map, (3, 10), (8, 20));
         let both = map.clone();
         alter(&mut map, 3, |held| oracle::discard_value(held, 10));
-        assert_eq!(oracle::read_pair(&map, 3, 8), (None, Some(20)));
-        assert_eq!(oracle::read_pair(&both, 3, 8), (Some(10), Some(20)));
+        assert!(oracle::check_pair(&map, 3, 8, (None, Some(20))));
+        assert!(oracle::check_pair(&both, 3, 8, (Some(10), Some(20))));
         alter(&mut map, 3, |held| oracle::fill_missing(held, 11));
-        assert_eq!(oracle::read_pair(&map, 3, 8), (Some(11), Some(20)));
+        assert!(oracle::check_pair(&map, 3, 8, (Some(11), Some(20))));
         alter(&mut map, 8, oracle::bump_present);
         alter(&mut map, 8, |held| oracle::discard_value(held, 21));
-        assert_eq!(oracle::read_pair(&map, 3, 8), (Some(11), None));
-        assert_eq!(oracle::read_pair(&both, 3, 8), (Some(10), Some(20)));
+        assert!(oracle::check_pair(&map, 3, 8, (Some(11), None)));
+        assert!(oracle::check_pair(&both, 3, 8, (Some(10), Some(20))));
         assert_eq!(oracle::overwrite_twice(&mut map, 3, 12, 13, 8), (Some(13), None));
         for (map, plain) in &before { agrees_table(map, plain); }
     }
@@ -758,16 +756,16 @@ mod tests {
     fn a_timestamp_search_excludes_the_previous_cut_and_includes_the_last_instant() {
         let times = BTreeMap::from([(i64::MIN, 1), (0, 2), (i64::MAX, 3)]);
         let first = |after: Option<i64>, through: i64| {
-            let time = oracle::hit_time(times.first_where(after.as_ref(), Some(&through), |_, _| true));
-            assert!(oracle::valid_time(time, after, through));
+            let hit = times.first_where(after.as_ref(), Some(&through), |_, _| true);
+            let (matches, time) = oracle::check_timestamp(hit, after, through);
+            assert!(matches, "{after:?} {through} {time:?}");
             time
         };
         assert!(!oracle::valid_time(Some(i64::MIN), Some(i64::MIN), i64::MAX));
         assert!(!oracle::valid_time(Some(i64::MAX), None, 0));
         for after in [None, Some(i64::MIN), Some(-1), Some(0), Some(1), Some(i64::MAX)] {
             for through in [i64::MIN, -1, 0, 1, i64::MAX] {
-                let time = first(after, through);
-                assert!(oracle::check_time(time, after, through), "{after:?} {through} {time:?}");
+                let _ = first(after, through);
             }
         }
         assert_eq!(first(None, i64::MIN), Some(i64::MIN));
@@ -786,7 +784,8 @@ mod tests {
             let (key, snapshot) = oracle::map_step(step);
             if snapshot { before.push((map.clone(), plain.clone())); }
             let displaced = map_replace(&mut map, key, step);
-            assert!(oracle::check_replace(&map, key, oracle::get(&plain, key), displaced, step), "{step}");
+            let (matches, prior) = oracle::check_displacement(&map, &plain, key, displaced, step);
+            assert!(matches, "{step} prior={prior:?} displaced={displaced:?}");
             plain = oracle::put(&plain, key, Some(step));
             agrees_ascending(&map, &plain);
         }
@@ -799,8 +798,8 @@ mod tests {
         let (one, other) = (String::from("one"), String::from("other"));
         change_one(&mut map, &one, |held| oracle::insert_one(held, ())).unwrap();
         let before = oracle::borrowed_pair(&map, &&one, &&other);
-        assert_eq!(change_one(&mut map, &one, |held| oracle::insert_one(held, "taken")), Err("taken"));
-        assert!(oracle::check_refusal(&map, &&one, &&other, before, 1));
+        let result = change_one(&mut map, &one, |held| oracle::insert_one(held, "taken"));
+        assert!(oracle::check_refused_insert(&map, &&one, &&other, before, result == Err("taken")), "{result:?}");
     }
 
     fn a_set_is_a_list<S: Members<u32> + Default + Clone>(holds: impl Fn(&S, u32) -> bool) {
@@ -816,8 +815,7 @@ mod tests {
             let changed = oracle::apply_membership(&mut set, item, removing);
             assert!(oracle::agrees_membership(there, removing, changed, holds(&set, item)), "{step}");
             oracle::update_set(&mut plain, item, removing);
-            assert!(oracle::kept_sentinel(&plain, 11, holds(&set, 11)), "{step}");
-            assert!(oracle::set_size(prior.len(), plain.len(), there, removing));
+            assert!(oracle::check_set_state(prior.len(), &plain, there, removing, holds(&set, 11)), "{step}");
             for probe in 0..=11 {
                 let actual = holds(&set, probe);
                 assert!(oracle::check_item(&prior, &plain, probe, item, removing, actual),
@@ -837,12 +835,12 @@ mod tests {
     {
         let (mut set, mut pairs) = (S::default(), Pairs::default());
         let (one, other) = (String::from("one"), String::from("other"));
-        assert_eq!(oracle::enter_twice(&mut set, &one), (true, false));
+        assert!(oracle::check_duplicate(&mut set, &one));
         assert!(oracle::only_selected(holds(&set, &one), holds(&set, &other)));
         assert!(!set.leave(&&other));
-        assert_eq!(oracle::leave_twice(&mut set, &&one), (true, false));
+        assert!(oracle::check_removal(&mut set, &&one));
         assert!(!holds(&set, &one));
-        assert_eq!(oracle::enter_twice(&mut pairs, (1, &one)), (true, false));
+        assert!(oracle::check_duplicate(&mut pairs, (1, &one)));
         assert_eq!(oracle::enter_pair(&mut pairs, (1, &one), (2, &one)), (false, true));
         assert_eq!(oracle::leave_then_enter(&mut pairs, (1, &other)), (false, true));
         let equal = one.clone();
@@ -871,13 +869,13 @@ mod tests {
         let one = String::from("one");
         let (mut plain, empty) = oracle::new_group::<&String, BTreeSet<String>>();
         assert!(empty);
-        assert_eq!(oracle::group_cycle(&mut plain, &one), ((true, false), (true, true)));
+        assert!(oracle::check_group(&mut plain, &one));
         let (mut borrowed, empty) = oracle::new_group::<&String, BTreeSet<&String>>();
         assert!(empty);
-        assert_eq!(oracle::group_cycle(&mut borrowed, &one), ((true, false), (true, true)));
+        assert!(oracle::check_group(&mut borrowed, &one));
         let (mut pairs, empty) = oracle::new_group::<(u32, &String), BTreeSet<(u32, String)>>();
         assert!(empty);
-        assert_eq!(oracle::group_cycle(&mut pairs, (7, &one)), ((true, false), (true, true)));
+        assert!(oracle::check_group(&mut pairs, (7, &one)));
     }
 
     #[test]

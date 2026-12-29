@@ -1017,3 +1017,152 @@ pub(super) fn overwrite_twice<M: Edited<u32, u32>>(
     write_pair(map, (key, first), (key, second));
     read_pair(map, key, probe)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures minimum(entries@, entries@.len() as int, after, through, odd, out.2),
+        out.1 == (match hit { Some((k, v)) => Some((*k, *v)), None => None }),
+        out.0 == (out.1 == out.2),
+))]
+pub(super) fn check_search(
+    entries: &[(u32, u32)], hit: Option<(&u32, &u32)>, after: Option<u32>, through: Option<u32>, odd: bool,
+) -> (bool, Option<(u32, u32)>, Option<(u32, u32)>) {
+    let found = copy_hit(hit);
+    let (matches, expected) = check_range(entries, found, after, through, odd);
+    (matches, found, expected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == ({
+        let found = match hit { Some((k, v)) => Some((*k, *v)), None => None };
+        &&& opened == (if lo < hi { 1int } else { 0int })
+        &&& found == (if lo < 3 && hi >= 3 { Some((3i32, 30i32)) }
+            else if lo == 3 && hi == 4 { Some((4i32, 40i32)) } else { None })
+        &&& visits@.len() == (if lo >= hi { 0int } else if lo < 3 && hi >= 3 { 3 - lo } else { hi - lo })
+        &&& forall|i: int| 0 <= i < visits@.len() ==> #[trigger] visits@[i] == lo + i + 1
+    }),
+))]
+pub(super) fn check_trace(lo: i32, hi: i32, opened: usize, hit: Option<(&i32, &i32)>, visits: &[i32]) -> bool {
+    let found = match hit { Some((k, v)) => Some((*k, *v)), None => None };
+    check_scan(lo, hi, opened, found) && check_visits(lo, hi, visits)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1 == (match hit { Some((time, _)) => Some(*time), None => None }),
+        out.0 == (out.1 == (if after is None { Some(i64::MIN) }
+            else if after->Some_0 < 0 && through >= 0 { Some(0i64) }
+            else if after->Some_0 < i64::MAX && through == i64::MAX { Some(i64::MAX) }
+            else { None })),
+))]
+pub(super) fn check_timestamp(hit: Option<(&i64, &i32)>, after: Option<i64>, through: i64) -> (bool, Option<i64>) {
+    let time = hit_time(hit);
+    (check_time(time, after, through), time)
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn first_value(entries: Seq<(u32, u32)>, key: u32, value: Option<u32>) -> bool {
+        match value {
+            None => forall|i: int| 0 <= i < entries.len() ==> (#[trigger] entries[i]).0 != key,
+            Some(v) => exists|i: int| 0 <= i < entries.len() && entries[i] == (key, v)
+                && (forall|j: int| 0 <= j < i ==> (#[trigger] entries[j]).0 != key),
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(prior@, probe, out.1), out.2 == map.held(probe),
+        out.0 == (model == out.2 && out.2 == (if probe == key { written } else { out.1 })),
+))]
+pub(super) fn check_probe<M: Tables<u32, u32>>(
+    map: &M, prior: &[(u32, u32)], probe: u32, key: u32, written: Option<u32>, model: Option<u32>,
+) -> (bool, Option<u32>, Option<u32>) {
+    let previous = get(prior, probe);
+    let actual = read_value(map, probe);
+    (agrees_at_key(probe, key, previous, written, model, actual), previous, actual)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(entries@, key, out.1),
+        out.0 == (displaced == out.1 && map.held(key) == Some(value)),
+))]
+pub(super) fn check_displacement<M: Tables<u32, u32>>(
+    map: &M, entries: &[(u32, u32)], key: u32, displaced: Option<u32>, value: u32,
+) -> (bool, Option<u32>) {
+    let prior = get(entries, key);
+    (check_replace(map, key, prior, displaced, value), prior)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168,
+    ensures ({
+        let op = (step + step / 24) % 6;
+        out == if op == 1 && held is Some { held }
+            else if op == 3 {
+                match held {
+                    None => Some(1u32),
+                    Some(v) => if v == u32::MAX { None } else { Some((v + 1) as u32) },
+                }
+            } else if op == 4 {
+                if held is Some && held->Some_0 % 2 == 0 { held } else { None }
+            } else if op == 5 { None } else { Some(step) }
+    }),
+))]
+pub(super) fn scheduled_value(step: u32, held: Option<u32>) -> Option<u32> {
+    edited_value(edit(step), held, step)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(left) == expected.0 && map.held(right) == expected.1),
+))]
+pub(super) fn check_pair<M: Tables<u32, u32>>(
+    map: &M, left: u32, right: u32, expected: (Option<u32>, Option<u32>),
+) -> bool {
+    read_pair(map, left, right) == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (refused && before == (Some(1u32), None::<u32>)
+        && map.held(*selected) == Some(1u32) && map.held(*other) is None),
+))]
+pub(super) fn check_refused_insert<K, M: Tables<K, u32>>(
+    map: &M, selected: &K, other: &K, before: (Option<u32>, Option<u32>), refused: bool,
+) -> bool {
+    refused && check_refusal(map, selected, other, before, 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed && model@.contains(11u32)
+        && before as int + (if removing { 0int } else { 1int })
+            == model@.len() + (if present { 1int } else { 0int })),
+))]
+pub(super) fn check_set_state(before: usize, model: &[u32], present: bool, removing: bool, observed: bool) -> bool {
+    kept_sentinel(model, 11, observed) && set_size(before, model.len(), present, removing)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == !old(set).has(item),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) || other == item),
+))]
+pub(super) fn check_duplicate<T: Copy, S: Members<T>>(set: &mut S, item: T) -> bool {
+    let (added, repeated) = enter_twice(set, item);
+    added && !repeated
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == old(set).has(*item),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != *item),
+))]
+pub(super) fn check_removal<T, S: Members<T>>(set: &mut S, item: &T) -> bool {
+    let (removed, repeated) = leave_twice(set, item);
+    removed && !repeated
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(item) && (forall|other: T| other != item ==> !#[trigger] old(set).has(other))),
+        forall|other: T| #[trigger] final(set).has(other) == (old(set).has(other) && other != item),
+))]
+pub(super) fn check_group<T: Copy, S: Members<T> + EmptyGroup<T>>(set: &mut S, item: T) -> bool {
+    let ((added, empty), (removed, cleared)) = group_cycle(set, item);
+    added && !empty && removed && cleared
+}
