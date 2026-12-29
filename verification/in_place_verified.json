@@ -17951,6 +17951,192 @@
         }
       }
     },
+    "rust/crates/tx-contract": {
+      "source": "6d4ff5ee07559bfcde6914dc8b4e467f751f01a761be6be3502fcea840acc317",
+      "functions": {
+        "rust/crates/tx-contract/src/adapter/clock.rs": {
+          "42": "rtdb_tx_contract::adapter::clock::submit_refusal"
+        },
+        "rust/crates/tx-contract/src/diagnostic/charges.rs": {
+          "19": "rtdb_tx_contract::diagnostic::charges::retained",
+          "30": "rtdb_tx_contract::diagnostic::charges::reading",
+          "38": "rtdb_tx_contract::diagnostic::charges::writing",
+          "49": "rtdb_tx_contract::diagnostic::charges::header",
+          "73": "rtdb_tx_contract::diagnostic::charges::node",
+          "82": "rtdb_tx_contract::diagnostic::charges::with_child",
+          "88": "rtdb_tx_contract::diagnostic::charges::with_key"
+        },
+        "rust/crates/tx-contract/src/identity.rs": {
+          "25": "rtdb_tx_contract::identity::TxKey::clone",
+          "51": "rtdb_tx_contract::identity::same_cut",
+          "64": "rtdb_tx_contract::receipt::Receipt::promotion_version",
+          "78": "rtdb_tx_contract::identity::matches_cut",
+          "88": "rtdb_tx_contract::identity::TxKey::matches_staged"
+        },
+        "rust/crates/tx-contract/src/ledger/key_admission.rs": {
+          "27": "rtdb_tx_contract::ledger::key_admission::judge_key"
+        },
+        "rust/crates/tx-contract/src/ledger_step.rs": {
+          "29": "rtdb_tx_contract::ledger::ledger_step::visible_position",
+          "36": "rtdb_tx_contract::ledger::ledger_step::receipt_basis",
+          "43": "rtdb_tx_contract::ledger::ledger_step::window_fits",
+          "50": "rtdb_tx_contract::ledger::ledger_step::window_micros",
+          "57": "rtdb_tx_contract::ledger::ledger_step::outcome_label",
+          "64": "rtdb_tx_contract::ledger::ledger_step::refusal_code",
+          "71": "rtdb_tx_contract::ledger::ledger_step::conflict_details"
+        },
+        "rust/crates/tx-contract/src/receipt.rs": {
+          "53": "rtdb_tx_contract::receipt::Receipt::into_replay",
+          "61": "rtdb_tx_contract::receipt::Receipt::is_request_local",
+          "69": "rtdb_tx_contract::receipt::Receipt::timed_cut",
+          "79": "rtdb_tx_contract::receipt::Receipt::original_at"
+        },
+        "rust/crates/tx-contract/src/receipt_status/receipt_status_w41_step.rs": {
+          "14": "rtdb_tx_contract::receipt_status::receipt_status_w41_step::same_decision"
+        },
+        "rust/crates/tx-contract/src/receipt_status/status.rs": {
+          "16": "rtdb_tx_contract::receipt_status::status::optional"
+        },
+        "rust/crates/tx-contract/src/reservation/conflict_step.rs": {
+          "23": "rtdb_tx_contract::reservation::conflict_step::header_bytes",
+          "30": "rtdb_tx_contract::reservation::conflict_step::footprint_limit",
+          "37": "rtdb_tx_contract::reservation::conflict_step::has_footprint",
+          "44": "rtdb_tx_contract::reservation::conflict_step::within_budget",
+          "51": "rtdb_tx_contract::reservation::conflict_step::valid_payload",
+          "58": "rtdb_tx_contract::reservation::conflict_step::guard_fits",
+          "65": "rtdb_tx_contract::reservation::conflict_step::wire_guard",
+          "72": "rtdb_tx_contract::reservation::conflict_step::guard_index",
+          "79": "rtdb_tx_contract::reservation::conflict_step::encode_guard",
+          "86": "rtdb_tx_contract::reservation::conflict_step::decode_guard"
+        },
+        "rust/crates/tx-contract/src/reservation/order.rs": {
+          "20": "rtdb_tx_contract::reservation::order::reservation_order_refusal"
+        },
+        "rust/crates/tx-contract/src/reservation/reservation_step.rs": {
+          "31": "rtdb_tx_contract::reservation::reservation_step::reservation_refusal_form"
+        },
+        "rust/crates/tx-contract/src/reservation/reservation_w41_step.rs": {
+          "40": "rtdb_tx_contract::reservation::reservation_w41_step::fixed_refusal",
+          "61": "rtdb_tx_contract::reservation::reservation_w41_step::ended_span"
+        },
+        "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs": {
+          "18": "rtdb_tx_contract::scheduled_operation::scheduled_operation_step::joins"
+        },
+        "rust/crates/tx-contract/src/slot_order.rs": {
+          "23": "rtdb_tx_contract::identity::TxKey::eq",
+          "35": "rtdb_tx_contract::identity::TxKey::partial_cmp",
+          "41": "rtdb_tx_contract::identity::TxKey::cmp",
+          "63": "rtdb_tx_contract::slot_order::scope"
+        },
+        "rust/crates/tx-contract/src/slot_order_step.rs": {
+          "30": "rtdb_tx_contract::slot_order::slot_order_step::named_bytes",
+          "37": "rtdb_tx_contract::slot_order::slot_order_step::same_width",
+          "44": "rtdb_tx_contract::slot_order::slot_order_step::same_scope_kind",
+          "51": "rtdb_tx_contract::slot_order::slot_order_step::may_match",
+          "58": "rtdb_tx_contract::slot_order::slot_order_step::unnamed_left",
+          "65": "rtdb_tx_contract::slot_order::slot_order_step::named_left",
+          "72": "rtdb_tx_contract::slot_order::slot_order_step::scope_order",
+          "79": "rtdb_tx_contract::slot_order::slot_order_step::needs_word"
+        },
+        "rust/crates/tx-contract/src/system_time.rs": {
+          "15": "rtdb_tx_contract::system_time::earliest",
+          "27": "rtdb_tx_contract::system_time::predecessor",
+          "34": "rtdb_tx_contract::system_time::settled",
+          "118": "rtdb_tx_contract::system_time::assign",
+          "139": "rtdb_tx_contract::system_time::supplied_bound",
+          "156": "rtdb_tx_contract::system_time::finish_assignment"
+        },
+        "rust/crates/tx-contract/src/transaction_api/request_step.rs": {
+          "25": "rtdb_tx_contract::transaction_api::request::request_step::same_table",
+          "32": "rtdb_tx_contract::transaction_api::request::request_step::declaration",
+          "39": "rtdb_tx_contract::transaction_api::request::request_step::has_rows",
+          "46": "rtdb_tx_contract::transaction_api::request::request_step::has_declarations",
+          "53": "rtdb_tx_contract::transaction_api::request::request_step::empty",
+          "60": "rtdb_tx_contract::transaction_api::request::request_step::append_declaration",
+          "67": "rtdb_tx_contract::transaction_api::request::request_step::append_write",
+          "74": "rtdb_tx_contract::transaction_api::request::request_step::parts"
+        },
+        "rust/crates/tx-contract/src/transaction_api/settlement.rs": {
+          "31": "rtdb_tx_contract::transaction_api::settlement::request_only",
+          "53": "rtdb_tx_contract::transaction_api::settlement::Ordered::as_ref",
+          "81": "rtdb_tx_contract::transaction_api::settlement::Ordered::try_map",
+          "99": "rtdb_tx_contract::transaction_api::settlement::Ordered::paired"
+        },
+        "rust/crates/tx-contract/src/transaction_api/submission_step.rs": {
+          "17": "rtdb_tx_contract::transaction_api::submission::submission_step::metadata_charge"
+        },
+        "rust/crates/tx-contract/src/transaction_result/outcome.rs": {
+          "29": "rtdb_tx_contract::transaction_result::outcome::SubmittedTx::tx_id",
+          "38": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::tx_key",
+          "46": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::committed",
+          "55": "rtdb_tx_contract::transaction_result::outcome::TransactionResult::retained_error"
+        },
+        "rust/crates/tx-contract/src/unexplained_step.rs": {
+          "50": "rtdb_tx_contract::unexplained::unexplained_step::at_capacity",
+          "57": "rtdb_tx_contract::unexplained::unexplained_step::admission",
+          "65": "rtdb_tx_contract::unexplained::unexplained_step::empty",
+          "75": "rtdb_tx_contract::unexplained::unexplained_step::include",
+          "89": "rtdb_tx_contract::unexplained::unexplained_step::reportable",
+          "96": "rtdb_tx_contract::unexplained::unexplained_step::increment",
+          "103": "rtdb_tx_contract::unexplained::unexplained_step::charge",
+          "113": "rtdb_tx_contract::unexplained::unexplained_step::tally"
+        },
+        "rust/crates/tx-contract/src/valid_time/admission.rs": {
+          "25": "rtdb_tx_contract::valid_time::written::ValidTime::new"
+        },
+        "rust/crates/tx-contract/src/valid_time/span.rs": {
+          "44": "rtdb_tx_contract::valid_time::span::least_start",
+          "70": "rtdb_tx_contract::valid_time::span::lives_until",
+          "88": "rtdb_tx_contract::valid_time::span::expires_at"
+        },
+        "rust/crates/tx-contract/src/valid_time/written.rs": {
+          "32": "rtdb_tx_contract::valid_time::written::ValidTime::is_literal",
+          "90": "rtdb_tx_contract::valid_time::written::instant",
+          "102": "rtdb_tx_contract::valid_time::written::written"
+        },
+        "rust/crates/tx-contract/src/values/values_step.rs": {
+          "24": "rtdb_tx_contract::values::values_step::grown",
+          "30": "rtdb_tx_contract::values::values_step::slots",
+          "40": "rtdb_tx_contract::values::values_step::slots_beyond",
+          "52": "rtdb_tx_contract::values::values_step::text_bytes",
+          "61": "rtdb_tx_contract::values::values_step::table_bytes",
+          "70": "rtdb_tx_contract::values::values_step::same_width",
+          "75": "rtdb_tx_contract::values::values_step::one_row",
+          "84": "rtdb_tx_contract::values::values_step::capacity_after",
+          "95": "rtdb_tx_contract::values::values_step::shortfall"
+        },
+        "rust/crates/tx-contract/src/write_intent/write_intent_step.rs": {
+          "26": "rtdb_tx_contract::write_intent::write_intent_step::document_verb",
+          "50": "rtdb_tx_contract::write_intent::write_intent_step::option_fields",
+          "57": "rtdb_tx_contract::write_intent::write_intent_step::binding_fields",
+          "67": "rtdb_tx_contract::write_intent::write_intent_step::sql_header",
+          "74": "rtdb_tx_contract::write_intent::write_intent_step::argument_header",
+          "81": "rtdb_tx_contract::write_intent::write_intent_step::document_header",
+          "90": "rtdb_tx_contract::write_intent::write_intent_step::delete_fields",
+          "99": "rtdb_tx_contract::write_intent::write_intent_step::erase_fields",
+          "108": "rtdb_tx_contract::write_intent::write_intent_step::one_document"
+        },
+        "rust/crates/tx-contract/src/writer_admission/scope_step.rs": {
+          "74": "rtdb_tx_contract::writer_admission::scope_step::pool_allowed",
+          "80": "rtdb_tx_contract::writer_admission::scope_step::seat_live",
+          "86": "rtdb_tx_contract::writer_admission::scope_step::snapshot_epoch",
+          "95": "rtdb_tx_contract::writer_admission::scope_step::admits",
+          "104": "rtdb_tx_contract::writer_admission::scope_step::erasure_candidate",
+          "110": "rtdb_tx_contract::writer_admission::scope_step::grant_covers",
+          "115": "rtdb_tx_contract::writer_admission::scope_step::scope_verdict"
+        },
+        "rust/crates/tx-contract/src/writer_admission/seat_grant.rs": {
+          "93": "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::suspension_evidence",
+          "102": "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::is_suspended",
+          "111": "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::allows_commit",
+          "114": "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::retired_through",
+          "127": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::initial",
+          "134": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::from_admission",
+          "146": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::to_admission",
+          "171": "rtdb_tx_contract::writer_admission::seat_grant::SeatGrant::narrow"
+        }
+      }
+    },
     "rust/crates/typed-index": {
       "source": "4048550ed43bc46b46d1b68b477dcc537f2334503f087e1e256e4d822cd0148e",
       "functions": {

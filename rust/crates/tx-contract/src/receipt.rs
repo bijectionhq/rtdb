@@ -9,8 +9,9 @@ use crate::transaction_api::settlement::Outcome;
 use vstd::prelude::*;
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(bound(serialize = "R: serde::Serialize", deserialize = "R: serde::Deserialize<'de>")))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
-pub struct Receipt {
+pub struct Receipt<R = rtdb_submit::submit::Refusal, G = rtdb_submit::submit::Guard> {
     pub key: RetryIdentity,
     pub basis: Basis,
     pub system_time: Timestamp,
@@ -20,10 +21,10 @@ pub struct Receipt {
     pub erasure: Option<Timestamp>,
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default, skip_serializing_if = "Option::is_none"))]
-    pub adapter: Option<rtdb_submit::submit::Evidence>,
+    pub adapter: Option<rtdb_submit::submit::Evidence<R>>,
     /// Request-local evidence of the common guard that refused an adapter submission.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    pub reservation_guard: Option<rtdb_submit::submit::Guard>,
+    pub reservation_guard: Option<G>,
     /// What the frame header commits to beside the typed outcome.
     /// The entry stores the binding in its owner section and the receipt row stores it in the decision column.
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
@@ -32,7 +33,7 @@ pub struct Receipt {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-impl Receipt {
+impl<R, G> Receipt<R, G> {
     pub open spec fn request_local(&self) -> bool {
         ||| self.replayed
         ||| self.reservation_guard is Some
@@ -43,7 +44,7 @@ impl Receipt {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Receipt {
+impl<R, G> Receipt<R, G> {
     /// Return the original decision as this lookup's response.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (Receipt { replayed: true, ..self }),

@@ -10,18 +10,18 @@ use rtdb_storage_encoding::{coord::DatabaseId, position::{TransactionKey, TxId}}
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub struct SubmittedTx {
+pub struct SubmittedTx<E = RetainedAnomaly> {
     pub database: DatabaseId,
     /// The writer decides a session's write before the submission returns.
-    pub result: TransactionResult,
+    pub result: TransactionResult<E>,
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum TransactionResult { Committed { tx_key: TransactionKey }, Aborted { tx_key: TransactionKey, error: Option<RetainedAnomaly> } }
+pub enum TransactionResult<E = RetainedAnomaly> { Committed { tx_key: TransactionKey }, Aborted { tx_key: TransactionKey, error: Option<E> } }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl SubmittedTx {
+impl<E> SubmittedTx<E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self.result {
         TransactionResult::Committed { tx_key } => out == tx_key.tx_id,
         TransactionResult::Aborted { tx_key, .. } => out == tx_key.tx_id,
@@ -30,7 +30,7 @@ impl SubmittedTx {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl TransactionResult {
+impl<E> TransactionResult<E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match *self {
         TransactionResult::Committed { tx_key } => out == tx_key,
         TransactionResult::Aborted { tx_key, .. } => out == tx_key,
@@ -52,7 +52,7 @@ impl TransactionResult {
             None => None,
         },
     }))]
-    pub(crate) fn retained_error(&self) -> Option<&RetainedAnomaly> {
+    pub(crate) fn retained_error(&self) -> Option<&E> {
         match self {
             Self::Committed { .. } => None,
             Self::Aborted { error, .. } => error.as_ref(),
@@ -66,7 +66,7 @@ fn the_submitted_id_survives_commit_and_abort() {
     use rtdb_value::timestamp::Timestamp;
 
     let tx_key = TransactionKey { tx_id: TxId(i64::MAX), system_time: Timestamp(11) };
-    for result in [TransactionResult::Committed { tx_key }, TransactionResult::Aborted { tx_key, error: None }] {
+    for result in [TransactionResult::<RetainedAnomaly>::Committed { tx_key }, TransactionResult::Aborted { tx_key, error: None }] {
         let submitted = SubmittedTx { database: DatabaseId([6; 16]), result };
         assert_eq!(submitted.tx_id(), tx_key.tx_id);
     }

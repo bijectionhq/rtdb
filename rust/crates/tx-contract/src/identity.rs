@@ -36,8 +36,8 @@ verus! {
     }
 
     impl TxKey {
-        pub open spec fn owns(
-            &self, cut: TimedCut, write: TransactionKey, receipt: Receipt, namespace: Option<[u8; 32]>,
+        pub open spec fn owns<R, G>(
+            &self, cut: TimedCut, write: TransactionKey, receipt: Receipt<R, G>, namespace: Option<[u8; 32]>,
         ) -> bool {
             &&& !receipt.request_local()
             &&& agrees(cut, TimedCut { basis: receipt.basis, system_time: receipt.system_time }, write)
@@ -53,7 +53,7 @@ fn same_cut(cut: TimedCut, receipt: TimedCut) -> bool {
         && cut.system_time.0 == receipt.system_time.0
 }
 
-impl Receipt {
+impl<R, G> Receipt<R, G> {
     /// A replay frame carries the staged batch and metadata. The receipt
     /// already supplies the complete cut once both predecessors agree.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -85,8 +85,8 @@ impl TxKey {
     /// The caller still owns its staged decision only at this exact cut,
     /// with the same transaction key, receipt slot and original evidence.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owns(cut, write, *receipt, namespace)))]
-    pub fn matches_staged(
-        &self, cut: TimedCut, write: TransactionKey, receipt: &Receipt, namespace: Option<[u8; 32]>,
+    pub fn matches_staged<R, G>(
+        &self, cut: TimedCut, write: TransactionKey, receipt: &Receipt<R, G>, namespace: Option<[u8; 32]>,
     ) -> bool {
         !receipt.is_request_local() && matches_cut(cut, receipt.timed_cut(), write) == Some(true)
             && same_slot(self.key.as_bytes(), self.namespace, receipt.key.as_bytes(), namespace)
@@ -118,7 +118,7 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([4; 16], 9), system_time: Timestamp(i64::MIN) };
         let write = rtdb_storage_encoding::position::TransactionKey::from_version(cut.basis.version(), cut.system_time).unwrap();
         let scoped = TxKey { namespace: Some([0; 32]), key: RetryIdentity::perpetual([7; 16]).unwrap() };
-        let fresh = Receipt {
+        let fresh: Receipt = Receipt {
             key: scoped.key.clone(), basis: cut.basis, system_time: cut.system_time,
             outcome: crate::transaction_api::settlement::Outcome::Then, replayed: false,
             erasure: None, adapter: None, reservation_guard: None,
