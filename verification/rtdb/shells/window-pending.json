@@ -12,6 +12,14 @@
     },
     {
       "paths": [
+        "rust/crates/session/src/txn/budget.rs"
+      ],
+      "require": {
+        "cancellation precedes the zero-wait budget check for each send": "fn send_gate\\(&mut self, wall: Timestamp, cancelled: bool\\) -> SendGate \\{\\s*if cancelled \\{ SendGate::Cancelled \\}\\s*else if self\\.allows\\(wall, 0\\) \\{ SendGate::Send \\}\\s*else \\{ SendGate::Lapsed \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/domain/src/retry_key.rs"
       ],
       "require": {

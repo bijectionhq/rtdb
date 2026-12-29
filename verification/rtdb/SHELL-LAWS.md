@@ -439,6 +439,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Session send admission and receipt release
+
+After `8869137bc74`, `window-pending` follows the submission budget into `Budget::send_gate`.
+Cancellation takes precedence over the zero-wait deadline check, and only `Send` admits another attempt.
+The controls bypass cancellation, change the wait and let a lapsed call proceed.
+
+`scoped-delivery` follows the ordered receipt and the final attachment check into `admission_step::release_receipt`.
+The helper returns the original attachment error so that `WriteEnd::behind` preserves uncertainty about prior use.
+The controls skip the check, release a refused receipt or treat an uncertain outcome as answered.
+
 ## Embedded session and cursor dispatch
 
 After `b916cb6d400`, `authz-deny-by-default` follows the caller's database handle, catalog name and application through the four arguments of `OpenSession` to `session::open`.

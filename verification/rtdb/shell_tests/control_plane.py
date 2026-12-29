@@ -5253,10 +5253,19 @@ class ControlPlaneShellTests(ShellCase):
             self.check_rejected_replacements("tenure-fences", law, original, mutants)
 
     def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
+        law = "native attachment refusal after an ordered receipt keeps prior use indeterminate"
         self.check_rejected_replacements(
-            "scoped-delivery", "native attachment refusal after an ordered receipt keeps prior use indeterminate",
-            "admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::behind)",
-            ("admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::answered)", "Ok(receipt)"),
+            "scoped-delivery", law, "confirm_transact_reply(receipt, || self.check_still_attached())",
+            ("Ok(receipt)",),
+        )
+        self.check_rejected_replacements(
+            "scoped-delivery", law, "admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::behind)",
+            ("admission_step::release_receipt(receipt, Ok(())).map_err(WriteEnd::behind)",
+             "admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::answered)", "Ok(receipt)"),
+        )
+        self.check_rejected_replacements(
+            "scoped-delivery", "receipt release returns the original receipt on success and the attachment error on refusal",
+            "Err(reason) => Err(reason),", ("Err(_) => Ok(receipt),",),
         )
 
     def test_a_role_lease_samples_one_fresh_snapshot(self):

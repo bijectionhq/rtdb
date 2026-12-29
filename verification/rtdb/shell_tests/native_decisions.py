@@ -6,11 +6,19 @@ from shell_tests.base import ShellCase
 class NativeDecisions(ShellCase):
     def test_retry_budget(self):
         bound = "the session binds the supplied statement timeout to the key horizon before admission"
+        gate = "cancellation precedes the zero-wait budget check for each send"
         plan = "the planned wait uses the full retry floor against the remaining duration"
         sample = "each monotonic interval is consumed once and a completed wait charges its full request"
         for law, original, changed in (
             (bound, "budget::start(now, key.not_after(), timeout_ns)", "budget::start(now, Timestamp::MAX, 0)"),
             (bound, "self.budget.send_gate(now, cancelled)", "self.budget.send_gate(now, false)"),
+            (bound, "budget::SendGate::Cancelled => Err(self.finish_cancelled())",
+             "budget::SendGate::Cancelled => Err(self.finish_budget_lapsed())"),
+            (bound, "budget::SendGate::Lapsed => Err(self.finish_budget_lapsed())", "budget::SendGate::Lapsed => Ok(())"),
+            (gate, "if cancelled { SendGate::Cancelled }", "if false { SendGate::Cancelled }"),
+            (gate, "self.allows(wall, 0)", "true"),
+            (gate, "self.allows(wall, 0)", "self.allows(wall, 1)"),
+            (gate, "else { SendGate::Lapsed }", "else { SendGate::Send }"),
             (plan, "Duration::from_micros(self.budget.backoff())", "Duration::from_nanos(self.budget.backoff())"),
             (plan, "self.budget.delay(self.backoff(), hint)", "self.budget.delay(self.backoff(), None)"),
             (plan, "self.budget.allows(now, ns)", "self.budget.allows(now, 0)"),
