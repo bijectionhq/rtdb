@@ -438,6 +438,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Receipt evidence after the scoped log cutover
+
+The writer now looks up a committed packet in memory and then in the archive.
+`seal-evidence` follows a verified append into memory and checks the database, position and proof when the archive supplies the packet.
+Only a missing object turns an archive read error into absence.
+The writer stores each pack and publishes its keys before the index names it.
+
+`restorable-floor` follows the receipt's version and time through packet lookup and the retention check on a miss.
+For a recorded decision, only a replay without a quorum requirement can accept an absent packet.
+
 ## Embedded decision lookup
 
 The embedded writer began dispatching through the shared transaction fold in 317f8b8f67a.

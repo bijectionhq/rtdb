@@ -863,10 +863,13 @@ class LogShellTests(ShellCase):
              "self.collect_after_head(log.database(), lost, Some(head), Some(log)).await",
              "self.collect_after_head(Uuid::nil(), lost, Some(head), Some(log)).await"),
             ("a retry reads the original receipt position",
-             "        if !opens_frame(receipt) { return Ok(None); }\n        let lookup",
-             "        let lookup"),
+             "if !opens_frame(receipt) { return Ok(None); }\n        let head = adapter::Head",
+             "let head = adapter::Head"),
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
+            ("a retry reads the original receipt position",
+             "TimedCut { basis: receipt.basis, system_time: receipt.system_time }",
+             "TimedCut { basis: receipt.basis, system_time: Timestamp(0) }"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 
