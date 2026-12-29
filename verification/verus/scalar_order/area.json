@@ -29,6 +29,9 @@
     "proof::float_bits::numeric_classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::retained": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::from_retained": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::from_key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::from_written_key": "rust/crates/scalar/src/float_bits.rs",
+    "proof::float_bits::bounds_a_range": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::retained_words": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::classes": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::arithmetic": "rust/crates/scalar/src/float_bits.rs",
@@ -51,6 +54,106 @@
     "proof::production::numeral_of_integer": "rust/crates/scalar/src/scalar_order.rs"
   },
   "controls": {
+    "decode_nan_as_retained": {
+      "defect": "The shared NaN key decodes as a retained word and loses its canonical payload.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if word == u64::MAX { QUIET_NAN } else { from_retained(word) }", "replace": "from_retained(word)"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "from_key", "category": "postcondition not satisfied"}]
+    },
+    "accept_unwritten_nan_keys": {
+      "defect": "The decoder accepts unused words in the NaN range.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "if is_nan(bits) { None } else { Some(bits) }", "replace": "Some(bits)"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "from_written_key", "category": "postcondition not satisfied"}]
+    },
+    "negative_zero_bounds_range": {
+      "defect": "The key of negative zero can bound a numeric range.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE", "replace": "word != u64::MAX && word != SIGN"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "bounds_a_range", "category": "postcondition not satisfied"}]
+    },
+    "scale_one_place_high": {
+      "defect": "A shift by zero already doubles the value.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "scale(k) == vstd::arithmetic::power2::pow2(k),", "replace": "scale(k) == vstd::arithmetic::power2::pow2(k), scale(k) == vstd::arithmetic::power2::pow2(k + 1),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "scale_pow2", "category": "postcondition not satisfied"}]
+    },
+    "key_is_numeric_word": {
+      "defect": "The ordering key uses the numeric word even for negative zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "key_of(bits) as nat == word_of(bits),", "replace": "key_of(bits) as nat == word_of(bits), key_of(bits) as nat == number_of(bits),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "arithmetic", "category": "postcondition not satisfied"}]
+    },
+    "normalization_preserves_both_zero_keys": {
+      "defect": "Normalizing negative zero preserves its original key.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "key_of(numeric_of(bits)) == if bits == 0x8000_0000_0000_0000 { 0x8000_0000_0000_0000 } else { key_of(bits) },", "replace": "key_of(numeric_of(bits)) == if bits == 0x8000_0000_0000_0000 { 0x8000_0000_0000_0000 } else { key_of(bits) }, key_of(numeric_of(bits)) == key_of(bits),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "numeric_key", "category": "postcondition not satisfied"}]
+    },
+    "numeric_tie_requires_raw_identity": {
+      "defect": "A numeric tie requires identical input bits.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "(key_of(numeric_of(a)) == key_of(numeric_of(b))) == (numeric_of(a) == numeric_of(b)),", "replace": "(key_of(numeric_of(a)) == key_of(numeric_of(b))) == (numeric_of(a) == numeric_of(b)), (key_of(numeric_of(a)) == key_of(numeric_of(b))) == (a == b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "numeric_classes", "category": "postcondition not satisfied"}]
+    },
+    "retain_only_nan_class": {
+      "defect": "Reading a retained NaN erases its payload.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits_of(retained_of(bits)) == bits,", "replace": "bits_of(retained_of(bits)) == bits, bits_of(retained_of(bits)) == canonical_of(bits),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "retained_words", "category": "postcondition not satisfied"}]
+    },
+    "nan_payload_separates_keys": {
+      "defect": "Distinct NaN payloads must have distinct order keys.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "(key_of(a) == key_of(b)) == equal(a, b),", "replace": "(key_of(a) == key_of(b)) == equal(a, b), (key_of(a) == key_of(b)) == (a == b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "classes", "category": "postcondition not satisfied"}]
+    },
+    "sql_tie_requires_key_tie": {
+      "defect": "Numeric equality forces equal order keys even for opposite zeros.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        key_order(left, right) == Order::Equal\n            ==> key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal,", "replace": "        key_order(left, right) == Order::Equal\n            ==> key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal, key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal\n            ==> key_order(left, right) == Order::Equal,"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "numeric_coarsens_key", "category": "postcondition not satisfied"}]
+    },
+    "exclude_unit_scale": {
+      "defect": "Every scale exceeds one, including the scale at exponent zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "float_bits::scale(k) >= 1,", "replace": "float_bits::scale(k) >= 1, float_bits::scale(k) > 1,"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "scale_positive", "category": "postcondition not satisfied"}]
+    },
+    "add_scale_factors": {
+      "defect": "Adding exponents adds their scale factors.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "float_bits::scale(a + b) == float_bits::scale(a) * float_bits::scale(b),", "replace": "float_bits::scale(a + b) == float_bits::scale(a) * float_bits::scale(b), float_bits::scale(a + b) == float_bits::scale(a) + float_bits::scale(b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "scale_adds", "category": "postcondition not satisfied"}]
+    },
+    "strict_growth_at_equal_exponents": {
+      "defect": "The scale strictly increases even when the exponents tie.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "float_bits::scale(a) <= float_bits::scale(b),", "replace": "float_bits::scale(a) <= float_bits::scale(b), float_bits::scale(a) < float_bits::scale(b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "scale_grows", "category": "postcondition not satisfied"}]
+    },
+    "scale_only_left_operand": {
+      "defect": "Scaling only one operand preserves the comparison.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "int_order(a * c, b * c) == int_order(a, b),", "replace": "int_order(a * c, b * c) == int_order(a, b), int_order(a * c, b) == int_order(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "order_scaled", "category": "postcondition not satisfied"}]
+    },
+    "negation_keeps_order": {
+      "defect": "Negating both integers preserves their order.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "int_order(-a, -b) == reverse_order(int_order(a, b)),", "replace": "int_order(-a, -b) == reverse_order(int_order(a, b)), int_order(-a, -b) == int_order(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "order_negated", "category": "postcondition not satisfied"}]
+    },
+    "compare_signed_value_to_magnitude": {
+      "defect": "A negative integer equals the unsigned magnitude of its matching float.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "(if bits < 9223372036854775808 { n } else { -n }) * scale(1074)", "replace": "n * scale(1074) == float_bits::significand_of(bits) * scale(float_bits::place_of(bits)),\n        (if bits < 9223372036854775808 { n } else { -n }) * scale(1074)"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "equal_integer", "category": "postcondition not satisfied"}]
+    },
+    "cancel_only_right_factor": {
+      "defect": "Cancelling the common factor on just the right preserves equality.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        a == b,\n{\n    order_scaled(a, b, c);", "replace": "        a == b, a * c == b,\n{\n    order_scaled(a, b, c);"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "cancelled", "category": "postcondition not satisfied"}]
+    },
+    "matching_integers_are_nonnegative": {
+      "defect": "Only nonnegative integers can match a binary64 value.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        n == m,", "replace": "        n == m, n >= 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "one_integer", "category": "postcondition not satisfied"}]
+    },
+    "same_numeral_requires_same_bits": {
+      "defect": "Values with one numeric form must have identical source bits.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "        a == b,\n{\n    float_bits::numeric_classes(left, right);", "replace": "        a == b, left == right,\n{\n    float_bits::numeric_classes(left, right);"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "one_numeral", "category": "postcondition not satisfied"}]
+    },
+    "keep_integral_double": {
+      "defect": "An integral float hashes as a double even when it equals an i64.",
+      "mutate": [{"file": "rust/crates/scalar/src/scalar_order.rs", "find": "out == Numeral::Integer(n),", "replace": "out == Numeral::Integer(n), out == Numeral::Double(float_bits::numeric_of(bits)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/scalar_order.rs", "function": "numeral_of_integer", "category": "postcondition not satisfied"}]
+    },
     "infinity_is_classed_as_nan": {
       "defect": "The scalar comparison treats infinities as NaNs.",
       "mutate": [{

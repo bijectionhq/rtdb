@@ -45,6 +45,86 @@
     "proof::laws::what_was_removed_is_gone": "verification/verus/interval_tree/laws.rs"
   },
   "controls": {
+    "rank_ignores_direction": {
+      "defect": "Reversing the operands preserves their rank.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures by.rank(a, b) == flip(by.rank(b, a)),", "replace": "ensures by.rank(a, b) == flip(by.rank(b, a)), by.rank(a, b) == by.rank(b, a),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "two", "category": "postcondition not satisfied"}]
+    },
+    "one_tie_collapses_chain": {
+      "defect": "A tie on either side makes the endpoints equal.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "(by.rank(a, c) == Ordering::Equal) == (by.rank(a, b) == Ordering::Equal && by.rank(b, c) == Ordering::Equal),", "replace": "(by.rank(a, c) == Ordering::Equal) == (by.rank(a, b) == Ordering::Equal && by.rank(b, c) == Ordering::Equal), (by.rank(a, c) == Ordering::Equal) == (by.rank(a, b) == Ordering::Equal || by.rank(b, c) == Ordering::Equal),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "three", "category": "postcondition not satisfied"}]
+    },
+    "open_start_sorts_last": {
+      "defect": "An open start follows every finite start.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures starts(by, a, b) == flip(starts(by, b, a)),", "replace": "ensures starts(by, a, b) == flip(starts(by, b, a)), a is None && b is Some ==> starts(by, a, b) == Ordering::Greater,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "two_starts", "category": "postcondition not satisfied"}]
+    },
+    "starts_always_advance": {
+      "defect": "A chain of starts must advance even when all three tie.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "        starts(by, a, c) != Ordering::Greater,", "replace": "        starts(by, a, c) != Ordering::Greater, starts(by, a, c) == Ordering::Less,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "three_starts", "category": "postcondition not satisfied"}]
+    },
+    "chain_orders_ids": {
+      "defect": "The first id must be smaller than the last even at distinct starts.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures precedes(by, a, c),", "replace": "ensures precedes(by, a, c), a.id < c.id,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "chained", "category": "postcondition not satisfied"}]
+    },
+    "distinct_entries_need_distinct_starts": {
+      "defect": "Ordered entries cannot share a start.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures !precedes(by, b, a),", "replace": "ensures !precedes(by, b, a), starts(by, a.after, b.after) != Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "apart", "category": "postcondition not satisfied"}]
+    },
+    "level_fixes_end": {
+      "defect": "Entries at the same start and id must have the same end.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures precedes(by, e, x) ==> precedes(by, e, y),", "replace": "ensures precedes(by, e, x) ==> precedes(by, e, y), x.through == y.through,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "beside_level", "category": "postcondition not satisfied"}]
+    },
+    "exchange_outer_subtrees": {
+      "defect": "The upper subtree can stand below the separator and the lower above it.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures parted(by, low, second, high),", "replace": "ensures parted(by, low, second, high), parted(by, high, second, low),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "across", "category": "postcondition not satisfied"}]
+    },
+    "omit_right_members": {
+      "defect": "Membership only considers the root and left subtree.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "== (tree->0.entry == e || has(tree->0.left, e) || has(tree->0.right, e)),", "replace": "== (tree->0.entry == e || has(tree->0.left, e) || has(tree->0.right, e)),\n        tree is Some ==> forall|e: Entry<T>| #[trigger] has(tree, e) == (tree->0.entry == e || has(tree->0.left, e)),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "reverse_end_bound": {
+      "defect": "The largest bound fits inside the smallest.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures within(by, end, further),", "replace": "ensures within(by, end, further), within(by, further, end),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "within_all", "category": "postcondition not satisfied"}]
+    },
+    "ignore_subtree_maximum": {
+      "defect": "The supplied end already covers every subtree.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "part is Some ==> within(by, part->0.most, with_part(by, end, part)),", "replace": "part is Some ==> within(by, part->0.most, with_part(by, end, part)),\n        part is Some ==> within(by, part->0.most, end),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "the_further_end_covers_both", "category": "postcondition not satisfied"}]
+    },
+    "every_member_reaches_maximum": {
+      "defect": "Every interval ends at the furthest end in the tree.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures tree is Some, within(by, e.through, tree->0.most),", "replace": "ensures tree is Some, within(by, e.through, tree->0.most), e.through == tree->0.most,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "nothing_ends_later", "category": "postcondition not satisfied"}]
+    },
+    "later_key_requires_finite_start": {
+      "defect": "An interval ending before the key must have a finite start.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures !holds(by, e, key),", "replace": "ensures !holds(by, e, key), e.after is Some,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "a_later_key_is_held_by_none", "category": "postcondition not satisfied"}]
+    },
+    "later_entry_starts_strictly_after_key": {
+      "defect": "A later id cannot start at the probe key.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "ensures !holds(by, behind, key),", "replace": "ensures !holds(by, behind, key), behind.after is Some ==> by.rank(key, end_key(&behind.after->0)) == Ordering::Less,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "a_key_is_held_by_none_behind", "category": "postcondition not satisfied"}]
+    },
+    "probe_forgets_previous_ids": {
+      "defect": "Only the most recently appended id is found.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "find": "s.push(x).contains(y) == (s.contains(y) || y == x),", "replace": "s.push(x).contains(y) == (s.contains(y) || y == x),\n        forall|y: u64| #[trigger] s.push(x).contains(y) == (y == x),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
+    "equal_lengths_tie": {
+      "defect": "Positions of equal length always compare equal.",
+      "mutate": [{"file": "verification/verus/interval_tree/laws.rs", "find": "ensures lawful::<Vec<V>, Positions<V>>(by),", "replace": "ensures lawful::<Vec<V>, Positions<V>>(by), forall|a: Vec<V>, b: Vec<V>| a@.len() == b@.len() ==> #[trigger] by.rank(a, b) == Ordering::Equal,"}],
+      "expect": [{"file": "verification/verus/interval_tree/laws.rs", "function": "positions_serve_as_bounds", "category": "postcondition not satisfied"}]
+    },
     "probe_discards_matches": {
       "defect": "Discard all matching interest ids after probing the edited tree.",
       "mutate": [{"file": "verification/verus/interval_tree/laws.rs", "find": "    found\n}", "replace": "    Vec::new()\n}"}],

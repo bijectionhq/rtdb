@@ -1180,7 +1180,7 @@ The table says what is registered. A run record says what passed.
 | [`interval_fields`](../verus/interval_fields/area.json) | 19 | 30 | `rust/crates/lang/src/interval_fields.rs` |
 | [`interval_intersection`](../verus/interval_intersection/area.json) | 8 | 5 | `rust/crates/value/src/interval_step.rs` |
 | [`interval_order`](../verus/interval_order/area.json) | 11 | 14 | `rust/crates/storage-encoding/src/order/compared.rs`, `rust/crates/storage-encoding/src/order/interval.rs` |
-| [`interval_tree`](../verus/interval_tree/area.json) | 31 | 17 | `rust/crates/adapter-services/src/protocol/interests/interval_tree.rs` |
+| [`interval_tree`](../verus/interval_tree/area.json) | 31 | 33 | `rust/crates/adapter-services/src/protocol/interests/interval_tree.rs` |
 | [`item_walks`](../verus/item_walks/area.json) | 8 | 10 | `rust/crates/storage-encoding/src/walks.rs` |
 | [`job_choice`](../verus/job_choice/area.json) | 8 | 12 | `rust/crates/maintenance/src/job_step.rs` |
 | [`join_key`](../verus/join_key/area.json) | 21 | 16 | `rust/crates/changes/src/interest/ordered_key.rs` |
@@ -1576,7 +1576,7 @@ The table says what is registered. A run record says what passed.
 | [`run_slice`](../verus/run_slice/area.json) | 4 | 8 | `rust/crates/columnar/src/run_slice.rs` |
 | [`run_starts`](../verus/run_starts/area.json) | 7 | 5 | `rust/crates/query-operators/src/run_starts.rs` |
 | [`run_topology`](../verus/run_topology/area.json) | 13 | 6 | `rust/crates/format/src/run_index/topology.rs` |
-| [`scalar_order`](../verus/scalar_order/area.json) | 33 | 21 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/scalar_order.rs` |
+| [`scalar_order`](../verus/scalar_order/area.json) | 36 | 41 | `rust/crates/scalar/src/float_bits.rs`, `rust/crates/scalar/src/scalar_order.rs` |
 | [`scalar_table`](../verus/scalar_table/area.json) | 32 | 39 | `rust/crates/format-keys/src/ordered_index_key/declared.rs`, `rust/crates/format-keys/src/ordered_index_key/family.rs`, `rust/crates/ipc/src/decimal/patch.rs`, `rust/crates/storage-encoding/src/decimal_storage.rs`, `rust/crates/storage-encoding/src/logical/scalar_table.rs` |
 | [`schema_text`](../verus/schema_text/area.json) | 24 | 24 | `rust/crates/format/src/batch_ipc/schema_text.rs` |
 | [`scope_ceiling`](../verus/scope_ceiling/area.json) | 4 | 5 | `rust/crates/submit/src/submit/scope_ceiling.rs` |
