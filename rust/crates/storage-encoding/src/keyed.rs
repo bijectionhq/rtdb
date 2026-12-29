@@ -829,7 +829,13 @@ mod tests {
             let mut reverse = reverse.rev().peekable();
             assert!(oracle::before_floor(key, through, floor, oracle::copy_hit(reverse.peek().copied())));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| minimum = oracle::copy_hit(Some(*entry))).count();
+            let rest = reverse.inspect(|entry| {
+                let current = oracle::copy_row(*entry);
+                assert!(oracle::floor_descent(
+                    minimum.or(floor), current, key, oracle::get(plain, current.0),
+                ));
+                minimum = Some(current);
+            }).count();
             assert!(oracle::floor_minimum(key, through, minimum, oracle::copy_hit(map.into_iter().next())));
             assert!(oracle::floor_cursor(key, plain.len(), through, oracle::copy_hit(hit), floor, rest));
             assert!(oracle::ranked_singleton(key, oracle::copy_hit(hit), at, lower, through), "{key}");
@@ -979,6 +985,8 @@ mod tests {
 
     #[test]
     fn list_lookup_keeps_the_first_hit_and_range_search_takes_the_least_pair() {
+        assert!(oracle::floor_descent(Some((3, 8)), (2, 7), 3, Some(7)));
+        assert!(!oracle::floor_descent(Some((3, 8)), (2, 7), 2, Some(7)));
         assert!(!oracle::floor_minimum(2, 2, Some((2, 7)), Some((2, 7))));
         assert!(!oracle::before_floor(2, 2, Some((2, 7)), Some((2, 8))));
         assert!(!oracle::ranked_singleton(1, Some((2, 7)), Some((2, 7)), 0, 1));
@@ -1161,6 +1169,7 @@ mod tests {
 
     #[test]
     fn rejected_cuts_never_open_the_range_and_a_hit_stops_the_scan() {
+        assert!(!oracle::threshold_descent(Some(2), 0, 0, 2, 3));
         assert!(!oracle::threshold_minimum(0, 3, 2, Some(0), Some(0)));
         assert!(!oracle::threshold_neighbors(0, 3, 2, Some(2), Some(0)));
         assert!(!oracle::scan_extent(0, 1, Some(1), Some(1)));
@@ -1245,7 +1254,13 @@ mod tests {
                 let mut back = back.rev().peekable();
                 assert!(oracle::threshold_neighbors(lo, target, below, prior, back.peek().copied()));
                 let mut minimum = None;
-                let rest = back.inspect(|entry| minimum = Some(*entry)).count();
+                let rest = back.inspect(|entry| {
+                    let current = *entry;
+                    assert!(oracle::threshold_descent(
+                        minimum.or(prior), current, lo, hi, target,
+                    ));
+                    minimum = Some(current);
+                }).count();
                 assert!(oracle::threshold_minimum(lo, target, below, minimum, span.clone().next()));
                 assert!(oracle::threshold_cursor(rejected.get(), below, target, prior, rest));
                 let at = span.nth(below);
@@ -1336,6 +1351,7 @@ mod tests {
 
     #[test]
     fn every_endpoint_subset_selects_the_first_eligible_payload() {
+        assert!(!oracle::page_descent(Some((2, 7)), (1, 8), None, None, true));
         assert!(!oracle::page_minimum((Some((1, 7)), Some((2, 8)), None), 2, Some((2, 8))));
         assert!(!oracle::page_penultimate((Some((1, 7)), Some((2, 8)), None), 2, Some((1, 8))));
         assert!(!oracle::page_cursor((Some((1, 7)), None, None), Some((1, 7)), 1, None, 1));
@@ -1393,7 +1409,13 @@ mod tests {
                         let mut tail = tail.rev().peekable();
                         assert!(oracle::page_penultimate(page, count, oracle::copy_hit(tail.peek().copied())));
                         let mut minimum = None;
-                        let rest = tail.inspect(|entry| minimum = oracle::copy_hit(Some(*entry))).count();
+                        let rest = tail.inspect(|entry| {
+                            let current = oracle::copy_row(*entry);
+                            assert!(oracle::page_descent(
+                                minimum.or(observed), current, after, through, odd,
+                            ));
+                            minimum = Some(current);
+                        }).count();
                         assert!(oracle::page_minimum(page, count, minimum));
                         assert!(oracle::page_cursor(page, observed, count, after, rest));
                         assert!(oracle::eligible_tail(
@@ -1439,6 +1461,8 @@ mod tests {
 
     #[test]
     fn swapping_rows_permutes_the_odd_index_and_reverses_exactly() {
+        assert!(!oracle::odd_descent(Some(1), 1, Some(7)));
+        assert!(!oracle::odd_descent(Some(2), 1, None));
         assert!(!oracle::odd_minimum(2, 0, Some(1), Some((1, 8))));
         assert!(!oracle::odd_neighbors(2, 0, Some((2, 7)), Some(1), Some(0)));
         assert!(!oracle::odd_cursor(1, 0, Some((1, 8)), Some(1), 0));
@@ -1488,7 +1512,13 @@ mod tests {
                             local.iter().rev().skip(rank).nth(1).copied(),
                         ));
                         let mut minimum = None;
-                        let rest = reverse.inspect(|entry| minimum = Some(**entry)).count();
+                        let rest = reverse.inspect(|entry| {
+                            let current = **entry;
+                            assert!(oracle::odd_descent(
+                                minimum.or(observed), current, tree.get(&current).copied(),
+                            ));
+                            minimum = Some(current);
+                        }).count();
                         assert!(oracle::odd_minimum(
                             local.len(), rank, minimum,
                             oracle::copy_hit(tree.iter().find(|(_, v)| oracle::index_member(**v))),
@@ -1517,6 +1547,7 @@ mod tests {
 
     #[test]
     fn draining_sparse_maps_preserves_collisions_on_replay_and_isolates_snapshots() {
+        assert!(!oracle::drain_descent(Some(2), 1, 1, true));
         assert!(!oracle::drain_minimum(1, 2, Some(1), Some(1)));
         assert!(!oracle::drain_neighbors(1, 2, Some(2), Some(1), Some(1)));
         assert!(!oracle::drain_cursor(0, 1, Some((1, 7)), Some((1, 8)), Some(1), 0));
@@ -1584,7 +1615,13 @@ mod tests {
                         oracle::hit_key(source.iter().nth_back(1)),
                     ));
                     let mut minimum = None;
-                    let rest = reverse.inspect(|entry| minimum = Some(**entry)).count();
+                    let rest = reverse.inspect(|entry| {
+                        let current = **entry;
+                        assert!(oracle::drain_descent(
+                            minimum.or(observed), current, key, oracle::slot_present(remaining, current),
+                        ));
+                        minimum = Some(current);
+                    }).count();
                     assert!(oracle::drain_minimum(key, source.len(), minimum, member));
                     assert!(oracle::drain_cursor(
                         key, source.len(), oracle::copy_hit(last), oracle::copy_hit(source.iter().next_back()),
@@ -1614,6 +1651,7 @@ mod tests {
 
     #[test]
     fn moving_a_row_keeps_both_membership_indexes_in_step() {
+        assert!(!oracle::transfer_descent(Some(2), 1, true, false));
         assert!(!oracle::transfer_minimum(2, Some(0), Some(0), Some(1)));
         assert!(!oracle::transfer_neighbors(2, Some(2), Some(1), Some(1), Some(0)));
         assert!(!oracle::transfer_cursor(1, 1, 1, Some((2, 7)), Some(2), 0));
@@ -1689,7 +1727,13 @@ mod tests {
                             oracle::hit_key(tree.range(..=key).nth_back(1)), standard.range(..=key).nth_back(1).copied(),
                         ));
                         let mut minimum = None;
-                        let rest = reverse.inspect(|entry| minimum = Some(**entry)).count();
+                        let rest = reverse.inspect(|entry| {
+                            let current = **entry;
+                            assert!(oracle::transfer_descent(
+                                minimum.or(floor), current, tree.contains_key(&current), standard.contains(&current),
+                            ));
+                            minimum = Some(current);
+                        }).count();
                         assert!(oracle::transfer_minimum(
                             through, minimum, oracle::hit_key(tree.iter().next()), standard.first().copied(),
                         ));
@@ -1742,6 +1786,7 @@ mod tests {
         assert!(!oracle::fork_at_cut(1, 1, 1, 0, Some(0), Some(0), Some(0)));
         assert!(!oracle::fork_effect(1, 1, 1, 1, false, None, Some(0)));
         assert!(!oracle::fork_removals(1, 1, 0, None, None, Some(0), (None, None)));
+        assert!(!oracle::fork_descent(Some((2, 7)), (1, 8), Some(8), Some(7)));
         assert!(!oracle::fork_minimum(2, 1, Some((1, 7)), Some((1, 8))));
         assert!(!oracle::fork_neighbor(2, 1, Some((1, 7)), Some((1, 8))));
         assert!(!oracle::fork_cursor(1, 1, 0, 0, Some((1, 1)), 0));
@@ -1803,7 +1848,13 @@ mod tests {
                     key, below, oracle::copy_hit(reverse.peek().copied()), oracle::copy_hit(taken.iter().take(below).last()),
                 ));
                 let mut minimum = None;
-                let rest = reverse.inspect(|entry| minimum = oracle::copy_hit(Some(*entry))).count();
+                let rest = reverse.inspect(|entry| {
+                    let current = oracle::copy_row(*entry);
+                    assert!(oracle::fork_descent(
+                        minimum.or(observed), current, saved.get(&current.0).copied(), taken.get(&current.0).copied(),
+                    ));
+                    minimum = Some(current);
+                }).count();
                 assert!(oracle::fork_minimum(
                     key, below, minimum, oracle::copy_hit(taken.iter().take(below).next()),
                 ));
@@ -1852,6 +1903,7 @@ mod tests {
     #[test]
     fn endpoint_set_edits_agree_on_membership_change_and_emptiness() {
         assert!(!oracle::paired_effect((1, false), (1, true), false, true, true));
+        assert!(!oracle::edit_descent(Some(2), 1, 2, false, true));
         assert!(!oracle::edit_minimum(2, 2, Some(0), Some(0), Some(1)));
         assert!(!oracle::edit_neighbors(2, true, 2, Some(2), Some(1), Some(1)));
         assert!(!oracle::edit_cursor(1, true, 1, 1, Some(1), 0));
@@ -1928,7 +1980,13 @@ mod tests {
                         key, removing, through, floor, reverse.peek().copied().copied(), standard.range(..=key).nth_back(1).copied(),
                     ));
                     let mut minimum = None;
-                    let rest = reverse.inspect(|entry| minimum = Some(**entry)).count();
+                    let rest = reverse.inspect(|entry| {
+                        let current = **entry;
+                        assert!(oracle::edit_descent(
+                            minimum.or(floor), current, key, tree.contains(&current), standard.contains(&current),
+                        ));
+                        minimum = Some(current);
+                    }).count();
                     assert!(oracle::edit_minimum(
                         key, through, minimum, standard.first().copied(), tree.first().copied(),
                     ));
@@ -2036,7 +2094,13 @@ mod tests {
                                 standard.iter().rev().skip(rank).nth(1).copied(),
                             ));
                             let mut minimum = None;
-                            let rest = reverse.inspect(|entry| minimum = Some(**entry)).count();
+                            let rest = reverse.inspect(|entry| {
+                                let current = **entry;
+                                assert!(oracle::odd_descent(
+                                    minimum.or(observed), current, tree.get(&current).copied(),
+                                ));
+                                minimum = Some(current);
+                            }).count();
                             assert!(oracle::odd_minimum(
                                 standard.len(), rank, minimum,
                                 oracle::copy_hit(tree.iter().find(|(_, v)| oracle::index_member(**v))),
@@ -2081,6 +2145,7 @@ mod tests {
     #[test]
     fn map_adapters_agree_at_unsigned_endpoints() {
         assert!(!oracle::ranked_interval(0, 1, Some((1, 7)), Some((1, 7)), 1, 1));
+        assert!(!oracle::write_descent(Some((2, 7)), (1, 8), 2, Some(7)));
         assert!(!oracle::write_minimum(2, 2, Some((0, 7)), Some((0, 7)), Some((0, 7))));
         assert!(!oracle::write_reverse_neighbors(2, 7, Some((2, 7)), Some((3, 8)), Some((3, 8))));
         assert!(!oracle::write_cursor(1, 7, 2, 0, 0, Some((1, 7)), 1));
@@ -2134,7 +2199,13 @@ mod tests {
                 key, value, observed, oracle::copy_hit(reverse.peek().copied()), predecessor,
             ));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| minimum = oracle::copy_hit(Some(*entry))).count();
+            let rest = reverse.inspect(|entry| {
+                let current = oracle::copy_row(*entry);
+                assert!(oracle::write_descent(
+                    minimum.or(observed), current, key, tree.get(&current.0).copied(),
+                ));
+                minimum = Some(current);
+            }).count();
             assert!(oracle::write_minimum(
                 key, below, minimum, oracle::copy_hit(tree.range(..key).next()), predecessor,
             ));
@@ -2200,6 +2271,8 @@ mod tests {
 
     #[test]
     fn a_shared_map_is_a_map() {
+        assert!(!oracle::detached_descent(Some((1, 7)), (2, 8), Some(8), Some(8)));
+        assert!(!oracle::detached_descent(Some((2, 7)), (1, 8), Some(8), Some(7)));
         assert!(!oracle::detached_minimum(2, 2, Some((1, 7)), Some((1, 7)), Some((1, 7))));
         assert!(!oracle::detached_reverse_neighbors(1, Some((2, 7)), Some((1, 8)), Some((1, 8))));
         assert!(!oracle::detached_cursor(2, 1, 1, Some((1, 7)), Some((1, 8)), 0));
@@ -2235,7 +2308,13 @@ mod tests {
                 oracle::copy_hit(map.iter().rev().filter(|(k, _)| oracle::rank_prefix(**k, key, false)).nth(1)),
             ));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| minimum = oracle::copy_hit(Some(*entry))).count();
+            let rest = reverse.inspect(|entry| {
+                let current = oracle::copy_row(*entry);
+                assert!(oracle::detached_descent(
+                    minimum.or(oracle::copy_hit(prior)), current, map.get(&current.0).copied(), oracle::get(&plain, current.0),
+                ));
+                minimum = Some(current);
+            }).count();
             assert!(oracle::detached_minimum(
                 key, rank, minimum, oracle::copy_hit(map.iter().next()), oracle::copy_hit(prior),
             ));
@@ -2387,6 +2466,8 @@ mod tests {
     #[test]
     fn a_timestamp_search_excludes_the_previous_cut_and_includes_the_last_instant() {
         assert!(!oracle::ranked_instant(0, 2, 1, Some(1), Some(2)));
+        assert!(oracle::instant_descent(Some(2), 1, None, 2));
+        assert!(!oracle::instant_descent(Some(2), 2, None, 2));
         assert!(!oracle::instant_minimum(None, 1, 2, Some(1), Some(1)));
         assert!(!oracle::instant_neighbors(2, Some(0), Some(0), Some(0)));
         assert!(!oracle::instant_cursor(Some(1), 2, 1, Some(1), Some(1), 0));
@@ -2471,7 +2552,13 @@ mod tests {
                 hits, observed, oracle::hit_time(reverse.peek().copied()), previous,
             ));
             let mut minimum = None;
-            let rest = reverse.inspect(|entry| minimum = oracle::hit_time(Some(*entry))).count();
+            let rest = reverse.inspect(|entry| {
+                let current = *entry.0;
+                assert!(oracle::instant_descent(
+                    minimum.or(observed), current, after, through,
+                ));
+                minimum = Some(current);
+            }).count();
             assert!(oracle::instant_minimum(after, through, hits, minimum, time));
             assert!(oracle::instant_cursor(
                 after, through, hits, last, observed, rest,

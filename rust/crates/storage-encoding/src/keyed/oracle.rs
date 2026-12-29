@@ -9904,3 +9904,111 @@ pub(super) fn instant_minimum(after: Option<i64>, through: i64, hits: usize, low
         None => hits < 2,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && key < previous->Some_0),
+))]
+fn descends(previous: Option<u32>, key: u32) -> bool {
+    match previous { Some(upper) => key < upper, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && row.0 < previous->Some_0.0
+        && previous->Some_0.0 <= probe && expected == Some(row.1)),
+))]
+pub(super) fn floor_descent(previous: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>) -> bool {
+    descends(row_key(previous), row.0)
+        && match previous { Some((k, _)) => k <= probe, None => false }
+        && expected == Some(row.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && lo < key && key < previous->Some_0
+        && previous->Some_0 <= hi && previous->Some_0 < target),
+))]
+pub(super) fn threshold_descent(previous: Option<i32>, key: i32, lo: i32, hi: i32, target: i32) -> bool {
+    match previous {
+        Some(k) => lo < key && key < k && k <= hi && k < target,
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && row.0 < previous->Some_0.0
+        && (after is Some ==> after->Some_0 < row.0)
+        && (through is Some ==> row.0 <= through->Some_0) && (!odd || row.1 % 2 == 1)),
+))]
+pub(super) fn page_descent(previous: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {
+    descends(row_key(previous), row.0)
+        && page_member(row, after, through, odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && key < previous->Some_0
+        && payload is Some && payload->Some_0 % 2 == 1),
+))]
+pub(super) fn odd_descent(previous: Option<u32>, key: u32, payload: Option<u32>) -> bool {
+    descends(previous, key) && match payload { Some(v) => index_member(v), None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && key < previous->Some_0
+        && cut < key && remaining),
+))]
+pub(super) fn drain_descent(previous: Option<u32>, key: u32, cut: u32, remaining: bool) -> bool {
+    descends(previous, key) && cut < key && remaining
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && key < previous->Some_0
+        && in_tree && in_set),
+))]
+pub(super) fn transfer_descent(previous: Option<u32>, key: u32, in_tree: bool, in_set: bool) -> bool {
+    descends(previous, key) && in_tree && in_set
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && row.0 < previous->Some_0.0
+        && saved == Some(row.1) && taken == saved),
+))]
+pub(super) fn fork_descent(previous: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>) -> bool {
+    descends(row_key(previous), row.0)
+        && saved == Some(row.1) && taken == saved
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && key < previous->Some_0
+        && key < edited && saved && live),
+))]
+pub(super) fn edit_descent(previous: Option<u32>, key: u32, edited: u32, saved: bool, live: bool) -> bool {
+    descends(previous, key) && key < edited && saved && live
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && row.0 < previous->Some_0.0
+        && row.0 < written && expected == Some(row.1)),
+))]
+pub(super) fn write_descent(previous: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>) -> bool {
+    descends(row_key(previous), row.0)
+        && row.0 < written && expected == Some(row.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && row.0 < previous->Some_0.0
+        && original == Some(row.1) && model == original),
+))]
+pub(super) fn detached_descent(previous: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>) -> bool {
+    descends(row_key(previous), row.0)
+        && original == Some(row.1) && model == original
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous is Some && time < previous->Some_0 && previous->Some_0 <= through
+        && (after is Some ==> after->Some_0 < time)),
+))]
+pub(super) fn instant_descent(previous: Option<i64>, time: i64, after: Option<i64>, through: i64) -> bool {
+    match previous {
+        Some(t) => time < t && t <= through && valid_time(Some(time), after, through),
+        None => false,
+    }
+}

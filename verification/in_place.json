@@ -155046,6 +155046,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::descends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::floor_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::odd_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_descent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reverse_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::floor_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162872,6 +162884,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_descends": {
+          "function": "rtdb_storage_encoding::keyed::oracle::descends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn descends(previous: Option<u32>, key: u32) -> bool {\n    match previous { Some(upper) => key < upper, None => false }\n}",
+          "replace": "fn descends(previous: Option<u32>, key: u32) -> bool {\n    match previous { Some(upper) => key <= upper, None => false }\n}",
+          "defect": "Accepts a repeated key during reverse traversal."
+        },
+        "keyed_oracle_floor_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::floor_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn floor_descent(previous: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && match previous { Some((k, _)) => k <= probe, None => false }\n        && expected == Some(row.1)\n}",
+          "replace": "pub(super) fn floor_descent(previous: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && match previous { Some((k, _)) => k < probe, None => false }\n        && expected == Some(row.1)\n}",
+          "defect": "Rejects the first step from an exact floor hit."
+        },
+        "keyed_oracle_threshold_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_descent(previous: Option<i32>, key: i32, lo: i32, hi: i32, target: i32) -> bool {\n    match previous {\n        Some(k) => lo < key && key < k && k <= hi && k < target,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn threshold_descent(previous: Option<i32>, key: i32, lo: i32, hi: i32, target: i32) -> bool {\n    match previous {\n        Some(k) => lo <= key && key < k && k <= hi && k < target,\n        None => false,\n    }\n}",
+          "defect": "Admits the excluded lower bound into the rejected prefix."
+        },
+        "keyed_oracle_page_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_descent(previous: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {\n    descends(row_key(previous), row.0)\n        && page_member(row, after, through, odd)\n}",
+          "replace": "pub(super) fn page_descent(previous: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool) -> bool {\n    descends(row_key(previous), row.0)\n        && page_member(row, after, through, !odd)\n}",
+          "defect": "Inverts the page parity filter."
+        },
+        "keyed_oracle_odd_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn odd_descent(previous: Option<u32>, key: u32, payload: Option<u32>) -> bool {\n    descends(previous, key) && match payload { Some(v) => index_member(v), None => false }\n}",
+          "replace": "pub(super) fn odd_descent(previous: Option<u32>, key: u32, payload: Option<u32>) -> bool {\n    descends(previous, key) && match payload { Some(v) => index_member(v), None => true }\n}",
+          "defect": "Accepts an index member with no backing row."
+        },
+        "keyed_oracle_drain_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_descent(previous: Option<u32>, key: u32, cut: u32, remaining: bool) -> bool {\n    descends(previous, key) && cut < key && remaining\n}",
+          "replace": "pub(super) fn drain_descent(previous: Option<u32>, key: u32, cut: u32, remaining: bool) -> bool {\n    descends(previous, key) && cut <= key && remaining\n}",
+          "defect": "Accepts an already drained boundary key."
+        },
+        "keyed_oracle_transfer_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_descent(previous: Option<u32>, key: u32, in_tree: bool, in_set: bool) -> bool {\n    descends(previous, key) && in_tree && in_set\n}",
+          "replace": "pub(super) fn transfer_descent(previous: Option<u32>, key: u32, in_tree: bool, in_set: bool) -> bool {\n    descends(previous, key) && (in_tree || in_set)\n}",
+          "defect": "Accepts disagreement between the moved rows and their membership index."
+        },
+        "keyed_oracle_fork_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_descent(previous: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && saved == Some(row.1) && taken == saved\n}",
+          "replace": "pub(super) fn fork_descent(previous: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && saved == Some(row.1) && taken.is_some()\n}",
+          "defect": "Accepts a changed payload in the removal fork."
+        },
+        "keyed_oracle_edit_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_descent(previous: Option<u32>, key: u32, edited: u32, saved: bool, live: bool) -> bool {\n    descends(previous, key) && key < edited && saved && live\n}",
+          "replace": "pub(super) fn edit_descent(previous: Option<u32>, key: u32, edited: u32, saved: bool, live: bool) -> bool {\n    descends(previous, key) && key < edited && (saved || live)\n}",
+          "defect": "Accepts disagreement between the live and saved lower members."
+        },
+        "keyed_oracle_write_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_descent(previous: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && row.0 < written && expected == Some(row.1)\n}",
+          "replace": "pub(super) fn write_descent(previous: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && row.0 < written && expected.is_some()\n}",
+          "defect": "Accepts a lower key whose payload changed during the write."
+        },
+        "keyed_oracle_detached_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_descent(previous: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && original == Some(row.1) && model == original\n}",
+          "replace": "pub(super) fn detached_descent(previous: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>) -> bool {\n    descends(row_key(previous), row.0)\n        && original == Some(row.1) && model.is_some()\n}",
+          "defect": "Accepts matching map copies despite a different payload in the list model."
+        },
+        "keyed_oracle_instant_descent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_descent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_descent(previous: Option<i64>, time: i64, after: Option<i64>, through: i64) -> bool {\n    match previous {\n        Some(t) => time < t && t <= through && valid_time(Some(time), after, through),\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn instant_descent(previous: Option<i64>, time: i64, after: Option<i64>, through: i64) -> bool {\n    match previous {\n        Some(t) => time < t && t < through && valid_time(Some(time), after, through),\n        None => false,\n    }\n}",
+          "defect": "Drops the step from the inclusive last instant."
         },
         "keyed_oracle_reverse_minimum": {
           "function": "rtdb_storage_encoding::keyed::oracle::reverse_minimum",
