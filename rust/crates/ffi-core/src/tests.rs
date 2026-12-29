@@ -380,6 +380,26 @@ fn c_outputs_need_only_the_arrow_release_fields_initialized() {
 }
 
 #[test]
+fn cursor_slots_clear_presence_before_refusing_missing_headers_even_without_diagnostics() {
+    let (mut array, _) = arrow::empty_outputs();
+    let mut present = 1;
+    let mut error = 0;
+    let next = abi().cursor_next;
+    let array_only = abi().cursor_next_array;
+    let status = unsafe { next(0, array.as_mut_ptr(), std::ptr::null_mut(), &mut present, &mut error) };
+    assert_eq!(present, 0);
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+
+    present = 1;
+    assert_eq!(unsafe { next(0, array.as_mut_ptr(), std::ptr::null_mut(), &mut present, std::ptr::null_mut()) }, status);
+    assert_eq!(present, 0);
+
+    present = 1;
+    assert_eq!(unsafe { array_only(0, std::ptr::null_mut(), &mut present, std::ptr::null_mut()) }, status);
+    assert_eq!(present, 0);
+}
+
+#[test]
 fn array_only_delivery_checks_ownership_before_lookup_and_leaves_end_empty() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();

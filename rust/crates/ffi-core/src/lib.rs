@@ -115,16 +115,16 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         error_bytes: handle_slot::<L, slots::ErrorBytes, _>,
         database_open: database_open::<L>,
         database_status: handle_slot::<L, slots::DatabaseStatus, _>,
-        database_drive: database_request::<L, slots::Drive>,
-        write_open: database_request::<L, slots::OpenWrite>,
+        database_drive: slot_three::<L, slots::Drive, _, _, _>,
+        write_open: slot_three::<L, slots::OpenWrite, _, _, _>,
         write_change: handle_slot::<L, slots::WriteChange, _>,
         write_rows: write_rows::<L>,
         write_commit: handle_slot::<L, slots::WriteCommit, _>,
         commit_settle: handle_slot::<L, slots::CommitSettle, _>,
-        database_query: database_request::<L, slots::Query>,
+        database_query: slot_three::<L, slots::Query, _, _, _>,
         cursor_schema: handle_slot::<L, slots::CursorSchema, _>,
-        cursor_next: cursor_next::<L>,
-        cursor_next_array: cursor_next_array::<L>,
+        cursor_next: slot_four::<L, slots::CursorNext, _, _, _, _>,
+        cursor_next_array: slot_three::<L, slots::CursorNext, _, _, _>,
         cursor_consumer_error: handle_action::<L, slots::CursorConsumerError>,
     }
 }
@@ -150,7 +150,7 @@ pub fn sql_abi() -> &'static RtdbSqlAbi {
         major: 1,
         size: std::mem::size_of::<RtdbSqlAbi>(),
         directory: &DIRECTORY,
-        query: database_request::<RtdbSqlAbi, slots::SqlQuery>,
+        query: slot_three::<RtdbSqlAbi, slots::SqlQuery, _, _, _>,
     };
     &TABLE
 }
@@ -235,34 +235,34 @@ static ABI: RtdbAbi = RtdbAbi {
     bytes: handle_slot::<RtdbAbi, slots::ReadBytes, _>,
     error_bytes: handle_slot::<RtdbAbi, slots::ErrorBytes, _>,
     database_open: database_open::<RtdbAbi>,
-    database_open_ephemeral: database_request::<RtdbAbi, slots::OpenEphemeral>,
+    database_open_ephemeral: slot_three::<RtdbAbi, slots::OpenEphemeral, _, _, _>,
     database_status: handle_slot::<RtdbAbi, slots::DatabaseStatus, _>,
-    database_drive: database_request::<RtdbAbi, slots::Drive>,
-    write_open: database_request::<RtdbAbi, slots::OpenWrite>,
+    database_drive: slot_three::<RtdbAbi, slots::Drive, _, _, _>,
+    write_open: slot_three::<RtdbAbi, slots::OpenWrite, _, _, _>,
     write_change: handle_slot::<RtdbAbi, slots::WriteChange, _>,
     write_rows: write_rows::<RtdbAbi>,
     write_commit: handle_slot::<RtdbAbi, slots::WriteCommit, _>,
     commit_settle: handle_slot::<RtdbAbi, slots::CommitSettle, _>,
-    database_query: database_request::<RtdbAbi, slots::Query>,
+    database_query: slot_three::<RtdbAbi, slots::Query, _, _, _>,
     cursor_schema: handle_slot::<RtdbAbi, slots::CursorSchema, _>,
-    cursor_next: cursor_next::<RtdbAbi>,
-    cursor_next_array: cursor_next_array::<RtdbAbi>,
+    cursor_next: slot_four::<RtdbAbi, slots::CursorNext, _, _, _, _>,
+    cursor_next_array: slot_three::<RtdbAbi, slots::CursorNext, _, _, _>,
     cursor_consumer_error: handle_action::<RtdbAbi, slots::CursorConsumerError>,
-    session_open: sql::handle_request::<RtdbSlice, RtdbSlice>,
+    session_open: slot_four::<RtdbAbi, sql::OpenSession, _, _, _, _>,
     session_configure: sql::operation_inputs::<RtdbSlice, RtdbSlice>,
-    session_action: sql::operation_request::<u32>,
-    session_commit_result: sql::handle_request::<u64, u32>,
+    session_action: slot_three::<RtdbAbi, sql::SessionAction, _, _, _>,
+    session_commit_result: slot_four::<RtdbAbi, sql::Commit, _, _, _, _>,
     session_driver_info: handle_slot::<RtdbAbi, sql::DriverInfo, _>,
     operation_new: handle_slot::<RtdbAbi, sql::NewOperation, _>,
-    statement_new: sql::handle_request::<RtdbSlice, u32>,
+    statement_new: slot_four::<RtdbAbi, sql::NewStatement, _, _, _, _>,
     statement_set_sql: handle_slot::<RtdbAbi, slots::SetSql, _>,
     statement_prepare: handle_slot::<RtdbAbi, slots::Prepare, _>,
     statement_bind: sql::statement_bind::<*const FFI_ArrowArray, *const FFI_ArrowSchema>,
     statement_bind_retained: sql::statement_bind::<*mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
     statement_schema: sql::operation_inputs::<u32, *mut FFI_ArrowSchema>,
     statement_schema_with_parameters: sql::operation_inputs::<*const FFI_ArrowSchema, *mut FFI_ArrowSchema>,
-    statement_query: sql::operation_request::<*mut u64>,
-    statement_update: sql::operation_request::<*mut i64>,
+    statement_query: slot_three::<RtdbAbi, sql::Query, _, _, _>,
+    statement_update: slot_three::<RtdbAbi, sql::Update, _, _, _>,
 };
 
 #[cfg(feature = "ephemeral")]
@@ -487,17 +487,31 @@ unsafe extern "C" fn database_open<L: Library>(
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseSlot>(
-    first: A::First, second: A::Second, out: *mut u64, error: *mut u64,
-) -> i32 {
-    // SAFETY: the caller lends distinct writable slots and one immutable span.
-    // Bind both arguments to the call before dispatch. Only a handle escapes.
+unsafe extern "C" fn slot_three<L: Library, S, A: Copy, B: Copy, C: Copy>(
+    first: A, second: B, third: C, error: *mut u64,
+) -> i32
+where for<'a> S: slots::Slot<slots::Three<'a, A, B, C>> {
+    // SAFETY: the table lends immutable spans and disjoint exclusive outputs
+    // (including the diagnostic), with release initialized for Arrow outputs.
+    // Bind each argument once at its original type before safe dispatch.
     unsafe {
         call::<L>(error, |handles, scope| {
-            let out = scope.argument(out).output()?.write(0);
-            let (context, span) = A::resolve(handles, scope.argument(first), scope.argument(second))?;
-            *out = (A::EXECUTE)(handles, context, span.bytes()?)?;
-            Ok(())
+            S::invoke(handles, (scope.argument(first), scope.argument(second), scope.argument(third)))
+        })
+    }
+}
+
+#[allow(unsafe_code)]
+unsafe extern "C" fn slot_four<L: Library, S, A: Copy, B: Copy, C: Copy, D: Copy>(
+    first: A, second: B, third: C, fourth: D, error: *mut u64,
+) -> i32
+where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> {
+    // SAFETY: the caller lends immutable spans and distinct exclusive result
+    // and diagnostic slots. Both cursor headers have release initialized.
+    // Each original argument enters the same call scope exactly once.
+    unsafe {
+        call::<L>(error, |handles, scope| {
+            S::invoke(handles, (scope.argument(first), scope.argument(second), scope.argument(third), scope.argument(fourth)))
         })
     }
 }
@@ -529,35 +543,6 @@ fn deliver_cursor_schema(cursor: AnyCursor, out: &mut MaybeUninit<FFI_ArrowSchem
             out.write(arrow::export_schema(cursor.schema()?, cursor.durable().memory())?);
             Ok(())
         }
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn cursor_next<L: Library>(
-    cursor: u64, array: *mut FFI_ArrowArray, schema: *mut FFI_ArrowSchema, has_batch: *mut u32, error: *mut u64,
-) -> i32 {
-    // SAFETY: all four slots are exclusive and disjoint for this call. Both
-    // Arrow headers have initialized release fields, even when otherwise empty.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            let has_batch = scope.argument(has_batch).output()?.write(0);
-            let out_array = scope.argument(array).output()?;
-            let out_schema = scope.argument(schema).output()?;
-            deliver_cursor_batch(handles, cursor, out_array, Some(out_schema), has_batch)
-        })
-    }
-}
-
-#[allow(unsafe_code)]
-unsafe extern "C" fn cursor_next_array<L: Library>(cursor: u64, array: *mut FFI_ArrowArray, has_batch: *mut u32, error: *mut u64) -> i32 {
-    // SAFETY: the caller lends distinct array, presence and diagnostic slots.
-    // Only the initialized release field is read from the array.
-    unsafe {
-        call::<L>(error, |handles, scope| {
-            let has_batch = scope.argument(has_batch).output()?.write(0);
-            let out_array = scope.argument(array).output()?;
-            deliver_cursor_batch(handles, cursor, out_array, None, has_batch)
-        })
     }
 }
 

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::sync::Arc;
+use arrow_array::ffi::FFI_ArrowArray;
 use arrow_schema::ffi::FFI_ArrowSchema;
 use prost::Message;
 use crate::boundary::Argument;
@@ -13,49 +14,53 @@ pub(super) trait DatabaseRequest {
     const RUN: Request;
 }
 
-/// Resolve the non-buffer argument before the ABI borrows the caller's span.
-pub(super) trait DatabaseSlot {
-    type First: Copy;
-    type Second: Copy;
-    type Context;
-    fn resolve<'a>(
-        handles: &'static Handles, first: Argument<'a, Self::First>, second: Argument<'a, Self::Second>,
-    ) -> Answer<(Self::Context, Argument<'a, RtdbSlice>)>;
-    const EXECUTE: fn(&'static Handles, Self::Context, &[u8]) -> Answer<u64>;
+/// Each slot consumes the original arguments together, within one table call.
+pub(super) trait Slot<Args> {
+    fn invoke(handles: &'static Handles, args: Args) -> Answer<()>;
 }
 
-impl<T: DatabaseRequest> DatabaseSlot for T {
-    type First = u64;
-    type Second = RtdbSlice;
-    type Context = Arc<durable::Durable>;
+pub(super) type Three<'a, A, B, C> = (Argument<'a, A>, Argument<'a, B>, Argument<'a, C>);
+pub(super) type Four<'a, A, B, C, D> = (Argument<'a, A>, Argument<'a, B>, Argument<'a, C>, Argument<'a, D>);
 
-    fn resolve<'a>(
-        handles: &'static Handles, database: Argument<'a, u64>, request: Argument<'a, RtdbSlice>,
-    ) -> Answer<(Self::Context, Argument<'a, RtdbSlice>)> {
-        Ok((handles.durable(database.value())?, request))
+type DatabaseArgs<'a> = Three<'a, u64, RtdbSlice, *mut u64>;
+
+impl<'a, T: DatabaseRequest> Slot<DatabaseArgs<'a>> for T {
+    fn invoke(handles: &'static Handles, (database, request, out): DatabaseArgs<'a>) -> Answer<()> {
+        let out = out.output()?.write(0);
+        let database = handles.durable(database.value())?;
+        *out = (T::RUN)(handles, database, request.bytes()?)?;
+        Ok(())
     }
-
-    const EXECUTE: Request = T::RUN;
 }
 
 #[cfg(feature = "ephemeral")]
 pub(super) enum OpenEphemeral {}
 #[cfg(feature = "ephemeral")]
-impl DatabaseSlot for OpenEphemeral {
-    type First = RtdbSlice;
-    type Second = usize;
-    type Context = usize;
-
-    fn resolve<'a>(
-        _: &'static Handles, name: Argument<'a, RtdbSlice>, memory_bytes: Argument<'a, usize>,
-    ) -> Answer<(usize, Argument<'a, RtdbSlice>)> {
-        Ok((memory_bytes.value(), name))
+impl<'a> Slot<Three<'a, RtdbSlice, usize, *mut u64>> for OpenEphemeral {
+    fn invoke(handles: &'static Handles, (name, memory, out): Three<'a, RtdbSlice, usize, *mut u64>) -> Answer<()> {
+        let out = out.output()?.write(0);
+        let region = crate::region::EmbeddedRegion::open_ephemeral(crate::text(name.bytes()?)?, memory.value())?;
+        *out = handles.insert(Handle::Database(Arc::new(crate::region::DatabaseHandle(region))))?;
+        Ok(())
     }
+}
 
-    const EXECUTE: fn(&'static Handles, usize, &[u8]) -> Answer<u64> = |handles, memory_bytes, name| {
-        let region = crate::region::EmbeddedRegion::open_ephemeral(crate::text(name)?, memory_bytes)?;
-        Ok(handles.insert(Handle::Database(Arc::new(crate::region::DatabaseHandle(region))))?)
-    };
+type BatchArgs<'a> = Four<'a, u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema, *mut u32>;
+type ArrayArgs<'a> = Three<'a, u64, *mut FFI_ArrowArray, *mut u32>;
+
+pub(super) enum CursorNext {}
+impl<'a> Slot<BatchArgs<'a>> for CursorNext {
+    fn invoke(handles: &'static Handles, (cursor, array, schema, present): BatchArgs<'a>) -> Answer<()> {
+        let present = present.output()?.write(0);
+        crate::deliver_cursor_batch(handles, cursor.value(), array.output()?, Some(schema.output()?), present)
+    }
+}
+
+impl<'a> Slot<ArrayArgs<'a>> for CursorNext {
+    fn invoke(handles: &'static Handles, (cursor, array, present): ArrayArgs<'a>) -> Answer<()> {
+        let present = present.output()?.write(0);
+        crate::deliver_cursor_batch(handles, cursor.value(), array.output()?, None, present)
+    }
 }
 
 pub(super) enum Drive {}
