@@ -8,9 +8,10 @@ use crate::{
         Field, headed_form, many_form, maybe_form, one_form, read_headed, read_many, read_maybe, read_text, text_one, write_headed, write_many,
         write_maybe, write_text,
     },
+    index_rows_w46_step::whole,
     newest::DecidedThrough,
     plain::{HistoryFloorRaised, HistoryPinRequestRefused, HistoryWindow, Punctured, RootCovered},
-    record::{IndexRows, entries_complete},
+    record::IndexRows,
 };
 
 verus! {
@@ -179,11 +180,12 @@ fn decided(section: DecidedThrough) {
     }
 }
 
-fn inherited_entries(recorded: Option<bool>, filtered: bool) {
-    let parent = entries_complete(recorded, filtered);
+fn inherited_entries(recorded: Option<bool>) {
+    let parent = whole(recorded);
     let child = IndexRows::inherited(parent);
-    let complete = entries_complete(child.0, false);
+    let complete = whole(child.0);
     assert(complete == parent);
+    assert(complete == (recorded != Some(false)));
     assert(!complete ==> child.0 == Some(false));
 }
 
@@ -197,9 +199,8 @@ fn index_rows(section: IndexRows) {
         }
         assert(read matches Ok(held) && held == section);
         if let Ok(held) = read {
-            let whole = entries_complete(held.0, true);
-            let inherited = entries_complete(held.0, false);
-            assert(section.0 == Some(whole) && inherited == whole);
+            let complete = whole(held.0);
+            assert(section.0 == Some(complete));
         }
     }
 }

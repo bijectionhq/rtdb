@@ -64,6 +64,7 @@
     "proof::laws::family_order": "verification/verus/section_fields/laws.rs",
     "proof::newest::DecidedThrough::payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
     "proof::newest::DecidedThrough::read_payload": "rust/crates/fold-persisted/src/history/decided_through/newest.rs",
+    "proof::index_rows_w46_step::whole": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
     "proof::record::IndexRows::is_known": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
     "proof::record::IndexRows::inherited": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
     "proof::record::IndexRows::payload": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
@@ -82,6 +83,11 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "recorded_gap_counts_as_complete": {
+      "defect": "A fork accepts inherited rows whose index entries are missing.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs", "find": "Some(whole) => whole,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs", "function": "whole", "category": "postcondition not satisfied"}]
+    },
     "a_noncanonical_boolean_reads_as_true": {
       "defect": "The decoder accepts two as a second encoding of true.",
       "mutate": [

@@ -37,6 +37,8 @@ mod sections {
 mod newest;
 #[path = "../../../rust/crates/fold-persisted/src/history/index_rows/record.rs"]
 mod record;
+#[path = "../../../rust/crates/fold-persisted/src/history/index_rows_w46_step.rs"]
+mod index_rows_w46_step;
 
 mod laws;
 
