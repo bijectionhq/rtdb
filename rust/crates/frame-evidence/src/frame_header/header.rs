@@ -68,7 +68,7 @@ pub struct ContinuingHeader {
     pub commitment: Option<HeaderCommitment>,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl ContinuingHeader {
     /// A continuing header carrying no idle rounds on segment 0, for tests that do not depend on `logkeeper_contract`.
     pub fn unsegmented(
