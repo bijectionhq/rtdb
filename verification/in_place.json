@@ -37631,6 +37631,7 @@
         "rtdb_crypto::keyed_message::value_with": "rust/crates/crypto/src/keyed_message.rs",
         "rtdb_crypto::local::local_step::writer_domain": "rust/crates/crypto/src/local/local_step.rs",
         "rtdb_crypto::row_iid::row_iid_step::is_whole_key": "rust/crates/crypto/src/row_iid_step.rs",
+        "rtdb_crypto::sign_step::ConnectionProof::default": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::ConnectionProof::key": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::ConnectionProof::is_keyed": "rust/crates/crypto/src/sign_step.rs",
         "rtdb_crypto::sign_step::cose_algorithm_code": "rust/crates/crypto/src/sign_step.rs",
@@ -37803,6 +37804,13 @@
           "file": "rust/crates/crypto/src/envelope_step.rs",
           "find": "|| payload.len() > most",
           "replace": ""
+        },
+        "connection_default_invents_key": {
+          "function": "rtdb_crypto::sign_step::ConnectionProof::default",
+          "file": "rust/crates/crypto/src/sign_step.rs",
+          "find": "fn default() -> Self { Self::Anonymous }",
+          "replace": "fn default() -> Self { Self::Keyed([0; 32]) }",
+          "defect": "The default connection claims a key with a zero digest."
         },
         "connection_key_loses_digest": {
           "function": "rtdb_crypto::sign_step::ConnectionProof::key",
@@ -121549,6 +121557,7 @@
         "rtdb_read::query::spatial::spatial_step::resumes_at_order": "rust/crates/read/src/query/spatial/spatial_step.rs",
         "rtdb_read::query::spatial::spatial_step::split_entry_id_valid": "rust/crates/read/src/query/spatial/spatial_step.rs",
         "rtdb_read::query::spatial::spatial_w45_step::SpatialRelation::accepts_distance": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
+        "rtdb_read::query::spatial::spatial_w45_step::SpatialRelation::default": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
         "rtdb_read::query::spatial::spatial_w45_step::SpatialRelation::point_predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
         "rtdb_read::query::spatial::spatial_w45_step::SpatialRelation::predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
         "rtdb_read::query::spatial::spatial_w45_step::admits_centre": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
@@ -123710,6 +123719,13 @@
           "file": "rust/crates/read/src/query/query_w43_step.rs",
           "find": "    expires && !descending && keys == 1",
           "replace": "    expires && !descending && keys >= 1"
+        },
+        "w45-a05-spatial-default-within": {
+          "function": "rtdb_read::query::spatial::spatial_w45_step::SpatialRelation::default",
+          "file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
+          "find": "fn default() -> Self { Self::Intersects }",
+          "replace": "fn default() -> Self { Self::Within }",
+          "defect": "An omitted relation requires containment and rejects a supplied radius."
         },
         "w45-a05-spatial-accepts-distance": {
           "function": "rtdb_read::query::spatial::spatial_w45_step::SpatialRelation::accepts_distance",

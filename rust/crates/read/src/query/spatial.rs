@@ -773,6 +773,14 @@ mod tests {
     }
 
     #[test]
+    fn the_default_relation_accepts_a_radius_and_uses_point_containment() {
+        let relation = SpatialRelation::default();
+        assert!(matches!(relation.predicate(), TopologyPredicate::Intersects));
+        assert!(relation.accepts_distance(true));
+        assert!(relation.point_predicate().is_none());
+    }
+
+    #[test]
     fn a_region_without_a_relation_defaults_to_intersection() {
         let area: SpatialArea = serde_json::from_str(r#"{"Intersects":{"wkb":[],"distance_m":null}}"#).unwrap();
         assert_eq!(area, SpatialArea::Intersects { wkb: Vec::new(), relation: SpatialRelation::Intersects, distance_m: None });

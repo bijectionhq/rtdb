@@ -14,11 +14,17 @@
     "proof::laws::a_buffered_relation_tests_intersection": "verification/verus/w45_a05_steps/laws.rs",
     "proof::laws::only_covered_by_shares_the_unbuffered_shortcut": "verification/verus/w45_a05_steps/laws.rs",
     "proof::spatial_w45_step::SpatialRelation::accepts_distance": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
+    "proof::spatial_w45_step::SpatialRelation::default": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
     "proof::spatial_w45_step::SpatialRelation::point_predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
     "proof::spatial_w45_step::SpatialRelation::predicate": "rust/crates/read/src/query/spatial/spatial_w45_step.rs",
     "proof::spatial_w45_step::admits_centre": "rust/crates/read/src/query/spatial/spatial_w45_step.rs"
   },
   "controls": {
+    "w45-a05-spatial-default-within": {
+      "defect": "An omitted relation requires containment and rejects a supplied radius.",
+      "mutate": [{"file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs", "find": "fn default() -> Self { Self::Intersects }", "replace": "fn default() -> Self { Self::Within }"}],
+      "expect": [{"file": "rust/crates/read/src/query/spatial/spatial_w45_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "w45-a05-buffered-containment": {
       "defect": "A radius query requires containment instead of intersection.",
       "mutate": [{"file": "verification/verus/w45_a05_steps/laws.rs", "find": "topology(relation) is Intersects", "replace": "topology(relation) is Within"}],

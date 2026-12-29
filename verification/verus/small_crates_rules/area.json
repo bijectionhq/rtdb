@@ -27,6 +27,7 @@
     "proof::frame_step::record_sealed_size": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::record_header_len": "rust/crates/seal/src/frame_step.rs",
     "proof::frame_step::derived_payload_len": "rust/crates/seal/src/frame_step.rs",
+    "proof::sign_step::ConnectionProof::default": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::ConnectionProof::key": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::ConnectionProof::is_keyed": "rust/crates/crypto/src/sign_step.rs",
     "proof::sign_step::raw_key_fits": "rust/crates/crypto/src/sign_step.rs",
@@ -44,6 +45,11 @@
     "proof::laws::pool_feed_classification_and_backoff_stay_bounded": "verification/verus/small_crates_rules/laws.rs"
   },
   "controls": {
+    "connection_default_invents_key": {
+      "defect": "The default connection claims a key with a zero digest.",
+      "mutate": [{"file": "rust/crates/crypto/src/sign_step.rs", "find": "fn default() -> Self { Self::Anonymous }", "replace": "fn default() -> Self { Self::Keyed([0; 32]) }"}],
+      "expect": [{"file": "rust/crates/crypto/src/sign_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "birth_exit_code_zeros_unsigned": {
       "defect": "An unsigned birth exits with code zero.",
       "mutate": [

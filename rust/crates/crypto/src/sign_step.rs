@@ -8,12 +8,18 @@ use vstd::prelude::*;
 pub type KeyDigest = [u8; 32];
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ConnectionProof {
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Anonymous,
     Keyed(KeyDigest),
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition that the default is Anonymous.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ConnectionProof {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Anonymous))]
+    fn default() -> Self { Self::Anonymous }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -121,10 +127,15 @@ mod tests {
     use super::{ConnectionProof, cose_signature};
 
     #[test]
-    fn a_zero_digest_still_identifies_a_keyed_connection() {
+    fn the_default_connection_has_no_key() {
         let anonymous = ConnectionProof::default();
+        assert_eq!(anonymous, ConnectionProof::Anonymous);
         assert!(!anonymous.is_keyed());
         assert_eq!(anonymous.key(), None);
+    }
+
+    #[test]
+    fn a_zero_digest_still_identifies_a_keyed_connection() {
         for digest in [[0; 32], [7; 32]] {
             let keyed = ConnectionProof::Keyed(digest);
             assert!(keyed.is_keyed());
