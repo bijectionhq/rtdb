@@ -786,13 +786,13 @@ class ControlPlaneShellTests(ShellCase):
                                             "FailoverRegion"})
         self.assertEqual(methods("peer"), {"Mark", "PoolWatch", "FeedPosition", "Route", "RouteChanges",
                                            "RouteSnapshot", "PoolEnvelope"})
-        client = (ROOT / "rust/crates/adapter-api/src/client.rs").read_text()
-        listed = client.split("macro_rules! control_methods {", 1)[1].split("\n}\n", 1)[0]
+        wire = (ROOT / "rust/crates/wire/src/operator_client.rs").read_text()
+        listed = wire.split("macro_rules! control_methods {", 1)[1].split("\n}\n", 1)[0]
         controls = dict(re.findall(r"^ +\w+ ([A-Z_]+) (\w+)\(\w+\) -> \w+,$", listed, re.M))
-        self.assertIn("    control_methods!(paths);", client)
-        self.assertIn("    control_methods!(control_clients);", client)
-        alone = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', client))
-        self.assertEqual(set(alone), set(re.findall(r'unary!\(\w+, operator_paths::(\w+),', client)))
+        self.assertIn("    control_methods!(paths);", wire)
+        self.assertIn("    control_methods!(control_clients);", wire)
+        alone = dict(re.findall(r'pub const (\w+): &str = "/rtdb\.operator\.v1\.Operator/(\w+)";', wire))
+        self.assertEqual(set(alone), set(re.findall(r'unary!\(\w+, operator_paths::(\w+),', wire)))
         self.assertEqual(set(controls) & set(alone), set())
         routes = controls | alone
         self.assertEqual(set(routes.values()), commands)
@@ -854,7 +854,7 @@ class ControlPlaneShellTests(ShellCase):
             ('pool retirement uses the requested pool and mode under one permit',
              'retire_pool(permit, pool, mode, body.retry_key)', 'retire_pool(permit, pool, rtdb_cell::lifecycle::desk::PoolRetirement::BeginDrain, body.retry_key)'),
             ("operator replies check retired fields before release",
-             'OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new', 'OperatorClient, ProstCodec, ProstCodec::new'),
+             'OperatorClient<F>, CheckedReplyCodec, CheckedReplyCodec::new', 'OperatorClient<F>, ProstCodec, ProstCodec::new'),
             ("each typed RPC advances its permit before release",
              'advance_operator(&$p).await', 'unchecked'),
             ("a write call of the operator service ends as a typed write status",

@@ -146,7 +146,7 @@ USES = {
     'auth': 'outbound trust',
     'session': 'adapter-feeds database trust',
     'adapter-server': 'grpc-transport wire',
-    'operator-client': 'adapter-api cell-records cell-registers grpc-transport identity net',
+    'operator-client': 'cell-records cell-registers grpc-transport identity net',
     'adapter-services': 'operator-client query pool-feed cell-ingress adapter-feeds adapter-server cell-records cell-registers grpc identity identity-records log net seal-history trust',  # Peer relays carry NetStream; the cell ingress admits client certificates.
     'client': 'adapter-api client-api identity net outbound trust',  # Identity certifies the writers of a cell. Trust names the header that carries a capability chain. The channels of gRPC run over the network port.
     'flight-sql': 'grpc grpc-flight lang',
@@ -251,6 +251,7 @@ FORBIDDEN = {
     ('rtdb-cell-ingress', 'rtdb-cell'): 'The ingress takes routed members and authenticated channels without control authority.',
     ('rtdb-adapter-api', 'rtdb-session'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-database'): 'The adapter API owns wire contracts and has no serving dependencies.',
+    ('rtdb-operator-client', 'rtdb-adapter-api'): 'The operator dialer takes its messages and clients from wire without linking the data adapter.',
     ('rtdb-operator-client', 'rtdb-cell'): 'The operator client uses the shared admin records without linking Cell Control.',
     ('rtdb-adapter-api', 'rtdb-cell'): 'The adapter API owns wire contracts and has no serving dependencies.',
     ('rtdb-adapter-api', 'rtdb-cell-records'): 'The adapter API owns wire contracts and has no serving dependencies.',

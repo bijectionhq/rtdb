@@ -23,13 +23,14 @@ verus = ["bijection-object-store/verus",
     "rtdb-reclaim/verus",
     "rtdb-seal/verus",
     "rtdb-storage-encoding/verus",
+    "dep:rtdb-scalar",
     "rtdb-scalar/verus",
     "rtdb-value/verus",
 ]
 
 [dependencies]
 aws-sdk-kms = { workspace = true, optional = true }
-rtdb-scalar.workspace = true
+rtdb-scalar = { workspace = true, optional = true }
 bijection-object-store.workspace = true
 rtdb-buggify.workspace = true
 bijection-effects.workspace = true

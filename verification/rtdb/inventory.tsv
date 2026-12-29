@@ -11865,6 +11865,7 @@ rust/crates/wire/src/grpc.rs	w38_c04_steps	verus	keep	r-w1-core	The gRPC status 
 rust/crates/wire/src/grpc/database.rs	ingress_route	verus	keep	r-w11-adapter	The ingress accepts at most one database id selector before route resolution	design	active
 rust/crates/wire/src/grpc/database.rs	wire_rules	verus	keep	r-w11-adapter	The selector preserves the database id and optional route generation (wire_rules)	design	active
 rust/crates/wire/src/grpc/timeout_step.rs	wire_rules	verus	keep	r-w11-adapter	A gRPC timeout is told in the finest unit that fits eight digits, never longer than asked, and only a wait past the largest count of hours is cut (wire_rules)	design	active
+rust/crates/wire/src/operator_client.rs	whole_stream	verus	keep	r-w11-adapter	Shared gRPC clients read every response through WholeAnswers	design	active
 rust/crates/wire/src/pool_relay.rs	ingress_route	verus	keep	r-w11-adapter	Only owner feeds and member exchanges may name a home on a client call (ingress_route)	design	active
 rust/crates/wire/src/pool_relay.rs	w25_c16_steps	verus	keep	r-w1-core	W25-C16: Pure decisions for page refusals, parking, recovery certificates, missed units, writer admission and relay path separation. (w25_c16_steps)	inferred	active
 rust/crates/wire/src/pool_relay.rs	w44_a17_steps	verus	keep	r-w1-core	W44-A17: Ingress-only directory reads match complete path bytes using the relay comparator. (w44_a17_steps)	inferred	active

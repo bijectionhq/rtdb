@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 //! Compiled protobuf wire messages for every RTDB protocol (`rtdb.error.v1`, `rtdb.session.v1`,
-//! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
+//! `rtdb.gateway.v1`, `rtdb.operator.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
 /// The schema of every message here except `rtdb.history`, for the check of a message's bytes before Prost drops a field ([`fields`]).
@@ -53,6 +53,24 @@ pub mod idle_owner {
         include!(concat!(env!("OUT_DIR"), "/rtdb.peer.v1.rs"));
     }
 }
+
+#[cfg(feature = "operator")]
+pub mod operator {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/rtdb.operator.v1.rs"));
+    }
+}
+
+#[cfg(feature = "operator-grpc")]
+pub mod operator_client;
+#[cfg(feature = "operator-grpc")]
+pub mod reply;
+#[cfg(feature = "operator-grpc")]
+pub use operator_client::{operator_paths, region_admin_paths};
+#[cfg(feature = "operator-grpc")]
+pub type OperatorClient<T> = operator_client::OperatorClient<T, reply::WireFields>;
+#[cfg(feature = "operator-grpc")]
+pub type RegionAdminClient<T> = operator_client::RegionAdminClient<T, reply::WireFields>;
 
 pub mod admin {
     pub mod v1 {

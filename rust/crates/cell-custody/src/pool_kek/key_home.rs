@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_keys::custody::{LogPoolKeks, PoolRotation};
-use rtdb_cell_registers::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
+use rtdb_register_schema::pool_kek::{PoolKekAnswer, PoolKekRequest, PoolKeks};
 use rtdb_register_schema::register::Pool;
 use rtdb_value::error::Result;
 

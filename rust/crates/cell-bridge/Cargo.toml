@@ -15,26 +15,28 @@ writer = [
     "dep:async-trait",
     "dep:rtdb-cell-registers",
     "dep:rtdb-domain",
+    "dep:rtdb-register-schema",
     "dep:rtdb-storage-encoding",
     "dep:rtdb-tx-contract",
+    "dep:rtdb-value",
 ]
 verus = [
-    "rtdb-register-schema/verus",
+    "rtdb-register-schema?/verus",
     "rtdb-cell-registers?/verus",
     "rtdb-domain?/verus",
     "rtdb-storage-encoding?/verus",
     "rtdb-tx-contract?/verus",
-    "rtdb-value/verus",
+    "rtdb-value?/verus",
 ]
 
 [dependencies]
-rtdb-register-schema.workspace = true
+rtdb-register-schema = { workspace = true, optional = true }
 async-trait = { workspace = true, optional = true }
 rtdb-cell-registers = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }
 rtdb-tx-contract = { workspace = true, optional = true }
 rtdb-storage-encoding = { workspace = true, optional = true }
-rtdb-value.workspace = true
+rtdb-value = { workspace = true, optional = true }
 
 [dev-dependencies]
 rtdb-cell-bridge = { path = ".", features = ["writer"] }

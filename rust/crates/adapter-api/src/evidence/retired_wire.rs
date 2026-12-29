@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use prost::{Message, Name};
 
 use crate::MAX_QUERIES;
-use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
+use rtdb_value::error::Anomaly;
 pub use rtdb_wire::fields::Walked;
 use rtdb_wire::{fields::{Fault, Rules, Schemas, TEXT_BYTES}, status::Status};
 
@@ -18,12 +18,11 @@ use crate::v1::tables::{self as data, Reason, refusal::{InvalidRequest, UnreadFi
 #[cfg(feature = "grpc")]
 mod codec;
 #[cfg(feature = "grpc")]
-pub use codec::{Affordable, CheckedReply, CheckedReplyCodec};
+pub use codec::{AdapterFields, Affordable, CheckedReply, CheckedReplyCodec};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
-/// An answer carries a field that this build does not have. What it tells of may have happened.
-pub const UNREAD_ANSWER: Code = Code::new("rtdb.adapter/unread-answer", Kind::Incorrect(IncorrectKind::Invalid));
+pub use rtdb_wire::fields::UNREAD_ANSWER;
 
 type MessageSchema = rtdb_wire::fields::MessageSchema<Status>;
 
@@ -128,6 +127,23 @@ mod tests {
 
     fn check_reply<R: Name>(reply: R) -> Result<(), Status> {
         check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply).map(drop)
+    }
+
+    #[test]
+    fn retirement_admits_both_wire_messages_and_adapter_refusals() {
+        use crate::operator::v1::{RetirePoolReply, retire_pool_reply::Outcome};
+        let retired = rtdb_wire::operator::v1::PoolRetired { pool: "east".into(), position: 1 };
+        let refusal = data::Refusal::new(Reason::InvalidRequest(Default::default()), data::RefusalEffect::NotApplied);
+        for outcome in [Outcome::Retired(retired), Outcome::Refusal(refusal)] {
+            let bytes = RetirePoolReply { outcome: Some(outcome) }.encode_to_vec();
+            check_reply_fields::<RetirePoolReply>(&bytes).unwrap();
+        }
+        let mut nested = Vec::new();
+        encode(4000, &Vec::new(), &mut nested);
+        let mut bytes = Vec::new();
+        encode(1, &nested, &mut bytes);
+        assert_unread(check_reply_fields::<RetirePoolReply>(&bytes).unwrap_err(),
+            "rtdb.operator.v1.PoolRetired", 4000, data::RefusalEffect::MayHaveApplied);
     }
 
     #[test]

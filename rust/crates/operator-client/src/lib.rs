@@ -7,7 +7,7 @@
 use std::{sync::Arc, time::Duration};
 
 use bijection_effects::WallClock;
-use rtdb_adapter_api::{operator::v1 as proto, OperatorClient};
+use rtdb_wire::{admin::v1 as admin, operator::v1 as proto, OperatorClient, RegionAdminClient};
 use rtdb_cell_registers::admin::{Reply, Request};
 use rtdb_identity::OperatorIdentity;
 use rtdb_net::{NetStream, Network};
@@ -62,11 +62,11 @@ impl OperatorDialer {
         connection_step::acknowledge(reply).map_err(refusal)
     }
 
-    /// Gives the Control at `addr` an order about a lost region ([`rtdb_adapter_api::RegionAdminClient`]).
+    /// Gives the Control at `addr` an order about a lost region ([`RegionAdminClient`]).
     pub async fn failover_region(
-        &self, addr: &str, request: rtdb_adapter_api::admin_v1::FailoverRegionRequest,
-    ) -> rtdb_value::error::Result<rtdb_adapter_api::admin_v1::FailoverRegionReply> {
-        let mut client = rtdb_adapter_api::RegionAdminClient::new(connect_operator(self, addr).await?);
+        &self, addr: &str, request: admin::FailoverRegionRequest,
+    ) -> rtdb_value::error::Result<admin::FailoverRegionReply> {
+        let mut client = RegionAdminClient::new(connect_operator(self, addr).await?);
         client.failover_region(request).await.map(Response::into_inner).map_err(refusal)
     }
 }

@@ -257,13 +257,16 @@ class BindingTests(unittest.TestCase):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, default=ROOT, help="repository root to check (default: this checkout)")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--meta", type=Path, help="read the workspace root from this metadata file")
+    source.add_argument("--root", type=Path, default=ROOT, help="repository root to check (default: this checkout)")
     parser.add_argument("--self-test", action="store_true")
     args = parser.parse_args()
     if args.self_test:
         result = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(BindingTests))
         return 0 if result.wasSuccessful() else 1
-    problems = check(args.root.resolve())
+    root = Path(json.loads(args.meta.read_text())["workspace_root"]) if args.meta else args.root
+    problems = check(root.resolve())
     for problem in problems:
         print(problem)
     return 1 if problems else 0

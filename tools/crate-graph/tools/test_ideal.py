@@ -298,9 +298,9 @@ class Architecture(unittest.TestCase):
         self.assertFalse(ideal.permits('rtdb-identity', 'rtdb-log', 'normal'))
 
     def test_operator_client_uses_the_wire_contract_without_server_ports(self):
-        for name in ('adapter-api', 'cell-records', 'cell-registers', 'grpc-transport', 'identity', 'net'):
+        for name in ('cell-records', 'cell-registers', 'grpc-transport', 'identity', 'net', 'wire'):
             self.assertTrue(ideal.permits('rtdb-operator-client', f'rtdb-{name}', 'normal'), name)
-        for name in ('auth', 'cell', 'database', 'session'):
+        for name in ('adapter-api', 'auth', 'cell', 'database', 'session'):
             self.assertFalse(ideal.permits('rtdb-operator-client', f'rtdb-{name}', 'normal'), name)
         for kind in (None, 'build', 'dev'):
             packages = {'rtdb-operator-client': package([('cell', kind)]), 'rtdb-cell': package()}
@@ -586,6 +586,7 @@ class Architecture(unittest.TestCase):
             ('rtdb-pool-feed', 'rtdb-cell'),
             ('rtdb-writer-index', 'rtdb-writer'),
             ('rtdb-writer-retention', 'rtdb-writer'),
+            ('rtdb-operator-client', 'rtdb-adapter-api'),
             ('rtdb-operator-client', 'rtdb-cell'),
             ('rtdb-adapter-api', 'rtdb-cell'),
             ('rtdb-adapter-api', 'rtdb-cell-membership'),

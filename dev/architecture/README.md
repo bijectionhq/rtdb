@@ -266,7 +266,9 @@ Both read a period or a duration through `rtdb_storage_encoding::temporal_text::
 It checks retry horizons and release deadlines from supplied timestamps and reads no stored row.
 `rtdb-tx` decides over its values, and session and the protocol servers take them without the write path.
 `rtdb-wire` generates message bindings for `rtdb.error.v1`, `rtdb.session.v1`, `rtdb.gateway.v1`, `rtdb.v1.Basis`, `rtdb.admin.v1` and `rtdb.peer.v1`.
-It owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
+The `operator` feature adds the messages shared by the operator listener and dialer, and `operator-grpc` adds their checked clients and RPC paths.
+The adapter supplies the pool retirement reply because it embeds the data service’s typed refusal.
+`rtdb-wire` owns the canonical `rtdb.error.v1.Error` codec, which carries an anomaly by its kind alone (field 2 `code` is reserved) and decodes it holding its kind's own code.
 A refusal that its caller can cure carries a typed `rtdb_value::error::Remedy`, which this codec and `InvalidRequest` of `rtdb.v1` both send.
 The table of codes, reasons and remedies is the module documentation of `rtdb-adapter-api::status`.
 
@@ -340,6 +342,7 @@ The host assembles certificate identity with the keeper transport.
 **Crates.** `rtdb-blob`, `rtdb-cow-tree`, `rtdb-dr-recovery`, `rtdb-lineage`, `rtdb-reclaim-ledger`, `rtdb-keys`, `rtdb-local-log`, `rtdb-log`, `rtdb-read-tiers`, `rtdb-reclaim`, `rtdb-record-payload`, `rtdb-scratch`, `rtdb-served`, `rtdb-store`, `rtdb-token-issuer`, `rtdb-unit-store`.
 
 `rtdb-register-schema` owns the register family declarations, key and prefix validation and write disciplines without any storage dependency.
+Its `pool_kek` module declares the request, reply and key home port shared by Control and custody.
 
 **Owns.** `rtdb-blob` owns the provider-neutral byte-storage contract (`BlobStore` with required methods only, `BlobRetirement`, `ProviderProfile` with sum-type dimensions carrying `VersionInventory`/`RetentionHolds`/`LocalFiles`, `NamespaceId`, `StorageRoot`, disjoint `UnitSpace`/`ImmutableSpace`/`RegisterSpace`/`LeaseSpace`/`RetirementHandle`, content-addressed `publish`, and `IoRegion`/`IoLane`/`ReadLease`/`ReadReservation`).
 The provider drivers in `bijection-object-store` interpret HTTP answers.
@@ -627,7 +630,8 @@ It joins the query engine to the write path, so neither of them knows the other.
 **Owns.** The cell owns database lifecycle, names, routes, members, timers and writer residency.
 `rtdb-pool-feed` owns the passive range reader and one active subscription per subscriber.
 The keeper adapter implements its advance port, and head access supplies the matching head observations.
-`rtdb-cell-custody` implements `PoolLogs`, `KeeperAdvanceSource` and `PoolKeks` for the host.
+`rtdb-cell-custody` implements `PoolKeks` for the host.
+Only its `keeper` feature links the log and cell registers to implement `PoolLogs` and `KeeperAdvanceSource`.
 `rtdb-cell-registers` owns the shared pool ports, probe state, pass driver and standing projection for `rtdb-pool-feed`.
 The host supplies the peer probe implementation from `rtdb-cell` to custody.
 The cell keeps the requests, answers and ports.
@@ -711,17 +715,19 @@ The cell service handles directory reads on the authenticated peer port.
 `rtdb-adapter-services::cell` owns the cell routes that the verbs drive and the host constructs.
 `rtdb-adapter-services::ingress::RoutedIngress` is the cell ingress: it finds the pool of the database that a client RPC names, authorizes that pool, or the one that the RPC names itself, against the client certificate and forwards the RPC over a connection of `rtdb-cell-ingress::pool_connections`, which picks the member and dials it.
 The adapter bindings share the internal `protocol` module for request checks, refusals, evidence, and typed page projection.
-`rtdb-adapter-api` generates and owns the `rtdb.v1`, `rtdb.peer.observation.v1`, `rtdb.peer.directory.v1`, `rtdb.operator.v1` and `rtdb.maintenance.v1` messages.
+`rtdb-adapter-api` generates and owns the `rtdb.v1`, `rtdb.peer.observation.v1`, `rtdb.peer.directory.v1`, `rtdb.operator.v1.RetirePoolReply` and `rtdb.maintenance.v1` messages.
 `rtdb-client` answers `rtdb-client-api::Database` over `rtdb.v1` ([client.md](client.md)). It owns its connections, second copies, order of submissions, feeds, the interests that share one, retries, Arrow scans and the orders of `rtdb.admin.v1`.
 It uses Foundation, `rtdb-adapter-api` for the messages and their codecs, from `rtdb-trust` the capability header, the narrowing of a chain and the names of rights and orders, and from `rtdb-identity` the authority that certifies the writers of a cell.
 It opens its channels with `rtdb-outbound::grpc` over the `rtdb-net` network that its host gives it, so a simulated network carries it as a socket does.
 Its module `evidence` is the one judge of a cell's evidence for another repository, which names neither `rtdb-history` nor `rtdb-identity`.
 Control alone serves `Operator` and data nodes receive its internal maintenance calls on the peer plane.
-The public services import their domain messages from rust/proto/v1/ and rust/proto/admin/.
+The public services import their domain messages from `rust/proto/v1/`, `rust/proto/admin/` and `rust/proto/operator/`.
 `rtdb-adapter-api::typed` owns the typed message and Arrow row codecs.
 Its client-side row codec writes self-contained Arrow IPC streams directly with `rtdb_arrow_ipc::writer::StreamWriter`.
 The adapter server reuses the same codec for typed row pages.
-`rtdb-adapter-api` owns the gRPC clients and their path tables behind its feature `grpc`, which every server and client of the adapter enables and `rtdb-ffi` does not, and its `AdminClient` reads and writes `rtdb.admin.v1` messages from `rtdb-wire`.
+The `grpc` feature of `rtdb-adapter-api` supplies the database and peer clients and their path tables.
+Its `AdminClient` uses `rtdb.admin.v1` messages from `rtdb-wire`.
+It exposes the wire operator and region clients with the adapter’s reply checks, pool retirement receipt and founder order validation.
 `rtdb-adapter-api::evidence` signs and verifies floor and purge receipts with the caller's pool signer or verification slot.
 `rtdb-native-api` executes SQL requests for the shared Rtdb dispatcher.
 It checks the fields of every request with `rtdb-adapter-api::evidence::retired_wire`, which reads the schemas of `rtdb-wire` too, and its client checks every answer with it.
@@ -734,7 +740,7 @@ Route SQL and native transactions through session, typed data and native feed an
 
 **Allowed dependencies.** Foundation for all protocol crates.
 `rtdb-client` takes `rtdb-client-api` to implement the database interface.
-`rtdb-operator-client` translates between `rtdb-adapter-api` messages and the requests and replies of `rtdb-cell-registers::admin`, including restore points from `rtdb-cell-records`.
+`rtdb-operator-client` translates between `rtdb-wire` operator messages and the requests and replies of `rtdb-cell-registers::admin`, including restore points from `rtdb-cell-records`.
 It uses `rtdb-grpc-transport`, `rtdb-identity` and `rtdb-net` to open authenticated channels.
 `rtdb-cell` decides which requests require write authority.
 `rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
@@ -932,6 +938,7 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-dr-export` | `rtdb-writer` | Exports read durable history through a private replay seat and cannot reach the serving writer. |
 | `rtdb-flush-cut` | `rtdb-writer` | A frozen table cut writes files without reaching a live writer. |
 | `rtdb-pool-feed` | `rtdb-cell` | A subscription follows keeper evidence without access to control or lifecycle state. |
+| `rtdb-operator-client` | `rtdb-adapter-api` | The operator dialer takes its messages and clients from wire without linking the data adapter. |
 | `rtdb-operator-client` | `rtdb-cell` | The operator client uses the shared admin records without linking Cell Control. |
 | `rtdb-adapter-api` | `rtdb-cell` | The adapter API owns wire contracts and has no serving dependencies. |
 | `rtdb-adapter-api` | `rtdb-cell-records` | The adapter API owns wire contracts and has no serving dependencies. |

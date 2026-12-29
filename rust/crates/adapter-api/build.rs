@@ -30,10 +30,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("cargo:rerun-if-changed={}", root.join(name).display());
         }
     }
+    // RetirePoolReply embeds the adapter's Refusal. Its sibling messages are supplied by wire
+    // in the same Rust module, and their sizes and descriptors travel with those bindings.
+    for file in files.file.iter().filter(|file| file.name() == "operator/messages.proto") {
+        for name in file.message_type.iter().map(|message| message.name()).chain(file.enum_type.iter().map(|kind| kind.name())) {
+            config.extern_path(format!(".{}.{name}", file.package()), format!("::rtdb_wire::operator::v1::{name}"));
+        }
+    }
     // The adapter and wire size tables are read together. Wire owns the duration and
     // timestamp types imported by its session schema and the basis shared with database administration.
     let mut adapter = files.clone();
-    adapter.file.retain(|file| !matches!(file.name(), "google/protobuf/duration.proto" | "google/protobuf/timestamp.proto" | "v1/basis.proto"));
+    adapter.file.retain(|file| !matches!(file.name(), "google/protobuf/duration.proto" | "google/protobuf/timestamp.proto" | "v1/basis.proto" | "operator/messages.proto"));
     rtdb_wire_build::write(&adapter, &out, |package| {
         WIRE_PACKAGES.iter().find_map(|(name, module)| (*name == package).then(|| module.to_string()))
             .unwrap_or_else(|| format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")))

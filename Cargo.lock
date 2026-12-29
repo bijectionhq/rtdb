@@ -5933,7 +5933,6 @@ name = "rtdb-operator-client"
 version = "0.1.0"
 dependencies = [
  "bijection-effects",
- "rtdb-adapter-api",
  "rtdb-cell-records",
  "rtdb-cell-registers",
  "rtdb-domain",
@@ -6369,6 +6368,7 @@ dependencies = [
 name = "rtdb-register-schema"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "rtdb-value",
  "serde",
  "uuid",
@@ -7154,6 +7154,7 @@ dependencies = [
  "rtdb-wire-build",
  "serde_json",
  "tonic",
+ "tonic-prost",
 ]
 
 [[package]]

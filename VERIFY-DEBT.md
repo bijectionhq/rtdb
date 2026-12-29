@@ -13970,3 +13970,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Allow clippy::manual_is_multiple_of on keyed oracle module (unverified)
   `cargo clippy --locked -p rtdb-storage-encoding --all-targets -- -D warnings`.
+
+- [ ] refactor(wire): isolate operator bindings and gate optional custody and runtime dependencies (unverified)
+  - [ ] Confirm the manually updated lockfile with `cargo metadata --locked --format-version 1`.
+    Check default builds separately for each crate with `for c in wire adapter-api operator-client register-schema cell-custody cell-registers cell-membership cell-bridge effects auth local-log dr-recovery keys; do cargo check --locked -p rtdb-$c || exit 1; done`.
+  - [ ] Run `cargo test --locked -p rtdb-wire --features operator-grpc operator_replies`, `cargo test --locked -p rtdb-adapter-api --features grpc retirement`, `cargo test --locked -p rtdb-adapter-api --features grpc every_operator_rpc`, `cargo test --locked -p rtdb-adapter-api --features grpc whole_stream` and `cargo test --locked -p rtdb-host --lib hosted_pool_retirement_orders_drain_and_close_through_control`.
+    Check generated message identity, typed refusal details, the founder order and the failover channel across the adapter and the standalone dialer.
+  - [ ] Run `cargo test --locked -p rtdb-cell-custody --features keeper`, `cargo test --locked -p rtdb-cell-registers --features founder`, `cargo test --locked -p rtdb-cell-bridge --features writer`, `cargo test --locked -p rtdb-effects --features deterministic`, `cargo test --locked -p rtdb-dr-recovery --features test-support` and `cargo test --locked -p rtdb-keys --features key-home keyrings::keyring`.
+  - [ ] Replay `python3 verification/rtdb/run_area.py --full-controls whole_stream stored_keyring w19_c05_steps` and the affected in-place proofs with their declared features.
+    Refresh the verification census for the wire clients, reply codec and pool key port.

@@ -49,7 +49,7 @@ TLS_OPT_IN = (
     "rtdb-identity-records", "rtdb-s3", "rtdb-iam", "rtdb-cell-registers", "rtdb-cell-membership",
     "rtdb-cell-bridge", "rtdb-cell-custody", "rtdb-log", "rtdb-reclaim-ledger", "rtdb-erase-ledger",
 )
-ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE
+ARROW_OPT_IN = CLIENT_TYPES + PLANNING + FORMAT_FREE + ("rtdb-operator-client",)
 TLS = {"rtdb-identity", "rtdb-net", "rustls", "tokio-rustls", "rustls-webpki"}
 CODECS = {"lz4_flex", "zstd", "zstd-sys"}
 RELATIONAL_ENGINE = {"rtdb-eval", "rtdb-lang", "rtdb-plan", "rtdb-query-operators"}
@@ -66,12 +66,17 @@ DEFAULT_EXCLUSIONS = {
     "rtdb-scratch": {"tokio", "libc"},
     "rtdb-pgwire": {"rtdb-outbound", "logkeeper-net", "hyper", "hyper-util", "rustls", "tokio-rustls"},
     "rtdb-auth": {"rtdb-outbound"},
+    "rtdb-operator-client": {"rtdb-adapter-api"},
+    "rtdb-cell-custody": {"rtdb-log", "rtdb-cell-registers"},
+    "rtdb-effects": {"rtdb-buggify"},
     "rtdb-deploy": {"rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire"},
 }
 for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-tx", "rtdb-writer", "rtdb-embedded", "rtdb-ffi-core", "rtdb-ffi", "rtdb-ffi-sql"):
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(RELATIONAL_ENGINE | {"regex"})
 for root in TLS_OPT_IN:
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(TLS)
+DEFAULT_EXCLUSIONS["rtdb-cell-registers"].add("rtdb-recovery-proof")
+DEFAULT_EXCLUSIONS["rtdb-cell-bridge"].update({"rtdb-register-schema", "rtdb-value"})
 DEFAULT_EXCLUSIONS["rtdb-format-keys"].add("lz4_flex")
 DEFAULT_EXCLUSIONS["rtdb-unit-store"].add("rtdb-dr-recovery")
 for root in CLIENT_TYPES:

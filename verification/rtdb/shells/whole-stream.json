@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-api/src/client.rs"
+        "rust/crates/wire/src/operator_client.rs"
       ],
       "require": {
-        "every client of the services reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{ inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\)\\.max_decoding_message_size\\(rtdb_wire::limits::MAX_MESSAGE_BYTES\\) \\}"
+        "every client of the services reads whole answers": "inner: Grpc<WholeAnswers<T>>,[\\s\\S]*?Self \\{\\s*inner: Grpc::new\\(WholeAnswers::of\\(inner\\)\\)\\.max_decoding_message_size\\(\\$crate::limits::MAX_MESSAGE_BYTES\\),"
       }
     },
     {

@@ -12,12 +12,12 @@ verify = true
 [features]
 host = ["dep:tokio", "dep:rustix", "bijection-effects/host"]
 test-support = []
-deterministic = ["test-support", "host", "tokio/test-util", "rtdb-buggify/deterministic"]
+deterministic = ["test-support", "host", "tokio/test-util", "dep:rtdb-buggify", "rtdb-buggify/deterministic"]
 verus = ["rtdb-clock/verus", "bijection-effects/verus", "rtdb-run-plan/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-clock.workspace = true
-rtdb-buggify.workspace = true
+rtdb-buggify = { workspace = true, optional = true }
 bijection-effects.workspace = true
 rustix = { version = "1", features = ["process", "time"], optional = true }
 rtdb-run-plan.workspace = true

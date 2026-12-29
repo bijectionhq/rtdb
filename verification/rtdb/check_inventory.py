@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -86,8 +87,11 @@ def inventory():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument("--meta", type=Path, help="check the inventory of this workspace metadata snapshot")
+    args = parser.parse_args()
     try:
+        if args.meta and Path(json.loads(args.meta.read_text())["workspace_root"]).resolve() != ROOT:
+            raise ValueError("metadata and inventory refer to different workspaces")
         broken = {}
         actual = model_inputs(broken)
         rows = inventory()

@@ -2,6 +2,7 @@
 
 import argparse
 import collections
+import json
 from pathlib import Path
 import re
 import sys
@@ -195,12 +196,13 @@ def check(meta, repo):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--meta", type=Path, help="read workspace metadata from this file")
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return 0
     repo = Path(__file__).resolve().parents[2]
-    return check(metadata(repo), repo)
+    return check(json.loads(args.meta.read_text()) if args.meta else metadata(repo), repo)
 
 
 if __name__ == "__main__":

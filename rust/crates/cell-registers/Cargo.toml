@@ -11,7 +11,7 @@ publish.workspace = true
 verify = true
 
 [features]
-founder = ["dep:prost", "dep:rtdb-identity", "dep:rustls-pki-types"]
+founder = ["dep:prost", "dep:rtdb-identity", "dep:rtdb-recovery-proof", "dep:rustls-pki-types"]
 test-fixtures = ["founder", "rtdb-store/test-support"]
 verus = [
     "bijection-effects/verus",
@@ -27,7 +27,7 @@ verus = [
     "rtdb-identity?/verus",
     "rtdb-log/verus",
     "rtdb-pool-feed/verus",
-    "rtdb-recovery-proof/verus",
+    "rtdb-recovery-proof?/verus",
     "rtdb-register-schema/verus",
     "rtdb-scalar/verus",
     "rtdb-served/verus",
@@ -58,7 +58,7 @@ rtdb-head-look.workspace = true
 rtdb-history.workspace = true
 rtdb-identity = { workspace = true, optional = true, features = ["issuance"] }
 rtdb-log.workspace = true
-rtdb-recovery-proof.workspace = true
+rtdb-recovery-proof = { workspace = true, optional = true }
 rtdb-pool-feed.workspace = true
 rtdb-served.workspace = true
 rtdb-store.workspace = true

@@ -14,8 +14,10 @@ verify = true
 keeper = [
     "dep:rtdb-budget",
     "dep:rtdb-cell-membership",
+    "dep:rtdb-cell-registers",
     "dep:rtdb-domain",
     "dep:rtdb-effects",
+    "dep:rtdb-log",
     "dep:rtdb-observe",
     "dep:rtdb-pool-feed",
     "dep:rtdb-served",
@@ -29,12 +31,12 @@ verus = [
     "bijection-object-store/verus",
     "rtdb-budget?/verus",
     "rtdb-cell-membership?/verus",
-    "rtdb-cell-registers/verus",
+    "rtdb-cell-registers?/verus",
     "rtdb-crypto/verus",
     "rtdb-domain?/verus",
     "rtdb-effects?/verus",
     "rtdb-keys/verus",
-    "rtdb-log/verus",
+    "rtdb-log?/verus",
     "rtdb-observe?/verus",
     "rtdb-pool-feed?/verus",
     "rtdb-served?/verus",
@@ -54,11 +56,11 @@ bijection-effects.workspace = true
 parking_lot.workspace = true
 rtdb-budget = { workspace = true, optional = true }
 rtdb-cell-membership = { workspace = true, optional = true }
-rtdb-cell-registers.workspace = true
+rtdb-cell-registers = { workspace = true, optional = true }
 rtdb-domain = { workspace = true, optional = true }
 rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-keys = { workspace = true, features = ["key-home"] }
-rtdb-log.workspace = true
+rtdb-log = { workspace = true, optional = true }
 rtdb-observe = { workspace = true, optional = true }
 rtdb-served = { workspace = true, optional = true }
 rtdb-crypto.workspace = true

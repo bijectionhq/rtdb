@@ -1,0 +1,231 @@
+syntax = "proto3";
+
+package rtdb.operator.v1;
+
+message Empty {}
+message NameRequest { string name = 1; }
+message PoolRequest { string pool = 1; }
+message CreateRequest {
+  string name = 1;
+  string pool = 2;
+  bytes birth_statement = 3;
+  optional uint64 window_secs = 4;
+  optional uint64 stale_work_bound_micros = 5;
+}
+message LostKeepers {
+  repeated string keepers = 1;
+  repeated string terminated = 2;
+  string statement = 3;
+  bool confirmed = 4;
+}
+message DropRequest {
+  string name = 1;
+  bytes database_id = 2;
+  optional uint64 expected_version = 3;
+  optional bytes quarantine_digest = 4;
+  bool owed_counters_abandoned = 5;
+}
+message ForkRequest {
+  string parent = 1;
+  string child = 2;
+  optional int64 as_of_micros = 3;
+  optional uint64 window_secs = 4;
+}
+message Suspension {
+  uint64 writer_epoch = 1;
+  bytes retry_key = 2;
+  uint64 position = 3;
+  optional int64 time_micros = 4;
+}
+message RestoreRequest {
+  string name = 1;
+  int64 as_of_micros = 2;
+  bytes database_id = 3;
+  oneof basis {
+    Suspension suspension = 4;
+    uint64 last_commit = 5;
+  }
+}
+message MovePoolRequest { string name = 1; string to_pool = 2; }
+message DeclareLossRequest {
+  string name = 1;
+  LostKeepers loss = 2;
+  bytes retry_key = 3;
+}
+message RouteRequest { string name = 1; string pool = 2; }
+message SetHistoryWindowRequest { string name = 1; uint64 window_secs = 2; }
+message FounderRequest { bytes founder = 1; }
+message RaiseBoundRequest { bytes founder = 1; uint64 expected_revision = 2; uint64 bound_micros = 3; bytes retry_key = 4; }
+message RotateTrustRequest { uint64 expected_revision = 1; repeated bytes roots_der = 2; }
+message AcceptQuarantineRequest { string name = 1; bytes database_id = 2; bytes seal = 3; }
+message PoolSignerRequest { string name = 1; string pool = 2; }
+message MembersRequest { optional string pool = 1; }
+message SettleMemberRequest { string pool = 1; string node = 2; bytes instance = 3; string because = 4; }
+message RotatePoolKekRequest { string pool = 1; uint32 replaces = 2; }
+message SetAccountRequest { string account = 1; uint64 expected_revision = 2; optional bool open = 3; }
+message ListAccountsRequest { optional string after = 1; optional uint32 limit = 2; }
+message SetStoreAdmissionRequest { uint64 expected_generation = 1; repeated string revisions = 2; }
+
+message ServingScope { bytes database_id = 1; uint64 writer_epoch = 2; string pool = 3; string cell = 4; }
+message Created { string name = 1; ServingScope scope = 2; }
+message Creation { oneof outcome { Created created = 1; Empty gone = 2; } }
+message CutSeal { bytes frame_digest = 1; bytes sealed = 2; }
+message ExactCut { CutSeal seal = 1; bytes frame = 2; }
+message RestoredCut {
+  uint64 cap = 1;
+  uint64 at = 2;
+  optional int64 cap_time_micros = 3;
+  uint64 source_through = 4;
+  bytes source_root = 5;
+  oneof proof {
+    Empty genesis = 6;
+    ExactCut exact = 7;
+    bytes fork_birth = 8;
+    Empty declared_loss = 9;
+  }
+  CutSeal marker = 10;
+  bytes sealed_restore = 11;
+}
+message Restored {
+  string name = 1;
+  ServingScope predecessor = 2;
+  ServingScope successor = 3;
+  RestoredCut restored = 4;
+  optional uint64 marker_home_lsn = 5;
+}
+message Restoration { oneof outcome { Restored restored = 1; Empty gone = 2; } }
+message Routed { string name = 1; string pool = 2; uint64 route_generation = 3; }
+message RouteResult { oneof outcome { Routed routed = 1; Empty gone = 2; } }
+message HistoryResult { oneof outcome { Completed done = 1; Empty gone = 2; } }
+message Points {
+  string name = 1;
+  uint64 last_commit = 2;
+  int64 system_time_micros = 3;
+  uint64 history_window_secs = 4;
+  int64 from_micros = 5;
+  int64 through_micros = 6;
+}
+message PointsResult { oneof outcome { Points points = 1; Empty gone = 2; } }
+message Resolved { string name = 1; optional bytes database_id = 2; }
+message StaleWorkBound { bytes founder = 1; uint64 revision = 2; optional uint64 bound_micros = 3; }
+message TrustRotated { uint64 revision = 1; }
+message Incident { uint64 writer_epoch = 1; string fault = 2; optional uint64 verified_through = 3; }
+message Quarantine { bytes database_id = 1; uint64 writer_epoch = 2; optional bytes digest = 3; Incident incident = 4; uint64 head_version = 5; }
+message QuarantineResult { oneof outcome { Quarantine quarantine = 1; Empty gone = 2; } }
+message Interval { uint64 start = 1; uint64 through = 2; }
+message Unreadable {
+  uint64 start = 1;
+  uint64 through = 2;
+  oneof proof { uint64 at_ms = 3; bytes successor = 4; }
+}
+message Rows { string table = 1; repeated string keys = 2; }
+message NamedErase {
+  uint64 position = 1;
+  repeated string erase_ids = 2;
+  repeated Rows rows = 3;
+  repeated string units = 4;
+  optional string unread = 5;
+}
+message OwedErase {
+  bytes database_id = 1;
+  uint64 end = 2;
+  optional uint64 erased_through = 3;
+  uint64 last_masking = 4;
+  repeated Unreadable unreadable = 5;
+  repeated NamedErase named = 6;
+  string refusal = 7;
+  repeated bytes relatives = 8;
+}
+message DisposedUnread {
+  bytes database_id = 1;
+  uint64 end = 2;
+  repeated Interval uncertified = 3;
+  repeated Interval not_asked = 4;
+  repeated Unreadable unreadable = 5;
+  uint64 expected_version = 6;
+  optional uint64 erased_through = 7;
+  uint64 last_masking = 8;
+  repeated bytes relatives = 9;
+}
+message LostErases { bytes database_id = 1; repeated OwedErase owed = 2; repeated DisposedUnread unread = 3; }
+message LostErasesResult { oneof outcome { LostErases lost = 1; Empty gone = 2; } }
+message Signer { string name = 1; string cell = 2; string pool = 3; uint64 activation = 4; string key = 5; }
+message MemberPools { string cell = 1; repeated string pools = 2; }
+message EndEvidence { string because = 1; string by = 2; int64 at = 3; }
+message Member {
+  string node = 1;
+  bytes instance = 2;
+  enum Role { UNSPECIFIED = 0; NODE = 1; WORKER = 2; CONTROL = 3; FOLLOWER = 4; ANALYTICAL_READER = 5; }
+  Role role = 3;
+  optional string revision = 4;
+  enum Standing { UNKNOWN = 0; CURRENT = 1; DRAINING = 2; LAPSED = 3; ENDED = 4; }
+  Standing standing = 5;
+  int64 expires_at_millis = 6;
+  EndEvidence evidence = 7;
+}
+message Population {
+  string pool = 1;
+  int64 read_at_millis = 2;
+  uint64 membership = 3;
+  bool complete = 4;
+  repeated string unread = 5;
+  repeated Member members = 6;
+}
+message Membership { oneof outcome { MemberPools pools = 1; Population population = 2; } }
+message SettledMember { string pool = 1; Member member = 2; }
+message OrderedBy { string by = 1; int64 at = 2; }
+message KekOrder { string pool = 1; uint32 replaced = 2; uint32 successor = 3; OrderedBy ordered = 4; OrderedBy settled = 5; }
+message PoolKek { string pool = 1; uint32 generation = 2; KekOrder created_by = 3; KekOrder unsettled = 4; }
+message Account { string account = 1; uint64 revision = 2; optional bool open = 3; }
+message AccountEdit { string account = 1; bool moved = 2; Account current = 3; }
+message Accounts { repeated Account accounts = 1; optional string next_after = 2; }
+message Admission { uint64 generation = 1; repeated string revisions = 2; uint64 floor = 3; optional int64 closes_after_micros = 4; }
+message StoreAdmission { string cell = 1; bool moved = 2; Admission admission = 3; }
+
+message Completed {}
+message NodeTarget {
+  string pool = 1;
+  string node = 2;
+}
+message MoveRequest {
+  NodeTarget target = 1;
+  bytes database_id = 2;
+  optional string to = 3;
+}
+message DrainRequest { NodeTarget target = 1; }
+// The configured account in authorization metadata must also control the database.
+message FinishBlockRequest {
+  NodeTarget target = 1;
+  string database = 2;
+}
+message FinishBlockReply { bool flushed = 1; }
+
+// Retirement requires an operator certificate and a permit for this pool.
+message RetirePoolRequest {
+  string pool = 1;
+  // 16 to 64 bytes, starting with positive big-endian issued_at milliseconds.
+  bytes retry_key = 2;
+  // Any presence is refused. Pool retirement has no writer epoch.
+  optional uint64 writer_epoch = 3;
+  // BeginDrain closes incoming admission. RetireIfEmpty checks the settled
+  // route references and permanently retires the pool when they are empty.
+  // Required: a request without a mode is refused and retires nothing.
+  PoolRetirementMode mode = 4;
+}
+
+enum PoolRetirementMode {
+  POOL_RETIREMENT_MODE_UNSPECIFIED = 0;
+  POOL_RETIREMENT_MODE_BEGIN_DRAIN = 1;
+  POOL_RETIREMENT_MODE_RETIRE_IF_EMPTY = 2;
+}
+
+message PoolRetired {
+  string pool = 1;
+  // Position of the pool_closed event in the pool's journal, also returned on replay.
+  uint64 position = 2;
+}
+
+message PoolDraining {
+  string pool = 1;
+  uint64 position = 2;
+}

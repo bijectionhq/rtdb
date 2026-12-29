@@ -39,117 +39,12 @@ pub mod admin_paths {
     pub const RESUME_DATABASE: &str = "/rtdb.admin.v1.Admin/ResumeDatabase";
 }
 
-/// gRPC paths of `rtdb.admin.v1.RegionAdmin`, which Control serves to operators.
-pub mod region_admin_paths {
-    pub const SERVICE: &str = "rtdb.admin.v1.RegionAdmin";
-    pub const FAILOVER_REGION: &str = "/rtdb.admin.v1.RegionAdmin/FailoverRegion";
-}
+pub use rtdb_wire::{operator_paths, region_admin_paths};
+use rtdb_wire::{grpc_client, unary, operator_client::{FounderCall, OperatorOrders}};
+use crate::evidence::retired_wire::AdapterFields;
 
-macro_rules! control_methods {
-    ($visit:ident) => {
-        $visit! {
-            create CREATE Create(CreateRequest) -> Creation,
-            drop_database DROP Drop(DropRequest) -> Completed,
-            fork FORK Fork(ForkRequest) -> Creation,
-            restore RESTORE Restore(RestoreRequest) -> Restoration,
-            move_pool MOVE_POOL MovePool(MovePoolRequest) -> RouteResult,
-            declare_loss DECLARE_LOSS DeclareLoss(DeclareLossRequest) -> Creation,
-            route ROUTE Route(RouteRequest) -> RouteResult,
-            set_history_window SET_HISTORY_WINDOW SetHistoryWindow(SetHistoryWindowRequest) -> HistoryResult,
-            restore_points RESTORE_POINTS RestorePoints(NameRequest) -> PointsResult,
-            resolve RESOLVE Resolve(NameRequest) -> Resolved,
-            read_stale_work_bound READ_STALE_WORK_BOUND ReadStaleWorkBound(FounderRequest) -> StaleWorkBound,
-            raise_stale_work_bound RAISE_STALE_WORK_BOUND RaiseStaleWorkBound(RaiseBoundRequest) -> StaleWorkBound,
-            rotate_founder_trust ROTATE_FOUNDER_TRUST RotateFounderTrust(RotateTrustRequest) -> TrustRotated,
-            read_quarantine READ_QUARANTINE ReadQuarantine(NameRequest) -> QuarantineResult,
-            read_lost_erases READ_LOST_ERASES ReadLostErases(NameRequest) -> LostErasesResult,
-            accept_quarantine ACCEPT_QUARANTINE AcceptQuarantine(AcceptQuarantineRequest) -> Completed,
-            pool_signer POOL_SIGNER PoolSigner(PoolSignerRequest) -> Signer,
-            members MEMBERS Members(MembersRequest) -> Membership,
-            settle_member SETTLE_MEMBER SettleMember(SettleMemberRequest) -> SettledMember,
-            read_pool_kek READ_POOL_KEK ReadPoolKek(PoolRequest) -> PoolKek,
-            rotate_pool_kek ROTATE_POOL_KEK RotatePoolKek(RotatePoolKekRequest) -> KekOrder,
-            set_account SET_ACCOUNT SetAccount(SetAccountRequest) -> AccountEdit,
-            list_accounts LIST_ACCOUNTS ListAccounts(ListAccountsRequest) -> Accounts,
-            read_store_admission READ_STORE_ADMISSION ReadStoreAdmission(Empty) -> StoreAdmission,
-            set_store_admission SET_STORE_ADMISSION SetStoreAdmission(SetStoreAdmissionRequest) -> StoreAdmission,
-        }
-    };
-}
-
-pub mod operator_paths {
-    pub const SERVICE: &str = "rtdb.operator.v1.Operator";
-    pub const RETIRE_POOL: &str = "/rtdb.operator.v1.Operator/RetirePool";
-    macro_rules! paths {
-        ($($method:ident $path:ident $rpc:ident($input:ident) -> $output:ident,)*) => {
-            $(pub const $path: &str = concat!("/rtdb.operator.v1.Operator/", stringify!($rpc));)*
-        };
-    }
-    control_methods!(paths);
-    pub const MOVE: &str = "/rtdb.operator.v1.Operator/Move";
-    pub const DRAIN: &str = "/rtdb.operator.v1.Operator/Drain";
-    pub const FINISH_BLOCK: &str = "/rtdb.operator.v1.Operator/FinishBlock";
-}
-
-macro_rules! unary {
-    ($(#[$doc:meta])* $name:ident, $path:expr, $request:ty, $reply:ty) => {
-        $(#[$doc])*
-        pub async fn $name(&mut self, request: impl IntoRequest<$request>) -> Result<Response<$reply>, Status> {
-            self.ready().await?;
-            let codec = self.reply_codec();
-            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), codec).await
-        }
-    };
-}
-
-macro_rules! client {
-    ($(#[$doc:meta])* $client:ident, $codec:ident, $constructor:expr) => {
-        $(#[$doc])*
-        #[derive(Clone)]
-        pub struct $client<T> {
-            inner: Grpc<WholeAnswers<T>>,
-        }
-
-        impl<T: std::fmt::Debug> std::fmt::Debug for $client<T> {
-            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                formatter.debug_struct(stringify!($client)).field("inner", &self.inner).finish_non_exhaustive()
-            }
-        }
-
-        impl<T> $client<T>
-        where
-            T: GrpcService<tonic::body::Body>,
-            T::Error: Into<StdError>,
-            T::ResponseBody: Body<Data = Bytes> + Send + 'static,
-            <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-        {
-            /// Reads replies up to [`rtdb_wire::limits::MAX_MESSAGE_BYTES`], the largest that a service sends.
-            pub fn new(inner: T) -> Self {
-                Self { inner: Grpc::new(WholeAnswers::of(inner)).max_decoding_message_size(rtdb_wire::limits::MAX_MESSAGE_BYTES) }
-            }
-
-            fn reply_codec<W, R>(&self) -> $codec<W, R> {
-                ($constructor)()
-            }
-
-            /// Limits the size of a decoded reply message.
-            pub fn max_decoding_message_size(mut self, limit: usize) -> Self {
-                self.inner = self.inner.max_decoding_message_size(limit);
-                self
-            }
-
-            /// Limits the size of an encoded request message.
-            pub fn max_encoding_message_size(mut self, limit: usize) -> Self {
-                self.inner = self.inner.max_encoding_message_size(limit);
-                self
-            }
-
-            async fn ready(&mut self) -> Result<(), Status> {
-                self.inner.ready().await.map_err(|error| Status::unavailable(format!("The connection is not ready: {}", error.into())))
-            }
-        }
-    };
-}
+pub type OperatorClient<T> = rtdb_wire::operator_client::OperatorClient<T, AdapterFields>;
+pub type RegionAdminClient<T> = rtdb_wire::operator_client::RegionAdminClient<T, AdapterFields>;
 
 /// A complete keyed read and the only row type that may answer it.
 pub trait ReadLookup {
@@ -195,7 +90,7 @@ system_tables! {
     RetainedFloorRequest => "rtdb.sys.retained_floor", RetainedFloor, RetainedFloorReply;
 }
 
-client!(
+grpc_client!(
     /// The client of the transactional data service.
     RtdbClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
@@ -282,7 +177,7 @@ where
     }
 }
 
-client!(
+grpc_client!(
     /// The router's directory client on the authenticated pool peer connection.
     PeerPortClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
@@ -317,7 +212,7 @@ where
     );
 }
 
-client!(
+grpc_client!(
     /// The client of `rtdb.admin.v1.Admin`'s database administration, on a pool's listener.
     AdminClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
@@ -339,62 +234,28 @@ where
     unary!(resume_database, admin_paths::RESUME_DATABASE, admin::ResumeDatabaseRequest, admin::ResumedDatabase);
 }
 
-client!(
-    /// The client of `rtdb.admin.v1.RegionAdmin`, on the operator listener of Control.
-    RegionAdminClient, CheckedReplyCodec, CheckedReplyCodec::new
-);
+impl OperatorOrders for AdapterFields {
+    type Retirement = operator::RetirePoolReply;
+    type Order = crate::founder::FounderRequest;
+    type Bound = crate::founder::FounderBound;
 
-impl<T> RegionAdminClient<T>
-where
-    T: GrpcService<tonic::body::Body>,
-    T::Error: Into<StdError>,
-    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
-    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-{
-    unary!(failover_region, region_admin_paths::FAILOVER_REGION, admin::FailoverRegionRequest, admin::FailoverRegionReply);
-}
-
-client!(
-    /// The operator plane client, authenticated by Control.
-    OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new
-);
-
-macro_rules! control_clients {
-    ($($method:ident $path:ident $rpc:ident($input:ident) -> $output:ident,)*) => {
-        $(unary!($method, operator_paths::$path, operator::$input, operator::$output);)*
-    };
-}
-
-impl<T> OperatorClient<T>
-where
-    T: GrpcService<tonic::body::Body>,
-    T::Error: Into<StdError>,
-    T::ResponseBody: Body<Data = Bytes> + Send + 'static,
-    <T::ResponseBody as Body>::Error: Into<StdError> + Send,
-{
-    unary!(retire_pool, operator_paths::RETIRE_POOL, operator::RetirePoolRequest, operator::RetirePoolReply);
-    control_methods!(control_clients);
-
-    /// Read or raise a named founder's bound through the authenticated Control service.
-    pub async fn founder_bound(&mut self, order: crate::founder::FounderRequest) -> Result<crate::founder::FounderBound, Status> {
+    fn founder_call(order: Self::Order) -> Result<FounderCall, Status> {
         use crate::founder::FounderRequest;
         order.validate()?;
-        let reply = match order {
+        Ok(match order {
             FounderRequest::ReadStaleWorkBound { founder } =>
-                self.read_stale_work_bound(operator::FounderRequest { founder: founder.as_bytes().to_vec() }).await?,
+                FounderCall::Read(operator::FounderRequest { founder: founder.as_bytes().to_vec() }),
             FounderRequest::RaiseStaleWorkBound { founder, expected_revision, bound_micros, retry_key } =>
-                self.raise_stale_work_bound(operator::RaiseBoundRequest {
+                FounderCall::Raise(operator::RaiseBoundRequest {
                     founder: founder.as_bytes().to_vec(), expected_revision: expected_revision.get(),
                     bound_micros: bound_micros.get(), retry_key: retry_key.to_vec(),
-                }).await?,
-        }.into_inner();
-        order.decode(reply)
+                }),
+        })
     }
 
-    unary!(move_database, operator_paths::MOVE, operator::MoveRequest, operator::Completed);
-    unary!(drain, operator_paths::DRAIN, operator::DrainRequest, operator::Completed);
-    unary!(finish_block, operator_paths::FINISH_BLOCK, operator::FinishBlockRequest, operator::FinishBlockReply);
-
+    fn founder_bound(order: Self::Order, answer: operator::StaleWorkBound) -> Result<Self::Bound, Status> {
+        order.decode(answer)
+    }
 }
 
 #[cfg(test)]
@@ -510,11 +371,7 @@ mod tests {
                 vec![operator_paths::RETIRE_POOL, $(operator_paths::$path,)*]
             }};
         }
-        let mut expected = control_methods!(exercise);
-        client.move_database(operator::MoveRequest::default()).await.unwrap_err();
-        client.drain(operator::DrainRequest::default()).await.unwrap_err();
-        client.finish_block(operator::FinishBlockRequest::default()).await.unwrap_err();
-        expected.extend([operator_paths::MOVE, operator_paths::DRAIN, operator_paths::FINISH_BLOCK]);
+        let expected = rtdb_wire::control_methods!(exercise);
         assert_eq!(*paths.lock().unwrap(), expected);
     }
 

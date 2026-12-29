@@ -4,4 +4,5 @@
 #![forbid(unsafe_code)]
 
 pub mod errors;
+pub mod pool_kek;
 pub mod register;

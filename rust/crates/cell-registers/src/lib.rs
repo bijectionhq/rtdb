@@ -21,7 +21,7 @@ pub mod grant_roots;
 pub mod name;
 pub mod pool_class;
 pub mod pool_name;
-pub mod pool_kek;
+pub use rtdb_register_schema::pool_kek;
 pub mod pool_logs;
 pub mod probe;
 pub mod passes;

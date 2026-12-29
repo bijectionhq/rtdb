@@ -12,7 +12,6 @@ verify = true
 [features]
 verus = [
     "bijection-effects/verus",
-    "rtdb-adapter-api/verus",
     "rtdb-cell-records/verus",
     "rtdb-cell-registers/verus",
     "rtdb-domain/verus",
@@ -27,7 +26,6 @@ verus = [
 
 [dependencies]
 bijection-effects.workspace = true
-rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-cell-records.workspace = true
 rtdb-cell-registers.workspace = true
 rtdb-domain.workspace = true
@@ -37,7 +35,7 @@ rtdb-identity = { workspace = true, features = ["issuance"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-storage-encoding.workspace = true
 rtdb-value.workspace = true
-rtdb-wire = { workspace = true, features = ["grpc"] }
+rtdb-wire = { workspace = true, features = ["operator-grpc"] }
 tonic = "=0.14.5"
 uuid.workspace = true
 

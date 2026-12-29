@@ -20,6 +20,11 @@ use crate::{
     told::table::{Outside, field_at},
 };
 
+use rtdb_value::error::{Code, IncorrectKind, Kind};
+
+/// An answer carries a field that this build does not have. What it tells of may have happened.
+pub const UNREAD_ANSWER: Code = Code::new("rtdb.adapter/unread-answer", Kind::Incorrect(IncorrectKind::Invalid));
+
 pub use crate::fields_rule::{TEXT_BYTES, Walked};
 pub use crate::told::table::adapter_extensions;
 
@@ -234,7 +239,7 @@ impl<E> MessageSchema<E> {
     }
 }
 
-static OWN: LazyLock<Schemas<Infallible>> = LazyLock::new(|| {
+pub(crate) static OWN: LazyLock<Schemas<Infallible>> = LazyLock::new(|| {
     Schemas::of(&[(crate::DESCRIPTOR, crate::MESSAGE_SIZES)], &Rules { extensions: &|_| &[], most: &|_, _| None, admit: &|_| None })
 });
 

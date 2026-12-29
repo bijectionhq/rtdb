@@ -11,7 +11,7 @@ verify = true
 
 [features]
 # The gRPC clients, and the statuses of gRPC as the refusals of the codecs. Every crate that serves or calls the adapter takes it.
-grpc = ["dep:futures", "dep:tonic", "dep:tonic-prost", "rtdb-wire/grpc"]
+grpc = ["dep:futures", "dep:tonic", "rtdb-wire/operator-grpc"]
 verus = [
     "rtdb-schema/verus",
     "grpc",
@@ -54,11 +54,10 @@ rtdb-read = { workspace = true, features = ["arrow"] }
 rtdb-storage-encoding.workspace = true
 rtdb-text.workspace = true
 rtdb-value.workspace = true
-rtdb-wire.workspace = true
+rtdb-wire = { workspace = true, features = ["operator"] }
 serde_json.workspace = true
 sha2.workspace = true
 tonic = { version = "=0.14.5", optional = true }
-tonic-prost = { version = "=0.14.5", optional = true }
 uuid.workspace = true
 
 [build-dependencies]
@@ -67,6 +66,7 @@ protoc-bin-vendored.workspace = true
 rtdb-wire-build.workspace = true
 
 [dev-dependencies]
+tonic-prost = "=0.14.5"
 arrow-buffer.workspace = true
 http-body = "=1.1.0"
 rtdb-arrow-ipc = { workspace = true, features = ["zstd"] }

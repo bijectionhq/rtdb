@@ -1,5 +1,5 @@
 //! The closed set of control operations, shared by the TLS listener and its dialer.
-use rtdb_adapter_api::{OperatorClient, operator::v1 as p, status::invalid_request_status};
+use rtdb_wire::{OperatorClient, operator::v1 as p};
 use rtdb_cell_registers::admin::{PublishedPoolSigner, Reply, Request};
 use rtdb_cell_registers::records::{self as r, Db, Pool, RestoreBasis};
 use rtdb_domain::{cell_account::{CellAccount, CellAccountState}, revision::RevisionSet};
@@ -72,7 +72,7 @@ pub(super) async fn send(client: &mut OperatorClient<Channel>, request: Request)
         Request::Fork { parent, child, as_of_micros, valid_time_micros, window_secs } => fork(p::ForkRequest {
             parent, child, window_secs,
             as_of_micros: step::fork_time(as_of_micros, valid_time_micros)
-                .ok_or_else(|| invalid_request_status("A fork takes system time"))?,
+                .ok_or_else(|| rtdb_wire::grpc::invalid_request_status("A fork takes system time"))?,
         }),
         Request::Restore { name, as_of_micros, statement } => restore(p::RestoreRequest {
             name, as_of_micros, database_id: id(statement.restored), basis: Some(restore_basis(statement.basis)),

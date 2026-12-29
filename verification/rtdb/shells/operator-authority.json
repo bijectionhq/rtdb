@@ -126,10 +126,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/client.rs"
+        "rust/crates/wire/src/operator_client.rs"
       ],
       "require": {
-        "operator replies check retired fields before release": "OperatorClient, CheckedReplyCodec, CheckedReplyCodec::new"
+        "operator replies check retired fields before release": "OperatorClient<F>, CheckedReplyCodec, CheckedReplyCodec::new"
       }
     },
     {

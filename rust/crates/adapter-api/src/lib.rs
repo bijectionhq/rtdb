@@ -382,6 +382,7 @@ pub mod maintenance {
 
 pub mod operator {
     pub mod v1 {
+        pub use rtdb_wire::operator::v1::*;
         include!(concat!(env!("OUT_DIR"), "/rtdb.operator.v1.rs"));
     }
 }

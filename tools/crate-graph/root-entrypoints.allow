@@ -264,7 +264,7 @@ rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn lose_head_rep
 rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn set_keys_down	Controls availability of simulated segment keys.
 rtdb-host	rust/crates/host/src/memory/logs.rs	impl LogCluster > fn heal	Clears simulated delays and head and key faults.
 rtdb-host	rust/crates/host/src/memory/logs.rs	struct ProcessLogs	Provides each simulated process with its scoped pool clients.
-rtdb-host	rust/crates/host/src/memory.rs	const MEMORY_CELL	Builds one cell's shared memory media and each process's providers over them (Pass O).
+rtdb-host	rust/crates/host/src/memory.rs	use rtdb_domain::MEMORY_CELL	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn client_root	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn control_providers	Builds one cell's shared memory media and each process's providers over them (Pass O).
 rtdb-host	rust/crates/host/src/memory.rs	impl MemoryMedia > fn embedded_node_spec	Supplies the single node's settings for an embedded cell over memory media (Pass O).
@@ -328,7 +328,7 @@ rtdb-host	rust/crates/host/src/spec.rs	enum Role	Assembles a process from its ro
 rtdb-host	rust/crates/host/src/spec.rs	impl Role > fn name	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct ControlSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct IngressSections	Assembles a process from its role's spec and its providers (Pass O).
-rtdb-host	rust/crates/host/src/spec.rs	struct LogLimits	Carries the per-database quota and record size limit from deployment configuration into the node.
+rtdb-host	rust/crates/host/src/spec.rs	use rtdb_cell_membership::pool_envelope::LogLimits	Carries the per-database quota and record size limit from deployment configuration into the node.
 rtdb-host	rust/crates/host/src/spec.rs	struct NodeSections	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct ProcessSpec	Assembles a process from its role's spec and its providers (Pass O).
 rtdb-host	rust/crates/host/src/spec.rs	struct WorkerSections	Assembles a process from its role's spec and its providers (Pass O).
@@ -429,4 +429,5 @@ rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	enum ClientD
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	enum EnvPresence	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	fn cell_name_valid	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	fn client_domain_choice	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
+rtdb-identity-issuer	rust/crates/identity-issuer/src/issuer_step.rs	fn runtime_status_ok	The bootstrap binary uses the library’s verified environment and issuer configuration decisions.
 rtdb-identity-issuer	rust/crates/identity-issuer/src/lib.rs	mod issuer_step	Exposes the verified configuration module to the separate bootstrap binary target.

@@ -77,6 +77,11 @@ pub fn with_error_detail(mut status: Status, detail: Error) -> Status {
     status
 }
 
+/// A locally refused request that never reached the server.
+pub fn invalid_request_status(message: impl Into<String>) -> Status {
+    anomaly(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(), message.into()))
+}
+
 pub fn anomaly(native: Anomaly) -> Status {
     let code = grpc_code(&native.kind, native.code.detail);
     let error = detail(native);

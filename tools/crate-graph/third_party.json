@@ -20,7 +20,7 @@
   "quote": ["codec-derive"],
   "syn": ["codec-derive"],
   "thiserror": "*",
-  "tonic-prost": ["adapter-api", "adapter-server", "adapter-services", "flight-sql"]
+  "tonic-prost": ["adapter-server", "adapter-services", "flight-sql", "wire"]
  },
  "L-codec": {
   "base64": ["auth", "cell", "cell-registers", "client", "format", "grpc", "identity-aws", "pg-codec", "session", "storage-encoding", "trust", "unit-store", "wire"],

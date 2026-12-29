@@ -5,7 +5,7 @@
 //! retires an older generation.
 
 use async_trait::async_trait;
-use rtdb_store::register::Pool;
+use crate::register::Pool;
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
