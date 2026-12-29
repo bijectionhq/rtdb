@@ -13070,6 +13070,34 @@
         "rtdb_bounds::bound::addresses::block_key_of": "rust/crates/bounds/src/bound/addresses.rs"
       },
       "controls": {
+        "account_total_short": {
+          "function": "rtdb_bounds::bound::account::a_sum_is_the_total",
+          "file": "rust/crates/bounds/src/bound/account.rs",
+          "find": "ensures amount == total(map),",
+          "replace": "ensures amount < total(map),",
+          "defect": "Require a complete exposure sum to fall short of the account total."
+        },
+        "bound_equal_sorts_before": {
+          "function": "rtdb_bounds::bound::bound_key::bounds_are_ordered",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "== Ordering::Equal) <==> one_bound(a, b),",
+          "replace": "== Ordering::Less) <==> one_bound(a, b),",
+          "defect": "Order a bound strictly before itself."
+        },
+        "instant_order_denies_equality": {
+          "function": "rtdb_bounds::bound::timeline::at_order::instants_are_ordered",
+          "file": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+          "find": "ensures obeys_cmp::<At>(), obeys_cmp_concrete_eq::<At>(),",
+          "replace": "ensures obeys_cmp::<At>(), !obeys_cmp_concrete_eq::<At>(),",
+          "defect": "Deny that equal timeline instants compare equal."
+        },
+        "peak_exceeded_by_prefix": {
+          "function": "rtdb_bounds::bound::timeline::span::highest",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
+          "find": "exists|n: int| 0 < n <= changes.len() && net(#[trigger] changes.take(n)) == high(changes),",
+          "replace": "exists|n: int| 0 < n <= changes.len() && net(#[trigger] changes.take(n)) > high(changes),",
+          "defect": "Require a nonempty prefix to exceed the peak exposure."
+        },
         "a_counter_of_an_older_tenure_is_overlooked": {
           "function": "rtdb_bounds::owner_counter::address::Tenure::opened_all",
           "file": "rust/crates/bounds/src/owner_counter/address.rs",
@@ -14226,6 +14254,13 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "fair_share_invalid_key": {
+          "function": "rtdb_budget::fair_share::databases_are_keys",
+          "file": "rust/crates/budget/src/fair_share.rs",
+          "find": "ensures orderly::<DatabaseId>(), key_obeys_cmp_spec::<DatabaseId>(),",
+          "replace": "ensures orderly::<DatabaseId>(), !key_obeys_cmp_spec::<DatabaseId>(),",
+          "defect": "Deny that database keys obey the comparison used for fair shares."
+        },
         "a_burst_takes_the_shares_of_others": {
           "function": "rtdb_budget::fair::shares::MemoryShares::take",
           "file": "rust/crates/budget/src/fair/shares.rs",
@@ -51163,6 +51198,20 @@
         "rtdb_fold_core::temporal::time_map::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs"
       },
       "controls": {
+        "erase_mark_order_loses_identity": {
+          "function": "rtdb_fold_core::erasure::mark_compare::marks_are_ordered",
+          "file": "rust/crates/fold-core/src/erasure/mark_compare.rs",
+          "find": "ensures obeys_cmp::<EraseMark>(), obeys_cmp_concrete_eq::<EraseMark>(),",
+          "replace": "ensures obeys_cmp::<EraseMark>(), !obeys_cmp_concrete_eq::<EraseMark>(),",
+          "defect": "Claim that comparison equality fails to identify erase marks."
+        },
+        "shown_piece_skipped": {
+          "function": "rtdb_fold_core::temporal::shown_step::one_more_piece",
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "find": "ensures asked.told_below(until, with(items, found), upper as int),",
+          "replace": "ensures asked.told_below(until, items, upper as int),",
+          "defect": "Advance the coverage frontier without including the newly found piece."
+        },
         "a_batch_key_decodes_to_nothing": {
           "function": "rtdb_fold_core::temporal::time_map::batch_key::decode",
           "file": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
@@ -54185,6 +54234,13 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "footprint_reject_complete_walk": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::rows_walk",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "ensures walks(all, rows),",
+          "replace": "ensures !walks(all, rows),",
+          "defect": "Reject a walk that covers every row with its stored value."
+        },
         "fold_persisted_field_distinct_endings": {
           "function": "rtdb_fold_persisted::sections::fields::ends",
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
@@ -83622,6 +83678,13 @@
         "rust/crates/history/src/section_family.rs"
       ],
       "controls": {
+        "history_name_order_loses_content": {
+          "function": "rtdb_history::entry::validation::names_compare",
+          "file": "rust/crates/history/src/entry/validation.rs",
+          "find": "ensures obeys_cmp::<&str>(), obeys_cmp_deep_eq::<&str>(),",
+          "replace": "ensures obeys_cmp::<&str>(), !obeys_cmp_deep_eq::<&str>(),",
+          "defect": "Deny that name comparison agrees with string content equality."
+        },
         "history_family_after": {
           "function": "rtdb_history::section_family::BoundSection::after",
           "file": "rust/crates/history/src/section_family.rs",
@@ -118896,6 +118959,13 @@
         "rtdb_query_scan::visibility::visibility_step::uses_generation": "rust/crates/query-scan/src/visibility_step.rs"
       },
       "controls": {
+        "row_head_rank_unlawful": {
+          "function": "rtdb_query_scan::row_heads::ranks_are_ordered",
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "ensures heap::lawful(by_rank()),",
+          "replace": "ensures !heap::lawful(by_rank()),",
+          "defect": "Reject row rank as a lawful heap ordering."
+        },
         "a_fault_falls_back_to_the_own_snapshot": {
           "function": "rtdb_query_scan::fragment_source::source",
           "file": "rust/crates/query-scan/src/fragment_source.rs",
@@ -120351,6 +120421,13 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "decimal_equal_rows_change_total": {
+          "function": "rtdb_read::query::group_total::decimal_sum::the_rows_decide_the_answer",
+          "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
+          "find": "one.total_number() == other.total_number(),",
+          "replace": "one.total_number() != other.total_number(),",
+          "defect": "Require different decimal totals for equal sums and scale counts."
+        },
         "read_row_span": {
           "function": "rtdb_read::read::arrow_value::arrow_value_step::row_span",
           "file": "rust/crates/read/src/read/arrow_value_step.rs",
@@ -140582,6 +140659,48 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "identity_head_changes_tail": {
+          "function": "rtdb_storage_encoding::identity::a_head_ends",
+          "file": "rust/crates/storage-encoding/src/identity.rs",
+          "find": "ensures a == b, x == y,",
+          "replace": "ensures a == b, x != y,",
+          "defect": "Require equal framed heads with identical full encodings to leave different tails."
+        },
+        "table_equal_sorts_after": {
+          "function": "rtdb_storage_encoding::identity_order::tables_are_ordered",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "== Ordering::Equal) <==> one_table(a, b),",
+          "replace": "== Ordering::Greater) <==> one_table(a, b),",
+          "defect": "Order a table strictly after itself."
+        },
+        "uuid_order_loses_identity": {
+          "function": "rtdb_storage_encoding::identity_order::uuids_are_ordered",
+          "file": "rust/crates/storage-encoding/src/identity_order.rs",
+          "find": "ensures obeys_cmp::<UuidKey>(), obeys_cmp_concrete_eq::<UuidKey>(),",
+          "replace": "ensures obeys_cmp::<UuidKey>(), !obeys_cmp_concrete_eq::<UuidKey>(),",
+          "defect": "Claim that UUID key comparison disagrees with key equality."
+        },
+        "iid_order_loses_identity": {
+          "function": "rtdb_storage_encoding::iid_order::iids_are_ordered",
+          "file": "rust/crates/storage-encoding/src/iid_order.rs",
+          "find": "obeys_cmp_concrete_eq::<Iid>(),",
+          "replace": "!obeys_cmp_concrete_eq::<Iid>(),",
+          "defect": "Deny that comparison equality identifies the same IID."
+        },
+        "unit_key_order_loses_identity": {
+          "function": "rtdb_storage_encoding::lawful_keys::units_are_ordered",
+          "file": "rust/crates/storage-encoding/src/lawful_keys.rs",
+          "find": "ensures obeys_cmp::<KeyId>(), obeys_cmp_concrete_eq::<KeyId>(),",
+          "replace": "ensures obeys_cmp::<KeyId>(), !obeys_cmp_concrete_eq::<KeyId>(),",
+          "defect": "Deny that comparison equality identifies the same unit key."
+        },
+        "row_prefix_order_loses_bytes": {
+          "function": "rtdb_storage_encoding::row_key::range::prefixes_are_ordered",
+          "file": "rust/crates/storage-encoding/src/row_key/range.rs",
+          "find": "ensures obeys_cmp::<Vec<u8>>(), obeys_cmp_deep_eq::<Vec<u8>>(),",
+          "replace": "ensures obeys_cmp::<Vec<u8>>(), !obeys_cmp_deep_eq::<Vec<u8>>(),",
+          "defect": "Claim that prefix comparison disagrees with byte sequence equality."
+        },
         "storage_appended_drops_tail": {
           "function": "rtdb_storage_encoding::submessage::appended",
           "file": "rust/crates/storage-encoding/src/submessage.rs",
@@ -161449,6 +161568,13 @@
         "rtdb_tx_contract::writer_admission::seat_grant::WriterAdmission::suspension_evidence": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs"
       },
       "controls": {
+        "slot_order_loses_key_contents": {
+          "function": "rtdb_tx_contract::identity::TxKey::ordered_slots",
+          "file": "rust/crates/tx-contract/src/slot_order.rs",
+          "find": "obeys_cmp_deep_eq::<TxKey>(),",
+          "replace": "!obeys_cmp_deep_eq::<TxKey>(),",
+          "defect": "Deny that slot comparison agrees with transaction key contents."
+        },
         "diagnostic_array_loses_slot_width": {
           "function": "rtdb_tx_contract::diagnostic::charges::node",
           "file": "rust/crates/tx-contract/src/diagnostic/charges.rs",
@@ -162329,6 +162455,13 @@
         "rtdb_typed_plan::planning::scope_admitted::is_public_clear": "rust/crates/typed-plan/src/planning/scope_admitted.rs"
       },
       "controls": {
+        "plain_view_denies_maintenance": {
+          "function": "rtdb_typed_plan::algebra::properties::a_view_without_evidence_is_plain",
+          "file": "rust/crates/typed-plan/src/algebra/properties.rs",
+          "find": "ensures maintainable(held),",
+          "replace": "ensures !maintainable(held),",
+          "defect": "Reject maintenance of a scopable view that needs no scoped evidence."
+        },
         "a_snapshot_forgets_its_erasure_bound": {
           "function": "rtdb_typed_plan::algebra::properties::Dependency::snapshot",
           "file": "rust/crates/typed-plan/src/algebra/properties.rs",
@@ -162903,6 +163036,48 @@
         "rtdb_unit_store::writer_kind::announcement": "rust/crates/unit-store/src/writer_kind.rs"
       },
       "controls": {
+        "lineage_same_body_changes_wholeness": {
+          "function": "rtdb_unit_store::lineage::body::stored::same_edges",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "ensures one.whole() == other.whole(),",
+          "replace": "ensures one.whole() != other.whole(),",
+          "defect": "Require equivalent lineage bodies to disagree on completeness."
+        },
+        "lineage_same_body_changes_count": {
+          "function": "rtdb_unit_store::lineage::body::stored::same_fields",
+          "file": "rust/crates/unit-store/src/lineage/body/stored.rs",
+          "find": "one.write == other.write, one.edges@.len() == other.edges@.len(),",
+          "replace": "one.write == other.write, one.edges@.len() != other.edges@.len(),",
+          "defect": "Require different edge counts for the same encoded body."
+        },
+        "root_name_malformed": {
+          "function": "rtdb_unit_store::passthrough::root_name::a_name_is_shaped",
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "ensures shaped(text_of(name)),",
+          "replace": "ensures !shaped(text_of(name)),",
+          "defect": "Reject the text produced for a valid root name."
+        },
+        "root_name_collision": {
+          "function": "rtdb_unit_store::passthrough::root_name::one_name",
+          "file": "rust/crates/unit-store/src/passthrough/root_name.rs",
+          "find": "ensures one == other,",
+          "replace": "ensures one != other,",
+          "defect": "Require identical root text to identify distinct roots."
+        },
+        "retirement_invalid_record": {
+          "function": "rtdb_unit_store::retirement::admission::Admission::valid_record",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "ensures self.record().valid(),",
+          "replace": "ensures !self.record().valid(),",
+          "defect": "Require a valid retirement admission to produce an invalid record."
+        },
+        "retirement_parse_drops_tail": {
+          "function": "rtdb_unit_store::retirement::codec::Record::appended",
+          "file": "rust/crates/unit-store/src/retirement/codec.rs",
+          "find": "ensures parse(self.wire() + tail) == Some((*self, tail)),",
+          "replace": "ensures parse(self.wire() + tail) == Some((*self, Seq::empty())),",
+          "defect": "Discard all trailing bytes after decoding a retirement record."
+        },
         "a_successful_read_loses_its_value": {
           "function": "rtdb_unit_store::answer_step::unless",
           "file": "rust/crates/unit-store/src/answer_step.rs",
@@ -165604,6 +165779,41 @@
         "rtdb_value::valid_time::overlaps": "rust/crates/value/src/valid_time.rs"
       },
       "controls": {
+        "tagged_image_changes_tail": {
+          "function": "rtdb_value::codec::tagged_exact",
+          "file": "rust/crates/value/src/codec.rs",
+          "find": "ensures a.same(b), rest == tail,",
+          "replace": "ensures a.same(b), rest != tail,",
+          "defect": "Require equal tagged encodings to yield different remainders."
+        },
+        "database_order_loses_identity": {
+          "function": "rtdb_value::database::order::databases_are_ordered",
+          "file": "rust/crates/value/src/database/order.rs",
+          "find": "ensures obeys_cmp::<DatabaseId>(), obeys_cmp_concrete_eq::<DatabaseId>(),",
+          "replace": "ensures obeys_cmp::<DatabaseId>(), !obeys_cmp_concrete_eq::<DatabaseId>(),",
+          "defect": "Claim that database comparison disagrees with identifier equality."
+        },
+        "error_clone_changes_kind": {
+          "function": "rtdb_value::error::same_kind::a_clone_is_of_one_kind",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ensures one_kind(kind, copy),",
+          "replace": "ensures !one_kind(kind, copy),",
+          "defect": "Assign a different error kind to a strict clone."
+        },
+        "error_common_kind_diverges": {
+          "function": "rtdb_value::error::same_kind::one_kind_of_a_third",
+          "file": "rust/crates/value/src/error/same_kind.rs",
+          "find": "ensures one_kind(left, right),",
+          "replace": "ensures !one_kind(left, right),",
+          "defect": "Separate two error kinds that both match a third."
+        },
+        "timestamp_order_loses_identity": {
+          "function": "rtdb_value::timestamp_order::times_are_ordered",
+          "file": "rust/crates/value/src/timestamp_order.rs",
+          "find": "ensures obeys_cmp::<Timestamp>(), obeys_cmp_concrete_eq::<Timestamp>(),",
+          "replace": "ensures obeys_cmp::<Timestamp>(), !obeys_cmp_concrete_eq::<Timestamp>(),",
+          "defect": "Claim that comparison equality fails to identify timestamps."
+        },
         "declared_code_loses_name": {
           "function": "rtdb_value::error::code::Code::new",
           "file": "rust/crates/value/src/error/code.rs",
@@ -167154,6 +167364,13 @@
         "rtdb_wire::whole_stream::step::request_step": "rust/crates/wire/src/whole_stream/step.rs"
       },
       "controls": {
+        "wire_named_cut_ambiguous": {
+          "function": "rtdb_wire::told::cut::one_cut",
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "ensures one == other,",
+          "replace": "ensures one != other,",
+          "defect": "Require a single wire form to denote distinct named cuts."
+        },
         "wire_unknown_receipt": {
           "function": "rtdb_wire::error_codec::table::decode_step",
           "file": "rust/crates/wire/src/error_codec/table.rs",
