@@ -116,6 +116,7 @@ mod optimize;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod output_sources;
 pub mod pushdown;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rewrite;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_estimate;
