@@ -4,6 +4,7 @@
     "rust/crates/erase-ledger/src/purge.rs",
     "rust/crates/erasure/src/purge.rs",
     "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs",
+    "rust/crates/reclaim-ledger/src/seal_archive.rs",
     "rust/crates/pg-codec/src/text/json_input.rs",
     "rust/crates/resolve/src/resolver/transaction_documents.rs",
     "rust/crates/cell/src/lifecycle/placed_caller.rs",
@@ -42,6 +43,12 @@
     "proof::purge_step::log_time": "rust/crates/erase-ledger/src/purge_step.rs",
     "proof::home_archive_step::selected_window": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
     "proof::home_archive_step::applied_top": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+    "proof::seal_archive_step::include_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::midpoint": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_right": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::search_left": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+    "proof::seal_archive_step::home_candidate": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
     "proof::json_input_step::separator": "rust/crates/pg-codec/src/text/json_input_step.rs",
     "proof::json_input_step::container": "rust/crates/pg-codec/src/text/json_input_step.rs",
     "proof::json_input_step::descend": "rust/crates/pg-codec/src/text/json_input_step.rs",
@@ -473,6 +480,108 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
           "function": "applied_top",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_include_pack": {
+      "defect": "Skips the pack starting exactly at the requested bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    first <= through\n",
+          "replace": "    first < through\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "include_pack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_search_end": {
+      "defect": "Searches beyond the requested position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if last <= through { last } else { through }",
+          "replace": "if last <= through { last } else { last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_midpoint": {
+      "defect": "Always probes the lower endpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "low + (high - low) / 2",
+          "replace": "low"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "midpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_search_right": {
+      "defect": "Stops before searching the last position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if middle == u64::MAX { None }",
+          "replace": "if middle >= u64::MAX - 1 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_search_left": {
+      "defect": "Revisits the pivot on the left.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "if middle > low { Some(middle - 1) }",
+          "replace": "if middle > low { Some(middle) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "search_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c18_home_archive_home_candidate": {
+      "defect": "Stops at the first matching pack even when the version may begin in an earlier pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "find": "    (made == requested, at == first)\n",
+          "replace": "    (made == requested, at < first)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
+          "function": "home_candidate",
           "category": "postcondition not satisfied"
         }
       ]

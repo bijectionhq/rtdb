@@ -1,7 +1,7 @@
 //! Consequences of composing the decisions made by the production callers.
 
 use crate::{
-    home_archive_step as home, json_input_step as json, pool_ceiling_step as ceiling,
+    seal_archive_step as archive, json_input_step as json, pool_ceiling_step as ceiling,
     purge_step as purge, transaction_documents_step as documents,
 };
 use vstd::prelude::*;
@@ -20,22 +20,30 @@ proof fn coverage_never_changes_the_issuer_position(erased: u64, member_end: u64
 {
 }
 
-proof fn a_single_position_exhausts_both_searches(at: u64)
-    ensures
-        home::range(at, at) == Some((at, at)),
-        home::midpoint(at, at) == at,
-        home::left(at, at) is None,
-        home::right(at, at) is None,
+fn a_single_position_exhausts_both_searches(at: u64)
 {
+    let included = archive::include_pack(at, at);
+    let high = archive::search_end(at, at);
+    assert(included && high == at);
+    let pivot = archive::midpoint(at, high);
+    let left = archive::search_left(at, pivot);
+    let right = archive::search_right(pivot);
+    assert(pivot == at);
+    assert(left is None);
+    assert(right matches Some(next) ==> next > high);
 }
 
-proof fn neither_search_revisits_the_pivot(low: u64, high: u64, pivot: u64)
-    requires low <= high, pivot == home::midpoint(low, high),
-    ensures
-        low <= pivot <= high,
-        home::left(low, pivot) matches Some(bounds) ==> bounds.0 == low && bounds.1 < pivot,
-        home::right(pivot, high) matches Some(bounds) ==> pivot < bounds.0 && bounds.1 == high,
+fn neither_search_revisits_the_pivot(low: u64, high: u64)
+    requires low <= high,
 {
+    let pivot = archive::midpoint(low, high);
+    let left = archive::search_left(low, pivot);
+    let right = archive::search_right(pivot);
+    assert(low <= pivot <= high);
+    assert(left matches Some(last) ==> low <= last < pivot);
+    assert(right matches Some(next) ==> pivot < next);
+    assert(low < pivot ==> left is Some);
+    assert(pivot < high ==> right is Some);
 }
 
 proof fn separators_cannot_start_packed_numbers(byte: u8, marked: bool, digits: usize)
