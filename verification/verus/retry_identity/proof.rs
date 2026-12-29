@@ -864,7 +864,8 @@ fn catalog(files: &[Option<Timestamp>], floor: Option<Timestamp>) -> (out: jobs:
 /// Before the first witnessed floor, the writer's due report can reuse
 /// the same scan. Every bounded horizon is then a future horizon.
 fn catalog_wake(files: &[Option<Timestamp>]) {
-    let work = catalog(files, None);
+    let genesis = witness::HeadWitness::default();
+    let work = catalog(files, genesis.0);
     let earliest = summarize(None, files);
     let test = ledger::earlier_horizon(work.next_witness, earliest);
     assert(ledger::reached(work.next_witness, test) == ledger::reached(earliest, test));

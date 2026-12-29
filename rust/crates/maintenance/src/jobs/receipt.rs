@@ -10,11 +10,19 @@ use {rtdb_domain::retry_identity::{Deadlines, column, reached}, vstd::prelude::*
 
 /// Independent obligations visible in one published receipt catalog.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReceiptWork {
     pub rewrite_pending: bool,
     pub next_witness: Option<Timestamp>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ReceiptWork {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out.rewrite_pending, out.next_witness is None,))]
+    fn default() -> Self {
+        Self { rewrite_pending: false, next_witness: None }
+    }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -43,7 +51,7 @@ pub(crate) open spec fn obligations<T>(
 pub(super) fn from_summaries<T, Read: Fn(&T) -> Option<Timestamp>>(
     files: &[T], floor: Option<Timestamp>, read: Read,
 ) -> ReceiptWork {
-    let mut work = ReceiptWork { rewrite_pending: false, next_witness: None };
+    let mut work = ReceiptWork::default();
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

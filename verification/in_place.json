@@ -53896,6 +53896,7 @@
         "rtdb_fold_persisted::history::value_line::rewound": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::history::value_line::same_side": "rust/crates/fold-persisted/src/history/value_line.rs",
         "rtdb_fold_persisted::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/witness.rs",
+        "rtdb_fold_persisted::witness::HeadWitness::default": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::HeadWitness::owes": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/witness.rs",
         "rtdb_fold_persisted::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
@@ -54904,6 +54905,13 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "genesis_invents_epoch": {
+          "function": "rtdb_fold_persisted::witness::HeadWitness::default",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "Self(None)",
+          "replace": "Self(Some(Timestamp(0)))",
+          "defect": "A fresh head expires receipts without a witnessed floor."
+        },
         "absorption_keeps_old_flush": {
           "function": "rtdb_fold_persisted::live::boundary::BatchClock::absorb",
           "file": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -102014,6 +102022,7 @@
         "rtdb_maintenance::jobs::jobs_step::successor_matches": "rust/crates/maintenance/src/jobs/jobs_step.rs",
         "rtdb_maintenance::jobs::jobs_step::unexpected_cold": "rust/crates/maintenance/src/jobs/jobs_step.rs",
         "rtdb_maintenance::jobs::jobs_step::write_frontier": "rust/crates/maintenance/src/jobs/jobs_step.rs",
+        "rtdb_maintenance::jobs::receipt::ReceiptWork::default": "rust/crates/maintenance/src/jobs/receipt.rs",
         "rtdb_maintenance::jobs::receipt::from_summaries": "rust/crates/maintenance/src/jobs/receipt.rs",
         "rtdb_maintenance::jobs::refusals::refusals_step::aside": "rust/crates/maintenance/src/jobs/refusals_step.rs",
         "rtdb_maintenance::jobs::refusals::refusals_step::catalog_holds": "rust/crates/maintenance/src/jobs/refusals_step.rs",
@@ -103043,6 +103052,20 @@
           "file": "rust/crates/maintenance/src/jobs/jobs_step.rs",
           "find": "    if frontier == through { None } else { Some(frontier) }",
           "replace": "    if frontier != through { None } else { Some(frontier) }"
+        },
+        "empty_catalog_demands_rewrite": {
+          "function": "rtdb_maintenance::jobs::receipt::ReceiptWork::default",
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "Self { rewrite_pending: false, next_witness: None }",
+          "replace": "Self { rewrite_pending: true, next_witness: None }",
+          "defect": "An empty catalog requests a receipt rewrite."
+        },
+        "empty_catalog_schedules_wake": {
+          "function": "rtdb_maintenance::jobs::receipt::ReceiptWork::default",
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "Self { rewrite_pending: false, next_witness: None }",
+          "replace": "Self { rewrite_pending: false, next_witness: Some(Timestamp(0)) }",
+          "defect": "An empty catalog schedules a wake without a receipt."
         },
         "w14_c07_merge_ceiling_micros": {
           "function": "rtdb_maintenance::merge::merge_step::ceiling_micros",

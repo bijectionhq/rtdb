@@ -97,9 +97,11 @@
     "proof::catalog_wake": "verification/verus/retry_identity/proof.rs",
     "proof::catalog_quotient": "verification/verus/retry_identity/proof.rs",
     "proof::pending_does_not_hide_the_next_wake": "verification/verus/retry_identity/proof.rs",
+    "proof::jobs::ReceiptWork::default": "rust/crates/maintenance/src/jobs/receipt.rs",
     "proof::jobs::from_summaries": "rust/crates/maintenance/src/jobs/receipt.rs",
     "proof::restart_each_frame": "verification/verus/retry_identity/proof.rs",
     "proof::expiry_after_restart": "verification/verus/retry_identity/proof.rs",
+    "proof::witness::HeadWitness::default": "rust/crates/fold-persisted/src/witness.rs",
     "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/witness.rs",
     "proof::witness::HeadWitness::persisted": "rust/crates/fold-persisted/src/witness.rs",
     "proof::witness::HeadWitness::covers": "rust/crates/fold-persisted/src/witness.rs",
@@ -1024,6 +1026,57 @@
           "file": "rust/crates/flush-cut/src/receipt.rs",
           "function": "observe",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "genesis_invents_epoch": {
+      "defect": "A fresh head expires receipts without a witnessed floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "Self(None)",
+          "replace": "Self(Some(Timestamp(0)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_catalog_demands_rewrite": {
+      "defect": "An empty catalog requests a receipt rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "Self { rewrite_pending: false, next_witness: None }",
+          "replace": "Self { rewrite_pending: true, next_witness: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_catalog_schedules_wake": {
+      "defect": "An empty catalog schedules a wake without a receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "find": "Self { rewrite_pending: false, next_witness: None }",
+          "replace": "Self { rewrite_pending: false, next_witness: Some(Timestamp(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/receipt.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
         }
       ]
     },

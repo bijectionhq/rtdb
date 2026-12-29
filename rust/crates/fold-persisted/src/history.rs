@@ -1583,6 +1583,13 @@ mod tests {
     }
 
     #[test]
+    fn genesis_has_no_floor_and_accepts_a_first_witness_before_the_epoch() {
+        let head = initial(());
+        assert_eq!(head.index().witnessed_lo(), None);
+        assert_eq!(head.witnessed(Timestamp(-1)).index().witnessed_lo(), Some(Timestamp(-1)));
+    }
+
+    #[test]
     fn index_head_folds_a_restore_as_the_installed_fold_does_and_snapshots_every_register() {
         let inventory = crate::catalog::roots::base_inventory();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &Entry::default(), &inventory).unwrap();

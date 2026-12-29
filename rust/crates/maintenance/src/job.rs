@@ -1334,6 +1334,7 @@ pub(crate) mod tests {
         ], true).await;
 
         use crate::jobs::ReceiptWork;
+        assert_eq!(ReceiptWork::default(), ReceiptWork { rewrite_pending: false, next_witness: None });
         assert_eq!(ReceiptWork::from_files(&tries, None),
             ReceiptWork { rewrite_pending: false, next_witness: Some(Timestamp(50)) });
         assert_eq!(ReceiptWork::from_files(&tries, Some(Timestamp(99))),
