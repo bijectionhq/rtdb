@@ -7,6 +7,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::civil_date::next_year_start": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::a_date_is_a_day_of_its_year": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::year_starts_rise": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::month_starts": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::within_its_year": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::one_date_a_day": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::day_in_calendar": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::outside_the_calendar": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::start_in_cycle": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::start_in_century": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::civil_date::month_of": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+    "proof::laws::a_later_year_is_later": "verification/verus/civil_date/laws.rs",
     "proof::civil_date::leap_year": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
     "proof::civil_date::day_of": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
     "proof::civil_date::date_of": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
@@ -25,6 +37,66 @@
     "proof::laws::a_day_lies_in_one_week": "verification/verus/civil_date/laws.rs"
   },
   "controls": {
+    "year_always_has_365_days": {
+      "defect": "Treat the interval between consecutive January starts as a common year even across a leap day.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"+ year_days(a + 1),\n{","replace":"+ year_days(a + 1),\n        day_number(a + 2, 1, 1) == day_number(a + 1, 1, 1) + 365,\n{"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"next_year_start","category":"postcondition not satisfied"}]
+    },
+    "january_first_has_positive_offset": {
+      "defect": "Count the first day of January as already past the start of its year.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"ensures 0 <= day_number(year, month, day) -","replace":"ensures 0 < day_number(year, month, day) -"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"a_date_is_a_day_of_its_year","category":"postcondition not satisfied"}]
+    },
+    "adjacent_years_have_a_gap": {
+      "defect": "Insert a gap after the last day of the preceding March year.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"{ 1int } else { 0 }) <= year_start(b),","replace":"{ 1int } else { 0 }) < year_start(b),"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"year_starts_rise","category":"postcondition not satisfied"}]
+    },
+    "february_begins_early": {
+      "defect": "Start February one day before the end of January.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"month_start(11) == 337,","replace":"month_start(11) == 336,"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"month_starts","category":"postcondition not satisfied"}]
+    },
+    "february_loses_leap_day": {
+      "defect": "Stop the March year after 365 days even when February has a leap day.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"0 <= march_month(month) <= 11,","replace":"0 <= march_month(month) <= 11,\n        month_start(march_month(month)) + day - 1 < 365,"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"within_its_year","category":"postcondition not satisfied"}]
+    },
+    "day_identifies_swapped_fields": {
+      "defect": "Read the month number as the day of the equivalent date.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"ensures y1 == y2, m1 == m2, d1 == d2,","replace":"ensures y1 == y2, m1 == m2, d1 == d2, d1 == m2,"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"one_date_a_day","category":"postcondition not satisfied"}]
+    },
+    "first_calendar_day_excluded": {
+      "defect": "Exclude the first day of the minimum calendar year.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"ensures in_calendar(day_number(year, month, day)),","replace":"ensures in_calendar(day_number(year, month, day)), MIN_EPOCH_DAY < day_number(year, month, day),"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"day_in_calendar","category":"postcondition not satisfied"}]
+    },
+    "outside_dates_only_overflow": {
+      "defect": "Treat every date outside the calendar as later than its upper bound.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"ensures !in_calendar(day_number(year, month, day)),","replace":"ensures !in_calendar(day_number(year, month, day)), day_number(year, month, day) > MAX_EPOCH_DAY,"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"outside_the_calendar","category":"postcondition not satisfied"}]
+    },
+    "cycle_counts_every_century_as_leap": {
+      "defect": "Count 100 leap days per 400 years at the start of an era.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"ensures year_start(400 * era + of_era) ==","replace":"ensures of_era == 0 ==> year_start(400 * era) == 146_100 * era,\n        year_start(400 * era + of_era) =="}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"start_in_cycle","category":"postcondition not satisfied"}]
+    },
+    "last_century_skips_leap_day": {
+      "defect": "Skip the leap day at the end of a 400-year cycle.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"&& leap(year + 1) == (in_cycle == 3 && (cycle < 24 || century == 3))","replace":"&& leap(year + 1) == (in_cycle == 3 && (cycle < 24 || century == 3))\n            && (cycle == 24 ==> !leap(year + 1))"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"start_in_century","category":"postcondition not satisfied"}]
+    },
+    "month_excludes_first_day": {
+      "defect": "Require a day to lie strictly after its month starts.",
+      "mutate": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","find":"0 <= months <= 11, month_start(months) <= day_of_year,","replace":"0 <= months <= 11, month_start(months) < day_of_year,"}],
+      "expect": [{"file":"rust/crates/storage-encoding/src/calendar/civil_date.rs","function":"month_of","category":"postcondition not satisfied"}]
+    },
+    "year_order_uses_month_first": {
+      "defect": "Compare both dates in the earlier year and lose their chronological order.",
+      "mutate": [{"file":"verification/verus/civil_date/laws.rs","find":"ensures day_number(y1, m1, d1) < day_number(y2, m2, d2),","replace":"ensures day_number(y1, m1, d1) < day_number(y1, m2, d2),"}],
+      "expect": [{"file":"verification/verus/civil_date/laws.rs","function":"a_later_year_is_later","category":"postcondition not satisfied"}]
+    },
     "the_one_date_swaps_month_and_day": {
       "defect": "The only date of a day is told with its day in place of its month.",
       "mutate": [
