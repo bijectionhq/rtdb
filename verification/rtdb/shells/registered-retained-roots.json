@@ -255,7 +255,7 @@
         "rust/crates/reclaim-ledger/src/collection/opening.rs"
       ],
       "require": {
-        "one opening derives its required positions from the log floor and the installed root": "pub\\s+fn\\s+opened\\([\\s\\S]*?let\\s+mut\\s+required\\s+=\\s+BTreeSet::from\\(\\[previous_or_first\\(log_floor\\)\\]\\);\\s+required\\.extend\\(installed\\.map\\(\\|root\\|\\s+root\\.cursor\\(\\)\\.through\\(\\)\\.0\\)\\);[\\s\\S]*?pub\\s+fn\\s+staging\\([\\s\\S]*?let\\s+Some\\(root\\)\\s+=\\s+crate::root_history::coverage::stage_root\\(root,\\s+self\\.head\\)\\s+else\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,[\\s\\S]*?\\};\\s+Ok\\(Self\\s+\\{\\s+staging:\\s+Some\\(root\\),\\s+\\.\\.self\\s+\\}\\)[\\s\\S]*?self\\.history\\.overtaken\\(self\\.newest,\\s+winner\\)[\\s\\S]*?self\\.history\\.uncovered_root\\(self\\.newest\\)"
+        "one opening derives its required positions from the log floor and the installed root": "pub\\s+fn\\s+opened\\([\\s\\S]*?let\\s+mut\\s+required\\s+=\\s+BTreeSet::new\\(\\);\\s+request\\(&mut required,\\s*previous_or_first\\(log_floor\\)\\);\\s+if let Some\\(root\\) = installed \\{\\s+request\\(&mut required,\\s*root\\.cursor\\(\\)\\.through\\(\\)\\.0\\);\\s+\\}\\s+Self \\{ history, newest, staging: None, required, head \\}[\\s\\S]*?self\\.history\\.overtaken\\(self\\.newest,\\s+winner\\)[\\s\\S]*?self\\.history\\.uncovered_root\\(self\\.newest\\)[\\s\\S]*?pub\\s+fn\\s+staging\\([\\s\\S]*?let\\s+Some\\(root\\)\\s+=\\s+crate::root_history::coverage::stage_root\\(root,\\s+self\\.head\\)\\s+else\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::ROOT_REGISTRY,[\\s\\S]*?\\};\\s+Ok\\(Self\\s+\\{\\s+staging:\\s+Some\\(root\\),\\s+\\.\\.self\\s+\\}\\)"
       }
     },
     {

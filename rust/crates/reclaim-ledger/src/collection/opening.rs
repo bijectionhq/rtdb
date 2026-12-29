@@ -6,7 +6,12 @@ use rtdb_log::DurableRoot;
 use rtdb_storage_encoding::counter::previous_or_first;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::RegisteredRoot;
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, std_specs::btree::btree_set_inv};
+#[cfg(verus_keep_ghost)]
+use crate::root_history::coverage::{ordered, present};
+
+use super::{RegisteredRoot, winners::request};
 use crate::root_history::{RootCheckpoint, RootHistory};
 
 /// The roots one opened writer accounts for: the publications its applied prefix replayed, the newest root it opened
@@ -14,6 +19,7 @@ use crate::root_history::{RootCheckpoint, RootHistory};
 ///
 /// All of them are read at once from that writer's state and log, so a register edit and a root's checkpoint cannot
 /// combine the inputs of two openings. Rival openings differ here, and the register orders them by epoch.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub struct WriterRoots<'a> {
     pub(super) history: &'a RootHistory,
     pub(super) newest: Option<RegisteredRoot>,
@@ -22,17 +28,65 @@ pub struct WriterRoots<'a> {
     head: u64,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> WriterRoots<'a> {
     /// `head` ends the applied prefix that `history` and `newest` come from, and `log_floor` is its retained start. The log
     /// replays from `installed`, so its image has to stay.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.history == history, out.newest == newest, out.head == head, out.staging == None,
+            btree_set_inv(&out.required),
+            out.required@ == {
+                let floor = Set::<u64>::empty().insert(if log_floor > 0 { (log_floor - 1) as u64 } else { 0 });
+                match installed {
+                    Some(root) => floor.insert(root.spec_cursor().spec_through().0),
+                    None => floor,
+                }
+            },
+    ))]
     pub fn opened(
         history: &'a RootHistory, newest: Option<RegisteredRoot>, head: u64, log_floor: u64, installed: Option<&DurableRoot>,
     ) -> Self {
-        let mut required = BTreeSet::from([previous_or_first(log_floor)]);
-        required.extend(installed.map(|root| root.cursor().through().0));
+        let mut required = BTreeSet::new();
+        request(&mut required, previous_or_first(log_floor));
+        if let Some(root) = installed {
+            request(&mut required, root.cursor().through().0);
+        }
         Self { history, newest, staging: None, required, head }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.history.can_checkpoint(&self.required),
+        ensures self.history.freezes(through, &self.required, out),
+    ))]
+    pub fn checkpoint(&self, through: u64) -> RootCheckpoint {
+        self.history.checkpoint(through, &self.required)
+    }
+
+    /// Whether `winner`, the register's answer, contradicts the root this opening saw covered.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires ordered(self.history.covered@),
+        ensures out <==> (self.newest matches Some(root) && present(self.history.covered@, root) && winner != Some(root)),
+    ))]
+    pub fn overtaken_by(&self, winner: Option<RegisteredRoot>) -> bool {
+        self.history.overtaken(self.newest, winner)
+    }
+
+    /// The newest root while no publication of it is covered: one this writer opened from or published, and which only
+    /// a register entry keeps from collection.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires ordered(self.history.covered@),
+        ensures out == match self.newest {
+            Some(root) => if present(self.history.covered@, root) { None } else { Some(root) },
+            None => None,
+        },
+    ))]
+    pub(super) fn withheld(&self) -> Option<RegisteredRoot> {
+        self.history.uncovered_root(self.newest)
+    }
+}
+
+impl<'a> WriterRoots<'a> {
     /// Adds the root this writer is about to upload, which cannot lie past the prefix it was cut from.
     pub fn staging(self, root: RegisteredRoot) -> Result<Self> {
         let Some(root) = crate::root_history::coverage::stage_root(root, self.head) else {
@@ -40,21 +94,6 @@ impl<'a> WriterRoots<'a> {
                 format!("A root at {} lies past the applied prefix, which ends at {}", root.0, self.head)));
         };
         Ok(Self { staging: Some(root), ..self })
-    }
-
-    pub fn checkpoint(&self, through: u64) -> RootCheckpoint {
-        self.history.checkpoint(through, &self.required)
-    }
-
-    /// Whether `winner`, the register's answer, contradicts the root this opening saw covered.
-    pub fn overtaken_by(&self, winner: Option<RegisteredRoot>) -> bool {
-        self.history.overtaken(self.newest, winner)
-    }
-
-    /// The newest root while no publication of it is covered: one this writer opened from or published, and which only
-    /// a register entry keeps from collection.
-    pub(super) fn withheld(&self) -> Option<RegisteredRoot> {
-        self.history.uncovered_root(self.newest)
     }
 
     #[cfg(any(test, feature = "test-support"))]

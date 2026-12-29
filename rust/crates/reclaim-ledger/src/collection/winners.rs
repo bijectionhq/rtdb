@@ -485,7 +485,7 @@ proof fn answered(
     requires btree_set_inv(old(wanted)),
     ensures btree_set_inv(final(wanted)), final(wanted)@ == old(wanted)@.insert(at),
 ))]
-fn request(wanted: &mut BTreeSet<u64>, at: u64) {
+pub(super) fn request(wanted: &mut BTreeSet<u64>, at: u64) {
     #[cfg(verus_keep_ghost)]
     proof! { projection::key_order(); }
     let _added = wanted.insert(at);

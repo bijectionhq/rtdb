@@ -138229,6 +138229,10 @@
     },
     "rust/crates/reclaim-ledger": {
       "required": {
+        "rtdb_reclaim_ledger::collection::opening::WriterRoots::opened": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+        "rtdb_reclaim_ledger::collection::opening::WriterRoots::checkpoint": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+        "rtdb_reclaim_ledger::collection::opening::WriterRoots::overtaken_by": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+        "rtdb_reclaim_ledger::collection::opening::WriterRoots::withheld": "rust/crates/reclaim-ledger/src/collection/opening.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::pack_member": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::index_end": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_header": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
@@ -138588,6 +138592,41 @@
         "rtdb_reclaim_ledger::root_history::coverage::names_root": "rust/crates/reclaim-ledger/src/root_history/coverage.rs"
       },
       "controls": {
+        "opening_uses_floor": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::opened",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "request(&mut required, previous_or_first(log_floor));",
+          "replace": "request(&mut required, log_floor);",
+          "defect": "Keeps the retained start in place of its predecessor."
+        },
+        "opening_loses_installed_image": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::opened",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "request(&mut required, root.cursor().through().0);",
+          "replace": "request(&mut required, previous_or_first(log_floor));",
+          "defect": "Loses a distinct installed replay basis."
+        },
+        "opening_freezes_head": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::checkpoint",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.checkpoint(through, &self.required)",
+          "replace": "self.history.checkpoint(self.head, &self.required)",
+          "defect": "Freezes at the applied head even when an earlier cut was requested."
+        },
+        "opening_ignores_winner": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::overtaken_by",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.overtaken(self.newest, winner)",
+          "replace": "self.history.overtaken(self.newest, self.newest)",
+          "defect": "Ignores a register disagreement with a covered root."
+        },
+        "opening_withholds_covered": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::withheld",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.uncovered_root(self.newest)",
+          "replace": "self.newest",
+          "defect": "Withholds a root even after its publication is covered."
+        },
         "archive_name_reverses_endpoints": {
           "function": "rtdb_reclaim_ledger::seal_archive::kept::PackRange::name_fields",
           "file": "rust/crates/reclaim-ledger/src/seal_archive/kept.rs",
