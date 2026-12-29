@@ -22,12 +22,38 @@
     "proof::laws::batch_readback": "verification/verus/w26_c07_steps/laws.rs",
     "proof::scalars_step::carries_prefix": "rust/crates/eval/src/run/column/scalars_step.rs",
     "proof::named::same_database": "rust/crates/session/src/snapshot_token/named.rs",
+    "proof::named::is_named": "rust/crates/session/src/snapshot_token/named.rs",
     "proof::laws::a_redeemed_snapshot_has_the_expected_database": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::a_later_delete_takes_from_an_open_put": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::the_only_version_meets_every_edit": "verification/verus/w26_c07_steps/laws.rs",
     "proof::laws::a_put_after_its_commit_does_not_hold_before_it": "verification/verus/w26_c07_steps/laws.rs"
   },
   "controls": {
+    "snapshot_ignores_position": {
+      "defect": "Check the admitted position against itself and accept another position in the same database and history.",
+      "mutate": [{"file": "rust/crates/session/src/snapshot_token/named.rs", "find": "held.is_at(cut.database_id(), cut.position())", "replace": "held.is_at(cut.database_id(), held.position())"}],
+      "expect": [{"file": "rust/crates/session/src/snapshot_token/named.rs", "function": "is_named", "category": "postcondition not satisfied"}]
+    },
+    "redemption_trusts_payload_database": {
+      "defect": "Redeem a named snapshot without comparing its database to the expected database.",
+      "mutate": [{"file": "verification/verus/w26_c07_steps/laws.rs", "find": "crate::named::same_database(payload.database.0, expected)", "replace": "crate::named::same_database(payload.database.0, payload.database.0)"}],
+      "expect": [{"file": "verification/verus/w26_c07_steps/laws.rs", "function": "a_redeemed_snapshot_has_the_expected_database", "category": "assertion failed"}]
+    },
+    "open_put_ends_at_delete": {
+      "defect": "Use the delete instant as the exclusive end of an open put.",
+      "mutate": [{"file": "verification/verus/w26_c07_steps/laws.rs", "find": "made(put, None)", "replace": "made(put, Some(delete))"}],
+      "expect": [{"file": "verification/verus/w26_c07_steps/laws.rs", "function": "a_later_delete_takes_from_an_open_put", "category": "postcondition not satisfied"}]
+    },
+    "timeless_version_ends_at_edit": {
+      "defect": "End the sole version just as the edit begins, losing their overlap.",
+      "mutate": [{"file": "verification/verus/w26_c07_steps/laws.rs", "find": "meets(always().from, always().to, edit.from, edit.to)", "replace": "meets(always().from, Some(edit.from), edit.from, edit.to)"}],
+      "expect": [{"file": "verification/verus/w26_c07_steps/laws.rs", "function": "the_only_version_meets_every_edit", "category": "postcondition not satisfied"}]
+    },
+    "offset_becomes_absolute": {
+      "defect": "Interpret the commit offset as an absolute timestamp, allowing a put before commit.",
+      "mutate": [{"file": "verification/verus/w26_c07_steps/laws.rs", "find": "resolved(Instant::CommitTime { plus_micros }, time)", "replace": "resolved(Instant::At(plus_micros), time)"}],
+      "expect": [{"file": "verification/verus/w26_c07_steps/laws.rs", "function": "a_put_after_its_commit_does_not_hold_before_it", "category": "postcondition not satisfied"}]
+    },
     "w26_c07_snapshot_refuses_its_own_database": {
       "defect": "An authenticated payload cannot be redeemed even at its own database.",
       "mutate": [

@@ -54,6 +54,36 @@
     "proof::laws::a_populated_product_has_a_right_witness_and_a_common_stride": "verification/verus/w26_c02_steps/laws.rs"
   },
   "controls": {
+    "erase_does_not_latch": {
+      "defect": "Route later visits as though the first erase never happened.",
+      "mutate": [{"file": "verification/verus/w26_c02_steps/laws.rs", "find": "resolution_step::latched(false, true)", "replace": "resolution_step::latched(false, false)"}],
+      "expect": [{"file": "verification/verus/w26_c02_steps/laws.rs", "function": "an_erase_needs_resolution_and_hides_later_visits", "category": "postcondition not satisfied"}]
+    },
+    "erased_entity_keeps_parts": {
+      "defect": "Count surviving parts without applying the erase latch.",
+      "mutate": [{"file": "verification/verus/w26_c02_steps/laws.rs", "find": "resolution_step::evidence(held.erased, false, 1)", "replace": "resolution_step::evidence(false, false, 1)"}],
+      "expect": [{"file": "verification/verus/w26_c02_steps/laws.rs", "function": "an_erased_entity_never_restarts", "category": "postcondition not satisfied"}]
+    },
+    "later_cut_excludes_boundary": {
+      "defect": "Skip file evidence when the owed row lies exactly at the later cut.",
+      "mutate": [{"file": "verification/verus/w26_c02_steps/laws.rs", "find": "asks_file(at <= later, lookup)", "replace": "asks_file(at < later, lookup)"}],
+      "expect": [{"file": "verification/verus/w26_c02_steps/laws.rs", "function": "a_claim_survives_a_later_cut", "category": "assertion failed"}]
+    },
+    "absent_position_starts_at_one": {
+      "defect": "Assign an unpositioned row to position one and skip its lookup at cut zero.",
+      "mutate": [{"file": "verification/verus/w26_c02_steps/laws.rs", "find": "let at = 0u64;", "replace": "let at = 1u64;"}],
+      "expect": [{"file": "verification/verus/w26_c02_steps/laws.rs", "function": "an_unpositioned_row_is_claimed_at_every_cut", "category": "assertion failed"}]
+    },
+    "first_match_excluded_from_search": {
+      "defect": "Use the matching index as the exclusive search bound after extension.",
+      "mutate": [{"file": "verification/verus/w26_c02_steps/laws.rs", "find": "definition_step::first(lookup, more, index, value)", "replace": "definition_step::first(lookup, index, index, value)"}],
+      "expect": [{"file": "verification/verus/w26_c02_steps/laws.rs", "function": "a_first_match_survives_more_partitions", "category": "postcondition not satisfied"}]
+    },
+    "product_repeats_one_right_row": {
+      "defect": "Repeat only the first right row instead of the full right page.",
+      "mutate": [{"file": "verification/verus/w26_c02_steps/laws.rs", "find": "cross_step::Expansion::Page(right)", "replace": "cross_step::Expansion::Page(1usize)"}],
+      "expect": [{"file": "verification/verus/w26_c02_steps/laws.rs", "function": "a_populated_product_has_a_right_witness_and_a_common_stride", "category": "postcondition not satisfied"}]
+    },
     "w26_rebuild_ignores_the_file_count": {
       "defect": "The account alone admits a short file.",
       "mutate": [

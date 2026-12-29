@@ -30,6 +30,21 @@
     "proof::laws::the_memory_stays_within_its_limit": "verification/verus/w26_c04_steps/laws.rs"
   },
   "controls": {
+    "matching_origin_overrides_version": {
+      "defect": "Allow a matching origin to rescue a put of another version.",
+      "mutate": [{"file": "verification/verus/w26_c04_steps/laws.rs", "find": "is_resolved(same_version, put, same_origin)", "replace": "is_resolved(true, put, same_origin)"}],
+      "expect": [{"file": "verification/verus/w26_c04_steps/laws.rs", "function": "an_origin_that_is_not_read_decides_nothing", "category": "postcondition not satisfied"}]
+    },
+    "larger_gather_costs_less": {
+      "defect": "Reverse the workspace ordering when the gather grows.",
+      "mutate": [{"file": "verification/verus/w26_c04_steps/laws.rs", "find": "workspace(rows) <= gather_step::workspace(more)", "replace": "workspace(rows) >= gather_step::workspace(more)"}],
+      "expect": [{"file": "verification/verus/w26_c04_steps/laws.rs", "function": "more_rows_charge_no_less", "category": "postcondition not satisfied"}]
+    },
+    "damage_memory_adds_when_full": {
+      "defect": "Delay resetting damage memory until one object beyond the limit.",
+      "mutate": [{"file": "verification/verus/w26_c04_steps/laws.rs", "find": "step_for(told, held, limit), held) <= limit", "replace": "step_for(told, held, limit + 1), held) <= limit"}],
+      "expect": [{"file": "verification/verus/w26_c04_steps/laws.rs", "function": "the_memory_stays_within_its_limit", "category": "postcondition not satisfied"}]
+    },
     "w26_c04_gather_scratch_bytes": {
       "defect": "Charges nothing for a workspace that is too large to count.",
       "mutate": [
