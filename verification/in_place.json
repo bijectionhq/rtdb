@@ -39524,6 +39524,186 @@
           "find": "    same_class && !chartered",
           "replace": "    same_class"
         },
+        "domain_failed_check_still_holds": {
+          "function": "rtdb_domain::table_versions::compare_step::all_hold",
+          "file": "rust/crates/domain/src/table_versions/compare_step.rs",
+          "find": "Ok(false) => all = false,",
+          "replace": "Ok(false) => all = true,"
+        },
+        "domain_expectation_loses_tables": {
+          "function": "rtdb_domain::table_versions::expected::VersionExpectation::tables",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "{ self.tables.as_slice() }",
+          "replace": "{ &[] }"
+        },
+        "domain_change_swaps_catalog_and_erasure": {
+          "function": "rtdb_domain::table_versions::expected::VersionExpectation::changes",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Some(VersionChange { catalog, erasure, tables })",
+          "replace": "Some(VersionChange { catalog: erasure, erasure: catalog, tables })"
+        },
+        "domain_adding_table_moves_erasure": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::add",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "let _added = self.tables.insert(copy);",
+          "replace": "let _added = self.tables.insert(copy);\n            self.erasure = true;"
+        },
+        "domain_declared_name_rejects_limit": {
+          "function": "rtdb_domain::typed_tables::declared_name::is_declared",
+          "file": "rust/crates/domain/src/typed_tables/declared_name.rs",
+          "find": "if name.len() == 0 || name.len() > longest",
+          "replace": "if name.len() == 0 || name.len() >= longest"
+        },
+        "domain_retry_survives_exact_deadline": {
+          "function": "rtdb_domain::retry_identity::ledger::expired",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "(Some(h), Some(w)) => w.0 >= h.0,",
+          "replace": "(Some(h), Some(w)) => w.0 > h.0,"
+        },
+        "domain_bounded_retry_loses_deadline": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::horizon",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Self::Bounded(bounded) => Some(bounded.horizon()),",
+          "replace": "Self::Bounded(_) => None,"
+        },
+        "domain_live_retry_reports_expired": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::expired",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "self.expired_horizon(witnessed).is_some()",
+          "replace": "self.expired_horizon(witnessed).is_none()"
+        },
+        "domain_borrowed_feed_key_is_empty": {
+          "function": "rtdb_domain::birth::FeedKey::as_bytes",
+          "file": "rust/crates/domain/src/birth.rs",
+          "find": "pub fn as_bytes(&self) -> &[u8] { self.0.as_slice() }",
+          "replace": "pub fn as_bytes(&self) -> &[u8] { &[] }"
+        },
+        "domain_consumed_feed_key_is_empty": {
+          "function": "rtdb_domain::birth::FeedKey::into_bytes",
+          "file": "rust/crates/domain/src/birth.rs",
+          "find": "pub fn into_bytes(self) -> Vec<u8> { self.0 }",
+          "replace": "pub fn into_bytes(self) -> Vec<u8> { Vec::new() }"
+        },
+        "domain_birth_accepts_unset_statement": {
+          "function": "rtdb_domain::birth_terms::statement::BirthStatement::new",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "if unset { None } else { Some(Self(bytes)) }",
+          "replace": "if unset { Some(Self(bytes)) } else { None }"
+        },
+        "domain_different_audience_is_admitted": {
+          "function": "rtdb_domain::birth_terms::statement::AdmittedDigest::admits",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "        same\n    }",
+          "replace": "        !same\n    }"
+        },
+        "domain_fork_inherits_across_audiences": {
+          "function": "rtdb_domain::birth_terms::statement::AdmittedTerms::fork",
+          "file": "rust/crates/domain/src/birth_terms/statement.rs",
+          "find": "None => if inherited { Some(Self { statement: self.statement, audience }) } else { None },",
+          "replace": "None => Some(Self { statement: self.statement, audience }),"
+        },
+        "domain_handoff_rejects_exact_budget": {
+          "function": "rtdb_domain::relay::relay_step::after_handoff",
+          "file": "rust/crates/domain/src/relay_step.rs",
+          "find": "if true_us < HANDOFF_US",
+          "replace": "if true_us <= HANDOFF_US"
+        },
+        "domain_relay_rejects_one_tick": {
+          "function": "rtdb_domain::relay::relay_step::positive",
+          "file": "rust/crates/domain/src/relay_step.rs",
+          "find": "if counted > 0 { Some(counted) }",
+          "replace": "if counted > 1 { Some(counted) }"
+        },
+        "domain_erasure_ignores_ordinal": {
+          "function": "rtdb_domain::row_ends::is_named",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "if of.time == name.time && of.version == name.version && of.ordinal == name.ordinal {",
+          "replace": "if of.time == name.time && of.version == name.version {"
+        },
+        "domain_earlier_end_counts_as_present": {
+          "function": "rtdb_domain::row_ends::has_stood",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "if held[i].at == at {",
+          "replace": "if held[i].at <= at {"
+        },
+        "domain_erased_end_survives": {
+          "function": "rtdb_domain::row_ends::is_left",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "if held[i].at == at && !is_named(erased, held[i].name) {",
+          "replace": "if held[i].at == at && is_named(erased, held[i].name) {"
+        },
+        "domain_removed_end_is_armed": {
+          "function": "rtdb_domain::row_ends::end_changes",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "out.push(EndChange { at, armed: false });",
+          "replace": "out.push(EndChange { at, armed: true });"
+        },
+        "domain_later_end_counts_as_listed": {
+          "function": "rtdb_domain::row_ends::is_listed",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "if ends[i] == at {",
+          "replace": "if ends[i] >= at {"
+        },
+        "domain_unread_end_cannot_match": {
+          "function": "rtdb_domain::row_ends::takes_up",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "ShownEnd::Unread => true,",
+          "replace": "ShownEnd::Unread => false,"
+        },
+        "domain_kept_end_is_taken": {
+          "function": "rtdb_domain::row_ends::ends_taken",
+          "file": "rust/crates/domain/src/row_ends.rs",
+          "find": "if !is_left(held, erased, at) && !is_listed(kept, at) {",
+          "replace": "if !is_left(held, erased, at) {"
+        },
+        "domain_deadline_header_loses_tag": {
+          "function": "rtdb_domain::retry_identity::ledger::header",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "big_endian::encode((horizon.0 as u64) | 0x8000_0000_0000_0000)",
+          "replace": "big_endian::encode(horizon.0 as u64)"
+        },
+        "domain_deadline_loses_low_bit": {
+          "function": "rtdb_domain::retry_identity::ledger::open_horizon",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Timestamp((word & i64::MAX as u64) as i64)",
+          "replace": "Timestamp((word & 0x7fff_ffff_ffff_fffeu64) as i64)"
+        },
+        "domain_payload_ignores_one": {
+          "function": "rtdb_domain::retry_identity::ledger::has_payload",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "if bytes[i] != 0 {",
+          "replace": "if bytes[i] > 1 {"
+        },
+        "domain_expired_receipts_survive": {
+          "function": "rtdb_domain::retry_identity::ledger::retain_unexpired",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "rows.truncate(kept);",
+          "replace": "rows.truncate(at);"
+        },
+        "domain_clone_changes_lifetime": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::clone",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Self::Bounded(b) => Self::Bounded(BoundedIdentity { bytes: b.bytes.clone() }),",
+          "replace": "Self::Bounded(b) => Self::Perpetual(PerpetualIdentity { bytes: b.bytes.clone() }),"
+        },
+        "domain_derived_key_drops_horizon": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::derive_key",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Self::Bounded(b) => Ok(Self::Bounded(bounded(b.horizon(), digest)?)),",
+          "replace": "Self::Bounded(_) => Ok(Self::Perpetual(perpetual(digest)?)),"
+        },
+        "domain_bounded_wire_is_empty": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::as_bytes",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Self::Bounded(bounded) => bounded.as_bytes(),",
+          "replace": "Self::Bounded(_) => &[],"
+        },
+        "domain_perpetual_wire_is_empty": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::into_bytes",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Self::Perpetual(perpetual) => perpetual.into_bytes(),",
+          "replace": "Self::Perpetual(_) => Vec::new(),"
+        },
         "domain_endpoint_advertised": {
           "function": "rtdb_domain::endpoint_step::advertised",
           "file": "rust/crates/domain/src/endpoint_step.rs",
