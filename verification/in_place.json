@@ -41194,6 +41194,363 @@
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
           "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
           "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+        },
+        "an_empty_feed_key_is_a_key": {
+          "function": "rtdb_domain::birth::FeedKey::new",
+          "file": "rust/crates/domain/src/birth.rs",
+          "find": "if bytes.is_empty() || bytes.len() > MAX_FEED_KEY {",
+          "replace": "if bytes.len() > MAX_FEED_KEY {",
+          "defect": "Admits a feed key without a byte."
+        },
+        "a_cut_behind_the_head_is_ahead": {
+          "function": "rtdb_domain::cut_selection::cut_ahead",
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head < position\n",
+          "replace": "pub fn cut_ahead(head: u64, position: u64) -> bool {\n    head != position\n",
+          "defect": "Says that a cut behind the head is ahead of it."
+        },
+        "a_cut_above_the_floor_is_retired": {
+          "function": "rtdb_domain::cut_selection::cut_retired",
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position < floor\n",
+          "replace": "pub fn cut_retired(floor: u64, position: u64) -> bool {\n    position != floor\n",
+          "defect": "Retires a cut above the floor in force."
+        },
+        "a_floor_that_the_head_reached_is_held": {
+          "function": "rtdb_domain::cut_selection::floor_held",
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "        FloorHeld::AskedBefore\n",
+          "replace": "        FloorHeld::Held\n",
+          "defect": "Says that a read holds a floor that only the head reached."
+        },
+        "an_origin_without_a_common_prefix_is_local": {
+          "function": "rtdb_domain::cut_selection::on_history",
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,\n        None => false,",
+          "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,\n        None => true,",
+          "defect": "Places a foreign origin that shares no history on this one."
+        },
+        "a_retired_cut_is_admitted": {
+          "function": "rtdb_domain::cut_selection::select_cut",
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "if cut_retired(floor, position) {\n        CutSelection::Retired",
+          "replace": "if cut_retired(floor, position) {\n        CutSelection::Admitted",
+          "defect": "Admits a cut below the floor."
+        },
+        "an_older_version_is_the_expected_one": {
+          "function": "rtdb_domain::cut_selection::select_epoch",
+          "file": "rust/crates/domain/src/cut_selection.rs",
+          "find": "    select_cut(expected, expected, observed)",
+          "replace": "    select_cut(0, expected, observed)",
+          "defect": "Admits a version that is older than the expected one."
+        },
+        "a_row_at_its_end_can_still_end": {
+          "function": "rtdb_domain::liveness::ends_by_time",
+          "file": "rust/crates/domain/src/liveness.rs",
+          "find": "Some(_) => expiry_live_at(expires, at),",
+          "replace": "Some(end) => end >= at,",
+          "defect": "Says that time can still end a row that ends at this instant."
+        },
+        "a_row_past_its_end_is_live": {
+          "function": "rtdb_domain::liveness::expiry_live_at",
+          "file": "rust/crates/domain/src/liveness.rs",
+          "find": "Some(end) => end > at,",
+          "replace": "Some(end) => end != at,",
+          "defect": "Shows a row whose end has passed."
+        },
+        "a_scan_for_expired_rows_judges_lifetimes": {
+          "function": "rtdb_domain::liveness::judged_at",
+          "file": "rust/crates/domain/src/liveness.rs",
+          "find": "if asks_expired || !may_expire { return None; }",
+          "replace": "if asks_expired && !may_expire { return None; }",
+          "defect": "Judges lifetimes for a scan that asks for expired rows too."
+        },
+        "the_longest_delay_is_cut_short": {
+          "function": "rtdb_domain::pause::pause_step::bounded_nanos",
+          "file": "rust/crates/domain/src/pause/pause_step.rs",
+          "find": "{ u64::MAX } else { nanos as u64 }",
+          "replace": "{ u64::MAX - 1 } else { nanos as u64 }",
+          "defect": "Caps a long duration below the largest delay."
+        },
+        "the_longest_pause_is_followed_by_the_first": {
+          "function": "rtdb_domain::pause::pause_step::pause_after",
+          "file": "rust/crates/domain/src/pause/pause_step.rs",
+          "find": "{ pause * 2 } else { longest }",
+          "replace": "{ pause * 2 } else { first }",
+          "defect": "Starts again with the first pause where the longest one is due."
+        },
+        "an_unwitnessed_region_is_told_as_replaced": {
+          "function": "rtdb_domain::region_answer::admit_region",
+          "file": "rust/crates/domain/src/region_answer.rs",
+          "find": "Some(refused) => Err(refused),",
+          "replace": "Some(_) => Err(RegionAnswer::Replaced),",
+          "defect": "Tells every refused region as one that was replaced."
+        },
+        "a_region_never_seen_serving_is_served": {
+          "function": "rtdb_domain::region_answer::region_answer",
+          "file": "rust/crates/domain/src/region_answer.rs",
+          "find": "} else if witnessed && age_us < lives_us {",
+          "replace": "} else if witnessed || age_us < lives_us {",
+          "defect": "Serves a region without a live witness."
+        },
+        "a_nonce_keeps_a_part_of_its_deadline": {
+          "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::nonce",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "&self.bytes[HORIZON_BYTES..]",
+          "replace": "&self.bytes[1..]",
+          "defect": "Gives seven bytes of the deadline as a part of the nonce."
+        },
+        "a_payload_keeps_its_tag": {
+          "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::payload",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "        &self.bytes[1..]\n",
+          "replace": "        &self.bytes[0..]\n",
+          "defect": "Gives the tag as a part of the payload."
+        },
+        "an_expired_key_is_told_as_too_long": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::check_window",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "return RetryWindow::Expired(h);",
+          "replace": "return RetryWindow::TooLong(h);",
+          "defect": "Tells an expired key as one whose deadline is too far away."
+        },
+        "a_live_key_shows_its_deadline_as_settled": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::expired_horizon",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "if expired(horizon, witnessed) { horizon } else { None }",
+          "replace": "if expired(horizon, witnessed) { None } else { horizon }",
+          "defect": "Names the deadline of a key that is not settled, and hides that of one that is."
+        },
+        "an_identity_without_a_deadline_clears_the_summary": {
+          "function": "rtdb_domain::retry_identity::ledger::earlier_horizon",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "        (_, None) => prior,\n        _ => next,",
+          "replace": "        (_, None) => None,\n        _ => next,",
+          "defect": "Forgets the earliest deadline at the first perpetual identity."
+        },
+        "a_short_payload_is_perpetual": {
+          "function": "rtdb_domain::retry_identity::ledger::perpetual",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "if payload.len() < MIN_PERPETUAL_PAYLOAD_BYTES || payload.len() > MAX_PERPETUAL_PAYLOAD_BYTES {",
+          "replace": "if payload.len() > MAX_PERPETUAL_PAYLOAD_BYTES {",
+          "defect": "Admits a perpetual payload below the least length."
+        },
+        "a_short_nonce_is_bounded": {
+          "function": "rtdb_domain::retry_identity::ledger::bounded",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "if horizon.0 < 0 || nonce.len() < MIN_NONCE_BYTES || nonce.len() > MAX_NONCE_BYTES {",
+          "replace": "if horizon.0 < 0 || nonce.len() > MAX_NONCE_BYTES {",
+          "defect": "Admits a nonce below the least length."
+        },
+        "a_contradicted_deadline_is_accepted": {
+          "function": "rtdb_domain::retry_identity::ledger::receipt_horizon",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "_ => return Err(Invalid::ContradictoryHorizon),",
+          "replace": "_ => {}",
+          "defect": "Accepts a stored deadline that the key contradicts."
+        },
+        "the_rest_of_an_address_repeats_its_key": {
+          "function": "rtdb_domain::retry_identity::ledger::split_derived",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "Some((word, &bytes[width..]))",
+          "replace": "Some((word, bytes))",
+          "defect": "Gives the whole address for what follows the key."
+        },
+        "a_key_of_another_namespace_is_the_same": {
+          "function": "rtdb_domain::retry_identity::slot::same_slot",
+          "file": "rust/crates/domain/src/retry_identity/slot.rs",
+          "find": "    same && namespace == owner\n",
+          "replace": "    same && namespace.is_some() == owner.is_some()\n",
+          "defect": "Takes two keys of different named namespaces for one."
+        },
+        "a_near_horizon_is_too_far": {
+          "function": "rtdb_domain::retry_key::binding_horizon::is_within",
+          "file": "rust/crates/domain/src/retry_key/binding_horizon.rs",
+          "find": "horizon as i128 - wall as i128 <= ahead as i128",
+          "replace": "horizon as i128 + wall as i128 <= ahead as i128",
+          "defect": "Adds the wall to the horizon instead of measuring from it."
+        },
+        "a_placement_leaves_the_catalog": {
+          "function": "rtdb_domain::table_versions::advance_step::moves_catalog",
+          "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+          "find": "matches!(entry, Entry::Defines | Entry::Places)",
+          "replace": "matches!(entry, Entry::Defines)",
+          "defect": "Keeps the version of the catalog when a table is placed."
+        },
+        "a_row_moves_the_erasure": {
+          "function": "rtdb_domain::table_versions::advance_step::moves_erasure",
+          "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+          "find": "Entry::Row | Entry::Unnamed => false,",
+          "replace": "Entry::Row | Entry::Unnamed => true,",
+          "defect": "Advances the version of the erases for a row."
+        },
+        "a_placement_moves_the_table": {
+          "function": "rtdb_domain::table_versions::advance_step::moves_table",
+          "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+          "find": "Entry::Places | Entry::Closes | Entry::Keeps => false,",
+          "replace": "Entry::Places | Entry::Closes | Entry::Keeps => true,",
+          "defect": "Advances the version of a table for a placement."
+        },
+        "a_version_moves_without_a_record": {
+          "function": "rtdb_domain::table_versions::advance_step::next_version",
+          "file": "rust/crates/domain/src/table_versions/advance_step.rs",
+          "find": "-> u64 { if moved && version < u64::MAX { version + 1 }",
+          "replace": "-> u64 { if !moved && version < u64::MAX { version + 1 }",
+          "defect": "Advances a version that nothing moved, and keeps one that a record moved."
+        },
+        "a_caller_without_an_expectation_is_refused": {
+          "function": "rtdb_domain::table_versions::compare_step::compare",
+          "file": "rust/crates/domain/src/table_versions/compare_step.rs",
+          "find": "else { return Compared::Holds; };",
+          "replace": "else { return Compared::Moved; };",
+          "defect": "Refuses a caller that expects no version."
+        },
+        "a_change_of_the_erasure_alone_is_empty": {
+          "function": "rtdb_domain::table_versions::expected::VersionChange::is_empty",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "{ !self.catalog && !self.erasure && self.tables.is_empty() }",
+          "replace": "{ !self.catalog && self.tables.is_empty() }",
+          "defect": "Calls a change empty that moves the version of the erases."
+        },
+        "only_a_complete_erasure_is_answerable": {
+          "function": "rtdb_domain::table_versions::expected::VersionExpectation::answerable",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "if self.erasure.is_none() || complete_erasure {",
+          "replace": "if self.erasure.is_none() && complete_erasure {",
+          "defect": "Refuses each expectation of an erasure version."
+        },
+        "an_expected_erasure_checks_nothing": {
+          "function": "rtdb_domain::table_versions::expected::VersionExpectation::checks",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "if self.catalog.is_some() || self.erasure.is_some() { return true; }",
+          "replace": "if self.catalog.is_some() { return true; }",
+          "defect": "Takes an expectation of the erasure version for a mere observation."
+        },
+        "an_equal_version_differs": {
+          "function": "rtdb_domain::table_versions::expected::differs",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Some(!matches!(select_epoch(want, have), CutSelection::Admitted))",
+          "replace": "Some(matches!(select_epoch(want, have), CutSelection::Admitted))",
+          "defect": "Says that an equal version differs and that another one does not."
+        },
+        "a_moved_version_is_in_force": {
+          "function": "rtdb_domain::table_versions::expected::in_force",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Compared::Moved => Some(false),",
+          "replace": "Compared::Moved => Some(true),",
+          "defect": "Says that the expected version is in force after another took its place."
+        },
+        "a_mask_of_the_catalog_alone_is_empty": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::is_empty",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "        !self.catalog && !self.erasure && self.tables.is_empty()\n",
+          "replace": "        !self.erasure && self.tables.is_empty()\n",
+          "defect": "Calls a mask empty that advances the catalog."
+        },
+        "a_mask_swaps_catalog_and_erasure": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::new",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "{ Self { catalog, erasure, tables } }",
+          "replace": "{ Self { catalog: erasure, erasure: catalog, tables } }",
+          "defect": "Advances the erases for the catalog, and the catalog for the erases."
+        },
+        "a_mask_of_one_table_advances_the_erasure": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::table",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "Self { catalog: false, erasure: false, tables }",
+          "replace": "Self { catalog: false, erasure: true, tables }",
+          "defect": "Advances the version of the erases with that of one table."
+        },
+        "a_mask_tells_its_catalog_only_beside_its_erasure": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::catalog",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "pub fn catalog(&self) -> bool { self.catalog }",
+          "replace": "pub fn catalog(&self) -> bool { self.catalog && self.erasure }",
+          "defect": "Hides an advance of the catalog that comes without one of the erases."
+        },
+        "a_mask_that_moves_the_catalog_moves_the_erasure": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::erasure",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "pub fn erasure(&self) -> bool { self.erasure }",
+          "replace": "pub fn erasure(&self) -> bool { self.erasure || self.catalog }",
+          "defect": "Tells an advance of the catalog as one of the erases too."
+        },
+        "the_name_of_erase_grants_export": {
+          "function": "rtdb_domain::tenant::tenant_step::right_named",
+          "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+          "find": "        Some(Right::Erase)\n    } else if",
+          "replace": "        Some(Right::Export)\n    } else if",
+          "defect": "Grants the export for the name of the erase."
+        },
+        "the_right_to_export_is_named_erase": {
+          "function": "rtdb_domain::tenant::tenant_step::right_names",
+          "file": "rust/crates/domain/src/tenant/tenant_step.rs",
+          "find": "let erase = if rights.0 {",
+          "replace": "let erase = if rights.1 {",
+          "defect": "Names the erase for a tenant that may only export."
+        },
+        "schemas_stand_in_reverse": {
+          "function": "rtdb_domain::typed_tables::table_name::TableName::cmp",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "match self.schema.cmp(&other.schema) {",
+          "replace": "match other.schema.cmp(&self.schema) {",
+          "defect": "Orders the schemas of two names in reverse."
+        },
+        "two_tables_of_a_schema_are_one": {
+          "function": "rtdb_domain::typed_tables::table_name::TableName::eq",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "self.schema == other.schema && self.name == other.name",
+          "replace": "self.schema == other.schema || self.name == other.name",
+          "defect": "Takes two tables of one schema for the same."
+        },
+        "names_compare_in_reverse": {
+          "function": "rtdb_domain::typed_tables::table_name::TableName::partial_cmp",
+          "file": "rust/crates/domain/src/typed_tables/table_name.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ Some(other.cmp(self)) }",
+          "defect": "Gives the order of two names in reverse."
+        },
+        "an_application_may_use_the_schema_of_the_engine": {
+          "function": "rtdb_domain::typed_tables::table_names::is_application_schema",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "    schema != OWN\n        && !(schema == \"public\"",
+          "replace": "    !(schema == \"public\"",
+          "defect": "Lets an application place its tables in the schema of the engine."
+        },
+        "the_table_of_the_bounds_is_not_the_engines": {
+          "function": "rtdb_domain::typed_tables::table_names::is_own_table",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "    name == \"bounds\" || name == \"bound_blocks\"\n",
+          "replace": "    name == \"bound_blocks\"\n",
+          "defect": "Does not know the table of the bounds as one of the engine."
+        },
+        "a_registry_is_not_typed_storage": {
+          "function": "rtdb_domain::typed_tables::table_names::is_typed_storage",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "(!bytes.is_empty() && bytes[0] == b'_') || is_own_table(stem)",
+          "replace": "(!bytes.is_empty() && bytes[0] == b'_') && is_own_table(stem)",
+          "defect": "Knows neither a registry nor a table of the engine as typed storage."
+        },
+        "each_other_suffix_is_that_of_units": {
+          "function": "rtdb_domain::typed_tables::table_names::is_units_suffix",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "Some(text) => text == UNITS_SUFFIX,",
+          "replace": "Some(text) => text != UNITS_SUFFIX,",
+          "defect": "Takes every suffix but `units` for that of the units."
+        },
+        "each_table_of_the_engines_schema_is_typed": {
+          "function": "rtdb_domain::typed_tables::table_names::typed_table",
+          "file": "rust/crates/domain/src/typed_tables/table_names.rs",
+          "find": "(schema == OWN && is_own_table(name))",
+          "replace": "(schema == OWN || is_own_table(name))",
+          "defect": "Takes every declared name in the schema of the engine for a typed table."
+        },
+        "an_engine_table_passes_for_untyped": {
+          "function": "rtdb_domain::typed_tables::typed_tables_w40_step::admits_untyped",
+          "file": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
+          "find": "    !engine_only && !typed_schema\n",
+          "replace": "    !engine_only || !typed_schema\n",
+          "defect": "Admits an untyped table that only the engine may write."
         }
       },
       "areas_only": [
