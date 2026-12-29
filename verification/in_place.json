@@ -13262,6 +13262,16 @@
         "rtdb_bounds::bound::scope::put_word": "rust/crates/bounds/src/bound/scope.rs",
         "rtdb_bounds::bound::scope::scope_injects": "rust/crates/bounds/src/bound/scope.rs",
         "rtdb_bounds::bound::timeline::at_order::instants_are_ordered": "rust/crates/bounds/src/bound/timeline/at_order.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::laid_exact": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::laid_next": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::laid_on": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::one_laid": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::a_point_row": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::a_child_row": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::rows_take_bytes": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::one_number": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::tag_of": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+        "rtdb_bounds::bound::timeline::node_bytes::one_shape": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
         "rtdb_bounds::bound::timeline::node_bytes::read_children": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
         "rtdb_bounds::bound::timeline::node_bytes::read_points": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
         "rtdb_bounds::bound::timeline::node_bytes::read_rows": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
@@ -13286,6 +13296,13 @@
         "rtdb_bounds::bound::timeline::scan::Scan::leaf": "rust/crates/bounds/src/bound/timeline/scan.rs",
         "rtdb_bounds::bound::timeline::scan::Scan::new": "rust/crates/bounds/src/bound/timeline/scan.rs",
         "rtdb_bounds::bound::timeline::scan::Scan::take": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::quantity_joined": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::quantity_of_one": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::quantity_is_net": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::passed_more": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::every_instant_cuts_a_run": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::quantity_moved": "rust/crates/bounds/src/bound/timeline/scan.rs",
+        "rtdb_bounds::bound::timeline::scan::within_after_merge": "rust/crates/bounds/src/bound/timeline/scan.rs",
         "rtdb_bounds::bound::timeline::scan::an_instant_stands_as_high": "rust/crates/bounds/src/bound/timeline/scan.rs",
         "rtdb_bounds::bound::timeline::scan::merge": "rust/crates/bounds/src/bound/timeline/scan.rs",
         "rtdb_bounds::bound::timeline::scan::no_instant_stands_higher": "rust/crates/bounds/src/bound/timeline/scan.rs",
@@ -13316,6 +13333,26 @@
         "rtdb_bounds::bound::timeline::tree::Timeline::shift_child": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::Timeline::shift_in": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::Timeline::store": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::runs_joined": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::total_ends": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::runs_of_one": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::run_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::runs_stand": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::shares_digit": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::tree_kept": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::family_kept": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::part_of_family": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::others_kept": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::leaf_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::inner_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::removed_child_stands": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::family_spanned": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::family_joined": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::moved_within": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::moved_from_nothing": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::only_in_wider": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::keys_name_places": "rust/crates/bounds/src/bound/timeline/tree.rs",
+        "rtdb_bounds::bound::timeline::tree::nodes_walk": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::add_each": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::copy_of": "rust/crates/bounds/src/bound/timeline/tree.rs",
         "rtdb_bounds::bound::timeline::tree::inner_span": "rust/crates/bounds/src/bound/timeline/tree.rs",
@@ -13365,6 +13402,265 @@
           "find": "requires part_bytes(a) + x == part_bytes(b) + y, held(a), held(b),\n        ensures a == b, x == y,",
           "replace": "requires part_bytes(a) + x == part_bytes(b) + y, held(a), held(b),\n        ensures a == b, x != y,",
           "defect": "Require different suffixes after removing equal encoded parts."
+        },
+        "timeline_changes_tail": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::laid_exact",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "ensures forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).same(&b[i]), rest == tail,",
+          "replace": "ensures forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).same(&b[i]), rest != tail,",
+          "defect": "Require different trailing bytes after matching equal-length row sequences."
+        },
+        "timeline_skips_next_row": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::laid_next",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "ensures rest == all[items.len() as int].ahead(after),",
+          "replace": "ensures rest != all[items.len() as int].ahead(after),",
+          "defect": "Deny that the remaining bytes begin with the next row."
+        },
+        "timeline_requires_two_more_rows": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::laid_on",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "ensures items.len() < all.len(), rest == all[items.len() as int].ahead(after),",
+          "replace": "ensures items.len() + 1 < all.len(), rest == all[items.len() as int].ahead(after),",
+          "defect": "Exclude a prefix with exactly one encoded row left."
+        },
+        "timeline_changes_row_count": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::one_laid",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "ensures a.len() == b.len(), forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).same(&b[i]),",
+          "replace": "ensures a.len() != b.len(), forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).same(&b[i]),",
+          "defect": "Require different row counts for identical complete encodings."
+        },
+        "timeline_short_point": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::a_point_row",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "row.ahead(rest).len() == 24 + rest.len()",
+          "replace": "row.ahead(rest).len() == 23 + rest.len()",
+          "defect": "Undercount a stored point by one byte."
+        },
+        "timeline_omits_depth": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::a_child_row",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "row.ahead(rest).len() == 49 + rest.len()",
+          "replace": "row.ahead(rest).len() == 48 + rest.len()",
+          "defect": "Omit the depth byte from the stored child width."
+        },
+        "timeline_zero_width_children": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::rows_take_bytes",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "takes_bytes::<stored::Child>(), forall|row: stored::Child| #[trigger] row.fits(),",
+          "replace": "!takes_bytes::<stored::Child>(), forall|row: stored::Child| #[trigger] row.fits(),",
+          "defect": "Deny that every fitting child consumes bytes."
+        },
+        "timeline_signed_collision": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::one_number",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "requires a as u128 == b as u128,\n    ensures a == b,",
+          "replace": "requires a as u128 == b as u128,\n    ensures a != b,",
+          "defect": "Require distinct signed values for identical unsigned bit patterns."
+        },
+        "timeline_leaf_uses_inner_tag": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::tag_of",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "Shape::Leaf(points) => tag == 0 && body == laid(point_rows(points), Seq::empty()),",
+          "replace": "Shape::Leaf(points) => tag == 1 && body == laid(point_rows(points), Seq::empty()),",
+          "defect": "Assign the inner node tag to a leaf."
+        },
+        "timeline_shape_collision": {
+          "function": "rtdb_bounds::bound::timeline::node_bytes::one_shape",
+          "file": "rust/crates/bounds/src/bound/timeline/node_bytes.rs",
+          "find": "requires written(a) == written(b),\n    ensures a == b,",
+          "replace": "requires written(a) == written(b),\n    ensures a != b,",
+          "defect": "Require different node shapes for the same encoded bytes."
+        },
+        "timeline_subtracts_right": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_joined",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures quantity(left + right, t) == quantity(left, t) + quantity(right, t),",
+          "replace": "ensures quantity(left + right, t) == quantity(left, t) - quantity(right, t),",
+          "defect": "Subtract the second run's contribution when joining runs."
+        },
+        "timeline_delays_change": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_of_one",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures quantity(seq![point], t) == if point.at.0 <= t { point.change as int } else { 0 },",
+          "replace": "ensures quantity(seq![point], t) == if point.at.0 < t { point.change as int } else { 0 },",
+          "defect": "Delay a point's effect past its own instant."
+        },
+        "timeline_inflates_net": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_is_net",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures quantity(run, t) == net(changes(run).take(cut)),",
+          "replace": "ensures quantity(run, t) == net(changes(run).take(cut)) + 1,",
+          "defect": "Overstate the net change through the cut by one."
+        },
+        "timeline_forgets_extension": {
+          "function": "rtdb_bounds::bound::timeline::scan::passed_more",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures after.passed(run + more),",
+          "replace": "ensures after.passed(run),",
+          "defect": "Attribute the extended scan state to the original prefix alone."
+        },
+        "timeline_skips_cut": {
+          "function": "rtdb_bounds::bound::timeline::scan::every_instant_cuts_a_run",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "ensures cuts(run, t, cut),",
+          "replace": "ensures cuts(run, t, cut + 1),",
+          "defect": "Advance the cut one point beyond the qualifying prefix."
+        },
+        "timeline_reverses_delta": {
+          "function": "rtdb_bounds::bound::timeline::scan::quantity_moved",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "== quantity(left + held + right, t) + if point.at.0 <= t { point.change as int } else { 0 },",
+          "replace": "== quantity(left + held + right, t) - if point.at.0 <= t { point.change as int } else { 0 },",
+          "defect": "Reverse the point's contribution inside the surrounding run."
+        },
+        "timeline_escapes_interval": {
+          "function": "rtdb_bounds::bound::timeline::scan::within_after_merge",
+          "file": "rust/crates/bounds/src/bound/timeline/scan.rs",
+          "find": "==> within(after, first, last),",
+          "replace": "==> !within(after, first, last),",
+          "defect": "Claim that merging an in-range point breaks the interval bounds."
+        },
+        "timeline_drops_right_run": {
+          "function": "rtdb_bounds::bound::timeline::tree::runs_joined",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures runs(disk, depth, left + right) == runs(disk, depth, left) + runs(disk, depth, right),",
+          "replace": "ensures runs(disk, depth, left + right) == runs(disk, depth, left),",
+          "defect": "Drop the right subtree's points when concatenating child runs."
+        },
+        "timeline_recovers_total": {
+          "function": "rtdb_bounds::bound::timeline::tree::total_ends",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures total(children) is None,",
+          "replace": "ensures total(children) is Some,",
+          "defect": "Recover a total after a prefix already failed to sum."
+        },
+        "timeline_empty_single_child": {
+          "function": "rtdb_bounds::bound::timeline::tree::runs_of_one",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures runs(disk, depth, seq![child]) == run_of(disk, child.place),",
+          "replace": "ensures runs(disk, depth, seq![child]) == Seq::<Point>::empty(),",
+          "defect": "Discard all points under a singleton child."
+        },
+        "timeline_empty_sound_tree": {
+          "function": "rtdb_bounds::bound::timeline::tree::run_stands",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "canonical(run_of(disk, place)), run_of(disk, place).len() > 0,",
+          "replace": "canonical(run_of(disk, place)), run_of(disk, place).len() == 0,",
+          "defect": "Require a sound tree to contain no points."
+        },
+        "timeline_extra_point": {
+          "function": "rtdb_bounds::bound::timeline::tree::runs_stand",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "canonical(runs(disk, depth, children)), runs(disk, depth, children).len() >= children.len(),",
+          "replace": "canonical(runs(disk, depth, children)), runs(disk, depth, children).len() > children.len(),",
+          "defect": "Exclude families with exactly one point per child."
+        },
+        "timeline_diverging_digit": {
+          "function": "rtdb_bounds::bound::timeline::tree::shares_digit",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "digit(at, depth) == digit(place.first.0, depth),",
+          "replace": "digit(at, depth) != digit(place.first.0, depth),",
+          "defect": "Require a digit mismatch inside the shared prefix."
+        },
+        "timeline_changes_root": {
+          "function": "rtdb_bounds::bound::timeline::tree::tree_kept",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures sound(after, place), run_of(after, place) == run_of(before, place), after(place) == before(place),",
+          "replace": "ensures sound(after, place), run_of(after, place) == run_of(before, place), after(place) != before(place),",
+          "defect": "Change the root of an untouched subtree."
+        },
+        "timeline_changes_family_run": {
+          "function": "rtdb_bounds::bound::timeline::tree::family_kept",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),\n    decreases 12 - depth, 0nat, children.len(),",
+          "replace": "ensures family(after, depth, first, children), runs(after, depth, children) != runs(before, depth, children),\n    decreases 12 - depth, 0nat, children.len(),",
+          "defect": "Change the flattened run despite preserving every child subtree."
+        },
+        "timeline_invalid_slice": {
+          "function": "rtdb_bounds::bound::timeline::tree::part_of_family",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures family(disk, depth, first, children.subrange(from, to)),",
+          "replace": "ensures !family(disk, depth, first, children.subrange(from, to)),",
+          "defect": "Reject a contiguous slice of a valid child family."
+        },
+        "timeline_invalid_siblings": {
+          "function": "rtdb_bounds::bound::timeline::tree::others_kept",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "digit((#[trigger] children[i]).place.first.0, depth) != digit(at, depth),\n    ensures family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),",
+          "replace": "digit((#[trigger] children[i]).place.first.0, depth) != digit(at, depth),\n    ensures !family(after, depth, first, children), runs(after, depth, children) == runs(before, depth, children),",
+          "defect": "Invalidate siblings outside the changed digit."
+        },
+        "timeline_empties_leaf": {
+          "function": "rtdb_bounds::bound::timeline::tree::leaf_stands",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures child_ok(disk, depth, child), run_of(disk, child.place) == points,",
+          "replace": "ensures child_ok(disk, depth, child), run_of(disk, child.place) == Seq::<Point>::empty(),",
+          "defect": "Read a nonempty leaf as an empty run."
+        },
+        "timeline_loses_descendants": {
+          "function": "rtdb_bounds::bound::timeline::tree::inner_stands",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures child_ok(disk, depth, child), run_of(disk, child.place) == runs(disk, child.place.depth as int, children),",
+          "replace": "ensures child_ok(disk, depth, child), run_of(disk, child.place) != runs(disk, child.place.depth as int, children),",
+          "defect": "Disagree with the concatenated descendant runs at an inner node."
+        },
+        "timeline_duplicates_left": {
+          "function": "rtdb_bounds::bound::timeline::tree::removed_child_stands",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "runs(after, depth, now) == runs(before, depth, left) + runs(before, depth, right),",
+          "replace": "runs(after, depth, now) == runs(before, depth, left) + runs(before, depth, left),",
+          "defect": "Duplicate the left siblings in place of the right siblings after removal."
+        },
+        "timeline_loses_span": {
+          "function": "rtdb_bounds::bound::timeline::tree::family_spanned",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures\n        spanned(disk, depth, children),",
+          "replace": "ensures\n        !spanned(disk, depth, children),",
+          "defect": "Deny span coverage for a valid family."
+        },
+        "timeline_omits_middle": {
+          "function": "rtdb_bounds::bound::timeline::tree::family_joined",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "runs(disk, depth, left + middle + right) == runs(disk, depth, left) + runs(disk, depth, middle) + runs(disk, depth, right),",
+          "replace": "runs(disk, depth, left + middle + right) == runs(disk, depth, left) + runs(disk, depth, right),",
+          "defect": "Omit the inserted middle child's points from the joined run."
+        },
+        "timeline_undoes_update": {
+          "function": "rtdb_bounds::bound::timeline::tree::moved_within",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures moved_by(left + before + right, left + after + right, point),",
+          "replace": "ensures moved_by(left + before + right, left + before + right, point),",
+          "defect": "Apply a nonzero change without updating the interior run."
+        },
+        "timeline_drops_initial_point": {
+          "function": "rtdb_bounds::bound::timeline::tree::moved_from_nothing",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures moved_by(Seq::empty(), seq![point], point),",
+          "replace": "ensures moved_by(Seq::empty(), Seq::empty(), point),",
+          "defect": "Leave the run empty after its first point."
+        },
+        "timeline_escapes_prefix": {
+          "function": "rtdb_bounds::bound::timeline::tree::only_in_wider",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures only_in(before, after, depth, at),",
+          "replace": "ensures !only_in(before, after, depth, at),",
+          "defect": "Claim that nested changes escape their common prefix."
+        },
+        "timeline_splits_equal_keys": {
+          "function": "rtdb_bounds::bound::timeline::tree::keys_name_places",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures left.key() == right.key() <==> left == right,",
+          "replace": "ensures left.key() == right.key() <==> left != right,",
+          "defect": "Identify equal keys with distinct places."
+        },
+        "timeline_rejects_ordered_walk": {
+          "function": "rtdb_bounds::bound::timeline::tree::nodes_walk",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "ensures walks(all, nodes),",
+          "replace": "ensures !walks(all, nodes),",
+          "defect": "Reject an increasing traversal containing exactly the map entries."
         },
         "peak_excludes_start": {
           "function": "rtdb_bounds::bound::timeline::scan::an_instant_stands_as_high",
