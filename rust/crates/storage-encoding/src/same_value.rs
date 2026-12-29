@@ -96,6 +96,7 @@ proof fn heads_name_a_tree(a: Tree<Shown>, b: Tree<Shown>, x: Seq<Shown>, y: Seq
     decreases a, 0int,
 {
     reveal(whole);
+    reveal(heads_from);
     let (p, q) = (heads_from(a.members, 0) + x, heads_from(b.members, 0) + y);
     assert(heads(a) + x =~= seq![a.head] + p);
     assert(heads(b) + y =~= seq![b.head] + q);
@@ -136,6 +137,7 @@ proof fn all_heads_fit(tree: Tree<Shown>)
     decreases tree, 0int,
 {
     reveal(whole);
+    reveal(heads_from);
     member_heads_fit(tree.members, 0);
     let rest = heads_from(tree.members, 0);
     assert forall|i: int| 0 <= i < heads(tree).len() implies fits(#[trigger] heads(tree)[i]) by {
@@ -262,6 +264,7 @@ pub fn identify(nodes: &[ValueNode<'_>], at: usize, out: &mut Identity) {
     #[cfg(verus_keep_ghost)]
     proof! {
         reveal(tree_at);
+        reveal(heads_from);
         assert(nodes@[at as int] == *node);
         let tree = tree_at(nodes@, at as int);
         let (head, rest) = (tree.head, heads_from(tree.members, 0));

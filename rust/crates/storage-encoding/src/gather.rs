@@ -70,6 +70,8 @@ pub proof fn equal_values_gather_the_same<H>(rule: TruthRule<H>, by: Hashing<H>,
     ensures gathered(by, a) == gathered(by, b),
     decreases a, 0int,
 {
+    reveal(run);
+    reveal(truth_from);
     let said = rule(a.head, b.head);
     if said is None {
         equal_members_gather_the_same(rule, by, a.members, b.members, 0);
@@ -134,6 +136,7 @@ pub proof fn a_sum_forgets_the_order<H>(by: Hashing<H>, a: Tree<H>, b: Tree<H>)
         hashes(by, a.members).to_multiset() == hashes(by, b.members).to_multiset(),
     ensures gathered(by, a) == gathered(by, b),
 {
+    reveal(run);
     let (one, other) = (hashes(by, a.members), hashes(by, b.members));
     run_folds(by, by.add, a.members, a.members.len() as int);
     run_folds(by, by.add, b.members, b.members.len() as int);

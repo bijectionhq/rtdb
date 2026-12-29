@@ -321,6 +321,30 @@ proof fn a_cut_loses_nothing(digits: Digits, w: nat, limbs: Seq<u64>)
     if 2 * low(limbs, 4) < place(4) { assert(rest == 0); } else { assert(more == -1); }
 }
 
+proof fn bytes_of_value(limbs: Seq<u64>, bytes: Seq<u8>, bit_width: u16)
+    requires
+        limbs.len() == 4,
+        bit_width == 32 || bit_width == 64 || bit_width == 128 || bit_width == 256,
+        -half(bit_width) <= spelled(limbs) < half(bit_width),
+        bytes.len() == (bit_width / 8) as int,
+        forall|i: int| 0 <= i < bytes.len() ==> #[trigger] bytes[i] == limb_digits(limbs)((bit_width / 8) as int - 1 - i),
+    ensures
+        8 * bytes.len() == bit_width && written_by(bytes) == spelled(limbs),
+{
+    let width = (bit_width / 8) as usize;
+    let digits = limb_digits(limbs);
+    a_limb_has_its_digits(limbs, 0);
+    a_limb_has_its_digits(limbs, 1);
+    a_limb_has_its_digits(limbs, 2);
+    a_limb_has_its_digits(limbs, 3);
+    four_limbs(digits, limbs);
+    a_width_in_bytes(bit_width);
+    assert(are_digits(digits, 32));
+    a_cut_loses_nothing(digits, width as nat, limbs);
+    one_total(byte_digits(bytes, 0), digits, width as nat);
+    assert(bytes[0] == digits(width - 1));
+}
+
 }
 
 /// Digit `at` of bytes that stand highest first, and `fill` beyond them.
@@ -409,17 +433,7 @@ pub fn bytes_of(limbs: [u64; 4], bit_width: u16) -> Option<Vec<u8>> {
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        let digits = limb_digits(limbs@);
-        a_limb_has_its_digits(limbs@, 0);
-        a_limb_has_its_digits(limbs@, 1);
-        a_limb_has_its_digits(limbs@, 2);
-        a_limb_has_its_digits(limbs@, 3);
-        four_limbs(digits, limbs@);
-        a_width_in_bytes(bit_width);
-        assert(are_digits(digits, 32));
-        a_cut_loses_nothing(digits, width as nat, limbs@);
-        one_total(byte_digits(bytes@, 0), digits, width as nat);
-        assert(bytes@[0] == digits(width - 1));
+        bytes_of_value(limbs@, bytes@, bit_width);
     }
     Some(bytes)
 }

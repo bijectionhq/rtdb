@@ -172,6 +172,7 @@ pub proof fn together_is_mutual<H>(ways: Ways<H>, a: Tree<H>, b: Tree<H>)
     match (ways.kinds)(a.head, b.head) {
         Kinds::Are(_) => {}
         Kinds::InOrder => {
+            reveal(order_from);
             members_that_tie(ways.ties, a.members, b.members, 0);
             assert forall|i: int| 0 <= i < b.members.len() implies one_kind(ways, #[trigger] b.members[i], a.members[i]) by {
                 assert(every(ways.among, a.members[i]) && every(ways.among, b.members[i]));
@@ -221,6 +222,7 @@ pub proof fn together_carries<H>(ways: Ways<H>, a: Tree<H>, b: Tree<H>, c: Tree<
     match (ways.kinds)(a.head, b.head) {
         Kinds::Are(_) => {}
         Kinds::InOrder => {
+            reveal(order_from);
             members_that_tie(ways.ties, a.members, b.members, 0);
             members_that_tie(ways.ties, b.members, c.members, 0);
             assert forall|i: int| 0 <= i < a.members.len() implies one_kind(ways, #[trigger] a.members[i], c.members[i]) by {
@@ -316,6 +318,7 @@ proof fn members_are_grouped<H>(equals: TruthRule<H>, ways: Ways<H>, a: Tree<H>,
     ensures grouped(equals, ways, a, b) == (a.members.len() == b.members.len()
         && forall|i: int| 0 <= i < a.members.len() ==> grouped(equals, ways, #[trigger] a.members[i], b.members[i])),
 {
+    reveal(truth_from);
     if a.members.len() == b.members.len() {
         all_hold(equals, a.members, b.members, 0);
         if grouped(equals, ways, a, b) {

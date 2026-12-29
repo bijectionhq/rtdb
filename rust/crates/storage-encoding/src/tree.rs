@@ -168,6 +168,7 @@ pub proof fn an_exchange_reverses<H>(rule: Rule<H>, among: Among<H>, a: Tree<H>,
     decreases a, 0int,
 {
     reveal(every);
+    reveal(order_from);
     assert(exchanges(rule, a.head, b.head));
     if rule(a.head, b.head) is None { members_reverse(rule, among, a.members, b.members, 0); }
 }
@@ -205,6 +206,7 @@ pub proof fn the_order_is_transitive<H>(rule: Rule<H>, among: Among<H>, a: Tree<
     decreases a, 0int,
 {
     reveal(every);
+    reveal(order_from);
     assert(chains(rule, a.head, b.head, c.head));
     if rule(a.head, b.head) is None && rule(b.head, c.head) is None && rule(a.head, c.head) is None {
         members_are_transitive(rule, among, a.members, b.members, c.members, 0);
@@ -274,6 +276,8 @@ pub fn walk<T: TreeNode, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(le
     }
     let (many, more) = (left.count(), right.count());
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(order_from); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             many == left.tree().members.len(), more == right.tree().members.len(),
@@ -323,6 +327,8 @@ pub fn agree<T: TreeNode, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T
     if many != right.count() { return Some(false); }
     let mut all = Some(true);
     let mut at = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(truth_from); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             many == left.tree().members.len() == right.tree().members.len(),
