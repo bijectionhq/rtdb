@@ -144868,6 +144868,18 @@
         "rtdb_storage_encoding::keyed::oracle::full_scan_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::first_scan_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::first_scan_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::opposed_keys": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::walk_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::clipped_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::swapped_minima": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::target_visits": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::target_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::captured_map": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::captured_set": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::clipped_time": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::overwritten_alias": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::restored_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reused_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reject_all_scan": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::last_member_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::contains_entry": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -149482,6 +149494,90 @@
           "find": "    match hit {\n        None => lo >= hi,\n        Some((k, v)) => lo < hi && *k == lo + 1 && trace_payload(*k, *v),\n    }",
           "replace": "    match hit {\n        None => lo >= hi,\n        Some((k, v)) => lo < hi && *k == hi && trace_payload(*k, *v),\n    }",
           "defect": "Accepts the last row instead of the first row."
+        },
+        "keyed_oracle_opposed_keys": {
+          "function": "rtdb_storage_encoding::keyed::oracle::opposed_keys",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    match (forward, reverse) {\n        (Some(a), Some(b)) => {\n            if a == b { meet_in_middle(len, turn, true) }\n            else { meet_in_middle(len, turn, false) && (a > b) == from_back(turn) }\n        }\n        _ => false,\n    }",
+          "replace": "    match (forward, reverse) {\n        (Some(a), Some(b)) => {\n            if a == b { meet_in_middle(len, turn, true) }\n            else { meet_in_middle(len, turn, false) && (a < b) == from_back(turn) }\n        }\n        _ => false,\n    }",
+          "defect": "Reverses the required order of the two iterator keys."
+        },
+        "keyed_oracle_walk_hints": {
+          "function": "rtdb_storage_encoding::keyed::oracle::walk_hints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    walk_hint(len, used, left) && walk_hint(len, used, right)",
+          "replace": "    walk_hint(len, used, left) && walk_hint(len, used, left)",
+          "defect": "Checks the forward hint twice and accepts a short reverse bound."
+        },
+        "keyed_oracle_clipped_page": {
+          "function": "rtdb_storage_encoding::keyed::oracle::clipped_page",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    clipped == first && resumed.is_none()",
+          "replace": "    clipped == first && resumed == first",
+          "defect": "Repeats the first entry after resuming at the inclusive end."
+        },
+        "keyed_oracle_swapped_minima": {
+          "function": "rtdb_storage_encoding::keyed::oracle::swapped_minima",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    plain == Some((3, 8)) && filtered == Some((7, 5))",
+          "replace": "    plain == Some((3, 8)) && filtered == Some((7, 9))",
+          "defect": "Selects the larger odd duplicate after reordering."
+        },
+        "keyed_oracle_target_visits": {
+          "function": "rtdb_storage_encoding::keyed::oracle::target_visits",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    let end = if target > lo && target <= hi { target } else { hi };\n    full_scan_count(lo, end, count)",
+          "replace": "    let end = if target >= lo && target <= hi { target } else { hi };\n    full_scan_count(lo, end, count)",
+          "defect": "Stops before visiting any row when the target is the excluded cut."
+        },
+        "keyed_oracle_target_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::target_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    let inside = lo < target && target <= hi;\n    match hit {\n        None => !inside,\n        Some((key, value)) => inside && *key == target && trace_payload(*key, *value),\n    }",
+          "replace": "    let inside = lo < target && target <= hi;\n    match hit {\n        None => !inside,\n        Some((key, value)) => inside && *key == hi && trace_payload(*key, *value),\n    }",
+          "defect": "Accepts the upper endpoint in place of an interior target."
+        },
+        "keyed_oracle_captured_map": {
+          "function": "rtdb_storage_encoding::keyed::oracle::captured_map",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    saved_size == live_size && read_value(saved, key) == read_value(live, key)",
+          "replace": "    saved_size == live_size && read_value(saved, key) != read_value(live, key)",
+          "defect": "Misses a stale value in an equal-sized snapshot."
+        },
+        "keyed_oracle_captured_set": {
+          "function": "rtdb_storage_encoding::keyed::oracle::captured_set",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    sentinel && saved == live && saved_size == live_size",
+          "replace": "    !sentinel && saved == live && saved_size == live_size",
+          "defect": "Requires the snapshot to lose the sentinel."
+        },
+        "keyed_oracle_clipped_time": {
+          "function": "rtdb_storage_encoding::keyed::oracle::clipped_time",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    resumed.is_none() && first == clipped",
+          "replace": "    resumed.is_some() && first == clipped",
+          "defect": "Requires a second timestamp after the last admissible instant."
+        },
+        "keyed_oracle_overwritten_alias": {
+          "function": "rtdb_storage_encoding::keyed::oracle::overwritten_alias",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    let (original, alias) = borrowed_pair(map, selected, equal);\n    size == 1 && original == Some(value) && alias == original && map.get(other).is_none()",
+          "replace": "    let (original, alias) = borrowed_pair(map, selected, equal);\n    size == 1 && original == Some(value) && alias != original && map.get(other).is_none()",
+          "defect": "Accepts an alias that still reads the old value."
+        },
+        "keyed_oracle_restored_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::restored_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    size == 1 && original && alias && !sibling && !other",
+          "replace": "    size == 1 && original && alias && sibling && !other",
+          "defect": "Requires a cleared sibling to reappear on reinsertion."
+        },
+        "keyed_oracle_reused_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reused_group",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    added && size == 1 && present && !previous && !empty",
+          "replace": "    added && size == 1 && present && previous && !empty",
+          "defect": "Accepts a stale member after reusing an empty group."
         },
         "keyed_oracle_reject_all_scan": {
           "function": "rtdb_storage_encoding::keyed::oracle::reject_all_scan",

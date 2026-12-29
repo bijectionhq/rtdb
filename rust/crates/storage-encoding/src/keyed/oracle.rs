@@ -3443,3 +3443,120 @@ pub(super) fn first_scan_hit(lo: i32, hi: i32, hit: Option<(&i32, &i32)>) -> boo
 pub(super) fn reject_all_scan(lo: i32, hi: i32, hit: Option<(&i32, &i32)>, count: usize) -> bool {
     hit.is_none() && full_scan_count(lo, hi, count)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires turn < len,
+    ensures out == (match (forward, reverse) {
+        (Some(a), Some(b)) => if len % 2 == 1 && turn == len - 1 { a == b }
+            else if turn % 2 == 0 { a < b } else { b < a },
+        _ => false,
+    }),
+))]
+pub(super) fn opposed_keys(len: usize, turn: usize, forward: Option<u32>, reverse: Option<u32>) -> bool {
+    match (forward, reverse) {
+        (Some(a), Some(b)) => {
+            if a == b { meet_in_middle(len, turn, true) }
+            else { meet_in_middle(len, turn, false) && (a > b) == from_back(turn) }
+        }
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (used <= len && left.0 <= len - used && right.0 <= len - used
+        && (left.1 is Some ==> len - used <= left.1->Some_0)
+        && (right.1 is Some ==> len - used <= right.1->Some_0)),
+))]
+pub(super) fn walk_hints(
+    len: usize, used: usize, left: (usize, Option<usize>), right: (usize, Option<usize>),
+) -> bool {
+    walk_hint(len, used, left) && walk_hint(len, used, right)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (clipped == first && resumed is None),
+))]
+pub(super) fn clipped_page(
+    first: Option<(u32, u32)>, clipped: Option<(u32, u32)>, resumed: Option<(u32, u32)>,
+) -> bool {
+    clipped == first && resumed.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (plain == Some((3u32, 8u32)) && filtered == Some((7u32, 5u32))),
+))]
+pub(super) fn swapped_minima(plain: Option<(u32, u32)>, filtered: Option<(u32, u32)>) -> bool {
+    plain == Some((3, 8)) && filtered == Some((7, 5))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lo < target <= hi { count == target - lo }
+        else if lo < hi { count == hi - lo } else { count == 0 }),
+))]
+pub(super) fn target_visits(lo: i32, hi: i32, target: i32, count: usize) -> bool {
+    let end = if target > lo && target <= hi { target } else { hi };
+    full_scan_count(lo, end, count)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 <= lo <= 4, 0 <= hi <= 4,
+    ensures out == (match hit {
+        None => target <= lo || hi < target,
+        Some((k, v)) => lo < target <= hi && *k == target && *v == 10 * target,
+    }),
+))]
+pub(super) fn target_hit(lo: i32, hi: i32, target: i32, hit: Option<(&i32, &i32)>) -> bool {
+    let inside = lo < target && target <= hi;
+    match hit {
+        None => !inside,
+        Some((key, value)) => inside && *key == target && trace_payload(*key, *value),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved.held(key) == live.held(key) && saved_size == live_size),
+))]
+pub(super) fn captured_map<M: Tables<u32, u32>>(
+    saved: &M, live: &M, key: u32, saved_size: usize, live_size: usize,
+) -> bool {
+    saved_size == live_size && read_value(saved, key) == read_value(live, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved_size == live_size && saved == live && sentinel),
+))]
+pub(super) fn captured_set(saved_size: usize, live_size: usize, saved: bool, live: bool, sentinel: bool) -> bool {
+    sentinel && saved == live && saved_size == live_size
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == clipped && resumed is None),
+))]
+pub(super) fn clipped_time(first: Option<i64>, clipped: Option<i64>, resumed: Option<i64>) -> bool {
+    resumed.is_none() && first == clipped
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 1 && map.held(*selected) == Some(value)
+        && map.held(*equal) == Some(value) && map.held(*other) is None),
+))]
+pub(super) fn overwritten_alias<K, M: Tables<K, u32>>(
+    map: &M, selected: &K, equal: &K, other: &K, size: usize, value: u32,
+) -> bool {
+    let (original, alias) = borrowed_pair(map, selected, equal);
+    size == 1 && original == Some(value) && alias == original && map.get(other).is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 1 && original && alias && !sibling && !other),
+))]
+pub(super) fn restored_pair(size: usize, original: bool, alias: bool, sibling: bool, other: bool) -> bool {
+    size == 1 && original && alias && !sibling && !other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && !empty && size == 1 && present && !previous),
+))]
+pub(super) fn reused_group(added: bool, empty: bool, size: usize, present: bool, previous: bool) -> bool {
+    added && size == 1 && present && !previous && !empty
+}
