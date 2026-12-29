@@ -54279,6 +54279,209 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "feed_skip_first_cap": {
+          "function": "rtdb_fold_persisted::history::restore::feed_page::lowest",
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "if from <= link.cap.0 && link.cap.0 < end",
+          "replace": "if from < link.cap.0 && link.cap.0 < end",
+          "defect": "Skip a restore cap exactly at the lower bound."
+        },
+        "feed_stop_at_marker": {
+          "function": "rtdb_fold_persisted::history::restore::feed_page::page",
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "find": "let through = match stop { Some(link) => link.cap.0",
+          "replace": "let through = match stop { Some(link) => link.marker.0",
+          "defect": "Extend the feed page to the restore marker instead of stopping at its cap."
+        },
+        "restore_reach_marker": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::Asked::holds",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Asked::ReachedBy(cut) => span.reaches(cut),",
+          "replace": "Asked::ReachedBy(cut) => span.marker <= cut,",
+          "defect": "Require the cut to reach the marker even when it already reaches the cap."
+        },
+        "restore_discard_match": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::scan",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "return Some(link);",
+          "replace": "return None;",
+          "defect": "Report no match after finding the newest qualifying restore."
+        },
+        "restore_ignore_birth_cut": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::before_birth",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if span.contains(version) && span.reaches(birth)",
+          "replace": "if span.contains(version) || span.reaches(birth)",
+          "defect": "Accept an inherited restore that satisfies only one of the version and birth checks."
+        },
+        "restore_deny_inherited_hit": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::done",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if asked.holds(inherited[i]) { return true; }",
+          "replace": "if asked.holds(inherited[i]) { return false; }",
+          "defect": "Deny a restore found only in inherited history."
+        },
+        "restore_lower_marker": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::highest",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "Some(top) => top < marker, None => true",
+          "replace": "Some(top) => top > marker, None => true",
+          "defect": "Replace the highest restore marker with a lower one."
+        },
+        "restore_inherit_cap": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::last_undo",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "let born = match inherited { Some(span) => Some(span.marker)",
+          "replace": "let born = match inherited { Some(span) => Some(span.cap)",
+          "defect": "Seed the last undo with the inherited cap instead of the marker."
+        },
+        "restore_drop_whole_hit": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::newest",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "return whole;",
+          "replace": "return None;",
+          "defect": "Discard the newest matching whole restore."
+        },
+        "restore_at_head": {
+          "function": "rtdb_fold_persisted::history::restore::restore_cut::RestoreCut::goes_back",
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "find": "self.position < self.at && head.position < self.at",
+          "replace": "self.position < self.at && head.position <= self.at",
+          "defect": "Accept a restore record at the current head position."
+        },
+        "restore_tied_commit": {
+          "function": "rtdb_fold_persisted::history::restore::restore_cut::commits_after",
+          "file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
+          "find": "fn commits_after(commit: Option<Timestamp>, than: Option<Timestamp>) -> bool {\n    match (commit, than) {\n        (Some(commit), Some(than)) => than.0 < commit.0,",
+          "replace": "fn commits_after(commit: Option<Timestamp>, than: Option<Timestamp>) -> bool {\n    match (commit, than) {\n        (Some(commit), Some(than)) => than.0 <= commit.0,",
+          "defect": "Accept a restore commit tied with the preceding timestamp."
+        },
+        "floor_repeat_position": {
+          "function": "rtdb_fold_persisted::history::retention::floor::RaisedFloor::above",
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "if self.position <= held.position ||",
+          "replace": "if self.position < held.position ||",
+          "defect": "Allow a floor raise to reuse the held position."
+        },
+        "floor_compact_on_tie": {
+          "function": "rtdb_fold_persisted::history::retention::floor::floor_passes",
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }",
+          "replace": "fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 <= next.0 }",
+          "defect": "Compact metadata when the read floor stays unchanged."
+        },
+        "floor_skip_genesis": {
+          "function": "rtdb_fold_persisted::history::retention::floor::floor_position",
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "None => 0,",
+          "replace": "None => 1,",
+          "defect": "Exclude position zero when no floor has been raised."
+        },
+        "pin_self_origin": {
+          "function": "rtdb_fold_persisted::history::retention::floor::pin_origin",
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "if at >= position { return Err(BadOrigin); }",
+          "replace": "if at > position { return Err(BadOrigin); }",
+          "defect": "Allow a renewal to name its own position as its origin."
+        },
+        "window_keep_zero": {
+          "function": "rtdb_fold_persisted::history::retention::readable_window::readable_window_micros",
+          "file": "rust/crates/fold-persisted/src/history/retention/readable_window.rs",
+          "find": "if window_micros == 0 { DEFAULT_WINDOW_MICROS }",
+          "replace": "if window_micros == 0 { 0 }",
+          "defect": "Leave an unset history window at zero."
+        },
+        "archive_exclude_birth": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::Held::archived",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "let inherited = match birth { Some(at) => through <= at",
+          "replace": "let inherited = match birth { Some(at) => through < at",
+          "defect": "Exclude an archive ending exactly at birth from inherited history."
+        },
+        "file_inherit_first_admission": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::Held::file",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "Self { capped_at, inherited: admitted == 0 }",
+          "replace": "Self { capped_at, inherited: admitted <= 1 }",
+          "defect": "Treat a file admitted at position one as inherited."
+        },
+        "held_skip_exact_cap": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::Held::waits_for",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "Some(marker) => self.capped_at <= marker",
+          "replace": "Some(marker) => self.capped_at < marker",
+          "defect": "Release a held item when the marker equals its cap."
+        },
+        "settlement_zero_marker": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::Settled::at",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "pub fn at(&self) -> u64 { self.at }",
+          "replace": "pub fn at(&self) -> u64 { 0 }",
+          "defect": "Report position zero for a nonzero settlement marker."
+        },
+        "archive_swap_cap_edge": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::archive_waits",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "Held::archived(through, birth).waits_for(cap, edge)",
+          "replace": "Held::archived(through, birth).waits_for(edge, cap)",
+          "defect": "Swap the restore cap and birth edge when checking an archive."
+        },
+        "settlement_choose_earlier": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::decide",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "if cap < birth { birth } else { cap }",
+          "replace": "if cap > birth { birth } else { cap }",
+          "defect": "Settle at the earlier of the cap and birth edge."
+        },
+        "settlement_ignore_edge": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::free",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "caps.is_empty() && edge.is_none()",
+          "replace": "caps.is_empty() || edge.is_none()",
+          "defect": "Declare settlement free despite an outstanding birth edge."
+        },
+        "settlement_minimum_cap": {
+          "function": "rtdb_fold_persisted::history::settlement::decision::top",
+          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "find": "Some(top) => top < cap, None => true",
+          "replace": "Some(top) => top > cap, None => true",
+          "defect": "Keep the smallest cap in the settlement scan."
+        },
+        "sign_existing_version": {
+          "function": "rtdb_fold_persisted::history::signed_line::begun",
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "if last == u64::MAX { None } else { Some(last + 1) }",
+          "replace": "if last == u64::MAX { None } else { Some(last) }",
+          "defect": "Start signing at the last existing version."
+        },
+        "sign_ignore_first_erase": {
+          "function": "rtdb_fold_persisted::history::signed_line::coverage",
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "Some(last) if first <= last => Coverage::BesideErases",
+          "replace": "Some(last) if first < last => Coverage::BesideErases",
+          "defect": "Claim whole coverage when the last unsigned erase falls at the window start."
+        },
+        "sign_skip_first_version": {
+          "function": "rtdb_fold_persisted::history::signed_line::covers",
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "Some(from) => from <= first,",
+          "replace": "Some(from) => from < first,",
+          "defect": "Reject coverage starting at the first signed version."
+        },
+        "sign_earlier_bound": {
+          "function": "rtdb_fold_persisted::history::signed_line::later",
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "fn later(left: u64, right: u64) -> u64 { if left < right",
+          "replace": "fn later(left: u64, right: u64) -> u64 { if left > right",
+          "defect": "Select the earlier of two signing bounds."
+        },
+        "sign_reject_next_version": {
+          "function": "rtdb_fold_persisted::history::signed_line::possible",
+          "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+          "find": "from > 0 && from - 1 <= later(later(head, birth), floor)",
+          "replace": "from > 0 && from - 1 < later(later(head, birth), floor)",
+          "defect": "Reject a signing start immediately after the latest head, birth or floor."
+        },
         "footprint_reject_complete_walk": {
           "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::rows_walk",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
