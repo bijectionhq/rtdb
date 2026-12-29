@@ -13986,3 +13986,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run targeted tests for deployment node and control membership scripts, host configured roles, host-config settings and providers, ingress options, session defaults, register digest encoding, standing and receipt fixtures.
   - [ ] Replay the moved host-config and register Verus mounts, in-place proofs and mutation controls, then refresh the proof census.
     Reconcile the host publication rows with the Wave 32A root entry-point allowlist and recheck shell rules after upstream repairs.
+
+- [ ] Fix ExclusiveLaw verus_keep_ghost cfg gate on Cadence/Asking and allow workspace clippy::manual_is_multiple_of (unverified)
+  `cargo verus focus --package rtdb-cell-registers --features verus`, `cargo verus focus --package rtdb-cell --features verus`, and `cargo clippy --locked -p rtdb-storage-encoding -p rtdb-format -p rtdb-adapter-feeds -p rtdb-cell-registers -p rtdb-cell --all-targets -- -D warnings`.

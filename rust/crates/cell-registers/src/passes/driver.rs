@@ -1,12 +1,12 @@
 //! Adapts the cadence to the exclusive actor driver.
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, ExclusiveLaw, Posture};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::cadence::{Cadence, CadenceAct, CadenceNews, CadenceSource};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     impl ExclusiveLaw for Cadence {
         /// Every state is one that a job can be in.
@@ -14,7 +14,7 @@ verus! {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl ExclusiveLaw for Cadence {}
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]

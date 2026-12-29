@@ -388,6 +388,8 @@ await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"
 disallowed_methods = "deny"
 disallowed_types = "allow"
+# Verus specs do not model `is_multiple_of`; verified arithmetic writes `% k == 0`.
+manual_is_multiple_of = "allow"
 
 [profile.dev]
 debug = "line-tables-only"

@@ -1,12 +1,12 @@
 //! A held-seat request hears only the results of its own actions.
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, ExclusiveLaw, Posture};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::held_step::{Asking, AskingAct, AskingNews};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     impl ExclusiveLaw for Asking {
         /// Every state is one that a request can be in.
@@ -14,7 +14,7 @@ verus! {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl ExclusiveLaw for Asking {}
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
