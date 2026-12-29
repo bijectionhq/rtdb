@@ -36,7 +36,7 @@
   },
   {
     "name": "ignore_cut",
-    "file": "rust/crates/sim/src/link.rs",
+    "file": "rust/crates/sim/src/trace.rs",
     "find": "!cut && running",
     "replace": "running",
     "theorem": "link_can_reach"
