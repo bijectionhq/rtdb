@@ -46,17 +46,17 @@ fn admitted_children(
 }
 
 /// Only a decoded ordinary byte limit permits a smaller page.
-fn retry_keeps_the_ordinary_bound(
-    effect: i32, recorded: bool, work: usize, cause: Option<Cause>, erased: &[u8],
+fn retry_keeps_the_ordinary_bound<C, W>(
+    effect: i32, recorded: Option<&C>, work: &[W], cause: Option<Cause>, erased: &[u8],
 ) {
     let admitted = admit_refusal_step(effect, recorded, work, cause);
     let error = diagnose_step(admitted, erased);
     let shrink = error.page_size_exceeded();
-    assert(shrink <==> (effect == 1 && !recorded && work == 0
+    assert(shrink <==> (effect == 1 && recorded is None && work@.len() == 0
         && (cause matches Some(Cause::OrdinaryLimit(kind, limit))
         && (kind == PAGE_BYTES || kind == MESSAGE_SIZE))));
     if let ReadError::LimitExceeded { kind, limit } = error {
-        assert(effect == 1 && !recorded && work == 0);
+        assert(effect == 1 && recorded is None && work@.len() == 0);
         assert(cause == Some(Cause::OrdinaryLimit(kind, limit)));
         assert(shrink <==> kind == PAGE_BYTES || kind == MESSAGE_SIZE);
     }

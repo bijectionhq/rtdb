@@ -117,10 +117,10 @@ pub(super) fn read_cause_step(tag: Tag) -> Cause {
 
 /// A current serving scope makes Gone retryable at that scope.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if current_scope { Cause::Unavailable } else { Cause::Gone },
+    out == if current_scope is Some { Cause::Unavailable } else { Cause::Gone },
 ))]
-pub(super) fn gone(current_scope: bool) -> Cause {
-    if current_scope { Cause::Unavailable } else { Cause::Gone }
+pub(super) fn gone_step<S>(current_scope: Option<&S>) -> Cause {
+    if current_scope.is_some() { Cause::Unavailable } else { Cause::Gone }
 }
 
 /// Only an ordinary admitted limit can supply the reader with a page bound.
@@ -229,14 +229,16 @@ fn read_envelope(effect: i32, recorded: bool, work: usize) -> bool {
 /// PrimaryRows sends no order and requests no work report.
 /// Only a read-only envelope may expose its original reason to the decoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if read_envelope_spec(effect as int, recorded, work as nat) {
+    out == if read_envelope_spec(effect as int, recorded is Some, work@.len()) {
         Ok::<T, InvalidEnvelope>(refusal)
     } else {
         Err::<T, InvalidEnvelope>(InvalidEnvelope)
     },
 ))]
-pub(super) fn admit_refusal_step<T>(effect: i32, recorded: bool, work: usize, refusal: T) -> Result<T, InvalidEnvelope> {
-    if read_envelope(effect, recorded, work) {
+pub(super) fn admit_refusal_step<C, W, T>(
+    effect: i32, recorded: Option<&C>, work: &[W], refusal: T,
+) -> Result<T, InvalidEnvelope> {
+    if read_envelope(effect, recorded.is_some(), work.len()) {
         Ok(refusal)
     } else {
         Err(InvalidEnvelope)

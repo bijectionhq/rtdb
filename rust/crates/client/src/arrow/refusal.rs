@@ -32,7 +32,7 @@ fn limit_cause(error: wire::refusal::LimitExceeded) -> Cause {
 
 fn selection_cause(reason: Reason) -> Cause {
     match reason {
-        Reason::Gone(gone) => refusal_step::gone(gone.current_scope.is_some()),
+        Reason::Gone(gone) => refusal_step::gone_step(gone.current_scope.as_ref()),
         Reason::InvalidPredicate(error) => Cause::InvalidPredicate(error.code, error.detail),
         Reason::Unsupported(error) => Cause::Unsupported(error.feature),
         Reason::LimitExceeded(error) => limit_cause(error),
@@ -44,7 +44,7 @@ fn selection_cause(reason: Reason) -> Cause {
 impl From<wire::Refusal> for ReadError {
     fn from(refusal: wire::Refusal) -> Self {
         let cause = refusal_step::admit_refusal_step(
-            refusal.effect, refusal.recorded_cut.is_some(), refusal.work.len(), &refusal,
+            refusal.effect, refusal.recorded_cut.as_ref(), &refusal.work, &refusal,
         ).map(|admitted| admitted.reason().map(selection_cause));
         refusal_step::diagnose_step(cause, ERASED_SINCE_BASIS.as_bytes())
     }
@@ -80,13 +80,16 @@ mod tests {
     #[test]
     fn only_a_byte_bound_from_an_admitted_envelope_can_shrink_a_page() {
         use super::*;
-        let read = |recorded, work| {
-            let cause = Some(Cause::OrdinaryLimit(refusal_step::MESSAGE_SIZE, Some(13)));
-            let admitted = refusal_step::admit_refusal_step(refusal_step::NOT_APPLIED, recorded, work, cause);
-            refusal_step::diagnose_step(admitted, ERASED_SINCE_BASIS.as_bytes())
-        };
-        assert!(read(false, 0).page_size_exceeded());
-        for error in [read(true, 0), read(false, 1), read(true, usize::MAX)] {
+        let reason = Reason::LimitExceeded(wire::refusal::LimitExceeded {
+            kind: LimitKind::MessageSize as i32, limit: Some(13), feed_item: None,
+        });
+        let refusal = wire::Refusal::new(reason, wire::RefusalEffect::NotApplied);
+        assert!(ReadError::from(refusal.clone()).page_size_exceeded());
+        let mut recorded = refusal.clone();
+        recorded.recorded_cut = Some(Default::default());
+        let mut reported = refusal;
+        reported.work.push(Default::default());
+        for error in [ReadError::from(recorded), ReadError::from(reported)] {
             assert_eq!(error, ReadError::Protocol("invalid Data.Read refusal envelope"));
             assert!(!error.page_size_exceeded());
         }
@@ -122,6 +125,10 @@ mod tests {
     fn primary_rows_classifies_the_local_reason_before_wire_projection() {
         use super::*;
         let read = |reason: Reason| refusal_step::diagnose_step(Ok(Some(selection_cause(reason))), ERASED_SINCE_BASIS.as_bytes());
+        let mut gone = wire::refusal::Gone::default();
+        assert_eq!(read(Reason::Gone(gone.clone())), ReadError::SelectionUnavailable);
+        gone.current_scope = Some(Default::default());
+        assert_eq!(read(Reason::Gone(gone)), ReadError::Transient("unavailable"));
         assert_eq!(read(Reason::NotSeat(Default::default())), ReadError::Transient("unavailable"));
         assert_eq!(read(Reason::Suspended(Default::default())), ReadError::Transient("unavailable"));
         assert_eq!(read(Reason::SpanBusy(Default::default())), ReadError::Transient("overloaded"));

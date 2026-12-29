@@ -30439,7 +30439,7 @@
         "rtdb_client::arrow::refusal::refusal_step::ReadError::page_size_exceeded": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::diagnose_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::erased_since_basis": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-        "rtdb_client::arrow::refusal::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+        "rtdb_client::arrow::refusal::refusal_step::gone_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::admit_refusal_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_envelope": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
         "rtdb_client::arrow::refusal::refusal_step::read_limit": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
@@ -30714,10 +30714,10 @@
           "defect": "Drops the current scope carried only by a Gone refusal."
         },
         "primary_rows_retries_unscoped_gone": {
-          "function": "rtdb_client::arrow::refusal::refusal_step::gone",
+          "function": "rtdb_client::arrow::refusal::refusal_step::gone_step",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "    if current_scope { Cause::Unavailable } else { Cause::Gone }",
-          "replace": "    if !current_scope { Cause::Unavailable } else { Cause::Gone }",
+          "find": "    if current_scope.is_some() { Cause::Unavailable } else { Cause::Gone }",
+          "replace": "    if current_scope.is_none() { Cause::Unavailable } else { Cause::Gone }",
           "defect": "Retries a lost selection without a current scope."
         },
         "client_hedge_step_credit_broken": {
@@ -30904,8 +30904,8 @@
         "primary_rows_exposes_recorded_refusal": {
           "function": "rtdb_client::arrow::refusal::refusal_step::admit_refusal_step",
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "if read_envelope(effect, recorded, work) {",
-          "replace": "if read_envelope(effect, false, work) {",
+          "find": "if read_envelope(effect, recorded.is_some(), work.len()) {",
+          "replace": "if read_envelope(effect, false, work.len()) {",
           "defect": "Decode the reason of a recorded refusal despite its invalid envelope."
         },
         "primary_rows_accepts_one_work_report": {

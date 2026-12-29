@@ -47,7 +47,7 @@
     "proof::reply_step::after_key": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::reply_step::cursor_shape": "rust/crates/client/src/arrow/admission/reply_step.rs",
     "proof::laws::resume_preserves_shape": "verification/verus/analytical_admission/laws.rs",
-    "proof::refusal_step::gone": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
+    "proof::refusal_step::gone_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
     "proof::refusal_step::status_detail_step": "rust/crates/client/src/arrow/refusal/refusal_step.rs"
   },
   "controls": {
@@ -821,8 +821,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "if read_envelope(effect, recorded, work) {",
-          "replace": "if read_envelope(effect, false, work) {"
+          "find": "if read_envelope(effect, recorded.is_some(), work.len()) {",
+          "replace": "if read_envelope(effect, false, work.len()) {"
         }
       ],
       "expect": [
@@ -1042,14 +1042,14 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "find": "if current_scope { Cause::Unavailable } else { Cause::Gone }\n}",
+          "find": "if current_scope.is_some() { Cause::Unavailable } else { Cause::Gone }\n}",
           "replace": "Cause::Gone\n}"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/client/src/arrow/refusal/refusal_step.rs",
-          "function": "gone",
+          "function": "gone_step",
           "category": "postcondition not satisfied"
         }
       ]
