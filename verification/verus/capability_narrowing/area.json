@@ -20,6 +20,7 @@
     "proof::key_range::KeyRange::eq": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_range::KeyRange::start": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_range::KeyRange::end": "rust/crates/storage-encoding/src/key_range.rs",
+    "proof::key_range::KeyRangeFields::from": "rust/crates/storage-encoding/src/key_range.rs",
     "proof::key_bounds::KeyBounds::is_proper": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::contains": "rust/crates/scalar/src/key_bounds.rs",
     "proof::key_bounds::KeyBounds::meets": "rust/crates/scalar/src/key_bounds.rs",
@@ -44,6 +45,11 @@
     "proof::coverage::pool_allowed": "rust/crates/trust/src/acl/coverage.rs"
   },
   "controls": {
+    "key_range_wire_drops_end": {
+      "defect": "Turns a bounded grant into an unbounded grant on the wire.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "find": "Self { start: range.start, end: range.end }", "replace": "Self { start: range.start, end: None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/key_range.rs", "function": "from", "category": "postcondition not satisfied"}]
+    },
     "id_precheck_replaces_birth_check": {
       "defect": "The caller admits a database by id without checking its birth key.",
       "mutate": [{"file": "verification/verus/capability_narrowing/laws.rs", "find": "let admitted = coverage.admits(database);", "replace": "let admitted = possible;"}],

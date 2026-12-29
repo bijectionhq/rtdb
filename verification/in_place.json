@@ -153786,6 +153786,7 @@
         "rtdb_storage_encoding::key_range::KeyRange::own_shared": "rust/crates/storage-encoding/src/key_range.rs",
         "rtdb_storage_encoding::key_range::KeyRange::partial_cmp": "rust/crates/storage-encoding/src/key_range.rs",
         "rtdb_storage_encoding::key_range::KeyRange::start": "rust/crates/storage-encoding/src/key_range.rs",
+        "rtdb_storage_encoding::key_range::KeyRangeFields::from": "rust/crates/storage-encoding/src/key_range.rs",
         "rtdb_storage_encoding::key_range::a_spanned_key_is_held": "rust/crates/storage-encoding/src/key_range.rs",
         "rtdb_storage_encoding::key_span::after_row": "rust/crates/storage-encoding/src/key_span.rs",
         "rtdb_storage_encoding::key_span::below_next": "rust/crates/storage-encoding/src/key_span.rs",
@@ -168743,6 +168744,13 @@
           "find": "Some(stop) => Some(stop.as_slice())",
           "replace": "Some(stop) => None",
           "defect": "Erases a present upper endpoint."
+        },
+        "key_range_wire_drops_start": {
+          "function": "rtdb_storage_encoding::key_range::KeyRangeFields::from",
+          "file": "rust/crates/storage-encoding/src/key_range.rs",
+          "find": "Self { start: range.start, end: range.end }",
+          "replace": "Self { start: Vec::new(), end: range.end }",
+          "defect": "Widens the serialized range to begin at the empty key."
         },
         "edn_run_keyword": {
           "function": "rtdb_storage_encoding::compat::type_edn::type_edn_step::run_keyword",

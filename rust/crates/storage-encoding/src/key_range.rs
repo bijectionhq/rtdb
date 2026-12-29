@@ -244,11 +244,9 @@ impl KeyRange {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external_derive)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 struct KeyRangeFields {
     start: Vec<u8>,
     end: Option<Vec<u8>>,
@@ -316,9 +314,22 @@ impl TryFrom<KeyRangeFields> for KeyRange {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+#[cfg(verus_keep_ghost)]
+verus! {
+impl vstd::std_specs::convert::FromSpecImpl<KeyRange> for KeyRangeFields {
+    open spec fn obeys_from_spec() -> bool { true }
+    closed spec fn from_spec(source: KeyRange) -> Self {
+        Self { start: source.start, end: source.end }
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<KeyRange> for KeyRangeFields {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.start == range.start,
+        out.end == range.end,
+    ))]
     fn from(range: KeyRange) -> Self {
         Self { start: range.start, end: range.end }
     }
@@ -327,6 +338,16 @@ impl From<KeyRange> for KeyRangeFields {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wire_fields_preserve_the_start_and_optional_exclusive_end() {
+        for end in [Some(vec![1, 0]), None] {
+            let range = KeyRange::new(vec![1], end.clone()).unwrap();
+            let wire = serde_json::to_value(&range).unwrap();
+            assert_eq!(wire, serde_json::json!({"start": [1], "end": end}));
+            assert_eq!(serde_json::from_value::<KeyRange>(wire).unwrap(), range);
+        }
+    }
 
     #[test]
     fn range_order_breaks_start_ties_by_end_with_unbounded_last() {
