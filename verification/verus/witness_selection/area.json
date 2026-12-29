@@ -1,5 +1,8 @@
 {
   "summary": "Ordered time and the keeper floor select a prefix of stable deadlines. The node clock only schedules.",
+  "caller_sources": [
+    "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs"
+  ],
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -17,6 +20,31 @@
     "proof::laws::an_unpassed_premise_waits": "verification/verus/witness_selection/laws.rs"
   },
   "controls": {
+    "ignore_ordered_progress": {
+      "defect": "Consult only the silent keeper even when the ordered cut reaches the deadline.",
+      "mutate": [{"file": "verification/verus/witness_selection/laws.rs", "find": "let selected = deadline_selected(ordered, None, premise);", "replace": "let selected = premise_selected(None, premise);"}],
+      "expect": [{"file": "verification/verus/witness_selection/laws.rs", "function": "ordered_progress_without_a_keeper", "category": "assertion failed"}]
+    },
+    "drop_floor_for_earlier_deadline": {
+      "defect": "Discard the keeper floor for the earlier deadline while applying it to the later deadline.",
+      "mutate": [{"file": "verification/verus/witness_selection/laws.rs", "find": "let earlier = deadline_selected(ordered, lower, first);", "replace": "let earlier = deadline_selected(ordered, None, first);"}],
+      "expect": [{"file": "verification/verus/witness_selection/laws.rs", "function": "selection_is_a_prefix", "category": "assertion failed"}]
+    },
+    "default_missing_floor_to_zero": {
+      "defect": "Treat keeper silence as a floor of zero and select nonpositive premises.",
+      "mutate": [{"file": "verification/verus/witness_selection/laws.rs", "find": "let out = premise_selected(None, premise);", "replace": "let out = premise_selected(Some(0), premise);"}],
+      "expect": [{"file": "verification/verus/witness_selection/laws.rs", "function": "silence_selects_nothing", "category": "assertion failed"}]
+    },
+    "reverse_later_floor_comparison": {
+      "defect": "Exchange the later floor and the premise when reevaluating an already selected deadline.",
+      "mutate": [{"file": "verification/verus/witness_selection/laws.rs", "find": "let after = premise_selected(Some(later), premise);", "replace": "let after = premise_selected(Some(premise), later);"}],
+      "expect": [{"file": "verification/verus/witness_selection/laws.rs", "function": "a_later_floor_keeps_the_selection", "category": "assertion failed"}]
+    },
+    "use_deadline_as_floor": {
+      "defect": "Use the outstanding deadline itself as evidence that the keeper passed it.",
+      "mutate": [{"file": "verification/verus/witness_selection/laws.rs", "find": "let out = premise_selected(Some(lo), premise);", "replace": "let out = premise_selected(Some(premise), premise);"}],
+      "expect": [{"file": "verification/verus/witness_selection/laws.rs", "function": "an_unpassed_premise_waits", "category": "assertion failed"}]
+    },
     "silence_selects_every_premise": {
       "defect": "With no keeper answer, every premise is selected as if passed.",
       "mutate": [

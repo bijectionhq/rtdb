@@ -7,6 +7,7 @@
     "rust/crates/grpc/src/egress.rs",
     "rust/crates/grpc/src/server.rs",
     "rust/crates/adapter-services/src/ingress.rs",
+    "rust/crates/adapter-services/src/data/service/feed_codec.rs",
     "rust/crates/adapter-services/src/admin/root_admin.rs",
     "rust/crates/adapter-services/src/admin/maintenance.rs"
   ],
@@ -25,6 +26,31 @@
     "proof::laws::a_cancelled_request_is_cut": "verification/verus/whole_stream/laws.rs"
   },
   "controls": {
+    "delegate_before_status": {
+      "defect": "Ask for the transport end hint as though the response status had already arrived.",
+      "mutate": [{"file": "verification/verus/whole_stream/laws.rs", "find": "let hint = answer_end_hint(read);", "replace": "let hint = answer_end_hint(AnswerRead::Told);"}],
+      "expect": [{"file": "verification/verus/whole_stream/laws.rs", "function": "an_answer_that_ends_in_order_told_its_status", "category": "assertion failed"}]
+    },
+    "forget_trailer_status": {
+      "defect": "Resume from the open state after receiving trailers carrying the status.",
+      "mutate": [{"file": "verification/verus/whole_stream/laws.rs", "find": "let (_, given) = answer_step(read, AnswerPart::Ended);", "replace": "let (_, given) = answer_step(AnswerRead::Open, AnswerPart::Ended);"}],
+      "expect": [{"file": "verification/verus/whole_stream/laws.rs", "function": "a_whole_answer_ends_in_order", "category": "assertion failed"}]
+    },
+    "reuse_pre_failure_state": {
+      "defect": "Poll again from the state before the error and deliver another part after failure.",
+      "mutate": [{"file": "verification/verus/whole_stream/laws.rs", "find": "let (_, given) = answer_step(over, after);", "replace": "let (_, given) = answer_step(read, after);"}],
+      "expect": [{"file": "verification/verus/whole_stream/laws.rs", "function": "a_failed_answer_is_told_once", "category": "assertion failed"}]
+    },
+    "invent_client_end": {
+      "defect": "Report a client end for a request part that did not signal one.",
+      "mutate": [{"file": "verification/verus/whole_stream/laws.rs", "find": "let given = request_step(part);", "replace": "let given = request_step(RequestPart::Ended { said: true });"}],
+      "expect": [{"file": "verification/verus/whole_stream/laws.rs", "function": "a_request_ends_where_its_client_said", "category": "assertion failed"}]
+    },
+    "lose_cancellation": {
+      "defect": "Pass a client cancellation through as an ordinary failed frame.",
+      "mutate": [{"file": "verification/verus/whole_stream/laws.rs", "find": "let given = request_step(RequestPart::Cancelled);", "replace": "let given = request_step(RequestPart::Failed);"}],
+      "expect": [{"file": "verification/verus/whole_stream/laws.rs", "function": "a_cancelled_request_is_cut", "category": "assertion failed"}]
+    },
     "an_answer_ends_without_its_status": {
       "defect": "An answer that stops without its status ends in order.",
       "mutate": [
