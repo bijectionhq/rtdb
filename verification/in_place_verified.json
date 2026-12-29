@@ -6164,7 +6164,7 @@
       }
     },
     "rust/crates/fold-persisted": {
-      "source": "2ddf7a48db9b2f9c4ad2b527d78f4eb498aaa0afdb7bcc8db8dadec7b6c123f9",
+      "source": "de1fd265302dc69e842f6e903e0ce4378740bf6143c34f28ca0dd456ebbf5aa3",
       "functions": {
         "rust/crates/fold-persisted/src/catalog/retirement_step.rs": {
           "31": "rtdb_fold_persisted::catalog::retirement::retirement_step::same_bytes",
