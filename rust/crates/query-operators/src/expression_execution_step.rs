@@ -14,27 +14,24 @@
 use vstd::prelude::*;
 
 /// How `constants_have_values` handles an evaluation error on a constant expression.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ConstantErrorAction {
     ReturnFalse,
     PropagateError,
 }
 
 /// Action for appending items from a numeric list constructor operand.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NumericListItemAction {
     AppendItems,
     RejectNonList,
 }
 
 /// Routing decision for `ExpressionInputs::correlated_value`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CorrelatedLookupStep {
     Missing,
     ReadColumn(usize),

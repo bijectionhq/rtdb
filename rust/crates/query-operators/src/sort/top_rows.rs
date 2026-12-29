@@ -27,9 +27,8 @@ pub enum Offer<T> {
 }
 
 /// A survivor's position changes on compaction, its order does not.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HeapItem {
     pub(super) batch: u32,
     pub(super) row: u32,
@@ -68,9 +67,8 @@ pub(super) fn account_offer(held: usize, incoming: u32, offer: Offer<HeapItem>) 
 }
 
 /// A source may be recycled exactly when its last reference leaves.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Eviction { Vacant, Keep(usize), Release }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

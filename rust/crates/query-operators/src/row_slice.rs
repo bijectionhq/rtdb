@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// What is left to pass over and to keep of the rows that are not read yet.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowSlice {
     offset: u64,
     fetch: Option<u64>,

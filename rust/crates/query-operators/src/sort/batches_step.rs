@@ -12,9 +12,8 @@
 use vstd::prelude::*;
 
 /// Action for applying a remaining `OFFSET` to one emitted sorted batch.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OffsetBatchStep {
     Skip { remaining_offset: u64 },
     EmitAll,
@@ -22,18 +21,16 @@ pub enum OffsetBatchStep {
 }
 
 /// Transition of a ready spill run after consuming its head row.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunAdvanceStep {
     Drained,
     NextRow(usize),
 }
 
 /// Result of slicing a batch into a semantic page window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SemanticSlice {
     pub count: usize,
     pub next_offset: usize,
@@ -156,9 +153,8 @@ pub(crate) fn should_prune_retained_block(
 }
 
 /// A batch belongs entirely to one logical run, even if it takes the run past its target.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SemanticRows {
     pub total: usize,
     pub completed: usize,

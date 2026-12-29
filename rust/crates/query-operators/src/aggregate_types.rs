@@ -11,9 +11,8 @@ use {rtdb_storage_encoding::logical::ScalarType, rtdb_scalar::sum_total};
 use vstd::prelude::*;
 
 /// An aggregate that has a flat form for some types.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fold {
     Sum,
     /// Refuses a finite sum that no double holds.
@@ -23,9 +22,8 @@ pub enum Fold {
     Max,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorizedKind {
     SumI64,
     AvgI64,
