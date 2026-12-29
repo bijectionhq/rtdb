@@ -348,6 +348,13 @@ class LogShellTests(ShellCase):
             ),
         )
         wiring = "orphan collection judges every claim through the kernel over the registered epoch and live roots"
+        for original, mutant in (
+            ("self.collect_listed(family, db, seen, tags)", "self.collect_listed(family, db, None, tags)"),
+            ("archive_floor_bound(seen).unwrap_or(Lsn(0))", "Lsn(u64::MAX)"),
+            ("archive.evidence_bound(archive_floor, witnessed_lower)", "archive.evidence_bound(archive_floor, None)"),
+            ("Some(self.root_cover(db, &family.root_set, &tags).await)", "None"),
+        ):
+            self.check_rejected_replacements("lost-roots", wiring, original, (mutant,))
         self.check_rejected_replacements(
             "lost-roots", wiring,
             "let published: BTreeSet<_> = checkpoint.root_published().collect();",
@@ -395,17 +402,21 @@ class LogShellTests(ShellCase):
 
     def test_an_upload_stays_until_a_published_root_covers_it(self):
         judged = "an upload is judged by what its claim or its name says it holds, and by the newest published root"
-        tenure = "only a head that records a writer epoch ends an earlier one, through the end of its own predecessor"
+        tenure = "writing fences earlier epochs through the sampled tip and parking fences the registered epoch through the parked cut"
         for law, original, replacement in (
             (judged, "UploadStep { epoch: epoch.0, content, expires }, self.newest, self.ended", "UploadStep { epoch: 0, content, expires }, self.newest, self.ended"),
             (judged, "UploadContent::Version(projected.0)", "UploadContent::Version(projected.0.max(1))"),
             (judged, "roots.published.last() else { return cover };", "roots.live.last().map(|(_, at, digest)| (at, digest)) else { return cover };"),
             (judged, "reach.version = read_cover(db, \"version\", self.version_at(db, at).await);", "reach.version = Some(at);"),
             (judged, "Ok(Some(root.version_line()?.version(Lsn(at))?.0))", "Ok(Some(at))"),
-            (tenure, "if log.scoped_heads().is_none() { return Ok(None); }", ""),
-            (tenure, "Head::Open { .. } => WriterFence::installed(seen.writer_epoch.0),",
-             "Head::Open { .. } => WriterFence::parked(seen.writer_epoch.0),"),
-            (tenure, "through: seen.head.value.recorded().0", "through: 0"),
+            (tenure, "log.state(id)", "log.state(DatabaseId::from(Uuid::nil()))"),
+            (tenure, "WriterFence::installed(generation.epoch().0)", "WriterFence::parked(generation.epoch().0)"),
+            (tenure, "log.tip(id).await.map_err(StorageRefusal::anomaly)?", "Lsn(0)"),
+            (tenure, "WriterFence::parked(registered), through", "WriterFence::installed(registered), through"),
+            (tenure, "WriterFence::parked(registered), through", "WriterFence::parked(registered), Lsn(0)"),
+            (tenure, "| None => return Ok(None),", "| None => (WriterFence::parked(registered), Lsn(0)),"),
+            (tenure, "below: fence.below()", "below: u64::MAX"),
+            (tenure, "through: through.0", "through: 0"),
         ):
             self.check_rejected_replacements("lost-roots", law, original, (replacement,))
 

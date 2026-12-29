@@ -439,6 +439,13 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Upload coverage during reclamation
+
+The `lost-roots` shell follows the collector's database observation into the archive floor and checks that the archive uses the lower bound sampled before listing claims.
+For a writing database, the collector reads the writer generation before sampling the tip that bounds earlier writers.
+For a parked database, the registered epoch and the parked position supply the fence and its limit.
+A closed, lost or absent log supplies neither, and a failed reading gives no credit toward coverage.
+
 ## Pool feed observations
 
 The scoped log change in `78767b8ebc` replaced the adapter's segment retry with a complete head observation.
