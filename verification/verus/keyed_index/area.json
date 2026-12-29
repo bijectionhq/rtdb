@@ -9,6 +9,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::prefix_window": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_candidates": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_advance": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_previous": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_successor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_head_start": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_tail_end": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_endpoints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_crossing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_head_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_tail_counts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_selection": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_page_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_ranked": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_back_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_mirror": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_side": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_precedes": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_prior": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_clipped": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_isolated": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_complete": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::scan_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::scan_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::scan_agreement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -665,6 +689,126 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_prefix_window": {
+      "defect": "Ends the interval in the starting prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_window(after: u32, through: u32) -> (PairKey, PairKey) {\n    ((0, after), (1, through))\n}", "replace": "pub(super) fn prefix_window(after: u32, through: u32) -> (PairKey, PairKey) {\n    ((0, after), (0, through))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_window", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_candidates": {
+      "defect": "Searches the first prefix again for the upper page.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_candidates(rows: PrefixRows, after: u32, through: u32, odd: bool) -> (SlotHits, SlotHits) {\n    (eligible_slots(rows.0, Some(after), None, odd), eligible_slots(rows.1, None, Some(through), odd))\n}", "replace": "pub(super) fn prefix_candidates(rows: PrefixRows, after: u32, through: u32, odd: bool) -> (SlotHits, SlotHits) {\n    (eligible_slots(rows.0, Some(after), None, odd), eligible_slots(rows.0, None, Some(through), odd))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_candidates", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_advance": {
+      "defect": "Transposes the resume key after a hit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_advance(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> (bool, Option<PairKey>) {\n    match hit {\n        Some((key, _)) => (rank < size && remaining == size - rank - 1, Some(key)),\n        None => (prefix_complete(size, rank, hit, remaining), None),\n    }\n}", "replace": "pub(super) fn prefix_advance(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> (bool, Option<PairKey>) {\n    match hit {\n        Some((key, _)) => (rank < size && remaining == size - rank - 1, Some((key.1, key.0))),\n        None => (prefix_complete(size, rank, hit, remaining), None),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_advance", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_previous": {
+      "defect": "Returns the current row as its predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_previous(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, rank - 1) } else { None }\n}", "replace": "pub(super) fn prefix_previous(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, rank) } else { None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_previous", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_successor": {
+      "defect": "Repeats the current row on the next step.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_successor(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    let size = prefix_span(left, right);\n    if rank < size && size - rank > 1 { prefix_ranked(left, right, rank + 1) } else { None }\n}", "replace": "pub(super) fn prefix_successor(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    let size = prefix_span(left, right);\n    if rank < size && size - rank > 1 { prefix_ranked(left, right, rank) } else { None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_successor", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_head_start": {
+      "defect": "Returns the current row as the first remaining reverse row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_head_start(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, 0) } else { None }\n}", "replace": "pub(super) fn prefix_head_start(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, rank) } else { None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_head_start", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_tail_end": {
+      "defect": "Returns the current row as the last remaining forward row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_tail_end(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    let size = prefix_span(left, right);\n    if rank < size && size - rank > 1 { prefix_ranked(left, right, size - 1) } else { None }\n}", "replace": "pub(super) fn prefix_tail_end(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    let size = prefix_span(left, right);\n    if rank < size && size - rank > 1 { prefix_ranked(left, right, rank) } else { None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_tail_end", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_endpoints": {
+      "defect": "Accepts descending endpoints for a multi-row remainder.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_endpoints(count: usize, first: PrefixHit, last: PrefixHit) -> bool {\n    first.is_some() == (count > 0) && last.is_some() == (count > 0)\n        && if count <= 1 { first == last } else { prefix_precedes(first, last) }\n}", "replace": "pub(super) fn prefix_endpoints(count: usize, first: PrefixHit, last: PrefixHit) -> bool {\n    first.is_some() == (count > 0) && last.is_some() == (count > 0)\n        && if count <= 1 { first == last } else { prefix_precedes(last, first) }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_endpoints", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_crossing": {
+      "defect": "Moves the prefix boundary one rank too early.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_crossing(split: usize, rank: usize, current: PrefixHit, next: PrefixHit) -> bool {\n    match (current, next) {\n        (Some((a, _)), Some((b, _))) => (a.0 != b.0) == (rank < split && split - rank == 1),\n        _ => true,\n    }\n}", "replace": "pub(super) fn prefix_crossing(split: usize, rank: usize, current: PrefixHit, next: PrefixHit) -> bool {\n    match (current, next) {\n        (Some((a, _)), Some((b, _))) => (a.0 != b.0) == (rank < split && split - rank == 2),\n        _ => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_crossing", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_head_counts": {
+      "defect": "Counts lower-prefix rows twice in the head.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_head_counts(size: usize, split: usize, rank: usize, lower: usize, upper: usize) -> bool {\n    if rank >= size { return lower == 0 && upper == 0; }\n    let left = if rank < split { rank } else { split };\n    lower == left && upper == rank - left\n}", "replace": "pub(super) fn prefix_head_counts(size: usize, split: usize, rank: usize, lower: usize, upper: usize) -> bool {\n    if rank >= size { return lower == 0 && upper == 0; }\n    let left = if rank < split { rank } else { split };\n    lower == left && upper == rank\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_head_counts", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_tail_counts": {
+      "defect": "Counts lower-prefix rows twice in the tail.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_tail_counts(size: usize, split: usize, rank: usize, lower: usize, upper: usize) -> bool {\n    if rank >= size { return lower == 0 && upper == 0; }\n    let left = if rank < split { split - rank - 1 } else { 0 };\n    let rest = size - rank - 1;\n    lower == left && left <= rest && upper == rest - left\n}", "replace": "pub(super) fn prefix_tail_counts(size: usize, split: usize, rank: usize, lower: usize, upper: usize) -> bool {\n    if rank >= size { return lower == 0 && upper == 0; }\n    let left = if rank < split { split - rank - 1 } else { 0 };\n    let rest = size - rank - 1;\n    lower == left && left <= rest && upper == rest\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_tail_counts", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_selection": {
+      "defect": "Partitions remaining rows by suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_selection(key: PairKey, tag: u32) -> bool {\n    key.0 == tag\n}", "replace": "pub(super) fn prefix_selection(key: PairKey, tag: u32) -> bool {\n    key.1 == tag\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_selection", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_span": {
+      "defect": "Counts the first page twice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_span(left: SlotHits, right: SlotHits) -> usize {\n    slot_hit_count(left) + slot_hit_count(right)\n}", "replace": "pub(super) fn prefix_span(left: SlotHits, right: SlotHits) -> usize {\n    slot_hit_count(left) + slot_hit_count(left)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_span", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_page_at": {
+      "defect": "Repeats the middle row at the final slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_page_at(tag: u32, page: SlotHits, rank: usize) -> PrefixHit {\n    prefix_hit(tag, match rank { 0 => page.0, 1 => page.1, 2 => page.2, _ => None })\n}", "replace": "pub(super) fn prefix_page_at(tag: u32, page: SlotHits, rank: usize) -> PrefixHit {\n    prefix_hit(tag, match rank { 0 => page.0, 1 => page.1, 2 => page.1, _ => None })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_page_at", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_ranked": {
+      "defect": "Keeps the boundary rank in the first prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_ranked(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    let split = slot_hit_count(left);\n    if rank < split {\n        prefix_page_at(0, left, rank)\n    } else {\n        prefix_page_at(1, right, rank - split)\n    }\n}", "replace": "pub(super) fn prefix_ranked(left: SlotHits, right: SlotHits, rank: usize) -> PrefixHit {\n    let split = slot_hit_count(left);\n    if rank <= split {\n        prefix_page_at(0, left, rank)\n    } else {\n        prefix_page_at(1, right, rank - split)\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_ranked", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_back_skip": {
+      "defect": "Skips the target in reverse order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_back_skip(size: usize, rank: usize) -> usize {\n    if rank < size { size - rank - 1 } else { size }\n}", "replace": "pub(super) fn prefix_back_skip(size: usize, rank: usize) -> usize {\n    if rank < size { size - rank } else { size }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_back_skip", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_mirror": {
+      "defect": "Ignores a different payload from the reverse scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_mirror(size: usize, rank: usize, hit: PrefixHit, ranked: PrefixHit, back: PrefixHit) -> bool {\n    hit.is_some() == (rank < size) && hit == ranked && hit == back\n}", "replace": "pub(super) fn prefix_mirror(size: usize, rank: usize, hit: PrefixHit, ranked: PrefixHit, back: PrefixHit) -> bool {\n    hit.is_some() == (rank < size) && hit == ranked\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_mirror", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_residue": {
+      "defect": "Allows an early end to the reverse cursor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_residue(size: usize, rank: usize, before: usize, after: usize) -> bool {\n    if rank < size { before == rank && after == size - rank - 1 } else { before == 0 && after == 0 }\n}", "replace": "pub(super) fn prefix_residue(size: usize, rank: usize, before: usize, after: usize) -> bool {\n    if rank < size { before <= rank && after == size - rank - 1 } else { before == 0 && after == 0 }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_residue", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_side": {
+      "defect": "Assigns the first row of the second page to the first tag.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_side(split: usize, rank: usize, hit: PrefixHit) -> bool {\n    match hit {\n        Some((key, _)) => key.0 == if rank < split { 0 } else { 1 },\n        None => rank >= split,\n    }\n}", "replace": "pub(super) fn prefix_side(split: usize, rank: usize, hit: PrefixHit) -> bool {\n    match hit {\n        Some((key, _)) => key.0 == if rank <= split { 0 } else { 1 },\n        None => rank >= split,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_side", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_precedes": {
+      "defect": "Reverses the required predecessor order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_precedes(lower: PrefixHit, upper: PrefixHit) -> bool {\n    match (lower, upper) {\n        (Some((a, _)), Some((b, _))) => prefix_above(b, a),\n        _ => false,\n    }\n}", "replace": "pub(super) fn prefix_precedes(lower: PrefixHit, upper: PrefixHit) -> bool {\n    match (lower, upper) {\n        (Some((a, _)), Some((b, _))) => prefix_above(a, b),\n        _ => false,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_precedes", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_prior": {
+      "defect": "Allows the previous key to differ from the resume cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_prior(rank: usize, cut: PairKey, current: PrefixHit, prior: PrefixHit) -> bool {\n    if rank == 0 || current.is_none() {\n        prior.is_none()\n    } else {\n        prefix_precedes(prior, current) && prefix_resume(cut, prior) == cut\n    }\n}", "replace": "pub(super) fn prefix_prior(rank: usize, cut: PairKey, current: PrefixHit, prior: PrefixHit) -> bool {\n    if rank == 0 || current.is_none() {\n        prior.is_none()\n    } else {\n        prefix_precedes(prior, current)\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_prior", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_clipped": {
+      "defect": "Allows clipping past the returned key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_clipped(hit: PrefixHit, ceiling: PairKey, clipped: PrefixHit) -> bool {\n    clipped == hit && prefix_resume(ceiling, hit) == ceiling\n}", "replace": "pub(super) fn prefix_clipped(hit: PrefixHit, ceiling: PairKey, clipped: PrefixHit) -> bool {\n    clipped == hit\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_clipped", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_isolated": {
+      "defect": "Applies an edit to the sibling prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_isolated(\n    edited: PairKey, made: Option<u32>, probe: PairKey, previous: Option<u32>, actual: Option<u32>,\n) -> bool {\n    actual == prefix_expected(edited, made, probe, previous)\n}", "replace": "pub(super) fn prefix_isolated(\n    edited: PairKey, made: Option<u32>, probe: PairKey, previous: Option<u32>, actual: Option<u32>,\n) -> bool {\n    actual == prefix_expected(edited, made, edited, previous)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_isolated", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_prefix_complete": {
+      "defect": "Accepts exhaustion before the model ends.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn prefix_complete(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> bool {\n    rank == size && prefix_exhausted(hit, remaining)\n}", "replace": "pub(super) fn prefix_complete(size: usize, rank: usize, hit: PrefixHit, remaining: usize) -> bool {\n    rank <= size && prefix_exhausted(hit, remaining)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_complete", "category": "postcondition not satisfied"}]
+    },
     "incorrect_scan_probe": {
       "defect": "Deletes a real endpoint on a miss.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_probe(first: SlotHit) -> u32 {\n    match first { Some((key, _)) => key, None => 2 }\n}", "replace": "pub(super) fn scan_probe(first: SlotHit) -> u32 {\n    match first { Some((key, _)) => key, None => 1 }\n}"}],
