@@ -21,6 +21,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.bytes([".rtdb.v1.QueryRequest.database_id", ".rtdb.v1.QueryRequest.identity.database_id", ".rtdb.v1.QueryFrame", ".rtdb.v1.ChangesFrame", ".rtdb.v1.TransactRequest", ".rtdb.v1.Receipt.database_id", ".rtdb.v1.tables", ".rtdb.peer.observation.v1", ".rtdb.peer.directory.v1"]);
     config.enable_type_names();
+    config.message_attribute(
+        ".rtdb.v1.tables.Table",
+        r#"#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]"#,
+    );
     config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
     config.file_descriptor_set_path(out.join("adapter-descriptor.bin"));

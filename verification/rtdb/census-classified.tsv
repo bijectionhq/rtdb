@@ -103,7 +103,6 @@ rust/crates/adapter-api/src/evidence/certificate.rs	stands_at_signed_time	shell	
 rust/crates/adapter-api/src/evidence/certificate.rs	strict_scan	shell	Authenticates the strict request, selection, writer and frame and forwards cut-bound token pairs to ScanRequest::admit_page for held-history admission.
 rust/crates/adapter-api/src/evidence/certificate.rs	succeeds_loss	shell	dispatches by the origin of the birth
 rust/crates/adapter-api/src/evidence/certificate.rs	told_cut	shell	hands the cut to Cut::told and names the refusal
-rust/crates/adapter-api/src/evidence/certificate.rs	unsupported_extension	shell	names the refusal of a cut that needs an installed verifier
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_birth_cut	shell	birth_cut_frame decides
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_change_page	shell	change_page_admitted, origin_stands_alone and judge decide
 rust/crates/adapter-api/src/evidence/certificate.rs	verify_fork_birth	shell	decode_birth_frame opens the frame; refuses the birth of another child
@@ -511,7 +510,6 @@ rust/crates/adapter-api/src/typed.rs	submit_rows_columnar	shell	decodes the batc
 rust/crates/adapter-api/src/typed.rs	supports_section_cursor	shell	Projects the decoded rows, strict scan, count, contributors and aggregate tags for section_cursor_allowed.
 rust/crates/adapter-api/src/typed.rs	table	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	table_reference	shell	Projects the two table name fields.
-rust/crates/adapter-api/src/typed.rs	table_to_wire	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	text_shape	shell	thin wire-codec wrapper delegating pure validation to typed_step
 rust/crates/adapter-api/src/typed.rs	to_wire	shell	Encodes a typed selector with Head omitted, or preserves a section cursor’s cut, optional time and opaque token.
 rust/crates/adapter-api/src/typed.rs	try_from	shell	thin wire-codec wrapper delegating pure validation to typed_step

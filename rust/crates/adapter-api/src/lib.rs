@@ -402,4 +402,5 @@ pub use client::{
 mod proof;
 
 /// Maximum number of queries in one read request.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
 pub const MAX_QUERIES: usize = 64;

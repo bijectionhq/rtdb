@@ -155,6 +155,9 @@
         "rtdb_adapter_api::reply_step::writer_effect": "rust/crates/adapter-api/src/reply_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::unsigned_flag": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
         "rtdb_adapter_api::evidence::request::request_step::whole_key": "rust/crates/adapter-api/src/evidence/request/request_step.rs",
+        "rtdb_adapter_api::status::retired_wire::most": "rust/crates/adapter-api/src/status/retired_wire.rs",
+        "rtdb_adapter_api::status::retired_wire::unsupported_extension": "rust/crates/adapter-api/src/status/retired_wire.rs",
+        "rtdb_adapter_api::table_name::table_to_wire": "rust/crates/adapter-api/src/table_name.rs",
         "rtdb_adapter_api::status::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
         "rtdb_adapter_api::status::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
         "rtdb_adapter_api::status::retired_wire_step::charge_fits": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
@@ -2562,6 +2565,27 @@
           "file": "rust/crates/adapter-api/src/typed/submit/submit_step.rs",
           "find": "{ Some(components as u16) }",
           "replace": "{ Some(0) }"
+        },
+        "adapter_most": {
+          "function": "rtdb_adapter_api::status::retired_wire::most",
+          "file": "rust/crates/adapter-api/src/status/retired_wire.rs",
+          "find": "query_limit(message, field, MAX_QUERIES)",
+          "replace": "query_limit(message, field, 0)",
+          "defect": "Rejects every nonempty query list."
+        },
+        "adapter_unsupported_extension": {
+          "function": "rtdb_adapter_api::status::retired_wire::unsupported_extension",
+          "file": "rust/crates/adapter-api/src/status/retired_wire.rs",
+          "find": "\"The cut requires an installed cut verifier\")",
+          "replace": "\"The cut requires an installed cut verifier\").with_prior_use_unknown()",
+          "defect": "Marks a pre-decode refusal as uncertain."
+        },
+        "adapter_table_to_wire": {
+          "function": "rtdb_adapter_api::table_name::table_to_wire",
+          "file": "rust/crates/adapter-api/src/table_name.rs",
+          "find": "schema: table.schema.clone(), name: table.name.clone()",
+          "replace": "schema: table.name.clone(), name: table.schema.clone()",
+          "defect": "Swaps the schema and table identifiers on the wire."
         },
         "w17_c05_message_admit_during_walk": {
           "function": "rtdb_adapter_api::status::retired_wire_step::admit_evidence",

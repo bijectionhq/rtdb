@@ -22,9 +22,19 @@ pub use codec::{AdapterFields, Affordable, CheckedReply, CheckedReplyCodec};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
-pub const UNSUPPORTED_CUT_EXTENSION: Code =
-    Code::new("rtdb.adapter/unsupported-cut-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const UNSUPPORTED_CUT_EXTENSION: Code = Code {
+    name: "rtdb.adapter/unsupported-cut-extension",
+    kind: Kind::Unsupported(UnsupportedKind::Unsupported),
+    detail: None,
+};
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.raised_by(UNSUPPORTED_CUT_EXTENSION), out.message is Some,
+))]
 pub(crate) fn unsupported_extension() -> Anomaly {
     Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier")
 }
@@ -42,6 +52,13 @@ static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
 });
 
 /// A read names at most [`MAX_QUERIES`] queries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if message@ == ".rtdb.v1.QueryRequest"@ && field@ == "queries"@ {
+        Some(MAX_QUERIES)
+    } else {
+        None
+    },
+))]
 fn most(message: &str, field: &str) -> Option<usize> {
     query_limit(message, field, MAX_QUERIES)
 }
