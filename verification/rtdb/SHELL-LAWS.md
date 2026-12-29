@@ -910,6 +910,14 @@ As specified in `spec/control-plane.allium`, a restore is a log record and a Dro
 The cell checks in `hold-private-rewind` now follow the resume settlement under the Drop turn, loss admission at the selected standing revision, and the terminal receipt read after preparation.
 `drop-deadline` checks that the named evidence and current standing reach the same Drop plan at the revision that was read.
 
+## Recovery from the installed root
+
+The scoped log replaced the segment walk and its predecessor seals with an installed root and a writer seat.
+`seal-evidence` follows the writer from takeover through the current-seat check and admission of the replayed tip.
+A prewarmed prefix above the root must agree with the log before reuse.
+On a replay restart the new root must advance, remain within the requested end and agree with any fixed stream.
+The reader takes its recorded cut from the installed image and samples the latest end before fetching that image.
+
 ## Receipt evidence after the scoped log cutover
 
 The writer now looks up a committed packet in memory and then in the archive.
