@@ -519,6 +519,9 @@ impl DbHead {
     /// prefix belongs to both histories, even after the replacement grows.
     pub fn contains_origin(&self, origin: Basis) -> bool {
         Ancestor::contains_origin(self.ancestors(), self.head().basis.database_id(), origin.database_id(), origin.position())
+            || (self.ancestors().is_empty()
+                && self.succeeds_loss() == Some(origin.database_id())
+                && origin.position() <= self.head().basis.position())
     }
 
     /// The version at which the issuer's erase is ordered on this history.

@@ -2065,7 +2065,11 @@ async fn seeded_full_handover_settles_one_holder_across_writer_replay() {
         drop(writer);
         let mut successor = cell.writer(DATABASE, 2).await;
         let head = successor.head();
-        assert_eq!(head.meta.pin_register(&asked, None), full, "RT-E13 seed {seed}");
+        let expected = rtdb_history::history_pin::PinRegister {
+            holding: full.holding.map(|holding| rtdb_history::history_pin::HoldingPins { name: held.into(), ..holding }),
+            ..full
+        };
+        assert_eq!(head.meta.pin_register(&asked, None), expected, "RT-E13 seed {seed}");
         assert_eq!(head.meta.pin(held).map(|pin| (pin.account, pin.settling)), Some((Some(asked[0].account), None)));
         assert!(head.meta.pin(freed).is_none());
         assert_eq!(head.meta.pin("peer").unwrap().account, Some(asked[1].account));

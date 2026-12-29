@@ -1518,6 +1518,7 @@ async fn fork_in_the_middle_of_a_pass(
     cell.child_for(SIBLING, DATABASE, old.0, old.1).await;
     let forked = async |root: (u64, [u8; 32])| {
         rtdb_unit_store::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some(root)).await.unwrap();
+        rtdb_unit_store::lineage::begin_fork_root_pin(cell.store.as_ref(), DATABASE, CHILD, 0, root).await.unwrap().admit(cell.store.as_ref()).await.unwrap();
     };
     if before_the_erase { forked(old).await; }
     cell.at(2_000);

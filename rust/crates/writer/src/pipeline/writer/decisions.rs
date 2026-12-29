@@ -2537,7 +2537,7 @@ pub(super) mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut database = cell.writer(DATABASE, 1).await;
-        cell.at(10_000);
+        cell.set_keeper_interval(10_000, 20_000);
         let epoch = database.writes().adapter_writer().await.unwrap().epoch;
         let db_id = database.database_id();
         let def_submit = typed_submit(db_id, 1, vec![Mutation::Define(typed_items_def())], None);

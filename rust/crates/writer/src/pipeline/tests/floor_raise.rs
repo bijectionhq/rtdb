@@ -406,8 +406,8 @@ async fn a_cursor_pin_clamps_retention_at_its_acknowledged_commit_after_reseat()
         assert!(writer.forks().update_cursor_pin("cursor".into(), retried).await.is_err());
     }
     let epoch = writer.authority().unwrap();
-    writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
-    writer.writes().append_control(epoch, Record::Beacon).await.unwrap();
+    writer.writes().sample_under(epoch).await.unwrap();
+    writer.apply_transaction(&put(99, 99, "after expiry")).await.unwrap();
     assert_eq!(writer.raise_floor(fourth.0).await.unwrap().raised_to, fourth.0);
 }
 

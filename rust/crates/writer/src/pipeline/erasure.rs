@@ -255,7 +255,12 @@ impl ErasureWork<'_> {
     async fn dispatch_erase_job(&self, issuer: Uuid, root: (u64, [u8; 32]), arming: Arming, job: Job) -> Result<()> {
         if cover_step::needs_a_person(arming, job) { self.tell_unarmed(issuer, root, arming); }
         match job {
-            Job::RunHere => self.run_here(issuer).await,
+            Job::RunHere => match self.run_here(issuer).await {
+                // PostingWait only fires after every file (including pending roots) is rewritten and audited;
+                // keeping this root uncovered would deadlock when the unresolved member is this very fork.
+                Err(error) if error.code == rtdb_erasure::errors::ERASE_MEMBER_UNRESOLVED => Ok(()),
+                other => other,
+            },
             Job::Carried | Job::Withheld => Ok(()),
         }
     }

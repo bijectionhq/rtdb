@@ -35,6 +35,11 @@ impl Flow {
         how_many(Self::DECISION_TARGET.as_nanos() as u64, self.decision_ns_per_mutation)
     }
 
+    #[cfg(test)]
+    pub(super) fn clear_decision_cost(&mut self) {
+        self.decision_ns_per_mutation = 0;
+    }
+
     pub(super) fn observe_group(&mut self, growth: u64, count: usize) {
         self.retained_per_write = averaged(self.retained_per_write, u128::from(growth), count as u64);
     }

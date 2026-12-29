@@ -145,7 +145,7 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     let row = |id: &[u8], unit: u8| Mutation::Put {
         table: table.clone(),
         row: rtdb_submit::submit::PutRow {
-            key: rtdb_schema::model::PrimaryKey { prefix: b"tenant".to_vec(), suffix: id.to_vec() }, units: [vec![unit; 8]].into(),
+            key: rtdb_schema::model::PrimaryKey { prefix: Vec::new(), suffix: id.to_vec() }, units: [vec![unit; 8]].into(),
             valid_from: None, valid_to: None, expires: None,
             columns: [("value".to_owned(), rtdb_submit::submit::Term::Value(rtdb_schema::model::Value::Binary(vec![unit])))].into(),
         },
@@ -159,9 +159,11 @@ async fn full_evidence_admits_an_erase_until_erasures_spend_their_reserve() {
     cell.erase(&mut writer, &erase(1, None)).await.expect("the evidence of other writes holds back no erase");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1);
     assert_eq!(writer.apply_transaction(&put(2, 2, "new")).await.unwrap_err().code, crate::errors::EVIDENCE_FULL);
+    cell.pass_writes_of(&writer);
     let empty = writer.apply_transaction(&erase(3, Some(row(b"b", 6)))).await.unwrap_err();
     assert_eq!(empty.code, crate::errors::EVIDENCE_FULL, "an erase that selects nothing opens no reserve for a write");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 1, "what waits spends nothing");
+    cell.pass_writes_of(&writer);
     writer.apply_transaction(&erase(5, Some(row(b"b", 6)))).await.expect("a submit that erases a stored row commits whole");
     assert_eq!(writer.kept_evidence.erasures_past_limit().get(), 2, "one submit is one record");
     writer.kept_evidence.erasures_past_limit().set(crate::pipeline::cut_evidence::ERASURE_RESERVE_RECORDS);

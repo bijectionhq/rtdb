@@ -2119,6 +2119,7 @@ mod tests {
         burst(&mut writer, &status, &mut input, &mut None, &mut controls, &mut None,
             &mut revocations, first, Turn::Foreground(None)).await;
         let since = seeded.try_recv().unwrap().unwrap().0.basis.position();
+        writer.flush_cut.flow.clear_decision_cost();
         assert!(decision_window(&writer, writer.write_view().burst_capacity()) >= 64);
         let basis = writer.seat.phase.writer().unwrap().pipeline.generation();
         let delta = |amount, max| Mutation::AtomicAdd(AtomicAdd {

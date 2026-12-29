@@ -1005,6 +1005,7 @@ async fn a_disposed_parent_keeps_what_a_live_child_pins_until_the_child_goes_and
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     rtdb_unit_store::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
+    rtdb_unit_store::lineage::begin_fork_root_pin(cell.store.as_ref(), DATABASE, CHILD, 0, (at, root)).await.unwrap().admit(cell.store.as_ref()).await.unwrap();
     let pinned: Vec<_> = rtdb_fold_persisted::catalog::reachable_index_pages(
         rtdb_catalog::page_names::root_ref(DATABASE, rtdb_storage_encoding::coord::Lsn(at), root),
         cell.units(), cell.storage.object_names(DATABASE).await.unwrap(),
@@ -1240,6 +1241,7 @@ async fn a_birth_edge_keeps_the_parent_root_before_the_child_is_born() {
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     rtdb_unit_store::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
+    rtdb_unit_store::lineage::begin_fork_root_pin(cell.store.as_ref(), DATABASE, CHILD, 0, (at, root)).await.unwrap().admit(cell.store.as_ref()).await.unwrap();
     assert!(Reclamation::over(&cell.passes, cell.observer_log()).root_registered(DATABASE, at, root).await.unwrap());
 
     parent.erasure_work().reclaim_keys().await.unwrap();
@@ -1287,6 +1289,7 @@ async fn a_parent_disposed_right_after_a_fork_keeps_the_childs_basis_until_the_c
     parent.apply_transaction(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     rtdb_unit_store::lineage::open_birth_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Uuid::from_u128(1), i64::MAX, Some((at, root))).await.unwrap();
+    rtdb_unit_store::lineage::begin_fork_root_pin(cell.store.as_ref(), DATABASE, CHILD, 0, (at, root)).await.unwrap().admit(cell.store.as_ref()).await.unwrap();
     Collector::over(&cell.passes, cell.observer_log()).dispose(&cell.key_retirement, cell.end(DATABASE).await).await.unwrap();
 
     let pages = |cell: &Cell| {
@@ -5184,6 +5187,7 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
     ForkFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
     let mut early = cell.writer(CHILD, 1).await;
     assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, public::ERASURE_FENCED.code());
+    early.seat_lifecycle().park_cold().await.unwrap();
     drop(early);
 
     let witness = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
