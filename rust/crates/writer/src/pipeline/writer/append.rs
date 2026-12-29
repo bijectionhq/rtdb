@@ -1043,7 +1043,7 @@ impl Writes<'_> {
         Self::withdraw_on_failure(self.database.install_committed(state).await, &mut occupant)?;
         let installed = owned.installed();
         self.database.seat.phase.reoccupy(occupant);
-        self.database.recent_frames.keep(packet, &self.database.options.memory);
+        self.database.kept_packets.keep(packet, &self.database.options.memory);
         let current = self.database.seat.phase.writer().map(|writer| writer.writer_epoch.epoch);
         let authorized = installed.authorized(claim.epoch_of(current)).ok_or_else(no_writer)?;
         Ok((applied, authorized, installing))

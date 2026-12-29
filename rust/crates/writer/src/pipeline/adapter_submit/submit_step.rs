@@ -13,13 +13,6 @@ pub(super) enum Binding {
     Superseded(Option<u64>),
 }
 
-#[cfg(verus_keep_ghost)]
-verus! {
-pub(crate) open spec fn least(left: u64, right: u64) -> u64 {
-    if left <= right { left } else { right }
-}
-}
-
 /// Whether the generation that a decision rests on is no longer the one that serves. Each is an incarnation and its count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures !out <==> serving == Some(basis),
@@ -60,31 +53,6 @@ pub(super) fn past_head(at: u64, head: u64) -> bool {
     at > head
 }
 
-/// Whether a segment holds no batch yet: its writer has committed nothing at or above its first position.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> base <= head))]
-pub(crate) fn is_unwritten(head: u64, base: u64) -> bool {
-    head < base
-}
-
-/// Whether the tip needs its frame beside its seal. A seal states a log position, and no version where the two differ.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> ((0 < offset || offset < 0) && seated)))]
-pub(super) fn needs_frame(offset: i64, seated: bool) -> bool {
-    offset != 0 && seated
-}
-
-/// The last position that a seal shows as committed: what its batch holds of the commit, or the end of the segment before.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        batch matches Some(batch) ==> out == least(batch.0, batch.1),
-        batch is None ==> out == predecessor_end,
-))]
-pub(super) fn reached(batch: Option<(u64, u64)>, predecessor_end: u64) -> u64 {
-    match batch {
-        Some((last, commit)) => if last < commit { last } else { commit },
-        None => predecessor_end,
-    }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (decided || applied),
 ))]
@@ -93,25 +61,25 @@ pub(super) fn frame_expected(decided: bool, applied: bool) -> bool {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum SealCheck {
+pub(super) enum PacketCheck {
     Accept,
     MissingQuorum,
-    Unsealed,
+    Unproven,
 }
 
-/// A fresh answer must show commitment. Even a replay needs a frame when quorum was requested.
+/// A fresh answer needs the packet that proves its commit. Even a replay needs it when quorum was requested.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is MissingQuorum <==> (quorum && evidence is None),
-        out is Unsealed <==> ((!quorum || evidence is Some) && !replayed && evidence != Some(true)),
-        out is Accept <==> ((!quorum || evidence is Some) && (replayed || evidence == Some(true))),
+        out is MissingQuorum <==> quorum && !found,
+        out is Unproven <==> !quorum && !replayed && !found,
+        out is Accept <==> found || (replayed && !quorum),
 ))]
-pub(super) fn check_seal(quorum: bool, replayed: bool, evidence: Option<bool>) -> SealCheck {
-    if quorum && evidence.is_none() {
-        SealCheck::MissingQuorum
-    } else if !replayed && !matches!(evidence, Some(true)) {
-        SealCheck::Unsealed
+pub(super) fn check_packet(quorum: bool, replayed: bool, found: bool) -> PacketCheck {
+    if found || (replayed && !quorum) {
+        PacketCheck::Accept
+    } else if quorum {
+        PacketCheck::MissingQuorum
     } else {
-        SealCheck::Accept
+        PacketCheck::Unproven
     }
 }

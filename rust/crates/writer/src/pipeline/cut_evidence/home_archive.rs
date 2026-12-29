@@ -5,20 +5,26 @@
 mod home_archive_step;
 use home_archive_step as step;
 
-use rtdb_log::physical::{Head, Lsn};
+use std::sync::Arc;
+
+use rtdb_domain::cell::CellRange;
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_frame_evidence::{certificate::{self, ClientState, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage}, errors::CERTIFICATE_REQUIRED, frame_facts::{AlignedFacts, FrameClock, FrameFacts}};
-use rtdb_log::{DatabaseLog, log_anomaly, restorable_floor::RetainedHistory, sealed_frame::SealedFrame};
-use rtdb_storage_encoding::coord::Version;
+use rtdb_frame_evidence::{
+    certificate::{self, ClientState, EvidenceVerifier, Invalid, ReadKind, Selection, SingleLogTimeWitness, VerifiedOwnerPage},
+    errors::CERTIFICATE_REQUIRED, frame_facts::{AlignedFacts, FrameClock, FrameFacts}, frame_header::FrameHeader, stored_frame::StoredFrame,
+};
+use rtdb_log::{CommittedPacket, RtdbLog, StorageRefusal};
+use rtdb_storage_encoding::coord::{DatabaseId, Lsn, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_domain::{cell::CellRange};
 
 use super::{ArchiveSource, home_step::{self, Candidate, Pick, Proving}};
 
-/// A passive reader of the checked Home log and its retained seal packs.
+/// Passive: reads what proves the pages of one database that Home serves whole.
 pub struct HomeArchive {
-    log: DatabaseLog,
+    log: Arc<dyn RtdbLog>,
     source: ArchiveSource,
+    /// Checks the time that an idle record witnesses.
+    trust: Arc<dyn EvidenceVerifier>,
 }
 
 pub struct CertifiedHomePage {
@@ -29,9 +35,11 @@ pub struct CertifiedHomePage {
 }
 
 impl HomeArchive {
-    pub fn new(log: DatabaseLog, source: ArchiveSource) -> Self { Self { log, source } }
+    pub fn new(log: Arc<dyn RtdbLog>, source: ArchiveSource, trust: Arc<dyn EvidenceVerifier>) -> Self { Self { log, source, trust } }
 
-    pub fn log(&self) -> &DatabaseLog { &self.log }
+    pub fn log(&self) -> &Arc<dyn RtdbLog> { &self.log }
+
+    fn database(&self) -> DatabaseId { DatabaseId::from_uuid(self.source.database) }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn certify(
@@ -50,8 +58,8 @@ impl HomeArchive {
         let mut client = ClientState::default();
         let kind = ReadKind::OwnerPage { after: after.0, owner, witness: witness.clone() };
         let verified = certificate::verify_single_log_owner_cut(
-            &frame, self.log.database().into_bytes(), version.0, selection, &kind,
-            &mut client, Some(self.log.verifier.as_ref()),
+            &frame, self.source.database.into_bytes(), version.0, selection, &kind,
+            &mut client, Some(self.trust.as_ref()),
         ).map_err(Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
         Ok(CertifiedHomePage { version, frame, witness, owner })
@@ -80,7 +88,7 @@ impl HomeArchive {
 
     /// What proves the time of a page at `version`: its own record, where that can be judged, else the newest one that can.
     async fn page_witness(
-        &self, home: &HeadState, version: Version, header: &rtdb_frame_evidence::frame_header::FrameHeader,
+        &self, home: &HeadState, version: Version, header: &FrameHeader,
     ) -> Result<Option<SingleLogTimeWitness>> {
         let judged = |proving| home_step::judges_itself(proving).then_some(SingleLogTimeWitness::Judge);
         let proving = Proving {
@@ -98,65 +106,71 @@ impl HomeArchive {
     }
 
     async fn idle_time_checkpoint(&self) -> Result<Option<Lsn>> {
-        Ok(rtdb_fold_persisted::durable_roots::newest_checkpoint(self.source.store.as_ref(), self.log.database()).await?
-            .map(|checkpoint| checkpoint.through))
+        let root = self.log.durable_root(self.database()).await.map_err(StorageRefusal::anomaly)?;
+        Ok(root.map(|root| root.cursor().through()))
     }
 
-    async fn first_aligned(&self, middle: u64, high: u64) -> Result<Option<(u64, Version, SealedFrame)>> {
-        for at in middle..=high {
-            if let Some(frame) = self.source.frame(&self.log, Lsn(at)).await?
-                && let Some((version, _)) = admit_aligned_frame(&frame)?
-            {
-                return Ok(Some((at, version, frame)));
-            }
-        }
-        Ok(None)
+    /// The version below which the history was collected.
+    async fn collected_before(&self) -> Result<Version> {
+        let standing = self.source.standings.read(self.source.database).await.map_err(StorageRefusal::anomaly)?;
+        Ok(standing.collected_before)
     }
 
-    /// The first continuing Home frame at this version. Search physical positions, keeping the logical collection floor.
+    /// The frame that made the version `cut`. Birth records prove no page.
     async fn home_certificate_frame(&self, cut: Version) -> Result<Option<certificate::SealedFrame>> {
-        let (floor, end) = home_certificate_extent(&self.log).await?;
-        let mut remaining = step::positions(1, end.0);
-        let mut first = None;
-        while let Some((low, high)) = remaining {
-            let middle = step::middle(low, high);
-            if let Some((at, version, frame)) = self.first_aligned(middle, high).await? {
-                if super::evidence_step::below_certificate_cut(version.0, cut.0, floor.0) {
-                    remaining = step::later(at, high);
-                    continue;
-                }
-                first = Some((version, frame));
+        if super::evidence_step::below_floor(cut.0, self.collected_before().await?.0) { return Ok(None); }
+        let found = match self.source.kept.home(cut) {
+            Some(found) => Some(found),
+            None => {
+                let end = self.log.tip(self.database()).await.map_err(StorageRefusal::anomaly)?;
+                self.source.archive(self.log.as_ref()).home(cut, end).await?
             }
-            remaining = step::earlier(low, middle);
-        }
-        first.filter(|(version, _)| *version == cut).map(|(_, frame)| as_certificate_frame(frame)).transpose()
+        };
+        let Some((at, packet)) = found else { return Ok(None) };
+        Ok(aligned_frame(&packet, at)?.map(|(frame, _)| frame))
     }
 
     async fn latest_home_certificate_frame(
         &self, home: &HeadState, through: Version, after: Version, idle_through: Option<Lsn>,
     ) -> Result<Option<certificate::SealedFrame>> {
-        let (floor, end) = home_certificate_extent(&self.log).await?;
-        for at in (1..=end.0).rev().map(Lsn) {
-            let Some(frame) = self.source.frame(&self.log, at).await? else { continue };
-            let Some((version, time)) = admit_aligned_frame(&frame)? else { continue };
-            let record = candidate(home, at, &frame, version, time, idle_through);
-            match home_step::picks(record, floor.0, after.0, through.0) {
-                Pick::Take => return as_certificate_frame(frame).map(Some),
-                Pick::Older => {}
-                Pick::Stop => break,
+        let floor = self.collected_before().await?;
+        let mut next = self.log.tip(self.database()).await.map_err(StorageRefusal::anomaly)?;
+        while let Some(packet) = self.newest_packet(next).await? {
+            for at in (packet.first().0..=packet.last().0.min(next.0)).rev().map(Lsn) {
+                let version = packet.frame(at).ok_or_else(super::invalid_evidence)?.cut.version();
+                // Most records are newer than the page or tell no time, so no signature is checked before the pick.
+                let Some((header, time)) = aligned_header(&packet, at)? else { continue };
+                match home_step::picks(candidate(home, at, &header, version, time, idle_through), floor.0, after.0, through.0) {
+                    Pick::Take => return Ok(aligned_frame(&packet, at)?.map(|(frame, _)| frame)),
+                    Pick::Older => {}
+                    Pick::Stop => return Ok(None),
+                }
             }
+            let Some(before) = packet.first().previous() else { break };
+            next = before;
         }
         Ok(None)
+    }
+
+    /// The packet that holds `at`, or else the newest one below it.
+    async fn newest_packet(&self, at: Lsn) -> Result<Option<CommittedPacket>> {
+        let log = self.log.as_ref();
+        if let Some(packet) = self.source.holding(log, at).await? { return Ok(Some(packet)); }
+        let below = self.source.archive(log).packs_through(at).await?.last().map(|pack| pack.last.min(at));
+        match below {
+            Some(below) => self.source.holding(log, below).await,
+            None => Ok(None),
+        }
     }
 }
 
 /// What the search for a time looks at in the record at `at`. A record that only witnesses a time tells it once a root covers it.
 #[allow(clippy::let_and_return, reason = "The shell gate reads the record as one named value.")]
 fn candidate(
-    home: &HeadState, at: Lsn, frame: &SealedFrame, version: Version, time: Option<Timestamp>, idle_through: Option<Lsn>,
+    home: &HeadState, at: Lsn, header: &FrameHeader, version: Version, time: Option<Timestamp>, idle_through: Option<Lsn>,
 ) -> Candidate {
     let idle = idle_through.is_some_and(|checkpoint| at <= checkpoint)
-        && frame.frame.opening.header.idle_witness().is_some();
+        && header.idle_witness().is_some();
     let record = Candidate {
         version: version.0, tells_time: time.is_some() || idle, undone: home.meta.undone_restore(version.0).is_some(),
     };
@@ -164,30 +178,29 @@ fn candidate(
 }
 
 /// Whether the head has taken in the time that `header` only witnessed.
-fn time_folded(header: &rtdb_frame_evidence::frame_header::FrameHeader, home: &HeadState) -> bool {
+fn time_folded(header: &FrameHeader, home: &HeadState) -> bool {
     home_step::time_folded(header.idle_witness().map(|at| at.0), home.meta.witnessed_lo().map(|at| at.0))
 }
 
-/// Home's collection floor is a version, independent of the physical end where the search starts.
-pub async fn home_certificate_extent(log: &DatabaseLog) -> Result<(Version, Lsn)> {
-    let observed = log.head().await.map_err(log_anomaly)?;
-    let end = certificate_log_end(log, &observed.value).await?;
-    let retained = RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
-    Ok((Version(retained.collected_before), end))
+/// The header of the frame at `at` with the time that it commits. `None` for a birth record.
+fn aligned_header(packet: &CommittedPacket, at: Lsn) -> Result<Option<(FrameHeader, Option<Timestamp>)>> {
+    let frame = packet.frame(at).ok_or_else(super::invalid_evidence)?;
+    let header = StoredFrame::decode(&frame.body)?.opening.header;
+    if header.requires_extension() { return Err(Invalid::FrameExtensionUnsupported.anomaly()); }
+    if header.is_genesis() { return Ok(None); }
+    let time = header.system_time()?;
+    Ok(Some((header, time)))
 }
 
-pub async fn certificate_log_end(log: &DatabaseLog, head: &Head) -> Result<Lsn> {
-    match head {
-        Head::Ended { cut, .. } => {
-            rtdb_log::checked_head(log, head)?;
-            Ok(cut.through)
-        }
-        Head::Open { .. } | Head::Sealed { .. } => Ok(rtdb_log::FreshProbe::new(log.clone()).cut().await?.position()),
-    }
+/// The certificate of the frame at `at`, checked, with the time that it commits. `None` for a birth record.
+fn aligned_frame(packet: &CommittedPacket, at: Lsn) -> Result<Option<(certificate::SealedFrame, Option<Timestamp>)>> {
+    let frame = packet.certificate_frame(at).map_err(StorageRefusal::anomaly)?;
+    let time = admit_aligned_frame(&frame)?;
+    Ok(time.map(|(_, time)| (frame, time)))
 }
 
-fn admit_aligned_frame(frame: &SealedFrame) -> Result<Option<(Version, Option<Timestamp>)>> {
-    let opened = frame.frame.verify(&frame.witness, frame.position()?)?;
+fn admit_aligned_frame(frame: &certificate::SealedFrame) -> Result<Option<(Version, Option<Timestamp>)>> {
+    let opened = frame.verified_opening().map_err(Invalid::anomaly)?;
     let version = AlignedFacts.home_version(&opened)?;
     if opened.opening().header.is_genesis() { return Ok(None); }
     let time = match AlignedFacts.clock(&opened).map_err(|_| Invalid::Malformed.anomaly())? {
@@ -195,12 +208,6 @@ fn admit_aligned_frame(frame: &SealedFrame) -> Result<Option<(Version, Option<Ti
         FrameClock::Batch(time) => Some(time),
     };
     Ok(Some((version, time)))
-}
-
-pub fn as_certificate_frame(SealedFrame { witness, frame, .. }: SealedFrame) -> Result<certificate::SealedFrame> {
-    let seal = witness.seal.ok_or_else(|| Anomaly::from_code(CERTIFICATE_REQUIRED,
-        "The committed frame has no Exact seal"))?;
-    Ok(certificate::SealedFrame { genesis: witness.genesis, seal, opening: frame.opening, path: frame.path })
 }
 
 pub fn owner_certificate_required(version: Version) -> Anomaly {
@@ -236,41 +243,5 @@ mod tests {
         assert_eq!(single_log_page_cut(Version(2), Version(4), true), Some(Version(2)));
         assert_eq!(single_log_page_cut(Version(2), Version(4), false), Some(Version(4)));
         assert_eq!(single_log_page_cut(Version(4), Version(4), false), None);
-    }
-
-    #[test]
-    fn archive_evidence_refuses_an_authenticated_retired_frame() {
-        use rtdb_log::physical::{
-            BatchSeal, KeeperId, LOG_FORMAT, Member, NO_ROOT, NodeId, Signer, Zone, chain_base, plain_root,
-            Predecessor, SegmentGenesis,
-        };
-        use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening};
-        use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
-
-        let signer = Signer::draw(rtdb_effects::system::entropy().as_ref()).unwrap();
-        let at = Lsn(1);
-        let log_ref = rtdb_log::log_address::log_ref(&rtdb_log::memory::named("cell", "pool").db(uuid::Uuid::from_u128(1)));
-        let genesis = logkeeper_testkit::bind_writer(SegmentGenesis {
-            writer_binding: logkeeper_testkit::unbound_writer(),
-            format: LOG_FORMAT, admission: 0, quiet_ms: 0, log_ref, writer: [1; 32],
-            writer_node: NodeId(1), segment_key: signer.public_key(), base: at, predecessor: Predecessor::Empty { opaque_root_digest: NO_ROOT },
-            members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap(), store: rtdb_log::physical::StoreIncarnation::volatile(KeeperId(id)) }).collect(),
-            nonce: 1, last_allowed: Lsn(rtdb_log::physical::MAX_SEGMENT_RECORDS),
-        });
-        let header = FrameHeader::Continuing(ContinuingHeader {
-            segment: genesis.id(), idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
-            coordinates: FrameCoordinates::default(), digest: [3; 32], commitment: None,
-        });
-        let mut bytes = header.encode().unwrap();
-        const FRAME_COORDINATES_TAG: usize = 2 + 16 + 32;
-        const RETIRED_CONTROL_STREAM: u8 = 0x08;
-        bytes[FRAME_COORDINATES_TAG] |= RETIRED_CONTROL_STREAM;
-        let opening = FrameOpening { header: FrameHeader::decode(&bytes).unwrap(), record_leaf: [7; 32] };
-        let root = plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
-        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(0), chain_base(genesis.id()), [9; 32], root, at);
-        let mut frame = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening], rtdb_log::physical::Replication::Standard).unwrap().take(at).unwrap();
-        assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
-        frame.frame.opening.record_leaf[0] ^= 1;
-        assert_eq!(admit_aligned_frame(&frame).unwrap_err().code, rtdb_log::seal_pack::malformed().code);
     }
 }

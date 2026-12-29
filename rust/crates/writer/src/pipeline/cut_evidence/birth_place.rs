@@ -1,4 +1,4 @@
-//! Which pages, openings and births the evidence of a cut may rest on.
+//! Where the birth record is that names the database behind another one.
 //!
 //! `verification/verus/w29_c07_steps` mounts this file.
 
@@ -38,14 +38,8 @@ pub(super) fn birth_at(listed: usize, succeeds_loss: bool) -> BirthAt {
     }
 }
 
-/// Whether a page answers for a pack: it holds something, of the segment that was asked, from the position that was asked.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (records == 0 || !same_segment || !same_start)))]
-pub(super) fn page_answers(records: usize, same_segment: bool, same_start: bool) -> bool {
-    records > 0 && same_segment && same_start
-}
-
-/// Whether an error of the keepers or the archive leaves the votes merely unread for now. Any other error is an answer.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out <==> (!unreachable && !busy && !incomplete)))]
-pub(super) fn is_unread(unreachable: bool, busy: bool, incomplete: bool) -> bool {
-    unreachable || busy || incomplete
+/// Whether a search for a birth asks for this database's own record and not for that of an ancestor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> asked == own))]
+pub(super) fn is_own_birth(asked: u128, own: u128) -> bool {
+    asked == own
 }

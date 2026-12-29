@@ -12,7 +12,8 @@
 
 use std::sync::{Arc, Mutex, PoisonError, atomic::{AtomicU64, Ordering}};
 
-use rtdb_log::physical::{Head, Versioned, Lsn};
+use rtdb_log::StorageRefusal;
+use rtdb_storage_encoding::coord::Lsn;
 use tokio_util::task::AbortOnDropHandle;
 
 use rtdb_reclaim_ledger::seal_archive::Archive;
@@ -46,9 +47,8 @@ pub(super) struct KeptEvidence {
 impl KeptEvidence {
     fn stock(&self) -> Stock { *self.stock.lock().unwrap_or_else(PoisonError::into_inner) }
 
-    /// Takes the archive floor that `head` carries after a raise.
-    pub(super) fn floor_raised(&self, head: &Versioned<Head>) {
-        let Ok(Some(floor)) = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(head) else { return };
+    /// Takes the position in the log of a floor raise.
+    pub(super) fn floor_raised(&self, floor: Lsn) {
         let mut stock = self.stock.lock().unwrap_or_else(PoisonError::into_inner);
         *stock = raised(*stock, floor.0);
     }
@@ -64,29 +64,28 @@ impl KeptEvidence {
 impl super::WriterCore {
     /// Whether the evidence kept below the floor leaves room for every client write.
     pub(super) fn evidence_has_room(&self) -> bool {
-        super::cut_evidence::evidence_has_room(self.kept_evidence.bytes(), self.db_log.quota_bytes())
+        super::cut_evidence::evidence_has_room(self.kept_evidence.bytes(), self.options.log_quota_bytes)
     }
 
     /// Whether the stock needs a measure: this writer has none, the floor moved, or the limit holds writes back and collection
     /// may have made room.
     pub(super) fn evidence_unmeasured(&self) -> bool {
-        owes_measure(self.db_log.quota_bytes().is_some(), self.kept_evidence.stock(), self.evidence_has_room())
+        owes_measure(self.options.log_quota_bytes.is_some(), self.kept_evidence.stock(), self.evidence_has_room())
     }
 
     /// Measures the stock beside the writer. A failed read leaves the last measure in force and is tried again.
     pub(super) fn measure_evidence(&mut self) {
         if !stock_step::can_measure(self.kept_evidence.measuring.as_ref().map(|task| task.is_finished())) { return; }
-        let Some(log) = self.db_log.seat().map(|seat| seat.log.clone()) else { return };
+        let (log, standings) = (Arc::clone(self.log()), Arc::clone(&self.options.standings));
         let (store, domain) = (Arc::clone(&self.store), self.options.domain.clone());
-        let (database, replication) = (self.options.database, self.db_log.replication());
+        let database = self.options.database;
         let stock = Arc::clone(&self.kept_evidence.stock);
         self.kept_evidence.measuring = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             let measure = async {
-                let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-                let recorded = rtdb_log::restorable_floor::RestorableFloor::recorded_lsn(&observed.head).map_err(rtdb_log::log_error)?;
+                let recorded = standings.read(database).await.map_err(StorageRefusal::anomaly)?.floor.map(|floor| floor.frame);
                 let held = stock.lock().unwrap_or_else(PoisonError::into_inner).floor;
                 let floor = Lsn(measurement_floor(held, recorded.map(|at| at.0)));
-                let bytes = Archive::new(store.as_ref(), &domain, database, replication).bytes_below(floor).await?;
+                let bytes = Archive::new(store.as_ref(), &domain, database, log.as_ref()).bytes_below(floor).await?;
                 Ok::<_, rtdb_value::error::Anomaly>((floor, bytes))
             };
             match measure.await {

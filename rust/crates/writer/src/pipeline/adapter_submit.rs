@@ -2,19 +2,16 @@
 //!
 //! A submission is one adapter operation under its principal-scoped key, so an identical retry returns the original
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
-//! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
+//! the check runs under the database's lock, and the log itself refuses an append of a writer that another one replaced.
 
 use rtdb_value::error::public;
 use rtdb_value::error::AfterApply;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_log::{fenced_end, errors::no_writer};
-use rtdb_log::write_anomaly;
-use rtdb_log::physical::{Lsn, Cause, SegmentRef};
-use rtdb_log::{sealed_frame::{CommittedTip, SealedFrame}, writer_seal::WriterSeal};
+use rtdb_log::{CommittedPacket, errors::no_writer};
+use rtdb_frame_evidence::stored_frame::StoredFrame;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx_contract::receipt::Receipt;
 use rtdb_tx::transact::GuardedWrite;
-use rtdb_submit::submit::AdapterHandoff;
 use rtdb_submit::submit::{self as adapter, AdapterWriter};
 use rtdb_value::{
     error::{ADAPTER_FENCED, Anomaly, Result},
@@ -58,7 +55,7 @@ fn serving_epoch(role: Role) -> Option<u64> {
     }
 }
 
-use super::{cut_evidence::HomeFrameLookup, writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
+use super::{writer::{TransactionOrder, Writes, WriteView}, Role, seat::SeatLifecycle};
 
 pub fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::from_code(crate::errors::FENCED, "The adapter writer binding was superseded");
@@ -72,18 +69,29 @@ fn frame_unavailable() -> Anomaly {
     Anomaly::from_code(crate::errors::FRAME_UNAVAILABLE, "The log no longer retains the frame at the cut")
 }
 
+/// What a successor of a writer that left has to know.
+///
+/// The writer sent nothing after `cut`, and the takeover of the successor excludes whatever a departed writer could still send.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterHandoff {
+    /// The epoch that was handed off.
+    pub epoch: u64,
+    pub cut: rtdb_storage_encoding::coord::TimedCut,
+    /// The schemas that the database has admitted, which the successor must read.
+    pub schemas: rtdb_history::admission::AdmittedSchemas,
+}
+
 impl SeatLifecycle<'_> {
     /// Hands the writer epoch off from `from_epoch`, or the current epoch when none is named: flushes and publishes
-    /// the head, fences this writer's own segment as [`SeatLifecycle::fence_for_move`] does, then withdraws this
-    /// database's writer so no submission bound to the departing epoch applies here again. The successor seals its
-    /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
-    /// than after the keepers find this writer silent. The database is then [`crate::SeatOccupancy::HandedOff`].
+    /// the head, closes this writer's seat, then withdraws this database's writer so no submission bound to the departing
+    /// epoch applies here again. The successor takes the log over by opening its own writer. The database is then
+    /// [`crate::SeatOccupancy::HandedOff`].
     ///
-    /// A repeat can find what an earlier handoff left: a seat that is handed off, or a segment whose fence was sent. Its
-    /// refusal says then that the epoch may have been handed off.
+    /// A repeat can find what an earlier handoff left: a seat that is handed off, or one that is closed. Its refusal says
+    /// then that the epoch may have been handed off.
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         let earlier = self.database.seat_status().occupancy() == crate::SeatOccupancy::HandedOff
-            || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen());
+            || self.database.db_log.seat().is_some_and(|seat| seat.closed());
         self.hand_off_epoch(from_epoch).await.map_err(|error| if earlier { error.with_prior_use_unknown() } else { error })
     }
 
@@ -97,26 +105,13 @@ impl SeatLifecycle<'_> {
             return Err(if from < epoch { refused.with_prior_use_unknown() } else { refused });
         }
         self.database.flush_writer().park().await?;
-        let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
-        seat.writer.keep_votes().await;
-        seat.stand().mark_fenced();
-        // This writer appends nothing more, and its segment can be fenced, whatever stops the answer.
-        let (cut, version, schemas) = self.fence_for_successor(&seat).await.map_err(Anomaly::with_prior_use_unknown)?;
-        let last_writer = seat.segment().genesis.writer;
+        self.database.db_log.seat().ok_or_else(no_writer)?.close();
+        // This writer appends nothing more, whatever stops the answer.
+        let head = self.database.applied_head().map_err(Anomaly::with_prior_use_unknown)?;
+        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
         self.database.writes().withdraw_writer();
         self.database.seat.phase.hand_off();
-        Ok(AdapterHandoff { epoch, cut, version, last_writer, schemas })
-    }
-
-    /// Fences the segment of `seat`. Returns the cut, the head version and the schemas that a successor starts from.
-    async fn fence_for_successor(
-        &self, seat: &rtdb_log::segment_log::SeatedLog,
-    ) -> Result<(rtdb_storage_encoding::coord::TimedCut, u64, rtdb_history::admission::AdmittedSchemas)> {
-        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-            seat.log.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        let head = self.database.applied_head()?;
-        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
-        Ok((cut, super::seat::seat_version(seat).await?.0, schemas))
+        Ok(AdapterHandoff { epoch, cut, schemas })
     }
 }
 
@@ -163,104 +158,39 @@ impl WriteView<'_> {
         let state = self.database.require_prefix()?;
         let at = state.stream.lsn(rtdb_storage_encoding::coord::Version(position)).ok_or_else(frame_unavailable)?;
         if submit_step::past_head(at.0, state.head.0) { return Err(frame_unavailable()); }
-        let cut = rtdb_storage_encoding::coord::Cut::new(self.database.options.database.into_bytes(), position);
-        self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
+        let packet = self.applied_packet(at).await?.ok_or_else(frame_unavailable)?;
+        rtdb_tx::record_codec::frame_digest(packet.frame(at).ok_or_else(frame_unavailable)?)
     }
 
-    /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
-    /// database whose writer this node does not hold.
-    pub async fn tip_seal(&self) -> Result<Option<WriterSeal>> {
-        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
-        let genesis = seat.segment().genesis;
-        let head = self.database.require_prefix()?.head;
-        if submit_step::is_unwritten(head.0, genesis.base.0) {
-            return Ok(Some(WriterSeal { genesis, seal: None }));
-        }
-        let seal = seat.writer.committed_seal(head).await
-            .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
-        Ok(Some(WriterSeal { genesis, seal: Some(seal) }))
+    /// The packet that committed the applied head. `None` where another writer committed it and the archive does not have it
+    /// yet.
+    pub async fn committed_tip(&self) -> Result<Option<CommittedPacket>> {
+        self.applied_packet(self.database.require_prefix()?.head).await
     }
 
-    /// The committed tip as an answer carries it: [`Self::tip_seal`], and on a database whose versions are not its log
-    /// positions the tip's own frame with it. That frame comes from this writer's memory when it wrote the tip, and from
-    /// the keepers or the archive when it opened at it. Before a segment holds a batch, it is the last frame of an earlier one.
-    pub async fn committed_tip(&self) -> Result<Option<CommittedTip>> {
-        let state = self.database.require_prefix()?;
-        if submit_step::needs_frame(state.stream.offset, self.database.db_log.seat().is_some()) {
-            let through = state.stream.version(state.head)?;
-            let cut = rtdb_storage_encoding::coord::Cut::new(self.database.options.database.into_bytes(), through.0);
-            if let Some(frame) = self.original_home_frame(cut, state.head, HomeFrameLookup::Acknowledged, None).await? {
-                let shown = self.commit_shown(frame, CommitRequirement::Standard).await?;
-                if shown.witness.seal.is_some_and(|seal| seal.commit >= state.head) {
-                    return Ok(Some(CommittedTip { seal: shown.witness, frame: Some(shown.frame), through }));
-                }
-            }
-        }
-        Ok(self.tip_seal().await?.map(|seal| {
-            // A version is never below its log position, so the seal alone reaches at least these versions.
-            let batch = seal.seal.as_ref().map(|batch| (batch.last.0, batch.commit.0));
-            let reached = submit_step::reached(batch, seal.genesis.predecessor_end().0);
-            CommittedTip { seal, frame: None, through: rtdb_storage_encoding::coord::Version(reached) }
-        }))
-    }
-
-    /// The seal of the batch holding the cut at version `position`, with the genesis needed to verify it after a drop.
-    pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let at = self.cut_lsn(rtdb_storage_encoding::coord::Version(position))?;
-        let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
-        if submit_step::past_head(at.0, self.database.require_prefix()?.head.0) {
-            return Ok(None);
-        }
-        let stand = seat.stand();
-        let Some((holding, holding_end)) = stand.segment_holding(at) else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
-        self.seal_in(seat, holding, holding_end, at).await
-    }
-
-    /// The seal of the batch that holds `at` in the segment `holding`, which ends at `holding_end` where a later one follows.
-    async fn seal_in(
-        &self, seat: &rtdb_log::segment_log::SeatedLog, holding: &SegmentRef, holding_end: Option<Lsn>, at: Lsn,
-    ) -> Result<Option<WriterSeal>> {
-        let sealed = |seal| Ok(Some(WriterSeal { genesis: holding.genesis.clone(), seal: Some(seal) }));
-        let failed = |error| Err(rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)));
-        match seat.writer.committed_seal_holding(at).await {
-            Ok(seal) => return sealed(seal),
-            Err(Cause::NotFound | Cause::Uncommitted { .. } | Cause::Fenced | Cause::NotWriter) => {}
-            Err(error) => return failed(error),
-        }
-        match seat.log.seal_holding_on(holding, at, holding_end).await {
-            Ok(rtdb_log::HistoryRead::Held(seal)) => sealed(seal),
-            Ok(rtdb_log::HistoryRead::Released(_) | rtdb_log::HistoryRead::Uncommitted) => {
-                Ok(self.kept_cut(at).await?.map(|cut| cut.witness))
-            }
-            Ok(rtdb_log::HistoryRead::Lost(loss)) => Err(loss.into_anomaly()),
-            Err(error) => failed(error),
-        }
-    }
-
-    /// `receipt` with its own frame and that frame's inclusion proof under the original seal of the batch holding it
-    /// ([`Self::adapter_exact_seal`]). A key whose answer was erased or undone has the frame at its position when the log or
-    /// its archive still holds one ([`Self::erased_decision`]). No frame for any other answer that recorded none.
-    pub(super) async fn submit_seal(&self, receipt: Receipt, requirement: CommitRequirement) -> AfterApply<(Receipt, Option<SealedFrame>)> {
-        let seal = match &receipt.adapter {
+    /// `receipt` with the packet that committed its frame ([`Self::adapter_packet`]). A key whose answer was erased or undone
+    /// has the packet of its position while memory or the archive still holds it ([`Self::erased_decision`]). No packet for
+    /// any other answer that recorded none.
+    pub(super) async fn submit_packet(&self, receipt: Receipt, requirement: CommitRequirement) -> AfterApply<(Receipt, Option<CommittedPacket>)> {
+        let packet = match &receipt.adapter {
             Some(adapter::Evidence::Unrecorded(adapter::Refusal::RetryUnverifiable { position })) =>
-                Box::pin(self.erased_decision(*position, requirement)).await,
-            _ => Box::pin(self.adapter_exact_seal(&receipt, requirement)).await?,
+                Box::pin(self.erased_decision(*position)).await,
+            _ => Box::pin(self.adapter_packet(&receipt, requirement)).await?,
         };
-        Ok((receipt, seal))
+        Ok((receipt, packet))
     }
 
-    /// The frame of the typed decision at `position`, whose receipt no longer says what it was. Its header still signs that a
-    /// decision was recorded there, under a commitment nobody can open once the salt went with the receipt.
-    /// The position alone is already the definite answer, so a frame that cannot be read is left out and never fails it. A
-    /// decision of an in-process caller signs no commitment and has nothing to show.
-    async fn erased_decision(&self, position: rtdb_storage_encoding::coord::Version, requirement: CommitRequirement) -> Option<SealedFrame> {
-        let at = self.cut_lsn(position).ok()?;
-        let cut = rtdb_storage_encoding::coord::Cut::new(self.database.options.database.into_bytes(), position.0);
+    /// The packet of the typed decision at `position`, whose receipt no longer says what it was. The header of its frame still
+    /// states that a decision was recorded there, under a commitment nobody can open once the salt went with the receipt.
+    /// The position alone is already the definite answer, so a packet that cannot be read is left out and never fails it. A
+    /// decision of an in-process caller states no commitment and has nothing to show.
+    async fn erased_decision(&self, position: rtdb_storage_encoding::coord::Version) -> Option<CommittedPacket> {
         let found = async {
-            match self.original_home_frame(cut, at, HomeFrameLookup::Retained, None).await? {
-                Some(frame) if frame.signs_decision() => self.commit_shown(frame, requirement).await.map(Some),
-                _ => Ok(None),
-            }
+            let at = self.cut_lsn(position)?;
+            let Some(packet) = self.applied_packet(at).await? else { return Ok(None) };
+            let frame = packet.frame(at).ok_or_else(frame_unavailable)?;
+            let decided = StoredFrame::decode(&frame.body)?.opening.header.decision_digest().is_some();
+            Ok(decided.then_some(packet))
         }.await;
         found.unwrap_or_else(|error: Anomaly| {
             tracing::debug!(target: "rtdb::writer::commit", position = position.0, code = %error.code.name, "An erased answer goes out without its frame");
@@ -270,29 +200,26 @@ impl WriteView<'_> {
 
     /// A caller-supplied receipt is a nomination. Only the durable Home row
     /// can select a frame, including after a checkpoint replaced the writer.
-    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt, requirement: CommitRequirement) -> AfterApply<Option<SealedFrame>> {
+    pub(super) async fn reopen_adapter_frame(&self, receipt: &Receipt, requirement: CommitRequirement) -> AfterApply<Option<CommittedPacket>> {
         if !opens_frame(receipt) { return Ok(None); }
         let stored = self.current_tx_status(&receipt.key, None).await?
             .answer(&self.database.current_receipts().await?)??;
         if !stored.same_recorded_decision(receipt) {
             return Err(super::missing_receipt().into());
         }
-        self.adapter_exact_seal(&stored, requirement).await
+        self.adapter_packet(&stored, requirement).await
     }
 
-    /// The receipt supplies the original frame position for both the live lookup and the packed archive.
-    /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`,
-    /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
-    /// returns ([`Self::original_home_frame`]), so a reply and a later read carry the same seal and frame.
+    /// The packet that holds the frame of `receipt`. The receipt supplies the position for memory and for the archive alike.
+    /// A submit is one frame of an append, and the proof of the packet covers the whole append. It is the evidence that a read
+    /// at the submit's cut returns ([`Self::adapter_cut_evidence`]), so a reply and a later read carry the same packet.
     /// A receipt can outlive its cut when a history floor is raised explicitly. The raise ends reads at the cut and not
-    /// this retry: the archive keeps the frame until every receipt decided in its pack has passed its horizon
+    /// this retry: the archive keeps the packet until every receipt decided in its pack has passed its horizon
     /// (`Archive::evidence_bound`). `rtdb.adapter/cut-retired` therefore answers only a call that outlived the horizon of
     /// a receipt it had already read.
     /// The receipt stands, so every failure here says that the write may have applied.
-    pub async fn adapter_exact_seal(&self, receipt: &Receipt, requirement: CommitRequirement) -> AfterApply<Option<SealedFrame>> {
+    async fn adapter_packet(&self, receipt: &Receipt, requirement: CommitRequirement) -> AfterApply<Option<CommittedPacket>> {
         if !opens_frame(receipt) { return Ok(None); }
-        let lookup = if receipt.replayed { HomeFrameLookup::Retained } else { HomeFrameLookup::Acknowledged };
-        let at = self.cut_lsn(receipt.basis.version())?;
         let head = adapter::Head {
             cut: rtdb_storage_encoding::coord::LogCut {
                 log: rtdb_storage_encoding::coord::LogId::of(receipt.basis.database), through: receipt.basis.version(),
@@ -302,11 +229,10 @@ impl WriteView<'_> {
         if !receipt.adapter.as_ref().is_none_or(|answer| answer.matches_recorded_head(head)) {
             return Err(super::missing_receipt().into());
         }
-        let found = self.original_home_frame(receipt.basis, at, lookup, head.time).await;
-        let seal = match found {
-            Ok(Some(frame)) => Some(self.commit_shown(frame, requirement).await?),
+        let packet = match self.timed_packet(receipt).await {
+            Ok(Some(packet)) => Some(packet),
             missing => {
-                // Below the floor a missing frame is a collected one, whichever way the lookup noticed.
+                // Below the floor a missing packet is a collected one, whichever way the lookup noticed.
                 rtdb_fold_persisted::read::require_retained_cut(
                     self.database.require_prefix()?.transactions.head(),
                     rtdb_storage_encoding::coord::TimedCut { basis: receipt.basis, system_time: receipt.system_time },
@@ -314,7 +240,17 @@ impl WriteView<'_> {
                 missing?
             }
         };
-        checked_seal(seal, requirement, receipt.replayed)
+        checked_packet(packet, requirement, receipt.replayed)
+    }
+
+    /// The packet at the cut of `receipt`, whose frame has to state the time that the receipt states.
+    async fn timed_packet(&self, receipt: &Receipt) -> Result<Option<CommittedPacket>> {
+        let Some(packet) = self.adapter_cut_evidence(receipt.basis.position()).await? else { return Ok(None) };
+        let frame = packet.frame(self.cut_lsn(receipt.basis.version())?).ok_or_else(frame_unavailable)?;
+        if StoredFrame::decode(&frame.body)?.opening.header.system_time()? != Some(receipt.system_time) {
+            return Err(super::missing_receipt());
+        }
+        Ok(Some(packet))
     }
 
     pub(super) fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {
@@ -325,15 +261,15 @@ impl WriteView<'_> {
     }
 }
 
-fn checked_seal(seal: Option<SealedFrame>, requirement: CommitRequirement, replayed: bool) -> AfterApply<Option<SealedFrame>> {
-    use submit_step::SealCheck;
-    let evidence = seal.as_ref().map(|frame| !replayed && frame.shows_commit());
-    match submit_step::check_seal(requirement == CommitRequirement::KeeperQuorum, replayed, evidence) {
-        SealCheck::Accept => Ok(seal),
-        SealCheck::MissingQuorum => Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
-            "The frame needed for a keeper quorum proof is unavailable").into()),
-        SealCheck::Unsealed => Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED,
-            "No signature here shows this adapter submit's batch committed").into()),
+/// A packet carries the proof that its append committed, so holding one meets every requirement.
+fn checked_packet(packet: Option<CommittedPacket>, requirement: CommitRequirement, replayed: bool) -> AfterApply<Option<CommittedPacket>> {
+    use submit_step::PacketCheck;
+    match submit_step::check_packet(requirement == CommitRequirement::KeeperQuorum, replayed, packet.is_some()) {
+        PacketCheck::Accept => Ok(packet),
+        PacketCheck::MissingQuorum => Err(Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE,
+            "The packet needed for a keeper quorum proof is unavailable").into()),
+        PacketCheck::Unproven => Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED,
+            "Nothing here shows this adapter submit's append committed").into()),
     }
 }
 

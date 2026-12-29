@@ -2479,6 +2479,11 @@ fn measure_owed_evidence(database: &mut WriterCore) {
     if database.evidence_unmeasured() { database.measure_evidence(); }
 }
 
+/// Archives the packs that the last commits filled.
+fn archive_owed_packs(database: &mut WriterCore) {
+    if let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) { database.archive_full_packs(epoch); }
+}
+
 /// A floor raise that the cut's root would absorb unseen finishes first, and may publish that root itself.
 async fn relieve_by_publishing(database: &mut WriterCore, slot: IdleSlot<'_>, epoch: AppendAuthority) {
     match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
@@ -3468,7 +3473,7 @@ impl Writes<'_> {
         if let Some(birth) = &census {
             self.database.claim_birth_census(at, birth).await?;
         }
-        self.database.kept_packets.holding(at).cloned().ok_or_else(|| order_error("The committed birth record was not kept"))
+        self.database.kept_packets.holding(at).ok_or_else(|| order_error("The committed birth record was not kept"))
     }
 
     pub(super) async fn append_sections(

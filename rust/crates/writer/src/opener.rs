@@ -360,6 +360,7 @@ impl DatabaseOpener {
         Ok(crate::cut_evidence::ArchiveSource {
             store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(),
             units: UnitStore::confined_to(self.units.clone(), rtdb_keys::names::LineageId(founder.into_bytes())),
+            database: db_id, standings: Arc::clone(&self.standings), kept: Default::default(),
         })
     }
 

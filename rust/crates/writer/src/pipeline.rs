@@ -47,7 +47,7 @@ pub mod adapter_submit;
 pub mod cut_evidence;
 mod errors;
 mod kept_evidence;
-mod recent_frames;
+mod kept_packets;
 mod outgrown_text;
 pub mod backup;
 pub mod restore;
@@ -356,7 +356,9 @@ pub struct WriterCore {
     unrecorded_erase: erasure::FinishPause,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
-    recent_frames: recent_frames::RecentFrames,
+    /// What this writer committed and the archive does not have yet.
+    kept_packets: kept_packets::KeptPackets,
+    archiving: Option<tokio_util::task::AbortOnDropHandle<()>>,
     kept_evidence: kept_evidence::KeptEvidence,
     /// Fails the next acknowledged entry's apply.
     #[cfg(test)]
@@ -461,7 +463,8 @@ impl WriterCore {
             unrecorded_erase: erasure::FinishPause::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             bound_seed: bound_seed::BoundSeeding::default(),
-            recent_frames: recent_frames::RecentFrames::default(),
+            kept_packets: kept_packets::KeptPackets::default(),
+            archiving: None,
             kept_evidence: kept_evidence::KeptEvidence::default(),
             #[cfg(test)]
             apply_fault: None,
@@ -757,9 +760,7 @@ impl WriterCore {
         Ok(FollowerSeed {
             follower,
             services: Arc::new(FollowedServices {
-                archive: crate::cut_evidence::ArchiveSource {
-                    store: self.store.clone(), domain: self.options.domain.clone(), units: self.options.units.clone(),
-                },
+                archive: self.archive_source(),
                 codec: self.db_log.codec().clone(),
                 monotonic: self.monotonic(),
                 buffers: self.buffers(),
