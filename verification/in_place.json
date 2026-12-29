@@ -117394,6 +117394,216 @@
           "replace": "#[trigger] state.table(len)[i] > 0 && state.table(len)[i] == state.rows_at(i),",
           "defect": "Says that every scale of a table has a row."
         },
+        "read_count_contributors_partial_key_list": {
+          "function": "rtdb_read::count_contributors::ascent::listed",
+          "file": "rust/crates/read/src/count_contributors/ascent.rs",
+          "find": "Some(key) => key, None => return None",
+          "replace": "Some(key) => key, None => return Some(keys)",
+          "defect": "Returns a short key list when the frame ends early."
+        },
+        "read_count_contributors_mismatched_start": {
+          "function": "rtdb_read::count_contributors::cursor::admits_page",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "n == at.delivered && start == at.valid_from && same",
+          "replace": "n == at.delivered && start <= at.valid_from && same",
+          "defect": "Accepts a resume position with a later valid start than the last contributor."
+        },
+        "read_count_contributors_ignore_fragment_error": {
+          "function": "rtdb_read::count_contributors::cursor::collect",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "match fragment(&row) {\n        Err(error) => return Err(error),",
+          "replace": "match fragment(&row) {\n        Err(_) => return Ok(()),",
+          "defect": "Silently skips a row when fragment admission fails with an error."
+        },
+        "read_count_contributors_oversized_first_row": {
+          "function": "rtdb_read::count_contributors::cursor::fill",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "if i == 0 { return Ok(None); }",
+          "replace": "if i == 0 { return Ok(Some((0, 0))); }",
+          "defect": "Returns an empty page when the first row exceeds the byte limit."
+        },
+        "read_count_contributors_page_local_ordinal": {
+          "function": "rtdb_read::count_contributors::cursor::finish",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "Some((key, start)) => End::More(key, start, end),",
+          "replace": "Some((key, start)) => End::More(key, start, end - delivered),",
+          "defect": "Reports only the current page size as the cumulative resume ordinal."
+        },
+        "read_count_contributors_equal_coordinates": {
+          "function": "rtdb_read::count_contributors::cursor::precedes",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "(key, Some(start))), std::cmp::Ordering::Less)",
+          "replace": "(key, Some(start))), std::cmp::Ordering::Less | std::cmp::Ordering::Equal)",
+          "defect": "Treats a repeated coordinate as forward progress."
+        },
+        "read_count_contributors_reject_exact_fit": {
+          "function": "rtdb_read::count_contributors::cursor::spend",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "remaining.checked_sub(cost)",
+          "replace": "if cost == remaining { None } else { remaining.checked_sub(cost) }",
+          "defect": "Refuses a row that consumes exactly the remaining budget."
+        },
+        "read_count_contributors_partial_charge": {
+          "function": "rtdb_read::count_contributors::cursor::whole",
+          "file": "rust/crates/read/src/count_contributors/cursor.rs",
+          "find": "if taken == rows.len() { Some(bytes) }",
+          "replace": "if taken <= rows.len() { Some(bytes) }",
+          "defect": "Accepts a prefix charge for a page that did not fit."
+        },
+        "read_count_contributors_count_only_bytes": {
+          "function": "rtdb_read::count_contributors::frame::Frame::charge",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
+          "find": "        self.charge\n    }",
+          "replace": "        self.bytes.len() as u64\n    }",
+          "defect": "Reports zero for a counting frame that has accumulated a charge."
+        },
+        "read_count_contributors_initial_charge": {
+          "function": "rtdb_read::count_contributors::frame::Frame::counting",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
+          "find": "Self { charge: 0, bytes: Vec::new(), keep: false }",
+          "replace": "Self { charge: 1, bytes: Vec::new(), keep: false }",
+          "defect": "Charges a byte before counting any pieces."
+        },
+        "read_count_contributors_discard_payload": {
+          "function": "rtdb_read::count_contributors::frame::Frame::into_bytes",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
+          "find": "        self.bytes\n    }",
+          "replace": "        Vec::new()\n    }",
+          "defect": "Returns empty bytes for a populated frame."
+        },
+        "read_count_contributors_disable_retention": {
+          "function": "rtdb_read::count_contributors::frame::Frame::keeping",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
+          "find": "let out = Self { charge: 0, bytes: Vec::new(), keep: true };",
+          "replace": "let out = Self { charge: 0, bytes: Vec::new(), keep: false };",
+          "defect": "Constructs a counting frame when the caller requests retained bytes."
+        },
+        "read_count_contributors_skip_counting_charge": {
+          "function": "rtdb_read::count_contributors::frame::Frame::put",
+          "file": "rust/crates/read/src/count_contributors/frame.rs",
+          "find": "self.charge = charge;",
+          "replace": "if self.keep { self.charge = charge; }",
+          "defect": "Leaves the charge unchanged when counting a nonempty piece."
+        },
+        "read_filter_persistent_version_moves": {
+          "function": "rtdb_read::filter::instants::moved",
+          "file": "rust/crates/read/src/filter/instants.rs",
+          "find": "contains(from, to, present) != contains(from, to, commit)",
+          "replace": "contains(from, to, present) || contains(from, to, commit)",
+          "defect": "Reports movement for a version visible at both instants."
+        },
+        "read_filter_exclude_commit": {
+          "function": "rtdb_read::filter::instants::through",
+          "file": "rust/crates/read/src/filter/instants.rs",
+          "find": "commit < i64::MAX { Some(commit + 1) }",
+          "replace": "commit < i64::MAX { Some(commit) }",
+          "defect": "Ends the half-open guard window before it includes the commit."
+        },
+        "read_filter_text_id_prefix": {
+          "function": "rtdb_read::filter::kind::begun",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "Kind::Binary | Kind::Id => Kind::Binary,",
+          "replace": "Kind::Binary => Kind::Binary,\n        Kind::Id => Kind::Utf8,",
+          "defect": "Requires text for an identifier prefix."
+        },
+        "read_filter_operand_as_item": {
+          "function": "rtdb_read::filter::kind::compared",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "if compares(wants, given) { None } else { Some(Fault::Operand { wants, given }) }",
+          "replace": "if compares(wants, given) { None } else { Some(Fault::Item { wants, given }) }",
+          "defect": "Reports an incompatible comparison operand as a list item fault."
+        },
+        "read_filter_reject_mixed_numbers": {
+          "function": "rtdb_read::filter::kind::compares",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "(Kind::Int64, Kind::Decimal) | (Kind::Decimal, Kind::Int64) => true,",
+          "replace": "(Kind::Int64, Kind::Decimal) | (Kind::Decimal, Kind::Int64) => false,",
+          "defect": "Rejects comparisons between integers and decimals."
+        },
+        "read_filter_strict_item_kind": {
+          "function": "rtdb_read::filter::kind::contained",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "if compares(wants, given) { None } else { Some(Fault::Item { wants, given }) }",
+          "replace": "if wants == given { None } else { Some(Fault::Item { wants, given }) }",
+          "defect": "Rejects a decimal containment operand for integer items."
+        },
+        "read_filter_null_field_omitted": {
+          "function": "rtdb_read::filter::kind::fielded",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "(Some((wants, _)), Some(given)) => listed(wants, given),",
+          "replace": "(Some((_, true)), Some(None)) => None,\n        (Some((wants, _)), Some(given)) => listed(wants, given),",
+          "defect": "Accepts an explicit null in an optional struct field."
+        },
+        "read_filter_mixed_list_numbers": {
+          "function": "rtdb_read::filter::kind::listed",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "if wants == given { None } else { Some(Fault::Item { wants, given }) }",
+          "replace": "if compares(wants, given) { None } else { Some(Fault::Item { wants, given }) }",
+          "defect": "Accepts a decimal item in an integer list operand."
+        },
+        "read_filter_short_vector": {
+          "function": "rtdb_read::filter::kind::measured",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "if given == wants as usize",
+          "replace": "if given <= wants as usize",
+          "defect": "Accepts a vector with too few components."
+        },
+        "read_filter_order_geometry": {
+          "function": "rtdb_read::filter::kind::ranged",
+          "file": "rust/crates/read/src/filter/kind.rs",
+          "find": "Kind::Struct | Kind::Geometry => Some(Fault::NoOrder(wants)),",
+          "replace": "Kind::Struct => Some(Fault::NoOrder(wants)),",
+          "defect": "Allows a range over geometry values."
+        },
+        "read_filter_strict_le": {
+          "function": "rtdb_read::filter::term::holds",
+          "file": "rust/crates/read/src/filter/term.rs",
+          "find": "Compare::Le => !matches!(ordering, Ordering::Greater),",
+          "replace": "Compare::Le => matches!(ordering, Ordering::Less),",
+          "defect": "Excludes equality from a less-than-or-equal filter."
+        },
+        "read_filter_drop_equal_expiry": {
+          "function": "rtdb_read::filter::term::narrowed",
+          "file": "rust/crates/read/src/filter/term.rs",
+          "find": "Compare::Le => (None, next(at)),",
+          "replace": "Compare::Le => (None, Some(at)),",
+          "defect": "Excludes an expiry equal to the inclusive upper bound."
+        },
+        "read_filter_strict_complement": {
+          "function": "rtdb_read::filter::term::negated",
+          "file": "rust/crates/read/src/filter/term.rs",
+          "find": "Compare::Lt => Compare::Ge,",
+          "replace": "Compare::Lt => Compare::Gt,",
+          "defect": "Excludes equality from the complement of less-than."
+        },
+        "read_filter_repeat_instant": {
+          "function": "rtdb_read::filter::term::next",
+          "file": "rust/crates/read/src/filter/term.rs",
+          "find": "if at < i64::MAX { Some(at + 1) }",
+          "replace": "if at < i64::MAX { Some(at) }",
+          "defect": "Returns the current instant as its own successor."
+        },
+        "read_filter_inclusive_gt": {
+          "function": "rtdb_read::filter::term::relation",
+          "file": "rust/crates/read/src/filter/term.rs",
+          "find": "Compare::Gt => Relation::Gt,",
+          "replace": "Compare::Gt => Relation::GtEq,",
+          "defect": "Admits equal operands when translating a strict greater-than test."
+        },
+        "read_filter_wrong_refusal_index": {
+          "function": "rtdb_read::filter::unmet::first_refused",
+          "file": "rust/crates/read/src/filter/unmet.rs",
+          "find": "if refuses { return Some(next); }",
+          "replace": "if refuses { return Some(0); }",
+          "defect": "Blames the first conjunct when a later one is the first refusal."
+        },
+        "read_filter_empty_key": {
+          "function": "rtdb_read::filter::unmet::is_key",
+          "file": "rust/crates/read/src/filter/unmet.rs",
+          "find": "1 <= len && len <= most",
+          "replace": "len <= most",
+          "defect": "Admits an empty storage key."
+        },
         "premise_strict_scan_has_no_section": {
           "function": "rtdb_read::query::premise::a_page_inside_a_section_reads_committed_rows",
           "file": "rust/crates/read/src/query/premise.rs",
