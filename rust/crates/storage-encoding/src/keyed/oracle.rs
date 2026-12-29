@@ -3793,3 +3793,111 @@ pub(super) fn third_hit(
 ) -> bool {
     range_progress(first, second) && range_progress(second, third)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip + 2 < rows@.len() {
+        left == Some(rows@[skip + 1]) && right == Some(rows@[rows@.len() - skip - 2])
+    } else { left is None && right is None }),
+))]
+pub(super) fn map_inner_skip(rows: &[(u32, u32)], skip: usize, left: Option<(u32, u32)>, right: Option<(u32, u32)>) -> bool {
+    let used = skip_used(rows.len(), skip);
+    if rows.len() - used < 2 { return walk_exhausted(left, right); }
+    left == Some(rows[used]) && right == Some(rows[rows.len() - used - 1])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip + 2 < members@.len() {
+        left == Some(members@[skip + 1]) && right == Some(members@[members@.len() - skip - 2])
+    } else { left is None && right is None }),
+))]
+pub(super) fn set_inner_skip(members: &[u32], skip: usize, left: Option<u32>, right: Option<u32>) -> bool {
+    let used = skip_used(members.len(), skip);
+    if members.len() - used < 2 { return walk_exhausted(left, right); }
+    left == Some(members[used]) && right == Some(members[members.len() - used - 1])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if used + 2 < len { used + 2 } else { len as int }),
+))]
+pub(super) fn after_endpoints(len: usize, used: usize) -> usize {
+    skip_used(len, skip_used(len, used))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (third == (if left[0] is None { right[2] } else if left[1] is None { right[1] }
+        else if left[2] is None { right[0] } else { left[2] })),
+))]
+pub(super) fn joined_third(
+    third: Option<(u32, u32)>, left: [Option<(u32, u32)>; 3], right: [Option<(u32, u32)>; 3],
+) -> bool {
+    if left[0].is_none() { return third == right[2]; }
+    if left[1].is_none() { return third == right[1]; }
+    if left[2].is_none() { return third == right[0]; }
+    third == left[2]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (clipped == third && beyond is None && (third is Some ==> second is Some && second->Some_0.0 < third->Some_0.0)),
+))]
+pub(super) fn third_page_clip(
+    second: Option<(u32, u32)>, third: Option<(u32, u32)>, clipped: Option<(u32, u32)>, beyond: Option<(u32, u32)>,
+) -> bool {
+    range_progress(second, clipped) && third == clipped && beyond.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (third == clipped && beyond is None
+        && (third is Some ==> second is Some && second->Some_0 < third->Some_0)),
+))]
+pub(super) fn third_instant_clip(second: Option<i64>, third: Option<i64>, clipped: Option<i64>, beyond: Option<i64>) -> bool {
+    let ordered = match (second, third) {
+        (_, None) => true,
+        (Some(a), Some(b)) => a < b,
+        (None, Some(_)) => false,
+    };
+    ordered && beyond.is_none() && clipped == third
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (((count == 0) == (last is None))
+        && (hit is Some ==> last == Some(*(hit->Some_0.0)))),
+))]
+pub(super) fn scan_stop(count: usize, last: Option<i32>, hit: Option<(&i32, &i32)>) -> bool {
+    if (count == 0) != last.is_none() { return false; }
+    match hit { Some((k, _)) => last == Some(*k), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (probe != key ==> live == prior),
+))]
+pub(super) fn map_frame(key: u32, probe: u32, prior: Option<u32>, live: Option<u32>) -> bool {
+    probe == key || prior == live
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (probe != item ==> live == prior),
+))]
+pub(super) fn set_frame(item: u32, probe: u32, prior: bool, live: bool) -> bool {
+    probe == item || live == prior
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken == Some(1u32) && size == 1 && !original && !equal && other == Some(3u32)),
+))]
+pub(super) fn alias_removed(taken: Option<u32>, size: usize, original: bool, equal: bool, other: Option<u32>) -> bool {
+    taken == Some(1) && !original && !equal && size == 1 && other == Some(3)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && size == 0 && !original && !alias && !other),
+))]
+pub(super) fn pair_drained(removed: bool, size: usize, original: bool, alias: bool, other: bool) -> bool {
+    removed && size == 0 && !(original || alias || other)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && !empty && size == 1 && original && !replacement),
+))]
+pub(super) fn group_reentered(added: bool, empty: bool, size: usize, original: bool, replacement: bool) -> bool {
+    added && original && !replacement && size == 1 && !empty
+}
