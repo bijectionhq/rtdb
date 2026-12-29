@@ -126739,6 +126739,76 @@
         "rust/crates/read/src/read/point_ids.rs"
       ],
       "controls": {
+        "names_keyed_allow_decimal": {
+          "function": "rtdb_read::query::names::keyed",
+          "file": "rust/crates/read/src/query/names.rs",
+          "find": "Kind::Geometry | Kind::Decimal)",
+          "replace": "Kind::Geometry)",
+          "defect": "Allow decimal keys that distinguish equal values at different scales."
+        },
+        "names_serves_allow_short_vector": {
+          "function": "rtdb_read::query::names::serves",
+          "file": "rust/crates/read/src/query/names.rs",
+          "find": "held.dims as usize == len",
+          "replace": "held.dims as usize <= len",
+          "defect": "Allow a nearest-neighbor request with more dimensions than the column."
+        },
+        "names_first_unserved_hide_failure": {
+          "function": "rtdb_read::query::names::first_unserved",
+          "file": "rust/crates/read/src/query/names.rs",
+          "find": "if !serves(used, held) { return Some(at); }",
+          "replace": "if !serves(used, held) { return None; }",
+          "defect": "Report success at the first unsupported column use."
+        },
+        "names_misgrouped_accept_foreign": {
+          "function": "rtdb_read::query::names::misgrouped",
+          "file": "rust/crates/read/src/query/names.rs",
+          "find": "Given::Foreign => return Some(Misgrouped::Unfit),",
+          "replace": "Given::Foreign => return None,",
+          "defect": "Accept a group value foreign to its column."
+        },
+        "shown_new_drop_name": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::new",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "Self { held, bytes }",
+          "replace": "Self { held, bytes: Vec::new() }",
+          "defect": "Discard the supplied row name during construction."
+        },
+        "shown_bytes_empty_name": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::bytes",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "self.bytes.as_slice()",
+          "replace": "&[]",
+          "defect": "Return an empty name even for a nonempty row key."
+        },
+        "shown_into_parts_drop_name": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::into_parts",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "(self.held, self.bytes)",
+          "replace": "(self.held, Vec::new())",
+          "defect": "Lose the row key when decomposing a shown row."
+        },
+        "shown_eq_invert_equality": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::eq",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "!matches!(self.cmp(other), Ordering::Equal)",
+          "defect": "Treat rows with different byte keys as equal."
+        },
+        "shown_partial_cmp_unordered": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::partial_cmp",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "None",
+          "defect": "Report byte keys as incomparable."
+        },
+        "shown_cmp_reverse_keys": {
+          "function": "rtdb_read::query::tuple_expr::shown::Shown::cmp",
+          "file": "rust/crates/read/src/query/tuple_expr/shown.rs",
+          "find": "self.bytes.cmp(&other.bytes)",
+          "replace": "other.bytes.cmp(&self.bytes)",
+          "defect": "Compare row keys in descending byte order."
+        },
         "read_page_starts_with_row": {
           "function": "rtdb_read::read::page_bytes::PageBytes::new",
           "file": "rust/crates/read/src/read/page_bytes.rs",
@@ -136067,6 +136137,132 @@
         "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
       },
       "controls": {
+        "scalar_order_integers_ties_less": {
+          "function": "rtdb_scalar::scalar_order::integers",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "pub fn integers(left: i128, right: i128) -> Order {\n    if left < right",
+          "replace": "pub fn integers(left: i128, right: i128) -> Order {\n    if left <= right",
+          "defect": "Order equal signed integers as less."
+        },
+        "scalar_order_bools_false_below_false": {
+          "function": "rtdb_scalar::scalar_order::bools",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "if !left && right {",
+          "replace": "if !left || right {",
+          "defect": "Order false below itself."
+        },
+        "scalar_order_then_ignore_tiebreak": {
+          "function": "rtdb_scalar::scalar_order::then",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "pub fn then(first: Order, second: Order) -> Order {\n    match first {\n        Order::Equal => second,",
+          "replace": "pub fn then(first: Order, second: Order) -> Order {\n    match first {\n        Order::Equal => first,",
+          "defect": "Ignore the second comparison when the first ties."
+        },
+        "scalar_order_floats_swap_keys": {
+          "function": "rtdb_scalar::scalar_order::floats",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "integers(float_bits::key(left) as i128, float_bits::key(right) as i128)",
+          "replace": "integers(float_bits::key(right) as i128, float_bits::key(left) as i128)",
+          "defect": "Compare the floating-point keys in reverse order."
+        },
+        "scalar_order_reversed_keep_less": {
+          "function": "rtdb_scalar::scalar_order::reversed",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,",
+          "replace": "pub fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Less,",
+          "defect": "Leave a less-than result unchanged on reversal."
+        },
+        "scalar_order_int_float_invert_infinities": {
+          "function": "rtdb_scalar::scalar_order::int_float",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "return if negative { Order::Greater } else { Order::Less };",
+          "replace": "return if negative { Order::Less } else { Order::Greater };",
+          "defect": "Rank every integer above positive infinity and below negative infinity."
+        },
+        "scalar_order_sizes_ties_greater": {
+          "function": "rtdb_scalar::scalar_order::sizes",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "fn sizes(left: u128, right: u128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left > right",
+          "replace": "fn sizes(left: u128, right: u128) -> Order {\n    if left < right {\n        Order::Less\n    } else if left >= right",
+          "defect": "Order equal unsigned magnitudes as greater."
+        },
+        "scalar_order_magnitudes_swap_whole_values": {
+          "function": "rtdb_scalar::scalar_order::magnitudes",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "sizes(size, value)",
+          "replace": "sizes(value, size)",
+          "defect": "Compare the shifted significand against the integer in reverse order."
+        },
+        "scalar_order_integral_reject_zero": {
+          "function": "rtdb_scalar::scalar_order::integral",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "return Some(0);",
+          "replace": "return None;",
+          "defect": "Reject both signs of floating-point zero as nonintegral."
+        },
+        "scalar_order_numeral_keep_integral_double": {
+          "function": "rtdb_scalar::scalar_order::numeral",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "Some(integer) => Numeral::Integer(integer),",
+          "replace": "Some(_) => Numeral::Double(value),",
+          "defect": "Hash an exactly representable integer as a double."
+        },
+        "wide_of_shift_limb": {
+          "function": "rtdb_scalar::wide::of",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "[number, 0, 0, 0, 0, 0, 0, 0, 0, 0]",
+          "replace": "[0, number, 0, 0, 0, 0, 0, 0, 0, 0]",
+          "defect": "Place the input one limb above the units position."
+        },
+        "wide_times_plus_drop_addend": {
+          "function": "rtdb_scalar::wide::times_plus",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "let mut carry = more;",
+          "replace": "let mut carry = 0u64;",
+          "defect": "Start multiplication without the supplied addend."
+        },
+        "wide_difference_invert_borrow": {
+          "function": "rtdb_scalar::wide::difference",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "borrow = 1 - kept;",
+          "replace": "borrow = kept;",
+          "defect": "Propagate a borrow when the current limb needed none."
+        },
+        "wide_at_least_reverse_limb": {
+          "function": "rtdb_scalar::wide::at_least",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "return left[i] > right[i];",
+          "replace": "return left[i] < right[i];",
+          "defect": "Reverse the comparison of the most significant unequal limbs."
+        },
+        "wide_product_extra_unit": {
+          "function": "rtdb_scalar::wide::product",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "times_plus(left, right[i], 0)",
+          "replace": "times_plus(left, right[i], 1)",
+          "defect": "Add a spurious unit to each partial product."
+        },
+        "wide_ten_to_binary_power": {
+          "function": "rtdb_scalar::wide::ten_to",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "out *= 10;",
+          "replace": "out *= 2;",
+          "defect": "Compute powers of two in place of powers of ten."
+        },
+        "wide_raised_skip_first_place": {
+          "function": "rtdb_scalar::wide::raised",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "if by <= 0 || zero { return Some(out); }",
+          "replace": "if by <= 1 || zero { return Some(out); }",
+          "defect": "Leave a nonzero number unchanged for a one-place decimal shift."
+        },
+        "wide_divides_accept_large_rest": {
+          "function": "rtdb_scalar::wide::divides",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "if at_least(rest, divisor) { return false; }",
+          "replace": "if at_least(rest, divisor) { return true; }",
+          "defect": "Accept a remainder as large as the divisor."
+        },
         "big_endian_128_swaps_middle_bytes": {
           "function": "rtdb_scalar::big_endian_128::word",
           "file": "rust/crates/scalar/src/big_endian_128.rs",
