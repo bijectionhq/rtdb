@@ -21,7 +21,31 @@
     {
       "paths": ["rust/crates/ffi-core/src/lib.rs"],
       "require": {
-        "cursor schema cannot write Arrow output outside the cursor claim": "(?s)fn cursor_schema\\b.*?AnyCursor::Sql\\(cursor\\) => cursor\\.region\\.reads\\(\\|\\| \\{\\s*Ok\\(cursor\\.deliver_schema\\(\\|schema\\| arrow::export_schema\\(schema, cursor\\.region\\.memory\\(\\)\\), \\|schema\\| \\{ out\\.write\\(schema\\); \\}\\)\\?\\)\\s*\\}\\)"
+        "the cursor schema ABI passes the caller handle and output to CursorSchema": "static ABI: RtdbAbi = RtdbAbi \\{[^}]*cursor_schema: handle_slot::<RtdbAbi, slots::CursorSchema, _>,[\\s\\S]*?fn handle_args\\(self\\) -> \\(u64, Argument<'call, T>\\) \\{\\s*let \\(handle, value\\) = self\\.value;\\s*\\(handle, Argument \\{ value, _scope: self\\._scope \\}\\)\\s*\\}[\\s\\S]*?fn handle_slot<L: Library, A: slots::HandleSlot<T>, T: Copy>\\(\\s*handle: u64, argument: T, error: \\*mut u64,\\s*\\) -> i32 \\{\\s*Call \\{ args: \\(handle, argument\\), error \\}\\.run::<L>\\(\\|handles, args\\| \\{\\s*let \\(handle, argument\\) = args\\.handle_args\\(\\);\\s*A::invoke\\(handles, handle, argument\\)\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/slots.rs"],
+      "require": {
+        "CursorSchema checks output ownership before resolving the supplied cursor": "impl HandleSlot<\\*mut FFI_ArrowSchema> for CursorSchema \\{\\s*fn invoke\\(handles: &'static Handles, cursor: u64, out: Argument<'_, \\*mut FFI_ArrowSchema>\\) -> Answer<\\(\\)> \\{\\s*let out = out\\.output\\(\\)\\?\\.empty_schema\\(\\)\\?;\\s*crate::deliver_cursor_schema\\(handles\\.any_cursor\\(cursor\\)\\?, out\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/arrow.rs"],
+      "require": {
+        "a live Arrow schema release callback prevents reuse of the output": "impl ArrowOutput<'_, '_> \\{\\s*pub\\(super\\) fn is_owned\\(&self\\) -> bool \\{\\s*(?://[^\\n]*\\n\\s*)*#\\[allow\\(unsafe_code\\)\\]\\s*unsafe \\{\\s*match self \\{\\s*Self::Array\\(slot\\) => [^\\n]+,\\s*Self::Schema\\(slot\\) => \\(&raw const \\(\\*slot\\.as_ptr\\(\\)\\.cast::<SchemaHeader>\\(\\)\\)\\.release\\)\\.read\\(\\)\\.is_some\\(\\),\\s*\\}\\s*\\}\\s*\\}\\s*\\}\\s*impl<'call> Output<'call, FFI_ArrowSchema> \\{\\s*pub\\(super\\) fn empty_schema\\(self\\) -> Result<&'call mut MaybeUninit<FFI_ArrowSchema>> \\{\\s*if ArrowOutput::Schema\\(&self\\)\\.is_owned\\(\\) \\{\\s*return Err\\(super::invalid\\(\"Output Arrow schema is still owned\"\\)\\);\\s*\\}\\s*Ok\\(self\\.into_slot\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/handles.rs"],
+      "require": {
+        "the selected SQL cursor retains its delivery path": "fn any_cursor\\(&self, id: u64\\) -> Answer<AnyCursor> \\{\\s*match self\\.get\\(id\\)\\? \\{\\s*#\\[cfg\\(feature = \"ephemeral\"\\)\\]\\s*Handle::Cursor\\(value\\) => Ok\\(AnyCursor::Sql\\(value\\)\\),\\s*Handle::TypedCursor\\(value\\) => Ok\\(AnyCursor::Typed\\(value\\)\\),\\s*found => Err\\(wrong\\(\"a cursor\", &found\\)\\),\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/lib.rs"],
+      "require": {
+        "cursor schema cannot write Arrow output outside the cursor claim": "fn deliver_cursor_schema\\(cursor: AnyCursor, out: &mut MaybeUninit<FFI_ArrowSchema>\\) -> Answer<\\(\\)> \\{\\s*match cursor \\{\\s*#\\[cfg\\(feature = \"ephemeral\"\\)\\]\\s*AnyCursor::Sql\\(cursor\\) => cursor\\.region\\.reads\\(\\|\\| \\{\\s*Ok\\(cursor\\.deliver_schema\\(\\|schema\\| arrow::export_schema\\(schema, cursor\\.region\\.memory\\(\\)\\), \\|schema\\| \\{ out\\.write\\(schema\\); \\}\\)\\?\\)\\s*\\}\\),"
       }
     },
     {

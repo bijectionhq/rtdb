@@ -40,8 +40,8 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-copy-export-actor`](shells/authz-copy-export-actor.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-export-authority`](shells/authz-copy-export-authority.json) | 4 | 0 | - | `trust` |
 | [`authz-copy-publication`](shells/authz-copy-publication.json) | 2 | 0 | - | `cell`, `trust` |
-| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 70 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
-| [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 5 | 0 | - | `ffi-core`, `session` |
+| [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 73 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
+| [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 9 | 0 | - | `ffi-core`, `session` |
 | [`authz-erasure`](shells/authz-erasure.json) | 19 | 0 | - | `adapter-services`, `cell`, `session`, `sql`, `trust` |
 | [`authz-event-custody`](shells/authz-event-custody.json) | 9 | 0 | - | `fold-persisted`, `format`, `maintenance` |
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 1 | 0 | - | `adapter-services` |
@@ -438,6 +438,16 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Embedded session and cursor dispatch
+
+After `b916cb6d400`, `authz-deny-by-default` follows the caller's database handle, catalog name and application through the four arguments of `OpenSession` to `session::open`.
+The selected region supplies both the process owner and the catalog check.
+The ban on unchecked username authentication covers the SQL slots and their submodules.
+
+`authz-embedded-work-classes` follows `CursorSchema` from the embedded table through output ownership and handle lookup to `deliver_cursor_schema`.
+The SQL arm writes the prepared schema only in the acceptance callback of the cursor's delivery claim.
+The controls swap arguments, substitute handles, invert the Arrow release check and bypass the claim.
 
 ## Typed text corrections in tx-derive
 

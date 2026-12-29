@@ -381,6 +381,21 @@ class ProtocolsShellTests(ShellCase):
 
     def test_ffi_retained_release_mutants(self):
         for law, original, mutant in (
+            ("the cursor schema ABI passes the caller handle and output to CursorSchema",
+             "cursor_schema: handle_slot::<RtdbAbi, slots::CursorSchema, _>", "cursor_schema: unchecked_schema"),
+            ("the cursor schema ABI passes the caller handle and output to CursorSchema",
+             "A::invoke(handles, handle, argument)", "A::invoke(handles, 1, argument)"),
+            ("CursorSchema checks output ownership before resolving the supplied cursor",
+             "let out = out.output()?.empty_schema()?;", "let out = out.output()?.into_slot();"),
+            ("CursorSchema checks output ownership before resolving the supplied cursor",
+             "handles.any_cursor(cursor)?, out", "handles.any_cursor(1)?, out"),
+            ("a live Arrow schema release callback prevents reuse of the output",
+             "cast::<SchemaHeader>()).release).read().is_some()", "cast::<SchemaHeader>()).release).read().is_none()"),
+            ("a live Arrow schema release callback prevents reuse of the output",
+             "if ArrowOutput::Schema(&self).is_owned()", "if false"),
+            ("the selected SQL cursor retains its delivery path",
+             "fn any_cursor(&self, id: u64) -> Answer<AnyCursor> {\n        match self.get(id)?",
+             "fn any_cursor(&self, id: u64) -> Answer<AnyCursor> {\n        match self.get(1)?"),
             ("C row and schema publication claim retained delivery after preparing the output",
              'if self.token.is_cancelled() { return Err(self.ended()); }\n'
              '        let mut state = self.state.lock();\n'

@@ -26,12 +26,31 @@
       }
     },
     {
-      "paths": [
-        "rust/crates/ffi-core/src/sql.rs"
-      ],
+      "paths": ["rust/crates/ffi-core/src/lib.rs"],
       "require": {
-        "embedded SQL sessions use the process owner and the requested catalog": "fn session_open\\(\\s*database: u64, name: RtdbSlice, application_name: RtdbSlice, out: \\*mut u64, error: \\*mut u64,\\s*\\) -> i32 \\{[^;]*;[\\s\\S]*?let db_name = text\\(name\\)\\?;[\\s\\S]*?crate::region::blocking_caller\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let principal = rtdb_trust::principal::Principal::embedded_owner\\(database\\.0\\.memory\\(\\)\\)\\?;\\s*let session = database\\.0\\.node\\(\\)\\.session\\(database\\.0\\.catalog\\(db_name\\)\\?, principal\\)\\?;"
-      },
+        "the session ABI forwards database name and application in caller order": "static ABI: RtdbAbi = RtdbAbi \\{[^}]*session_open: slot_four::<RtdbAbi, sql::OpenSession, _, _, _, _>,[\\s\\S]*?fn slot_four<[^{}]*\\(\\s*first: A, second: B, third: C, fourth: D, error: \\*mut u64,\\s*\\) -> i32\\s*where for<'a> S: slots::Slot<slots::Four<'a, A, B, C, D>> \\{\\s*Call \\{ args: \\(first, second, third, fourth\\), error \\}\\.run::<L>\\(\\|handles, args\\| S::invoke\\(handles, args\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/lib.rs"],
+      "require": {
+        "the four borrowed arguments retain their positions and call scope": "fn split\\(self\\) -> Parts4<'call, A, B, C, D> \\{\\s*let \\(a, b, c, d\\) = self\\.value;\\s*\\(\\s*Argument \\{ value: a, _scope: self\\._scope \\},\\s*Argument \\{ value: b, _scope: self\\._scope \\},\\s*Argument \\{ value: c, _scope: self\\._scope \\},\\s*Argument \\{ value: d, _scope: self\\._scope \\},\\s*\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/sql.rs"],
+      "require": {
+        "OpenSession reads the supplied name and application on the selected database": "impl<'a> Slot<Four<'a, u64, RtdbSlice, RtdbSlice, \\*mut u64>> for OpenSession \\{\\s*fn invoke\\(handles: &'static Handles, args: Four<'a, u64, RtdbSlice, RtdbSlice, \\*mut u64>\\) -> Answer<\\(\\)> \\{\\s*let \\(database, name, application, out\\) = args\\.split\\(\\);\\s*let out = out\\.output\\(\\)\\?\\.write\\(0\\);\\s*let database = handles\\.database\\(database\\.value\\(\\)\\)\\?;\\s*\\*out = database\\.0\\.reads\\(\\|\\| \\{\\s*session::open\\(handles, &database\\.0, text\\(name\\.bytes\\(\\)\\?\\)\\?, text\\(application\\.bytes\\(\\)\\?\\)\\?\\)\\s*\\}\\)\\?;\\s*Ok\\(\\(\\)\\)\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/sql/session.rs"],
+      "require": {
+        "embedded SQL sessions use the process owner and the requested catalog": "pub\\(super\\) fn open\\(handles: &'static Handles, region: &Arc<EmbeddedRegion>, db_name: &str, app_name: &str\\) -> Answer<u64> \\{\\s*if db_name\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\"session_open requires a non-empty database name\"\\)\\.into\\(\\)\\);\\s*\\}\\s*if app_name\\.is_empty\\(\\) \\{\\s*return Err\\(invalid\\(\"session_open requires a non-empty application_name\"\\)\\.into\\(\\)\\);\\s*\\}\\s*crate::region::blocking_caller\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let principal = rtdb_trust::principal::Principal::embedded_owner\\(region\\.memory\\(\\)\\)\\?;\\s*let session = region\\.node\\(\\)\\.session\\(region\\.catalog\\(db_name\\)\\?, principal\\)\\?;\\s*let session = statement::SessionHandle::new\\(Arc::clone\\(region\\), session, db_name, app_name\\)\\?;\\s*Ok\\(handles\\.insert\\(Handle::Session\\(session\\)\\)\\?\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/ffi-core/src/sql.rs", "rust/crates/ffi-core/src/sql/**/*.rs"],
       "forbid": {
         "the former unchecked embedded username mode stays retired": "\\bauthenticate_trusted\\s*\\("
       }
