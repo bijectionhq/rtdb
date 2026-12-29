@@ -2199,15 +2199,15 @@ mod tests {
                 self.monotonic.now()
             }
 
-            fn sleep_until(&self, deadline: bijection_effects::Tick) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+            fn sleep_until(&self, deadline: bijection_effects::Tick) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
                 self.monotonic.sleep_until(deadline)
             }
 
-            fn yield_now(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+            fn yield_now(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
                 self.monotonic.yield_now()
             }
 
-            fn cooperate(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+            fn cooperate(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
                 self.monotonic.cooperate()
             }
         }

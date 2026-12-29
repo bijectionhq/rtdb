@@ -1611,7 +1611,8 @@ fn ring_name(object: &Stored) -> String {
 /// Runs the erase of row 1, which `files` files of the database hold, while each patch takes `each` to store. Answers how long
 /// the pass took by keeper time, and how much of its lease the attempt that swapped had left at the end.
 async fn erased_through_a_slow_store(files: u8, each: std::time::Duration) -> (std::time::Duration, std::time::Duration) {
-    let cell = Cell::new();
+    let mut cell = Cell::new();
+    cell.logs = cell.logs.with_storage(cell.storage.clone().with_flush_max_age(std::time::Duration::from_secs(60)));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;

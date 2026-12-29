@@ -20,6 +20,19 @@ use rtdb_writer_retention::{parked_floor::ParkedFloor, standing::{Standings, mem
 
 use super::cell_logs::{CellKeepers, CellLogs};
 
+struct TestDueReporter;
+
+impl rtdb_fold_persisted::obligations::DueReporter for TestDueReporter {
+    fn report<'a>(
+        &'a self,
+        _: Uuid,
+        _: rtdb_fold_persisted::obligations::ReportPosition,
+        _: &'a rtdb_history::attachment::due::DueSet,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + 'a>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
 struct TestParkedFloor(ParkedFloor);
 
 #[async_trait::async_trait]
@@ -538,6 +551,7 @@ impl Cell {
             incidents: incidents.clone(),
             reclaim: collection.clone(),
             ports: PoolPorts {
+                due_reporter: Some(Arc::new(TestDueReporter)),
                 masking_marks: Some(masking_marks),
                 ..PoolPorts::isolated()
             },
