@@ -13565,3 +13565,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] `RTDB/System/Multi/SeatOwnership.lean` names `rust/crates/cell/src/lifecycle/tenure.rs` in a comment; the file is `rust/crates/cell/src/tenure.rs`.
   - [ ] `rtdb-adapter-feeds` still takes `tokio::time::Instant` in `AttachmentProgress`. The change to `Tick` has to land together with `rtdb-database`, which implements and drives it.
   - [ ] `host/src/memory.rs` and `engine-memory/src/storage.rs` still state the same constants of an in-memory cell. Neither may depend on the other, so they belong in `rtdb-log`.
+- `test(verification): mount the byte bounds of Arrow values in a Verus area` (unverified, 2026-12-29):
+  The seven rules of `arrow_value_step.rs` in `rtdb-read` were only in the in-place registry, and no in-place run of that crate is recorded. The area `arrow_values` requires them with eight controls.
+  Nothing was compiled or proved, and `census.tsv` was not regenerated. The rows in `TRACE.md` and `contracts/verification.json` were written by hand.
+  - [ ] Run the Verus area `arrow_values` with its controls.
+  - [ ] Run `python3 verification/in_place.py rust/crates/read --verify` and `--controls`.
+  - [ ] Run `python3 verification/rtdb/census.py`.

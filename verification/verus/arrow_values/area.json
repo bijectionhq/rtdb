@@ -1,0 +1,160 @@
+{
+  "summary": "Which bytes of an Arrow column a typed value is read from, and which declarations a typed column can have. A row whose offsets are missing, negative, descending or past the buffer has no bytes, and only a nullable member can be left out.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/read/src/read/arrow_value.rs"
+  ],
+  "required_functions": {
+    "proof::arrow_value_step::row_span": "rust/crates/read/src/read/arrow_value_step.rs",
+    "proof::arrow_value_step::fixed_span": "rust/crates/read/src/read/arrow_value_step.rs",
+    "proof::arrow_value_step::member_present": "rust/crates/read/src/read/arrow_value_step.rs",
+    "proof::arrow_value_step::vector_matches": "rust/crates/read/src/read/arrow_value_step.rs",
+    "proof::arrow_value_step::vector_dimensions": "rust/crates/read/src/read/arrow_value_step.rs",
+    "proof::arrow_value_step::decimal_scale": "rust/crates/read/src/read/arrow_value_step.rs",
+    "proof::arrow_value_step::plain_component": "rust/crates/read/src/read/arrow_value_step.rs"
+  },
+  "controls": {
+    "a_span_may_not_reach_the_last_byte": {
+      "defect": "Refuse the row that ends where the buffer ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "end as usize > held",
+          "replace": "end as usize >= held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "row_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_runs_backwards": {
+      "defect": "Take two offsets that descend for a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "start < 0 || end < start || ",
+          "replace": "start < 0 || "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "row_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fixed_row_may_not_reach_the_last_item": {
+      "defect": "Refuse the fixed-size row that ends where the items end.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "width <= held - start",
+          "replace": "width < held - start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "fixed_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_nullable_member_is_written": {
+      "defect": "Write a nullable member that is missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "else if nullable { Some(false) }",
+          "replace": "else if nullable { Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "member_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wider_vector_matches": {
+      "defect": "Read a vector that is wider than its declaration.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "width == dims as i32",
+          "replace": "width >= dims as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "vector_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_widest_vector_is_refused": {
+      "defect": "Refuse the widest vector that a declaration can name.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "width > u16::MAX as i32",
+          "replace": "width >= u16::MAX as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "vector_dimensions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_number_decimal_is_refused": {
+      "defect": "Refuse a decimal without fraction digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "if scale < 0 { None }",
+          "replace": "if scale <= 0 { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_marked_float_is_a_plain_component": {
+      "defect": "Take a float with a typed marker for a bare component.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "find": "    expected_float && !marked\n}",
+          "replace": "    expected_float || !marked\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/read/arrow_value_step.rs",
+          "function": "plain_component",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

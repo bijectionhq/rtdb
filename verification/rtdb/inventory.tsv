@@ -9787,6 +9787,8 @@ rust/crates/read/src/read/answer_charge.rs	w26_c12_steps	verus	keep	r-w1-core	W2
 rust/crates/read/src/read/answer_charge_step.rs	w26_c12_steps	verus	keep	r-w1-core	W26-C12: Exact numeric and geometry scales, authority and split-history identities, text record sizes and logical answer charges. (w26_c12_steps)	design	active
 rust/crates/read/src/read/arrow_rows.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	inferred	active
 rust/crates/read/src/read/arrow_rows_step.rs	w13_c10_steps	verus	keep	r-w1-core	W13-C10: pool watch, change feed, native submit, typed rows, topology and recovery image decisions (w13_c10_steps)	design	active
+rust/crates/read/src/read/arrow_value.rs	arrow_values	verus	keep	r-w1-core	A typed value is read from an Arrow column only inside the bytes that its declared type gives the row (arrow_values)	design	active
+rust/crates/read/src/read/arrow_value_step.rs	arrow_values	verus	keep	r-w1-core	A typed value is read from an Arrow column only inside the bytes that its declared type gives the row (arrow_values)	design	active
 rust/crates/read/src/read/batch_cut.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 rust/crates/read/src/read/page_bytes.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
 rust/crates/read/src/read/page_bytes.rs	w26_c12_steps	verus	keep	r-w4-query	The page ledger that applies a section continuation charge	design	active
@@ -13759,6 +13761,10 @@ verification/verus/arrow_tail/laws.rs	-	verus	keep	r-w1-core	Arrow tail (no Lean
 verification/verus/arrow_tail/laws.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	design	active
 verification/verus/arrow_tail/proof.rs	-	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	design	active
 verification/verus/arrow_tail/proof.rs	arrow_tail	verus	keep	r-w1-core	Arrow tail (no Lean rule): a footer has a place only before the magic that closes the file and inside it (arrow_tail)	design	active
+verification/verus/arrow_values/area.json	-	verus	keep	r-w1-core	A typed value is read from an Arrow column only inside the bytes that its declared type gives the row (arrow_values)	design	active
+verification/verus/arrow_values/area.json	arrow_values	verus	keep	r-w1-core	A typed value is read from an Arrow column only inside the bytes that its declared type gives the row (arrow_values)	design	active
+verification/verus/arrow_values/proof.rs	-	verus	keep	r-w1-core	A typed value is read from an Arrow column only inside the bytes that its declared type gives the row (arrow_values)	design	active
+verification/verus/arrow_values/proof.rs	arrow_values	verus	keep	r-w1-core	A typed value is read from an Arrow column only inside the bytes that its declared type gives the row (arrow_values)	design	active
 verification/verus/ask_step/area.json	-	verus	keep	r-w1-core	Which process of a cell may ask which of another one: pools are kept apart, readers send no act and only Control orders a recovery [rtdb-cell]	design	active
 verification/verus/ask_step/area.json	ask_step	verus	keep	r-w1-core	Which process of a cell may ask which of another one: pools are kept apart, readers send no act and only Control orders a recovery [rtdb-cell]	design	active
 verification/verus/ask_step/laws.rs	-	verus	keep	r-w1-core	Which process of a cell may ask which of another one: pools are kept apart, readers send no act and only Control orders a recovery [rtdb-cell]	design	active
