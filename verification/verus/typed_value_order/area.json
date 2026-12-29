@@ -28,6 +28,7 @@
   "required_functions": {
     "proof::model::F64::get": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::order_key": "verification/verus/typed_value_order/model.rs",
+    "proof::unkeyed_order::unkeyed": "verification/verus/typed_value_order/outside.rs",
     "proof::alike::compare_decimals": "rust/crates/read/src/query/tuple_expr/alike.rs",
     "proof::model::Value::ordered_scalar": "rust/crates/schema/src/model/index_value.rs",
     "proof::model::Value::field": "rust/crates/schema/src/model/index_value.rs",
@@ -47,6 +48,23 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "unkeyed_always_ties": {
+      "defect": "The stand-in returns a tie even when the modeled comparison of the two values differs.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_value_order/outside.rs",
+          "find": "    loop {}",
+          "replace": "    Ordering::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_value_order/outside.rs",
+          "function": "unkeyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "f64_get_discards_the_stored_float": {
       "defect": "The reader returns zero for every stored float.",
       "mutate": [
