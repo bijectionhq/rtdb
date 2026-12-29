@@ -8,13 +8,24 @@ use vstd::prelude::*;
 
 /// Counters tracking in-memory cold-manifest summary pruning and `BufferPool` manifest loads.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ColdReadStats {
     pub summaries_considered: u64,
     pub summaries_pruned: u64,
     pub manifests_loaded: u64,
     pub cold_runs_selected: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for ColdReadStats {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.summaries_considered == 0, out.summaries_pruned == 0,
+        out.manifests_loaded == 0, out.cold_runs_selected == 0,
+    ))]
+    fn default() -> Self {
+        Self { summaries_considered: 0, summaries_pruned: 0, manifests_loaded: 0, cold_runs_selected: 0 }
+    }
 }
 
 /// One step of a read that its counters tell.
@@ -111,4 +122,16 @@ pub(crate) fn opens_section(reaches: bool, records: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> object && length))]
 pub(crate) fn is_sealed(object: bool, length: bool) -> bool {
     object && length
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pruning_the_first_summary_loads_no_manifest_and_selects_no_run() {
+        assert_eq!(tallied(ColdReadStats::default(), summary_step(false)), ColdReadStats {
+            summaries_considered: 1, summaries_pruned: 1, manifests_loaded: 0, cold_runs_selected: 0,
+        });
+    }
 }

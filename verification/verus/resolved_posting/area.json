@@ -27,6 +27,7 @@
     "proof::taken_step::clear_to_write": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
     "proof::later::is_later": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
     "proof::later::follows": "rust/crates/fold-persisted/src/persisted/read_set/later.rs",
+    "proof::given_up::GivenUp::default": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
     "proof::given_up::is_over": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
     "proof::given_up::GivenUp::one": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
     "proof::given_up::GivenUp::erased": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
@@ -43,6 +44,23 @@
     "proof::laws::a_posting_goes_only_after_every_version_is_named": "verification/verus/resolved_posting/laws.rs"
   },
   "controls": {
+    "a_version_is_already_omitted": {
+      "defect": "An erase forces a reread even though no version has been omitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+          "find": "Self { count: 0, emptied: false, short: false }",
+          "replace": "Self { count: 1, emptied: false, short: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_delete_raises_the_erase_floor": {
       "defect": "A later delete hides the history needed by a whole-row erase.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_set/shown/step.rs", "find": "Operation::Delete(_) | Operation::Redacted => Arrival::Ignore,", "replace": "Operation::Delete(_) | Operation::Redacted => Arrival::Erase(at),"}],

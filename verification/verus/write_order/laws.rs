@@ -36,7 +36,7 @@ fn parts_are_the_whole(earlier: &[usize], now: &[usize], middle: usize, events: 
         out.0 matches Some(first) && out.1 matches Some(then) && out.2 matches Some(whole)
             && copied(first@) + copied(then@) == copied(whole@),
 {
-    let start = WritePosition { events: 0, batches: 0 };
+    let start = WritePosition::default();
     let read = WritePosition { events: middle, batches: earlier.len() };
     let first = since(earlier, middle, start);
     let then = since(now, events, read);

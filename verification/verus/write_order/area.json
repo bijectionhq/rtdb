@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::write_order::WritePosition::default": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
     "proof::write_order::since": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
     "proof::write_order::a_batch_follows": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
     "proof::write_order::copied_pushes": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
@@ -22,6 +23,23 @@
     "proof::laws::the_last_write_is_told": "verification/verus/write_order/laws.rs"
   },
   "controls": {
+    "a_batch_is_already_read": {
+      "defect": "A fresh transaction read skips its first batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "Self { events: 0, batches: 0 }",
+          "replace": "Self { events: 0, batches: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_whole_is_read_from_the_middle": {
       "defect": "The whole is asked from the position that the reader had reached.",
       "mutate": [

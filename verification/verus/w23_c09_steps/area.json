@@ -30,6 +30,7 @@
     "proof::exchange_step::stated_length": "rust/crates/cell-membership/src/membership/exchange_step.rs",
     "proof::exchange_step::follows_held": "rust/crates/cell-membership/src/membership/exchange_step.rs",
     "proof::exchange_step::holds_summary": "rust/crates/cell-membership/src/membership/exchange_step.rs",
+    "proof::cold_manifests_step::ColdReadStats::default": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
     "proof::cold_manifests_step::one_more": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
     "proof::cold_manifests_step::summary_step": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
     "proof::cold_manifests_step::tallied": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
@@ -57,6 +58,23 @@
     "proof::laws::counts_ignore_the_order_of_pulls": "verification/verus/w23_c09_steps/laws.rs"
   },
   "controls": {
+    "a_manifest_is_already_loaded": {
+      "defect": "A fresh archive read reports a manifest load before examining any summaries.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "manifests_loaded: 0, cold_runs_selected: 0 }",
+          "replace": "manifests_loaded: 1, cold_runs_selected: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w23_c09_unit_name_word_end": {
       "defect": "Ends a word where it begins.",
       "mutate": [

@@ -14,9 +14,17 @@ use vstd::prelude::*;
 
 /// How much of the two lists was read.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct WritePosition { pub(crate) events: usize, pub(crate) batches: usize }
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for WritePosition {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.events == 0, out.batches == 0))]
+    fn default() -> Self {
+        Self { events: 0, batches: 0 }
+    }
+}
 
 /// Rows to copy together.
 #[derive(Clone, Copy)]
@@ -195,7 +203,7 @@ mod tests {
             Piece::Events { from, upto } => (from..upto).map(|event| (false, event)).collect(),
             Piece::Batch(at) => vec![(true, at)],
         }).collect::<Vec<_>>();
-        let whole = rows(since(&preceding, 6, at(0, 0)).unwrap());
+        let whole = rows(since(&preceding, 6, WritePosition::default()).unwrap());
         assert_eq!(whole.len(), 10);
         for middle in [at(0, 0), at(0, 1), at(1, 1), at(2, 1), at(2, 2), at(2, 3), at(4, 3), at(5, 3), at(5, 4), at(6, 4)] {
             let first = since(&preceding[..middle.batches], middle.events, at(0, 0)).unwrap();

@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct GivenUp {
     /// How many versions the read let go.
@@ -18,6 +18,14 @@ pub(super) struct GivenUp {
     /// An erase of the row came after one was let go. What it hides should not have taken room, so one that counts may be
     /// missing, and the row has to be read again.
     pub(super) short: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for GivenUp {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.count == 0, !out.emptied, !out.short))]
+    fn default() -> Self {
+        Self { count: 0, emptied: false, short: false }
+    }
 }
 
 /// Whether a read that holds `held` versions lets the newest go. It gives at least one.
@@ -62,7 +70,7 @@ mod tests {
     fn an_erase_after_a_version_was_let_go_leaves_the_answer_short() {
         let mut given = GivenUp::default();
         given.erased();
-        assert_eq!(given, GivenUp::default());
+        assert_eq!(given, GivenUp { count: 0, emptied: false, short: false });
         given.one(true);
         given.one(false);
         assert_eq!(given, GivenUp { count: 2, emptied: true, short: false });

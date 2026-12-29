@@ -54336,6 +54336,7 @@
         "rtdb_fold_persisted::live::transaction::transaction_step::segment_is_current": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::sql_column_conflicts": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
         "rtdb_fold_persisted::live::transaction::transaction_step::table_visible_in_buffer": "rust/crates/fold-persisted/src/live/transaction/transaction_step.rs",
+        "rtdb_fold_persisted::live::transaction::write_order::WritePosition::default": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
         "rtdb_fold_persisted::live::transaction::write_order::a_batch_follows": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
         "rtdb_fold_persisted::live::transaction::write_order::copied_pushes": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
         "rtdb_fold_persisted::live::transaction::write_order::ends_in_batch": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
@@ -54392,6 +54393,7 @@
         "rtdb_fold_persisted::persisted::batch_times::asked::shared_basis": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
         "rtdb_fold_persisted::persisted::batch_times::asked::written_at": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs",
+        "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::ColdReadStats::default": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
         "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::admits_row": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
         "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::is_sealed": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
         "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::may_hold": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
@@ -54612,6 +54614,7 @@
         "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reaches_table": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
         "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::row": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
         "rtdb_fold_persisted::persisted::read_set::footprint::touch::rows_walk": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+        "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::default": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
         "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::erased": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
         "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::one": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
         "rtdb_fold_persisted::persisted::read_set::given_up::is_over": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
@@ -63405,6 +63408,27 @@
           "find": "    (Some(version), Some(clock))\n}",
           "replace": "    (Some(version), None)\n}",
           "defect": "Leaves the time out of the frame."
+        },
+        "a_batch_is_already_read": {
+          "function": "rtdb_fold_persisted::live::transaction::write_order::WritePosition::default",
+          "file": "rust/crates/fold-persisted/src/live/transaction/write_order.rs",
+          "find": "Self { events: 0, batches: 0 }",
+          "replace": "Self { events: 0, batches: 1 }",
+          "defect": "A fresh transaction read skips its first batch."
+        },
+        "a_manifest_is_already_loaded": {
+          "function": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::ColdReadStats::default",
+          "file": "rust/crates/fold-persisted/src/persisted/cold_manifests_step.rs",
+          "find": "manifests_loaded: 0, cold_runs_selected: 0 }",
+          "replace": "manifests_loaded: 1, cold_runs_selected: 0 }",
+          "defect": "A fresh archive read reports a manifest load before examining any summaries."
+        },
+        "a_version_is_already_omitted": {
+          "function": "rtdb_fold_persisted::persisted::read_set::given_up::GivenUp::default",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/given_up.rs",
+          "find": "Self { count: 0, emptied: false, short: false }",
+          "replace": "Self { count: 1, emptied: false, short: false }",
+          "defect": "An erase forces a reread even though no version has been omitted."
         },
         "w23_c09_cold_admits_row": {
           "function": "rtdb_fold_persisted::persisted::cold_manifests::cold_manifests_step::admits_row",
