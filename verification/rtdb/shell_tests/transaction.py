@@ -301,6 +301,8 @@ class TransactionShellTests(ShellCase):
             ("publication pairs the catalog registration with the cut from the same image",
              "RootNamed::Publication(publish)", "RootNamed::Catalog(publish.root)"),
             ("publication pairs the catalog registration with the cut from the same image",
+             "Ok(Some((Self { cut, catalog: root.1 }, image)))", "Ok(Some((Self { cut, catalog: cut.digest }, image)))"),
+            ("publication pairs the catalog registration with the cut from the same image",
              "entry.object().map(RootNamed::Object)", "None"),
             ("publication pairs the catalog registration with the cut from the same image",
              "let Some(publication) = recheck && !publication.names(&image)?", "false"),

@@ -1363,6 +1363,8 @@ class ReadShellTests(ShellCase):
             (opening, "view.admission().mask(&view.handle().applied_head().await?)", "view.handle().applied_head().await?"),
             (opening, "pinned.position, pinned.time_micros, view.admission().floor_in_force()", "0, 0, view.admission().floor_in_force()"),
             (terminal, "last_masking: image.last_masking", "last_masking: Lsn(0)"),
+            (terminal, "Some(_) => database.installed_root().await?.1,",
+             "Some(_) => database.newer_published_root(database.installed_root().await?.1, end).await?,"),
             (terminal, "self.hold_birth_erases(opening.root.root())?;", ""),
             (terminal, "let retained_only = matches!(read, TerminalRead::RetainedOnly);", "let retained_only = false;"),
             (terminal, "if retained_only {", "if false {"),

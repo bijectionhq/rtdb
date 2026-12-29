@@ -711,6 +711,13 @@ The loss path must open the published parent from the register, pin that image, 
 
 ## Archive and trim positions
 
+`checkpoint-made` and `retained-trust-predecessor` follow the cut and image returned together by `PublishedCut::carried_image`.
+The bounded lookup considers only published objects through the requested end and rechecks the selected object's database and publication.
+`durable-writes` binds the errors that can signal collection of a root page.
+`multi-replay` and `seal-evidence` require replay to try the installed root first and consult the register only for a collected page when that opening fails to advance.
+Both openings check the end, image position and held stream before replay can advance.
+An ordinary reader can advance to a newer publication through its sampled end, while `sealed-changes` keeps a retained terminal read on the installed closing root.
+
 `registered-retained-roots` and `retained-trust-predecessor` require the trim plan to capture the head from the same prefix as the published root.
 `registered-retained-roots`, `restore-chain` and `restorable-floor` require the writer to archive through the greatest of the cut, the root publication and that head, including any later coverage control already applied.
 The gap check, packet lookup and verified trim cursor still refer to the cut.

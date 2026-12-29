@@ -3996,6 +3996,8 @@ class WriterShellTests(ShellCase):
              "opening.check_import(at, self)", "opening.check_import(Lsn(2), self)"),
             ("incremental replay checks the opened origin before applying the entry",
              "self.read_back(stored, opening.digest)", "self.read_back(stored, stored)"),
+            ("incremental replay checks the opened origin before applying the entry",
+             "WarmStop::Reopen(refused_at(error, at))", "WarmStop::Reopen(error)"),
             ("replay refuses until the applied position reaches the selected end",
              "state.resume(log, codec, end, &mut verify)", "state.resume(log, codec, state.head, &mut verify)"),
             (origin, "digest: state.imported_digest,", "digest: Some(self.digest),"),
@@ -4214,12 +4216,19 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("multi-replay", law, original, (mutant,))
 
     def test_durable_replay_reads_the_bounded_suffix(self):
+        collected = "replay treats only collected, missing or unreadable root pages as candidates for reopening"
         for law, original, mutant in (
+            (collected, "ROOT_COLLECTED,", "ROOT_MALFORMED,"),
+            (collected, "rtdb_blob::error::MISSING_OBJECT,", ""),
+            (collected, "rtdb_blob::error::UNIT_UNREADABLE,", ""),
+            ("a warm replay applies what it read", "if rtdb_fold_persisted::errors::is_collected_root_page(&error)", "if true"),
             ("a warm replay applies what it read", "log.read(database, next, end)", "log.read(database, end, end)"),
             ("a warm replay applies what it read", "opening.entry, opening.charge).await", "opening.entry, 0).await"),
             ("a cold replay decodes only the retained log",
              "Self::open(log, codec, catalogs, receipt_retention, end, None)", "Self::empty()"),
-            ("a cold replay decodes only the retained log", "state.head != through", "false"),
+            ("a cold replay decodes only the retained log",
+             'if state.head != through { return Err(invalid("The image of the installed root',
+             'if false { return Err(invalid("The image of the installed root'),
         ):
             self.check_rejected_replacements("durable-writes", law, original, (mutant,))
 
@@ -4377,6 +4386,8 @@ class WriterShellTests(ShellCase):
 
     def test_writer_recovery_bounds_replacement_roots_and_preserves_damage_on_failed_replay(self):
         for original, mutant in (
+            ("self.newer_published_root(image, end).await?", "image"),
+            ("newer.through > image.through", "newer.through >= image.through"),
             ("self.store.as_ref(), self.options.database, Some(end),", "self.store.as_ref(), self.options.database, None,"),
             ("newer.through > installed.cursor().through()", "newer.through >= installed.cursor().through()"),
             ("Some(installed.cursor().through()),", "Some(end),"),
@@ -5534,8 +5545,16 @@ class WriterShellTests(ShellCase):
         scan = "continued replay checks its next position before decoding"
         for law, original, mutant in (
             (reopen, "state.stream_fixed.then_some(state.stream)", "None"),
-            (reopen, "replay_step::opening_advances(state.opened.0, newer.opened.0)", "true"),
-            (reopen, "replay_order::admits_checkpoint(through.0, end.0)", "true"),
+            (reopen, "if !replay_step::opening_advances(state.opened.0, newer.opened.0) {", "if false {"),
+            (reopen, "if collected && !replay_step::opening_advances(state.opened.0, newer.opened.0)", "if collected"),
+            (reopen, "if !replay_order::admits_checkpoint(through.0, end.0) {\n            return Ok(None);",
+             "if false {\n            return Ok(None);"),
+            (reopen, "stream.check_aligned(state.head, state.version_at(state.head)?)?; }\n        Ok(Some(state))",
+             "}\n        Ok(Some(state))"),
+            (release, "let collected = rtdb_fold_persisted::errors::is_collected_root_page(&error);", "let collected = true;"),
+            (release, "(trimmed(floor), false)", "(trimmed(floor), true)"),
+            (reopen, "if !replay_order::admits_checkpoint(through.0, end.0) {\n            return Err(trimmed(",
+             "if false {\n            return Err(trimmed("),
             (reopen, "after_trim(unread.0, verify.map(|at| at.0), end.0, floor.0)", "after_trim(unread.0, None, end.0, floor.0)"),
             (release, "state.finish_read(end, verify.is_some())", "state.finish_read(end, false)"),
             (release, "ReplayError::extension(state, at, end, kind)", "ReplayError::extension(state, end, end, kind)"),
