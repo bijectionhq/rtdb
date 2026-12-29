@@ -375,7 +375,10 @@ class WriterShellTests(ShellCase):
         shell = "exact-before-fence"
         for law, original, mutant in (
             ("the grant takes the maximum of the seed upper bound and its admitted floors",
-             "census_moment.max(witnessed.upper()).max(witnessed.lower())", "census_moment.max(witnessed.lower())"),
+             "pipeline_step::grant_floor(census_moment.0, witnessed.upper().0, witnessed.lower().timestamp().0)",
+             "pipeline_step::grant_floor(census_moment.0, 0, witnessed.lower().timestamp().0)"),
+            ("the grant takes the maximum of the seed upper bound and its admitted floors",
+             "self.grant_at_floor(stream, Timestamp(floor), window)", "self.grant_at_floor(stream, census_moment, window)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -1058,7 +1061,7 @@ class WriterShellTests(ShellCase):
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
         one = (
-            "            grant.frame().with_witnessed_lower(witnessed.lower()).with_witnessed_upper(witnessed.upper())\n"
+            "            grant.frame().with_witnessed_lower(now).with_witnessed_upper(witnessed.upper())\n"
             "                .with_census_moment(census_moment), now,\n"
             "            write_ctx.with_counter_epoch(writer_epoch.epoch));"
         )
@@ -1087,11 +1090,16 @@ class WriterShellTests(ShellCase):
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if position != grant.version {", "if false {"),
             ("every seated write is witnessed by the keepers",
-             "writer.log.time_window().await.map(Some)", "Ok(None)"),
+             "let through = writer.acknowledged;", "let through = writer.next;"),
+            ("every seated write is witnessed by the keepers",
+             "self.database.seat.witnessed.observe(through, window);\n        Ok(Some(window))", "Ok(Some(window))"),
+            ("a single witnessed write decides at its witnessed grant's frame",
+             "self.database.require_live_seat()?;\n        if self.database.authority()? != writer_epoch { return Err(no_writer()); }",
+             "self.database.require_live_seat()?;"),
             ("a single witnessed write decides at its witnessed grant's frame",
              one, one.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a single witnessed write decides at its witnessed grant's frame",
-             one, one.replace(".with_witnessed_lower(witnessed.lower())", "")),
+             one, one.replace(".with_witnessed_lower(now)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "DecisionContext::for_write(frame, now, write.with_answer_replays",
              "DecisionContext::for_write(frame, Timestamp(0), write.with_answer_replays"),
@@ -1120,7 +1128,7 @@ class WriterShellTests(ShellCase):
         group = "a grouped write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time"
         decide = "decide_request reads the receipt ledger before the window and judges the window on its witnessed lower bound before any position"
         stored = "    let stored = view.receipt_at(request.anchor, receipt_namespace, &request.key)?;"
-        one_now = "        let scope = order.authority();\n        let now = witnessed.lower();\n"
+        one_now = "        let scope = order.authority();\n        let now = witnessed.lower().timestamp();\n"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
         one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(Planned::Answer(Unsent::Current(receipt)));\n        }\n"
         group_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order, premises, prefetched.as_ref()).await? {\n            return Ok(MemberResult::Planned(Planned::Answer(Unsent::Current(receipt))));\n        }\n"
@@ -1144,10 +1152,12 @@ class WriterShellTests(ShellCase):
              "SpeculationDecision::NotYet { retry_after } => return Err(rtdb_tx::time_window::window_pending(retry_after)),\n        SpeculationDecision::NeedReads",
              "SpeculationDecision::NotYet { retry_after } => { writer.take_grant(grant, writer.next); return Err(rtdb_tx::time_window::window_pending(retry_after)) },\n        SpeculationDecision::NeedReads"),
             ("every write is witnessed by the keepers",
-             "writer.log.time_window().await.map(Some)",
+             "let through = writer.acknowledged;\n        let window = self.database.log().time_window().await?;\n"
+             "        self.database.seat.witnessed.observe(through, window);\n        Ok(Some(window))",
              "Ok(None)"),
-            (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
-            (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
+            (one, one_now, one_now.replace("witnessed.lower().timestamp()", "(self.database.clock)()")),
+            (one, one_now, one_now.replace("witnessed.lower().timestamp()", "witnessed.upper()")),
+            (group, "now: witnessed.lower().timestamp(),", "now: witnessed.upper(),"),
             (one, one_grant, one_grant.replace("writer.grant_witnessed(stream, &witnessed, census_moment, rtdb_tx::time_window::TimeWindow::of(request))?",
                                                "writer.grant_at_floor(stream, now, rtdb_tx::time_window::TimeWindow::of(request))?")),
             ("a retry receipt is read from the durable ledger",
@@ -1991,18 +2001,19 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
 
-    def test_prepared_time_is_private_and_bound_to_the_live_stand(self):
-        for law, original, replacement in (
-            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
-             "member_step::Challenge::Prepared(witnessed)", "member_step::Challenge::Ordered(witnessed)"),
-            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
-             "*generation == writer.pipeline.generation()", "true"),
-            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
-             "stand.same_opening(&time.stand).then", "true.then"),
-            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
-             "seat.stand().same_opening(&stand).then", "true.then"),
-            ("one closed group shares a fresh witness only in its writer epoch and opening, and never a consumed stamp",
-             "rtdb_tx::time_window::TimeWindow::of(request).not_before.is_some(),", "false,"),
+    def test_group_time_is_ordered_after_intake_and_scoped_to_the_live_epoch(self):
+        law = "a closed group shares only its own ordered keeper window under a live seat and the same writer epoch"
+        for original, replacement in (
+            ("clock: GroupClock::default(),", "clock: self.previous_clock,"),
+            ("&mut pass.clock, pass.features, family_mask_read,", "&mut GroupClock::default(), pass.features, family_mask_read,"),
+            ("self.database, first.request, basis.writer_epoch.epoch,", "self.database, first.request, WriterEpoch(0),"),
+            ("database.require_live_seat()?;\n        if !member_step::reusable_epoch", "if !member_step::reusable_epoch"),
+            ("sample.as_ref().map(|time| time.epoch.0)", "Some(epoch.0)"),
+            ("database.write_view().write_witness(request).await?.ok_or_else(no_writer)?", "prepared.window"),
+            ("database.census_moment_at(window.upper())?", "database.census_moment_at(window.lower().timestamp())?"),
+            ("if database.authority()?.epoch != epoch { return Err(no_writer()); }", ""),
+            ("database.require_live_seat()?;\n        *sample = Some", "*sample = Some"),
+            ("GroupTime::acquire(&mut self.time, database, request, epoch)", "GroupTime::acquire(&mut None, database, request, epoch)"),
         ):
             self.check_rejected_replacements("window-pending", law, original, (replacement,))
 

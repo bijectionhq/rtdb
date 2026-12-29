@@ -439,6 +439,19 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Keeper windows for individual and grouped writes
+
+`witnessed-assignment` and `window-pending` bind the log's time window to the acknowledged position observed before the read.
+The single-write path uses its lower timestamp for the decision and checks the live seat and writer authority after obtaining the census time.
+`reservation-order` and `stage-leases` follow the same checks through staging.
+Alongside `exact-before-fence` and `funded-clock-range`, the grant checks pass the census time and both bounds into `pipeline_step::grant_floor` and carry its result to the sequencer.
+The `w10_wte_steps` area requires the maximum contract and challenges omission of the upper bound.
+
+Each closed group starts with an empty clock.
+Serial decisions and parallel waves ask that clock for the ordered sample without passing any prepared witness.
+`window-pending` checks the live seat before reuse, compares the cached epoch and requires fresh authority and a live seat after the log answers.
+Its controls substitute a prepared window, carry a clock across groups, split the wave clock or skip an authority check.
+
 ## Writer retries and recovered holds
 
 The `group-commit` and `hold-lease-unknown-tail` shells follow the pinned reseal of a batch for the current generation before the writer asks for a fresh gate ticket.
