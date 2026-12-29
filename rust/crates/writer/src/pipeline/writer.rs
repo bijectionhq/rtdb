@@ -891,6 +891,10 @@ impl WriterHandle {
         };
         let end = reordering.deadline(now, wall);
         if now >= end { return Err(expired); }
+        self.wait_for_reorder(applied, wake, end, expired).await
+    }
+
+    async fn wait_for_reorder(&self, applied: &mut crate::AppliedWatch, wake: Tick, end: Tick, expired: Anomaly) -> Result<()> {
         tokio::select! {
             biased;
             result = applied.local_changed() => if result.is_err() { return Err(expired) },
@@ -1934,36 +1938,47 @@ impl WriterDesk {
 
     /// Runs one submission. The Home writer dispatches each one from its ordered queue.
     async fn dispatch(&mut self, submission: Submission) {
-        let Self { database, status, input, controls, barrier, pending, revocations, cuts, ended, .. } = self;
-        let monotonic = database.monotonic();
-        let submission = match submission {
-            Submission::RevocationPoll(epoch, observation) => {
-                if let Ok(observed) = observation {
-                    if let Err(error) = Box::pin(database.ingest_principal_revocations(epoch, &observed)).await {
-                        tracing::warn!(code = %error.code, "The database will retry terminal revocation ingestion");
-                        Box::pin(database.writes().recover_after_failure()).await;
-                    }
-                    status.publish(database);
-                }
-                return;
+        if let Submission::RevocationPoll(epoch, observation) = submission {
+            self.ingest_poll(epoch, observation).await;
+            return;
+        }
+        let Some(submission) = self.prepare_dispatch(submission).await else { return };
+        let Some(submission) = self.dispatch_burst(submission).await else { return };
+        let Some(submission) = self.dispatch_serial(submission).await else { return };
+        let Some(submission) = self.dispatch_barrier(submission).await else { return };
+        let Some(submission) = self.dispatch_catalog(submission).await else { return };
+        self.dispatch_control(submission).await;
+    }
+
+    async fn ingest_poll(&mut self, epoch: AppendAuthority, observation: Observation) {
+        let Self { database, status, .. } = self;
+        if let Ok(observed) = observation {
+            if let Err(error) = Box::pin(database.ingest_principal_revocations(epoch, &observed)).await {
+                tracing::warn!(code = %error.code, "The database will retry terminal revocation ingestion");
+                Box::pin(database.writes().recover_after_failure()).await;
             }
-            submission => submission,
-        };
+            status.publish(database);
+        }
+    }
+
+    async fn prepare_dispatch(&mut self, submission: Submission) -> Option<Submission> {
+        let Self { database, cuts, status, .. } = self;
         // Once the cut has chosen its erase witnesses, order catalog edits after it.
         match cuts.prepare_for(&submission) {
             CutAction::DrainBeforeDispatch => cuts.drain(database, status).await,
             CutAction::AbortAndWithdrawWaiting => database.space_watch.stopped(SpaceAct::Cut),
             CutAction::ProceedConcurrently => {}
         }
-        let Some(submission) = submission.admit_maintenance(database) else { return };
-        // The Home writer dispatches each submission from its ordered queue.
+        submission.admit_maintenance(database)
+    }
+
+    async fn dispatch_burst(&mut self, submission: Submission) -> Option<Submission> {
+        let Self { database, status, input, controls, barrier, pending, revocations, cuts, .. } = self;
         match submission {
-            #[allow(clippy::unreachable, reason = "The match above returns for each revocation poll, and nothing since makes one.")]
-            Submission::RevocationPoll(..) => unreachable!("readiness handled before dispatch"),
             Submission::Write(work) if work.batchable() => {
                 Box::pin(burst(database, status, input, barrier, controls, pending,
                     revocations, work, submission::Turn::Foreground(cuts.task()))).await;
-                let leaves = matches!(*pending, Some(Control::Shutdown(..) | Control::End(..)));
+                let leaves = asks_to_leave(pending.as_ref());
                 if plan_step::post_burst_mask_allowed(leaves, cuts.admits_masks()) && Box::pin(database.erasure_work().record_inherited_erases()).await {
                     status.publish(database);
                 }
@@ -1973,6 +1988,15 @@ impl WriterDesk {
                 }
                 status.publish(database);
             }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn dispatch_serial(&mut self, submission: Submission) -> Option<Submission> {
+        let Self { database, status, cuts, .. } = self;
+        let monotonic = database.monotonic();
+        match submission {
             Submission::Write(mut work) => {
                 work.observe_queue(monotonic.now());
                 let Work { request, mut origin, .. } = work;
@@ -1999,18 +2023,75 @@ impl WriterDesk {
                     resolved.receipt
                 });
                 Box::pin(origin.reply(database, result)).await;
-                // An erase too large for one record left its versions to later ones. No caller waits for them.
-                if Box::pin(database.erasure_work().resolve_after_burst()).await { status.publish(database); }
-                if cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await { status.publish(database); }
-                if let Some(slot) = cuts.idle() {
-                    start_cut(database, slot).await;
-                    status.publish(database);
+                self.finish_serial().await;
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn finish_serial(&mut self) {
+        let Self { database, status, cuts, .. } = self;
+        // An erase too large for one record left its versions to later ones. No caller waits for them.
+        if Box::pin(database.erasure_work().resolve_after_burst()).await { status.publish(database); }
+        if cuts.admits_masks() && Box::pin(database.erasure_work().record_inherited_erases()).await { status.publish(database); }
+        if let Some(slot) = cuts.idle() {
+            start_cut(database, slot).await;
+            status.publish(database);
+        }
+    }
+
+    async fn dispatch_barrier(&mut self, submission: Submission) -> Option<Submission> {
+        let Self { database, status, .. } = self;
+        match submission {
+            Submission::Flush(reply) => {
+                let result = Box::pin(async { database.flush_writer().flush().await }).await;
+                ports::finish(database, status, reply, result);
+            }
+            Submission::IdleOwnerTime { after, through, reply } => {
+                if !reply.is_closed() {
+                    let result = Box::pin(database.writes().advance_idle_owner_time(after, through)).await;
+                    ports::finish(database, status, reply, result);
                 }
             }
+            Submission::ReceiptWitness { horizon, reply } => {
+                if !reply.is_closed() {
+                    let result = Box::pin(database.writes().advance_receipt_witness(horizon)).await;
+                    ports::finish(database, status, reply, result);
+                }
+            }
+            Submission::Park(reply) => {
+                let result = Box::pin(async { database.flush_writer().park().await }).await;
+                ports::finish(database, status, reply, result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn dispatch_catalog(&mut self, submission: Submission) -> Option<Submission> {
+        let Self { database, status, .. } = self;
+        match submission {
+            Submission::Publication(record, reply) => self.dispatch_publication(record, reply).await,
+            Submission::Router { writer_epoch, planned, request, looked_up, reply } => {
+                let result = Box::pin(database.writes().apply_router(writer_epoch, &planned, *request, Some(&looked_up))).await;
+                ports::finish(database, status, reply, result);
+            }
+            Submission::RetireRouters { erased_at, models, reply } => {
+                let result = Box::pin(database.writes().retire_erased_routers(erased_at, models)).await;
+                ports::finish(database, status, reply, result);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    async fn dispatch_control(&mut self, submission: Submission) {
+        let Self { database, status, ended, .. } = self;
+        match submission {
             Submission::Shutdown(_leaving, reply) => {
                 let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
-                status.publish(database);
-                let _ = reply.send(result);
+                ports::finish(database, status, reply, result);
             }
             Submission::End(_leaving, reply) => {
                 let result = Box::pin(async { database.writes().shutdown_writer().await }).await;
@@ -2023,86 +2104,76 @@ impl WriterDesk {
             #[cfg(any(test, feature = "test-support"))]
             Submission::Inspect(inspect) => inspect(&*database),
             #[cfg(feature = "test-support")]
-            Submission::AwaitPair(entered) => {
-                let (first, arrival) = oneshot::channel();
-                if entered.send(Ok(arrival)).is_ok() {
-                    let end = monotonic.now().saturating_add(std::time::Duration::from_secs(2));
-                    // Keep the first item in the ordinary dispatch slot. A
-                    // different FIFO head or timeout closes the observation.
-                    tokio::select! {
-                        item = input.recv() => *barrier = item,
-                        () = monotonic.sleep_until(end) => {}
-                    }
-                    if let Some(Submission::Write(work)) = &*barrier
-                        && work.batchable()
-                    {
-                        let (observe, prepared) = oneshot::channel();
-                        if first.send(PairArrival { first: work.request.key.clone(), prepared }).is_err() {
-                            return;
-                        }
-                        database.write_state.observe_pair = Some(observe);
-                        while input.is_empty() && !input.is_closed() && monotonic.now() < end {
-                            let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
-                            monotonic.sleep_until(next.min(end)).await;
-                        }
-                    }
+            Submission::AwaitPair(entered) => self.await_pair(entered).await,
+            #[allow(clippy::unreachable, reason = "Earlier dispatch stages consume these submissions.")]
+            Submission::RevocationPoll(..) | Submission::Write(_) | Submission::Flush(_) | Submission::Park(_)
+            | Submission::IdleOwnerTime { .. } | Submission::ReceiptWitness { .. }
+            | Submission::Router { .. } | Submission::RetireRouters { .. } | Submission::Publication(..) => unreachable!(),
+        }
+    }
+
+    #[cfg(feature = "test-support")]
+    async fn await_pair(&mut self, entered: Reply<oneshot::Receiver<PairArrival>>) {
+        let Self { database, input, barrier, .. } = self;
+        let monotonic = database.monotonic();
+        let (first, arrival) = oneshot::channel();
+        if entered.send(Ok(arrival)).is_ok() {
+            let end = monotonic.now().saturating_add(std::time::Duration::from_secs(2));
+            // Keep the first item in the ordinary dispatch slot. A
+            // different FIFO head or timeout closes the observation.
+            tokio::select! {
+                item = input.recv() => *barrier = item,
+                () = monotonic.sleep_until(end) => {}
+            }
+            self.observe_first_write(first, end).await;
+        }
+    }
+
+    #[cfg(feature = "test-support")]
+    async fn observe_first_write(&mut self, first: oneshot::Sender<PairArrival>, end: Tick) {
+        if let Some(Submission::Write(work)) = &self.barrier
+            && work.batchable()
+        {
+            let (observe, prepared) = oneshot::channel();
+            if first.send(PairArrival { first: work.request.key.clone(), prepared }).is_err() {
+                return;
+            }
+            self.database.write_state.observe_pair = Some(observe);
+            self.wait_for_second_write(end).await;
+        }
+    }
+
+    #[cfg(feature = "test-support")]
+    async fn wait_for_second_write(&mut self, end: Tick) {
+        let monotonic = self.database.monotonic();
+        while self.input.is_empty() && !self.input.is_closed() && monotonic.now() < end {
+            let next = monotonic.now().saturating_add(std::time::Duration::from_millis(1));
+            monotonic.sleep_until(next.min(end)).await;
+        }
+    }
+
+    async fn dispatch_publication(&mut self, record: Box<PreparedPublication>, reply: Reply<CatalogDecision>) {
+        let Self { database, status, cuts, .. } = self;
+        let monotonic = database.monotonic();
+        if let Some(slot) = cuts.idle() {
+            start_cut(database, slot).await;
+            status.publish(database);
+        }
+        match plan_step::publication_wait(database.settled_prefix().map(|_| ()), cuts.is_active()) {
+            Err(error) => drop(reply.send(Err(error))),
+            Ok(true) => {
+                let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
+                if let Err((_, reply)) = cuts.offer_waiting(class, record, reply) {
+                    drop(reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
+                        "Derived publications are waiting for the flush cut in progress"))));
                 }
             }
-            Submission::Flush(reply) => {
-                let result = Box::pin(async { database.flush_writer().flush().await }).await;
-                status.publish(database);
-                let _ = reply.send(result);
-            }
-            Submission::IdleOwnerTime { after, through, reply } => {
-                if !reply.is_closed() {
-                    let result = Box::pin(database.writes().advance_idle_owner_time(after, through)).await;
-                    status.publish(database);
-                    let _ = reply.send(result);
-                }
-            }
-            Submission::ReceiptWitness { horizon, reply } => {
-                if !reply.is_closed() {
-                    let result = Box::pin(database.writes().advance_receipt_witness(horizon)).await;
-                    status.publish(database);
-                    let _ = reply.send(result);
-                }
-            }
-            Submission::Park(reply) => {
-                let result = Box::pin(async { database.flush_writer().park().await }).await;
-                status.publish(database);
-                let _ = reply.send(result);
-            }
-            Submission::Router { writer_epoch, planned, request, looked_up, reply } => {
-                let result = Box::pin(database.writes().apply_router(writer_epoch, &planned, *request, Some(&looked_up))).await;
-                status.publish(database);
-                let _ = reply.send(result);
-            }
-            Submission::RetireRouters { erased_at, models, reply } => {
-                let result = Box::pin(database.writes().retire_erased_routers(erased_at, models)).await;
-                status.publish(database);
-                let _ = reply.send(result);
-            }
-            Submission::Publication(record, reply) => {
-                if let Some(slot) = cuts.idle() {
-                    start_cut(database, slot).await;
-                    status.publish(database);
-                }
-                if let Err(error) = database.settled_prefix() {
-                    let _ = reply.send(Err(error));
-                } else if cuts.is_active() {
-                    let class = DerivedClass::of(record.record(), |erase| database.erasure().erasure_deadline(erase), record.rewrite());
-                    if let Err((_, reply)) = cuts.offer_waiting(class, record, reply) {
-                        let _ = reply.send(Err(Anomaly::from_code(crate::errors::DERIVED_WAITING_FULL,
-                            "Derived publications are waiting for the flush cut in progress")));
-                    }
-                } else {
-                    let started = monotonic.now();
-                    let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
-                    tracing::debug!(target: "rtdb::writer::commit",
-                        publish_derived_us = monotonic.now().saturating_duration_since(started).as_micros() as u64);
-                    status.publish(database);
-                    let _ = reply.send(result);
-                }
+            Ok(false) => {
+                let started = monotonic.now();
+                let result = Box::pin(database.flush_writer().publish_derived(*record)).await;
+                tracing::debug!(target: "rtdb::writer::commit",
+                    publish_derived_us = monotonic.now().saturating_duration_since(started).as_micros() as u64);
+                ports::finish(database, status, reply, result);
             }
         }
     }
@@ -2405,6 +2476,14 @@ impl CutReady {
     }
 }
 
+fn checkpoint_work(work: &CutWork) -> CheckpointWork {
+    match work {
+        CutWork::Image(_) => CheckpointWork::Image,
+        CutWork::Retention(_) => CheckpointWork::Retention,
+        CutWork::Trim(_) => CheckpointWork::Trim,
+    }
+}
+
 impl CutTask {
     fn is_finished(&self) -> bool {
         match self {
@@ -2425,11 +2504,7 @@ impl CutTask {
         database: &mut WriterCore, epoch: AppendAuthority, work: CutWork, attempt: usize,
         continuation: Continuation,
     ) -> Result<Option<Self>> {
-        let step = match &work {
-            CutWork::Image(_) => CheckpointWork::Image,
-            CutWork::Retention(_) => CheckpointWork::Retention,
-            CutWork::Trim(_) => CheckpointWork::Trim,
-        };
+        let step = checkpoint_work(&work);
         let Some(intake) = checkpoint_intake(attempt, ROOT_ATTEMPTS, step) else {
             return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The checkpoint was repeatedly overtaken"));
         };
@@ -2447,7 +2522,7 @@ impl CutTask {
                 })
             }
             CutWork::Trim(plan) => {
-                let successor = if continuation == Continuation::IfDue && database.settled_prefix()?.bytes_due() {
+                let successor = if plan_step::probe_trim_successor(continuation.schedule()) && database.settled_prefix()?.bytes_due() {
                     database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
                         .map(|upload| AbortOnDropHandle::new(rtdb_effects::task::spawn(upload.upload())))
                 } else { None };

@@ -16,6 +16,12 @@ fn a_waiting_publication_forces_cut_drain(
     assert(free == requested);
     let queued = writer_plan::step_cut_schedule(false, requested);
     assert(queued is Drain);
+    let probe = writer_plan::probe_trim_successor(queued);
+    assert(!probe);
+    let waiting = writer_plan::publication_wait::<u64>(Ok(()), true);
+    assert(waiting == Ok(true));
+    let refused = writer_plan::publication_wait(Err(1u64), true);
+    assert(refused == Err(1u64));
     let failed = writer_plan::cut_effects(is_handoff, is_advance, has_next_task, false);
     assert(!failed.keep_task && failed.recover_after_failure);
 }

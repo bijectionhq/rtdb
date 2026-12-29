@@ -207,7 +207,7 @@ impl LeasedRead {
     }
 }
 
-fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
+pub(super) fn finish<T>(db: &WriterCore, status: &Observations, reply: Reply<T>, result: Result<T>) {
     status.publish(db);
     let _ = reply.send(result);
 }

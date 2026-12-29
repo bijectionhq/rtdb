@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::writer_plan::probe_trim_successor": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+    "proof::writer_plan::publication_wait": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::admit_maintenance_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::continues_loss_step": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
     "proof::writer_plan::step_cut_schedule": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -76,6 +78,21 @@
     "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
+    "draining_trim_reads_prefix": {
+      "defect": "A draining trim consults the prefix and may start another upload.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "CutSchedule::Drain => false,", "replace": "CutSchedule::Drain => true,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "function": "probe_trim_successor", "category": "postcondition not satisfied"}]
+    },
+    "publication_bypasses_active_cut": {
+      "defect": "A settled publication bypasses an active cut.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "Ok(()) => Ok(active),", "replace": "Ok(()) => Ok(false),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "function": "publication_wait", "category": "postcondition not satisfied"}]
+    },
+    "publication_drops_prefix_refusal": {
+      "defect": "An unsettled publication loses its refusal.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "Err(reason) => Err(reason),", "replace": "Err(reason) => Ok(active),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "function": "publication_wait", "category": "postcondition not satisfied"}]
+    },
     "zero_age_arms_an_idle_cut": {
       "defect": "The idle timer remains enabled when the configured maximum age is zero.",
       "mutate": [

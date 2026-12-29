@@ -51,6 +51,18 @@ pub(super) fn admit_maintenance_step(class: MaintenanceClass, settled: bool) -> 
     }
 }
 
+/// An unsettled prefix refuses the publication even when a cut could queue it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    settled is Ok ==> out == Ok(active),
+    settled matches Err(reason) ==> out == Err(reason),
+))]
+pub(super) fn publication_wait<E>(settled: Result<(), E>, active: bool) -> Result<bool, E> {
+    match settled {
+        Ok(()) => Ok(active),
+        Err(reason) => Err(reason),
+    }
+}
+
 /// Whether a finishing cut may hand off directly to a successor cut or must drain.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -58,6 +70,15 @@ pub(super) fn admit_maintenance_step(class: MaintenanceClass, settled: bool) -> 
 pub(super) enum CutSchedule {
     Drain,
     IfDue,
+}
+
+/// A draining trim must not even consult the settled prefix for a successor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (schedule is IfDue)))]
+pub(super) fn probe_trim_successor(schedule: CutSchedule) -> bool {
+    match schedule {
+        CutSchedule::Drain => false,
+        CutSchedule::IfDue => true,
+    }
 }
 
 /// Waiting derived publications force a cut step to drain instead of handing off.
@@ -249,5 +270,25 @@ mod loss_tests {
         assert!(!continues_loss_step(true, last, 13, Some(11)));
         assert!(!continues_loss_step(true, last, 12, Some(10)));
         assert!(!continues_loss_step(true, last, 12, None));
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use super::{CutSchedule, probe_trim_successor, publication_wait, step_cut_schedule};
+
+    #[test]
+    fn only_a_settled_publication_can_wait_or_run() {
+        assert_eq!(publication_wait::<u8>(Ok(()), true), Ok(true));
+        assert_eq!(publication_wait::<u8>(Ok(()), false), Ok(false));
+        assert_eq!(publication_wait(Err(7), true), Err(7));
+        assert_eq!(publication_wait(Err(9), false), Err(9));
+    }
+
+    #[test]
+    fn waiting_publications_and_explicit_drains_suppress_the_trim_probe() {
+        assert!(probe_trim_successor(step_cut_schedule(true, CutSchedule::IfDue)));
+        assert!(!probe_trim_successor(step_cut_schedule(false, CutSchedule::IfDue)));
+        assert!(!probe_trim_successor(step_cut_schedule(true, CutSchedule::Drain)));
     }
 }

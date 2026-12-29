@@ -184007,6 +184007,8 @@
         "rtdb_writer::pipeline::writer::plan_step::needs_writer_fold_reload": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::permit_target_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::post_burst_mask_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::probe_trim_successor": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+        "rtdb_writer::pipeline::writer::plan_step::publication_wait": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::public_submit_allowed": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::retry_ledger_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
         "rtdb_writer::pipeline::writer::plan_step::reuse_receipt_read": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -189781,6 +189783,27 @@
           "find": "    subject_present && !unlogged\n}",
           "replace": "    !unlogged\n}",
           "defect": "Retires a router generation whose subject is absent."
+        },
+        "draining_trim_reads_prefix": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::probe_trim_successor",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "CutSchedule::Drain => false,",
+          "replace": "CutSchedule::Drain => true,",
+          "defect": "A draining trim consults the prefix and may start another upload."
+        },
+        "publication_bypasses_active_cut": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::publication_wait",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "Ok(()) => Ok(active),",
+          "replace": "Ok(()) => Ok(false),",
+          "defect": "A settled publication bypasses an active cut."
+        },
+        "publication_drops_prefix_refusal": {
+          "function": "rtdb_writer::pipeline::writer::plan_step::publication_wait",
+          "file": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(reason) => Ok(active),",
+          "defect": "An unsettled publication loses its refusal."
         },
         "writer_lost_receipt_ignores_predecessor": {
           "function": "rtdb_writer::pipeline::writer::plan_step::continues_loss_step",
