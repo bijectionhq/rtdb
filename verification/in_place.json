@@ -131283,6 +131283,216 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "storage_prefix_strictly_smaller": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_part_of_a_sum_fits",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures sum(amounts.take(count)) <= sum(amounts),",
+          "replace": "ensures sum(amounts.take(count)) < sum(amounts),",
+          "defect": "Excludes a prefix that takes the entire sum."
+        },
+        "storage_front_counted_twice": {
+          "function": "rtdb_storage_encoding::algebra::fold::sum_from_the_front",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures sum(amounts) == amounts[0] + sum(amounts.skip(1)),",
+          "replace": "ensures sum(amounts) == amounts[0] + sum(amounts.skip(0)),",
+          "defect": "Includes the first amount in both the head and the tail."
+        },
+        "storage_left_sum_twice": {
+          "function": "rtdb_storage_encoding::algebra::fold::sums_join",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures sum(left + right) == sum(left) + sum(right),",
+          "replace": "ensures sum(left + right) == sum(left) + sum(left),",
+          "defect": "Adds the left subtotal twice and drops the right subtotal."
+        },
+        "storage_hash_table_always_cheaper": {
+          "function": "rtdb_storage_encoding::container_bytes::a_table_pays_for_fewer_entries",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures hash_table_bound(fewer, entry) <= hash_table_bound(entries, entry),",
+          "replace": "ensures hash_table_bound(fewer, entry) < hash_table_bound(entries, entry),",
+          "defect": "Requires fewer entries to cost less even when the slot count stays fixed."
+        },
+        "storage_tree_always_cheaper": {
+          "function": "rtdb_storage_encoding::container_bytes::a_tree_pays_for_fewer_entries",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures ordered_tree_bound(fewer, entry) <= ordered_tree_bound(entries, entry),",
+          "replace": "ensures ordered_tree_bound(fewer, entry) < ordered_tree_bound(entries, entry),",
+          "defect": "Requires the tree bound to fall even at equal entry counts."
+        },
+        "storage_slot_order_reversed": {
+          "function": "rtdb_storage_encoding::container_bytes::fewer_entries_need_no_more_slots",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures slots_from(slots, fewer) <= slots_from(slots, entries),",
+          "replace": "ensures slots_from(slots, fewer) >= slots_from(slots, entries),",
+          "defect": "Claims a smaller load can never need fewer slots."
+        },
+        "storage_slots_always_grow": {
+          "function": "rtdb_storage_encoding::container_bytes::slots_never_fall",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "ensures slots_from(slots, entries) >= slots,",
+          "replace": "ensures slots_from(slots, entries) > slots,",
+          "defect": "Requires growth even when the current table has room."
+        },
+        "storage_sign_extension_unsigned": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::its_sign_is_repeated",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "ensures same(low(more, 6), written(coefficient, 4), place(6)),",
+          "replace": "ensures same(low(more, 6), low(coefficient, 4), place(6)),",
+          "defect": "Interprets a negative coefficient as unsigned after sign extension."
+        },
+        "storage_overflow_still_fits": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::one_writing",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "!(limbs[4] == above(limbs[3]) && limbs[5] == above(limbs[3])) ==> !fits(total),",
+          "replace": "!(limbs[4] == above(limbs[3]) && limbs[5] == above(limbs[3])) ==> fits(total),",
+          "defect": "Treats excess limbs that disagree with the sign as a fitting coefficient."
+        },
+        "storage_sixth_limb_repeated": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficients::six",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficients.rs",
+          "find": "low(limbs, 6) == low(limbs, 4) + limbs[4] *",
+          "replace": "low(limbs, 6) == low(limbs, 4) + limbs[5] *",
+          "defect": "Uses the sixth limb for both high positions."
+        },
+        "storage_quotient_instead_of_remainder": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::one_division",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "ensures q == other_q, r == other_r,",
+          "replace": "ensures q == other_q, r == other_q,",
+          "defect": "Equates the remainder with the other quotient."
+        },
+        "storage_places_added": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::place_adds",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "ensures place(a + b) == place(a) * place(b),",
+          "replace": "ensures place(a + b) == place(a) + place(b),",
+          "defect": "Adds the place values of successive shifts."
+        },
+        "storage_tail_shifted_to_end": {
+          "function": "rtdb_storage_encoding::exact_sum::magnitude::split_at",
+          "file": "rust/crates/storage-encoding/src/exact_sum/magnitude.rs",
+          "find": "ensures low(limbs, n) == low(limbs, from) + tail(limbs, from, n) * place(from),",
+          "replace": "ensures low(limbs, n) == low(limbs, from) + tail(limbs, from, n) * place(n),",
+          "defect": "Shifts the upper part by the full width instead of the split position."
+        },
+        "storage_ties_require_identical_values": {
+          "function": "rtdb_storage_encoding::exact_sum::nearest::beside_one_value",
+          "file": "rust/crates/storage-encoding/src/exact_sum/nearest.rs",
+          "find": "far(n, value) == far(n, other) && (other == value || even),",
+          "replace": "far(n, value) == far(n, other) && (other == value),",
+          "defect": "Rejects a tie between distinct neighbors even when the chosen one is even."
+        },
+        "storage_steps_above_kept": {
+          "function": "rtdb_storage_encoding::exact_sum::nearest::beside_the_steps",
+          "file": "rust/crates/storage-encoding/src/exact_sum/nearest.rs",
+          "find": "ensures units(other) == count * scale(place) || units(other) < kept * scale(place),",
+          "replace": "ensures units(other) == count * scale(place) || units(other) > kept * scale(place),",
+          "defect": "Puts off-grid values above the retained significand."
+        },
+        "storage_encoding_drops_scale": {
+          "function": "rtdb_storage_encoding::exact_sum::nearest::encoded",
+          "file": "rust/crates/storage-encoding/src/exact_sum/nearest.rs",
+          "find": "ensures units(bits) == count * scale(place),",
+          "replace": "ensures units(bits) == count,",
+          "defect": "Reads every significand in units of the smallest step."
+        },
+        "storage_product_loses_cross_term": {
+          "function": "rtdb_storage_encoding::exact_sum::product::by_halves",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "find": "a0 * b0 + (a0 * b1) * unit + (a1 * b0) * unit + (a1 * b1)",
+          "replace": "a0 * b0 + (a0 * b1) * unit + (a1 * b1)",
+          "defect": "Drops the high-left times low-right cross term."
+        },
+        "storage_high_limb_shifted_twice": {
+          "function": "rtdb_storage_encoding::exact_sum::product::four_limbs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "find": "+ limbs[3] * (base() * base() * base()),",
+          "replace": "+ limbs[3] * (base() * base()),",
+          "defect": "Places the fourth limb at the same weight as the third."
+        },
+        "storage_maximum_product_excluded": {
+          "function": "rtdb_storage_encoding::exact_sum::product::half_product",
+          "file": "rust/crates/storage-encoding/src/exact_sum/product.rs",
+          "find": "ensures 0 <= x * y <= (base() - 1) * (base() - 1),",
+          "replace": "ensures 0 <= x * y < (base() - 1) * (base() - 1),",
+          "defect": "Excludes the product of two maximal words."
+        },
+        "storage_floats_count_all_rows": {
+          "function": "rtdb_storage_encoding::exact_sum::state::a_state_holds_its_totals",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "state.contributors == tally.contributors,\n        state.floats == tally.floats,",
+          "replace": "state.contributors == tally.contributors,\n        state.floats == tally.contributors,",
+          "defect": "Counts integer contributors as floating-point contributors."
+        },
+        "storage_infinities_swapped": {
+          "function": "rtdb_storage_encoding::exact_sum::state::a_sum_holds_its_totals",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures state.nan == tally.nan, state.positive_infinity == tally.up, state.negative_infinity == tally.down,",
+          "replace": "ensures state.nan == tally.nan, state.positive_infinity == tally.down, state.negative_infinity == tally.up,",
+          "defect": "Swaps the positive and negative infinity counts."
+        },
+        "storage_shift_one_limb_too_far": {
+          "function": "rtdb_storage_encoding::exact_sum::state::addend_is_shifted",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures low(addend(words, start as int), LIMBS as nat) == low(words, 3) * place(start),",
+          "replace": "ensures low(addend(words, start as int), LIMBS as nat) == low(words, 3) * place(start + 1),",
+          "defect": "Shifts the addend one limb beyond its starting position."
+        },
+        "storage_zero_suffix_clears_prefix": {
+          "function": "rtdb_storage_encoding::exact_sum::state::empty_limbs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures low(limbs, n) == low(limbs, from),",
+          "replace": "ensures low(limbs, n) == 0,",
+          "defect": "Clears the lower limbs when only the added limbs are zero."
+        },
+        "storage_carry_one_place_low": {
+          "function": "rtdb_storage_encoding::exact_sum::state::one_more_limb",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "(was + sum * unit) + sign * next * (unit * base()) == (left + limb * unit) + sign * (right + more * unit),",
+          "replace": "(was + sum * unit) + sign * next * unit == (left + limb * unit) + sign * (right + more * unit),",
+          "defect": "Weights the outgoing carry as part of the current limb."
+        },
+        "storage_half_width_limbs": {
+          "function": "rtdb_storage_encoding::exact_sum::state::place_is_a_power",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures place(n) == pow2(64 * n), place(n) > 0,",
+          "replace": "ensures place(n) == pow2(32 * n), place(n) > 0,",
+          "defect": "Advances only 32 bits for each 64-bit limb."
+        },
+        "storage_equal_residues_one_wrap_apart": {
+          "function": "rtdb_storage_encoding::exact_sum::state::same_is_equal",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "requires same(a, b, size), -size < a - b < size,\n    ensures a == b,",
+          "replace": "requires same(a, b, size), -size < a - b < size,\n    ensures a == b + size,",
+          "defect": "Adds a full modulus even when the difference is strictly smaller."
+        },
+        "storage_residue_subtracts_second": {
+          "function": "rtdb_storage_encoding::exact_sum::state::same_sum",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures same(a + c, b + d, size),",
+          "replace": "ensures same(a + c, b - d, size),",
+          "defect": "Subtracts the second residue on only one side of the sum."
+        },
+        "storage_residue_chain_exact": {
+          "function": "rtdb_storage_encoding::exact_sum::state::same_through",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures same(a, c, size),",
+          "replace": "ensures a == c,",
+          "defect": "Treats the endpoints of a modular equality chain as identical integers."
+        },
+        "storage_shared_suffix_includes_prefix": {
+          "function": "rtdb_storage_encoding::exact_sum::state::shared_limbs",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures low(left, n) - low(left, from) == low(right, n) - low(right, from),",
+          "replace": "ensures low(left, n) - low(left, from) == low(right, n),",
+          "defect": "Includes the unmatched right prefix in the shared range."
+        },
+        "storage_signed_sum_read_unsigned": {
+          "function": "rtdb_storage_encoding::exact_sum::state::the_limbs_hold_the_sum",
+          "file": "rust/crates/storage-encoding/src/exact_sum/state.rs",
+          "find": "ensures signed(state.limbs@) == tally.sum,",
+          "replace": "ensures low(state.limbs@, LIMBS as nat) == tally.sum,",
+          "defect": "Reads a negative total as the unsigned value of its limbs."
+        },
         "a_literal_is_cut_to_microseconds": {
           "function": "rtdb_storage_encoding::exact_ticks::exact_count",
           "file": "rust/crates/storage-encoding/src/exact_ticks.rs",
