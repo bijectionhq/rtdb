@@ -58010,6 +58010,223 @@
           "find": "Some(at) => at < floor,",
           "replace": "Some(at) => at <= floor,"
         },
+        "read_set_fetch_starts_too_late": {
+          "function": "rtdb_fold_persisted::persisted::read_set::account::Account::fetched",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "requested.0.min(cut.0)",
+          "replace": "requested.0.max(cut.0)",
+          "defect": "Start a keyed read at the later of the requested time and the cut."
+        },
+        "read_set_coverage_excludes_start": {
+          "function": "rtdb_fold_persisted::persisted::read_set::account::Account::covers",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "        self.valid_from.0 <= requested.0\n",
+          "replace": "        self.valid_from.0 < requested.0\n",
+          "defect": "Reject a request exactly at the start of coverage."
+        },
+        "read_set_charge_loses_prior_bytes": {
+          "function": "rtdb_fold_persisted::persisted::read_set::account::Account::charge",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "self.bytes = self.bytes.saturating_add(bytes);",
+          "replace": "self.bytes = bytes;",
+          "defect": "Replace accumulated bytes with the latest charge."
+        },
+        "read_set_merged_coverage_starts_too_early": {
+          "function": "rtdb_fold_persisted::persisted::read_set::account::Account::absorb",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
+          "find": "self.valid_from.0.max(other.valid_from.0)",
+          "replace": "self.valid_from.0.min(other.valid_from.0)",
+          "defect": "Allow reuse at times covered by only one read round."
+        },
+        "read_set_whole_write_misses_row": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Reach::row",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "fn row(self) -> bool { self.whole || self.named }",
+          "replace": "fn row(self) -> bool { self.named }",
+          "defect": "Miss a table-wide write when the row is unnamed."
+        },
+        "read_set_unordered_write_misses_range": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Reach::keys",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "fn keys(self) -> bool { self.whole || self.unordered || self.named }",
+          "replace": "fn keys(self) -> bool { self.whole || self.named }",
+          "defect": "Ignore unordered keys when deciding range conflicts."
+        },
+        "read_set_older_write_replaces_newest": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::record",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "if self.0 < position { self.0 = position; }",
+          "replace": "self.0 = position;",
+          "defect": "Let an older write overwrite the newest position."
+        },
+        "read_set_snapshot_conflicts_with_itself": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::after",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "{ snapshot < self.0 }",
+          "replace": "{ snapshot <= self.0 }",
+          "defect": "Treat a write at the snapshot as a later write."
+        },
+        "read_set_prune_oldest_needed_write": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Newest::kept_from",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "{ oldest <= self.0 }",
+          "replace": "{ oldest < self.0 }",
+          "defect": "Discard the oldest write still needed for comparison."
+        },
+        "read_set_named_write_marks_whole_table": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Marks::record",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "if reach.whole { self.whole.record(position); }",
+          "replace": "if reach.keys() { self.whole.record(position); }",
+          "defect": "Record a write to one named row as a write to every row."
+        },
+        "read_set_unrelated_write_conflicts_with_row": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::reach::Marks::row_after",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/reach.rs",
+          "find": "self.whole.after(snapshot) || row.after(snapshot)",
+          "replace": "self.any.after(snapshot) || row.after(snapshot)",
+          "defect": "Report a row conflict for a later write to a different row."
+        },
+        "read_set_empty_touch_has_unordered_key": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::none",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "Self { whole: false, unordered: false, rows: BTreeMap::new() }",
+          "replace": "Self { whole: false, unordered: true, rows: BTreeMap::new() }",
+          "defect": "Give an empty write an unordered key."
+        },
+        "read_set_whole_write_clears_coverage": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::everywhere",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.whole = true;",
+          "replace": "self.whole = false;",
+          "defect": "Clear table-wide coverage on a write that can change every row."
+        },
+        "read_set_unordered_row_clears_flag": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::row",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.unordered = true;",
+          "replace": "self.unordered = false;",
+          "defect": "Treat an unordered put as keyless for range conflicts."
+        },
+        "read_set_rekey_loses_whole_write": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::forget_rows",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.rows = BTreeMap::new();",
+          "replace": "self.rows = BTreeMap::new(); self.whole = false;",
+          "defect": "Lose table-wide coverage while clearing rows for rekeying."
+        },
+        "read_set_invert_row_membership": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::names",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.rows.contains_key(iid)",
+          "replace": "!self.rows.contains_key(iid)",
+          "defect": "Report only absent row identifiers as written."
+        },
+        "read_set_matched_key_reports_miss": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::names_key_in",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "                    return true;",
+          "replace": "                    return false;",
+          "defect": "Report no match after finding a key inside the span."
+        },
+        "read_set_reach_ignores_named_row": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reach",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "Reach { whole: self.whole, unordered: self.unordered, named }",
+          "replace": "Reach { whole: self.whole, unordered: self.unordered, named: false }",
+          "defect": "Discard the caller's row match when describing the write."
+        },
+        "read_set_unordered_key_reaches_unrelated_row": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reaches_row",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.reach(self.names(iid)).row()",
+          "replace": "self.reach(self.names(iid)).keys()",
+          "defect": "Treat an unordered key as a conflict with every individual row."
+        },
+        "read_set_table_read_misses_unordered_after_rekey": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::reaches_table",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.of_the_table().keys()",
+          "replace": "self.of_the_table().row()",
+          "defect": "Miss an unordered write when the row map has been cleared."
+        },
+        "read_set_empty_rows_count_as_named": {
+          "function": "rtdb_fold_persisted::persisted::read_set::footprint::touch::TableTouch::of_the_table",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/footprint/touch.rs",
+          "find": "self.reach(!self.rows.is_empty())",
+          "replace": "self.reach(self.rows.is_empty())",
+          "defect": "Mark a full-table read as naming a row only when the row map is empty."
+        },
+        "read_set_reverse_walk_uses_forward_order": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::is_sooner",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "precedes(reverse, left, right)",
+          "replace": "precedes(false, left, right)",
+          "defect": "Compare present bounds in ascending order during a reverse walk."
+        },
+        "read_set_reverse_walk_uses_lower_bound": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::bound",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "if reverse { ends.1.as_slice() } else { ends.0.as_slice() }",
+          "replace": "ends.0.as_slice()",
+          "defect": "Approach a page from its least key during a reverse walk."
+        },
+        "read_set_discard_single_row_identity": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::row",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "Some(row) => Some(row.as_slice()),",
+          "replace": "Some(_) => None,",
+          "defect": "Drop the row identifier of a single-row page."
+        },
+        "read_set_page_precedes_itself": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::reads_before",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "left.trie == right.trie && left.page < right.page",
+          "replace": "left.trie == right.trie && left.page <= right.page",
+          "defect": "Break a tie in favor of the left page even at identical file and page positions."
+        },
+        "read_set_discard_arranged_pages": {
+          "function": "rtdb_fold_persisted::persisted::read_set::nomination::arranged",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/nomination.rs",
+          "find": "\n    out\n",
+          "replace": "\n    Vec::new()\n",
+          "defect": "Return no pages after ordering a nonempty nomination list."
+        },
+        "read_set_keep_newest_place_version": {
+          "function": "rtdb_fold_persisted::persisted::read_set::selection::versions::oldest",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "if oldest.0 <= at.0 { oldest } else { at }",
+          "replace": "if oldest.0 >= at.0 { oldest } else { at }",
+          "defect": "Keep the newer timestamp when merging two versions."
+        },
+        "read_set_unseen_place_already_named": {
+          "function": "rtdb_fold_persisted::persisted::read_set::selection::versions::PlaceVersions::unseen",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "Self { selected_from, named: None, standing: None }",
+          "replace": "Self { selected_from, named: selected_from, standing: None }",
+          "defect": "Count a selected put as a named version before seeing any version."
+        },
+        "read_set_standing_skips_first_selected_put": {
+          "function": "rtdb_fold_persisted::persisted::read_set::selection::versions::PlaceVersions::see",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "Some(from) => from.0 <= at.0",
+          "replace": "Some(from) => from.0 < at.0",
+          "defect": "Exclude a standing version exactly at the first selected put."
+        },
+        "read_set_require_both_version_kinds": {
+          "function": "rtdb_fold_persisted::persisted::read_set::selection::versions::PlaceVersions::is_selected",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "self.named.is_some() || self.standing.is_some()",
+          "replace": "self.named.is_some() && self.standing.is_some()",
+          "defect": "Reject a place with only a named or only a standing version."
+        },
+        "read_set_standing_ties_named_version": {
+          "function": "rtdb_fold_persisted::persisted::read_set::selection::versions::PlaceVersions::takes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "Some(named) => at.0 < named.0",
+          "replace": "Some(named) => at.0 <= named.0",
+          "defect": "Take a standing version at the same time as the first named version."
+        },
         "a_read_grows_to_less_than_it_needs": {
           "function": "rtdb_fold_persisted::persisted::read_set::account::room",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/account.rs",
