@@ -18138,7 +18138,13 @@
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
         "rust/crates/cell/src/tenure.rs"
       ],
+      "in_part": [
+        "rust/crates/cell/src/dues/ledger.rs",
+        "rust/crates/cell/src/lifecycle/serving.rs"
+      ],
       "required": {
+        "rtdb_cell::dues::ledger::ledger_answer": "rust/crates/cell/src/dues/ledger.rs",
+        "rtdb_cell::lifecycle::serving::unauthenticated": "rust/crates/cell/src/lifecycle/serving.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::vacate_result": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::observed::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
@@ -19384,8 +19390,8 @@
           "defect": "Read the head again without advancing the leave plan."
         },
         "unindex_step_repeats_request": {
-          "function": "rtdb_cell::maintenance::due_queue::unindex_run::UnindexRun::step",
-          "file": "rust/crates/cell/src/maintenance/due_queue/unindex_run.rs",
+          "function": "rtdb_cell::dues::due_queue::unindex_run::UnindexRun::step",
+          "file": "rust/crates/cell/src/dues/due_queue/unindex_run.rs",
           "find": "        self.on(answer)",
           "replace": "        match answer {\n            Told::Gone => Next::Ask(Act::Read, self),\n            other => self.on(other),\n        }",
           "defect": "Keep reading an index entry already known to be gone."
@@ -20712,6 +20718,27 @@
           "find": "    if requested < now { now } else { requested }\n",
           "replace": "    requested\n",
           "defect": "Reschedules a deferred act in the past."
+        },
+        "cell_unshown_retired": {
+          "function": "rtdb_cell::dues::ledger::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger.rs",
+          "find": "Ok(None) => Ok(LedgerSays::Unshown)",
+          "replace": "Ok(None) => Ok(LedgerSays::Retired)",
+          "defect": "Treats a missing ledger entry as proof of settlement."
+        },
+        "cell_ledger_failure_hidden": {
+          "function": "rtdb_cell::dues::ledger::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger.rs",
+          "find": "Err((error, false)) => Err(error)",
+          "replace": "Err((_, false)) => Ok(LedgerSays::Unshown)",
+          "defect": "Hides a failed ledger read as a missing entry."
+        },
+        "cell_peer_identity_permission": {
+          "function": "rtdb_cell::lifecycle::serving::unauthenticated",
+          "file": "rust/crates/cell/src/lifecycle/serving.rs",
+          "find": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),\n",
+          "replace": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),\n",
+          "defect": "Reports a missing peer certificate as a permission denial."
         },
         "cell_due_scope_collect": {
           "function": "rtdb_cell::dues::asked_dues::asked_dues_step::request_for",

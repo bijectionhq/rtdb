@@ -1,5 +1,10 @@
 //! Serving operations shared by peer dispatch and replacement writer recovery.
 
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use std::sync::Arc;
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_store::register::Db;
@@ -61,6 +66,12 @@ pub trait NodeServingPort: Send + Sync {
     async fn refresh_park_recovery(&self, db: rtdb_store::register::Db, version: u64) -> Result<()>;
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.raised_by(out.code), out.message is Some,
+    out.code.name@ == "rtdb.cell/peer-identity"@,
+    out.code.kind == rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),
+    out.code.detail is None,
+))]
 pub fn unauthenticated() -> Anomaly {
     Anomaly::from_code(
         rtdb_value::error::Code::new(

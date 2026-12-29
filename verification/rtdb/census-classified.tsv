@@ -6091,6 +6091,7 @@ rust/crates/cell/src/observed.rs	read	shell	Reads standing before log state and 
 rust/crates/cell/src/observed.rs	stage	shell	Supplies the terminal and parked facts to head_stage.
 rust/crates/cell/src/observed.rs	writer	shell	Supplies the writing flag and recorded seat to visible_writer.
 rust/crates/cell/src/observed_line.rs	unreadable	shell	Constructs the typed seal refusal for an unreadable root.
+rust/crates/cell/src/peer/node/terminal.rs	seal_peer_terminal	shell	Consumes the admitted request and forwards it with the dispatch budget to seal_terminal_for_caller.
 rust/crates/cell/src/peer/node.rs	served_log	shell	Borrows the configured revocations log or reports the missing served claims port.
 rust/crates/cell/src/pool_ceiling.rs	covers_only	shell	checks exclusivity through covers_only with the parsed pool ceiling
 rust/crates/cell/src/pool_ceiling.rs	covers_pool	shell	projects the pool name and cell-wide authority into covers
@@ -6763,6 +6764,7 @@ rust/crates/cell/src/dues/due_store.rs	in_memory	shell	builds the store over reg
 rust/crates/cell/src/dues/due_store.rs	memory_over	shell	passes the system entropy and the secrets of memory media to on
 rust/crates/cell/src/dues/due_store.rs	new	shell	builds the store over the given registers with the secrets of memory media
 rust/crates/cell/src/dues/due_store.rs	on	shell	builds the store with empty timer state and no peers
+rust/crates/cell/src/dues/ledger.rs	ledger_says	shell	Tags the ERASE_RETIRED code on a failed read and delegates the result to ledger_answer.
 rust/crates/cell/src/dues/selected_move.rs	check	shell	Checks the route guard before asking MoveHead::selects and maps a negative answer to MOVE_CONFLICT.
 rust/crates/cell/src/dues/selected_move.rs	selects	shell	reads the head, and in the destination its control record, whose move the proved rule compares
 rust/crates/cell/src/dues/succession.rs	arm_newborn	shell	Passes the inherited expiry and index timers from history to the newborn queue.
