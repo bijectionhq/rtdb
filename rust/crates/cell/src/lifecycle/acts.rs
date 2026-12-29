@@ -378,6 +378,11 @@ pub enum LossSuccessorStatus {
 pub trait HeadAuthority: Send + Sync {
     /// The committed head's version, log position and `Standing`.
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
+    /// The committed head's version and `Standing` without querying a live writer's log tip.
+    async fn read_standing_version(&self, db: Db) -> Result<(u64, Standing)> {
+        let (version, _, standing) = self.read_standing(db).await?;
+        Ok((version, standing))
+    }
     /// Makes the incident of a writer that withdrew over a fault in its log durable, and marks its database unless a later
     /// writer read the log back. The caller holds the database's turn.
     async fn record_incident(&self, incident: &QuarantineEvidenceRecord) -> Result<()>;

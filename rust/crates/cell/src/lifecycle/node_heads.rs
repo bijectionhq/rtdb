@@ -94,7 +94,7 @@ impl NodeHeads {
     /// The version that a restore of `db` seals from. A head that this node writes is parked under the standing it shows.
     async fn parked_for_restore(&self, db: Db, expected_version: u64) -> Result<u64> {
         if !matches!(self.seats.locate(db).await?, Some((_, Place::Here))) { return self.parked_version(db, expected_version).await; }
-        let (found, _, standing) = self.heads.read_standing(db).await?;
+        let (found, standing) = self.heads.read_standing_version(db).await?;
         if !node_heads_w41_step::stands_at(found, expected_version) {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s head moved before its restore parked it")));
         }
@@ -127,6 +127,10 @@ fn written_elsewhere(db: Db) -> Anomaly {
 impl HeadAuthority for NodeHeads {
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
         self.heads.read_standing(db).await
+    }
+
+    async fn read_standing_version(&self, db: Db) -> Result<(u64, Standing)> {
+        self.heads.read_standing_version(db).await
     }
 
     async fn settle_standing_restore(&self, db: Db) -> Result<()> {

@@ -43,7 +43,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
         self.settle_or_withdraw(db, &tenancy, Some(&identity)).await?;
-        let (version, _, current) = self.heads.read_standing(db).await?;
+        let (version, current) = self.heads.read_standing_version(db).await?;
         require_live(db, &current)?;
         if let Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed, .. }, .. } = &current
             && held == &identity
@@ -112,7 +112,7 @@ impl LifecycleActs {
                 }
             }
             Act::Read => {
-                let (_, _, standing) = self.heads.read_standing(db).await?;
+                let (_, standing) = self.heads.read_standing_version(db).await?;
                 Told::Seen(match standing {
                     Standing::Live { service: Service::Suspended { identity: held, fence: cut, fence_sealed: sealed, .. }, .. }
                         if held == *identity => Some((cut, sealed)),
@@ -136,8 +136,8 @@ impl LifecycleActs {
         if !matches!(self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?, Outcome::Writing { .. }) {
             return Err(Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The database is waiting for its first writer; retry the order"));
         }
-        match self.heads.read_standing(db).await {
-            Ok((signed, ..)) => Ok(signed),
+        match self.heads.read_standing_version(db).await {
+            Ok((signed, _)) => Ok(signed),
             Err(error) => {
                 self.give_up_signer(db, tenancy).await;
                 Err(error)

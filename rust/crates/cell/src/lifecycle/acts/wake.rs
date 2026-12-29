@@ -89,7 +89,7 @@ impl LifecycleActs {
         let tenancy = self.residency.tenancy(db);
         let _permit = self.residency.admit_wake(db)?;
         let _turn = tenancy.lock_turn().await;
-        let (version, _, standing) = self.heads.read_standing(db).await?;
+        let (version, standing) = self.heads.read_standing_version(db).await?;
         if version != expected_version
             || !turn_step::is_parked_at(parked_version(self.heads.locate(db).await?), expected_version)
         {
@@ -266,7 +266,7 @@ impl LifecycleActs {
             self.heads.run_hygiene(db).await?;
         }
         if !keeps_writer(tenancy, drops_withdrawn) { return Ok(Told::Vacant); }
-        let (_, _, standing) = self.heads.read_standing(db).await?;
+        let (_, standing) = self.heads.read_standing_version(db).await?;
         Ok(Told::Kept { resuming: standing.is_resuming() })
     }
 
@@ -286,7 +286,7 @@ impl LifecycleActs {
                 return self.look_for_wake(db, tenancy, handed, permit).await;
             }
             Act::Admit => {
-                let (_, _, standing) = self.heads.read_standing(db).await?;
+                let (_, standing) = self.heads.read_standing_version(db).await?;
                 Told::Standing { resuming: standing.is_resuming(), standing }
             }
             Act::Seat { head: (version, place), standing } => {

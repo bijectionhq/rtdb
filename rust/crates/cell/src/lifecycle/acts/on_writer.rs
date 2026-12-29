@@ -95,7 +95,7 @@ impl LifecycleActs {
         T: Send,
     {
         self.settle_incident(db, tenancy).await?;
-        let (_, _, standing) = self.heads.read_standing(db).await?;
+        let (_, standing) = self.heads.read_standing_version(db).await?;
         standing.require_not_resuming()?;
         if step::needs_hygiene(tenancy.held()) {
             self.heads.run_hygiene(db).await?;

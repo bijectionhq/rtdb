@@ -70,7 +70,7 @@ impl LifecycleActs {
         if !parking_step::read_head(self.settle_incident(db, tenancy).await?) {
             return Err(quarantined_during("park"));
         }
-        let (version, _, current) = self.heads.read_standing(db).await?;
+        let (version, current) = self.heads.read_standing_version(db).await?;
         if !parking_step::derive_park(matches!(current, Standing::Ended(_))) {
             return Err(ended(db));
         }

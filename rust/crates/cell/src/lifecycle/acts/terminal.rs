@@ -423,7 +423,7 @@ impl LifecycleActs {
     }
 
     async fn settle_terminal_seal(&self, db: Db, evidence_digest: [u8; 32]) -> Result<LifecycleOutcome> {
-        let (version, _, standing) = self.heads.read_standing(db).await?;
+        let (version, standing) = self.heads.read_standing_version(db).await?;
         match standing {
             Standing::Ended(decision) => self.finish_terminal_winner(db, version, &decision, evidence_digest).await,
             Standing::Live { .. } => Err(terminal_unsettled(db)),
@@ -433,7 +433,7 @@ impl LifecycleActs {
     async fn settle_terminal_evidence_conflict(
         &self, db: Db, predecessor: u64, evidence_digest: [u8; 32],
     ) -> Result<LifecycleOutcome> {
-        let (version, _, standing) = self.heads.read_standing(db).await?;
+        let (version, standing) = self.heads.read_standing_version(db).await?;
         match standing {
             Standing::Live { .. } if version == predecessor => Err(Anomaly::from_code(
                 rtdb_log::errors::LOG_BUSY, format!("{db}: another terminal seal is prepared at head {predecessor}; retry"),
@@ -539,7 +539,7 @@ impl LifecycleActs {
             Act::Birth { over, checked, .. } => return self.birth_loss_successor(db, declaration, over, checked).await,
             Act::Seal { over, born, .. } => return self.seal_loss(db, declaration, over, born).await,
             Act::Read => {
-                let (version, _, standing) = self.heads.read_standing(db).await?;
+                let (version, standing) = self.heads.read_standing_version(db).await?;
                 Told::Stands(found_lost(db, version, &standing))
             }
             Act::GiveUp => {
@@ -680,7 +680,7 @@ impl LifecycleActs {
     }
 
     async fn clear_quarantine_locked(&self, db: Db, tenancy: &Tenancy, quarantine_digest: [u8; 32]) -> Result<LifecycleOutcome> {
-        let (version, _, current) = self.heads.read_standing(db).await?;
+        let (version, current) = self.heads.read_standing_version(db).await?;
         let quarantine = match &current {
             Standing::Live { quarantine: Some(quarantine), .. } => *quarantine,
             Standing::Live { quarantine: None, .. } => {
