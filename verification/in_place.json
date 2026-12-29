@@ -48295,6 +48295,7 @@
         "rtdb_erasure::overlooked::sweep_begun": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::overlooked::unread_entry": "rust/crates/erasure/src/overlooked.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::claim_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::defer_parked_floor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::log_complete": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::lost_log_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::page_gone": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -48368,6 +48369,7 @@
         "rtdb_erasure::passes::erasure::erasure_step::disposal_walk_removed": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::disposed_archive_action": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::follow_up_reviews_need_prior": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+        "rtdb_erasure::passes::erasure::erasure_step::loss_credit": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::member_cleared": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::member_needs_archive_review": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
         "rtdb_erasure::passes::erasure::erasure_step::owes_discharge": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
@@ -49422,6 +49424,13 @@
           "file": "rust/crates/erasure/src/passes/erasure/answers/retirement.rs",
           "find": "{ cut == address }",
           "replace": "{ cut <= address }"
+        },
+        "credit_undeclared_loss": {
+          "function": "rtdb_erasure::passes::erasure::erasure_step::loss_credit",
+          "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+          "find": "    if declared { Some(end) } else { None }\n",
+          "replace": "    if declared || end > 0 { Some(end) } else { None }\n",
+          "defect": "Credits a positive cut end even when retirement has not declared the loss."
         },
         "retire_a_holding_member": {
           "function": "rtdb_erasure::passes::erasure::erasure_step::departed",
@@ -50530,6 +50539,13 @@
           "find": "        Some(None) => Some(0),\n",
           "replace": "        Some(None) => None,\n",
           "defect": "Reports that no root is stored where a stored root certifies no generation."
+        },
+        "w50-a01-defer-parked-floor": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::defer_parked_floor",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    malformed || damaged\n",
+          "replace": "    malformed && damaged\n",
+          "defect": "Requires both damage and malformed data before deferring a parked floor read."
         },
         "w50-a01-same-parked-root": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::same_parked_root",
