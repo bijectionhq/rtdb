@@ -7039,6 +7039,18 @@
         }
       }
     },
+    "rust/crates/engine": {
+      "source": "87fb05a599717c1087d982e7094b3ab6d26e690ea9228c504f51bc788a4b81fe",
+      "functions": {
+        "rust/crates/engine/src/node_assembly/node_assembly_step.rs": {
+          "45": "rtdb_engine::node_assembly::node_assembly_step::plugin_at",
+          "61": "rtdb_engine::node_assembly::node_assembly_step::scalars_at"
+        },
+        "rust/crates/engine/src/process_runtime_step.rs": {
+          "28": "rtdb_engine::process_runtime::process_runtime_step::cleanup"
+        }
+      }
+    },
     "rust/crates/erase-ledger": {
       "source": "e1f226d178119c8a0bb725451e21949fe9cfb13a7f82e4e0e389807230667d8b",
       "functions": {
@@ -8041,6 +8053,151 @@
           "48": "rtdb_file_rewrite::unit_search::held_step::receipt_probe",
           "56": "rtdb_file_rewrite::unit_search::held_step::has_hit",
           "71": "rtdb_file_rewrite::unit_search::held_step::earliest_due"
+        }
+      }
+    },
+    "rust/crates/flight-sql": {
+      "source": "5e6cf486bd9dba9d78308b637d7c0a5d4d6a97f97d9a1568d8cbb6b4a78aba03",
+      "functions": {
+        "rust/crates/flight-sql/src/action_step.rs": {
+          "20": "rtdb_flight_sql::actions::action_step::sum",
+          "28": "rtdb_flight_sql::actions::action_step::triple",
+          "36": "rtdb_flight_sql::actions::action_step::kibibytes",
+          "45": "rtdb_flight_sql::actions::action_step::prepared_charge",
+          "57": "rtdb_flight_sql::actions::action_step::parameters_charge",
+          "69": "rtdb_flight_sql::actions::action_step::envelope_charge",
+          "80": "rtdb_flight_sql::actions::action_step::reply_charge",
+          "89": "rtdb_flight_sql::actions::action_step::needs_writer",
+          "101": "rtdb_flight_sql::actions::action_step::option_facts",
+          "113": "rtdb_flight_sql::actions::action_step::may_close",
+          "125": "rtdb_flight_sql::actions::action_step::is_update"
+        },
+        "rust/crates/flight-sql/src/auth_step.rs": {
+          "156": "rtdb_flight_sql::auth::auth_step::is_blank",
+          "166": "rtdb_flight_sql::auth::auth_step::sign_at",
+          "193": "rtdb_flight_sql::auth::auth_step::first_shown",
+          "220": "rtdb_flight_sql::auth::auth_step::last_shown",
+          "244": "rtdb_flight_sql::auth::auth_step::is_name",
+          "276": "rtdb_flight_sql::auth::auth_step::cookie_value",
+          "310": "rtdb_flight_sql::auth::auth_step::first_value",
+          "344": "rtdb_flight_sql::auth::auth_step::owner_of"
+        },
+        "rust/crates/flight-sql/src/drain_gate/drain_gate_step.rs": {
+          "28": "rtdb_flight_sql::drain_gate::drain_gate_step::entered",
+          "37": "rtdb_flight_sql::drain_gate::drain_gate_step::after_leaving",
+          "45": "rtdb_flight_sql::drain_gate::drain_gate_step::is_drained"
+        },
+        "rust/crates/flight-sql/src/execute_step.rs": {
+          "44": "rtdb_flight_sql::execute::execute_step::slice_count",
+          "52": "rtdb_flight_sql::execute::execute_step::slice_scan",
+          "65": "rtdb_flight_sql::execute::execute_step::ticket_fits",
+          "72": "rtdb_flight_sql::execute::execute_step::cut_compatible",
+          "82": "rtdb_flight_sql::execute::execute_step::partition_answer",
+          "90": "rtdb_flight_sql::execute::execute_step::location_slot",
+          "97": "rtdb_flight_sql::execute::execute_step::stateless_cut",
+          "104": "rtdb_flight_sql::execute::execute_step::inline_inspection",
+          "111": "rtdb_flight_sql::execute::execute_step::stateless_fallback",
+          "118": "rtdb_flight_sql::execute::execute_step::has_arguments",
+          "125": "rtdb_flight_sql::execute::execute_step::database_matches",
+          "136": "rtdb_flight_sql::execute::execute_step::read_cut_matches",
+          "156": "rtdb_flight_sql::execute::execute_step::scope_allowed",
+          "167": "rtdb_flight_sql::execute::execute_step::retelling"
+        },
+        "rust/crates/flight-sql/src/execute_w46_step.rs": {
+          "21": "rtdb_flight_sql::execute::execute_w46_step::cursor_inspection"
+        },
+        "rust/crates/flight-sql/src/flight_step.rs": {
+          "77": "rtdb_flight_sql::flight_step::header_values",
+          "93": "rtdb_flight_sql::flight_step::decode_ingest_mode",
+          "113": "rtdb_flight_sql::flight_step::effective_parallel_slices",
+          "128": "rtdb_flight_sql::flight_step::transport_config_valid",
+          "155": "rtdb_flight_sql::flight_step::ticket_tag_kind",
+          "170": "rtdb_flight_sql::flight_step::ticket_has_announced_columns",
+          "196": "rtdb_flight_sql::flight_step::ticket_statement",
+          "212": "rtdb_flight_sql::flight_step::run_basis_valid",
+          "225": "rtdb_flight_sql::flight_step::transaction_query_valid",
+          "234": "rtdb_flight_sql::flight_step::partition_run_admitted",
+          "242": "rtdb_flight_sql::flight_step::cut_header_shape_valid",
+          "257": "rtdb_flight_sql::flight_step::lower_hex_nibble",
+          "271": "rtdb_flight_sql::flight_step::valid_time_headers_compatible",
+          "285": "rtdb_flight_sql::flight_step::session_route_allowed",
+          "307": "rtdb_flight_sql::flight_step::set_session_option_error",
+          "330": "rtdb_flight_sql::flight_step::end_transaction_action",
+          "340": "rtdb_flight_sql::flight_step::resource_owner_matches"
+        },
+        "rust/crates/flight-sql/src/messages_step.rs": {
+          "46": "rtdb_flight_sql::messages::messages_step::string_field",
+          "57": "rtdb_flight_sql::messages::messages_step::entry_charge",
+          "65": "rtdb_flight_sql::messages::messages_step::string_charge",
+          "73": "rtdb_flight_sql::messages::messages_step::with_bytes",
+          "81": "rtdb_flight_sql::messages::messages_step::is_string",
+          "89": "rtdb_flight_sql::messages::messages_step::after_field",
+          "101": "rtdb_flight_sql::messages::messages_step::field_span",
+          "109": "rtdb_flight_sql::messages::messages_step::is_descriptor",
+          "117": "rtdb_flight_sql::messages::messages_step::whole_field"
+        },
+        "rust/crates/flight-sql/src/metadata/metadata_step.rs": {
+          "23": "rtdb_flight_sql::metadata::metadata_step::admits",
+          "33": "rtdb_flight_sql::metadata::metadata_step::is_new_schema",
+          "42": "rtdb_flight_sql::metadata::metadata_step::wants_tables",
+          "48": "rtdb_flight_sql::metadata::metadata_step::info_asked",
+          "58": "rtdb_flight_sql::metadata::metadata_step::timeout_millis",
+          "68": "rtdb_flight_sql::metadata::metadata_step::union_offset",
+          "74": "rtdb_flight_sql::metadata::metadata_step::union_slot"
+        },
+        "rust/crates/flight-sql/src/server_step.rs": {
+          "40": "rtdb_flight_sql::server::server_step::stops",
+          "47": "rtdb_flight_sql::server::server_step::sweeps",
+          "54": "rtdb_flight_sql::server::server_step::turn",
+          "63": "rtdb_flight_sql::server::server_step::begin_shutdown",
+          "70": "rtdb_flight_sql::server::server_step::closes",
+          "78": "rtdb_flight_sql::server::server_step::after_close",
+          "89": "rtdb_flight_sql::server::server_step::after_calls",
+          "96": "rtdb_flight_sql::server::server_step::next"
+        },
+        "rust/crates/flight-sql/src/service_step.rs": {
+          "47": "rtdb_flight_sql::service_step::active_calls_count_clamped",
+          "64": "rtdb_flight_sql::service_step::response_cookie_action",
+          "91": "rtdb_flight_sql::service_step::status_counts_changed",
+          "107": "rtdb_flight_sql::service_step::is_stateless_analytical_effective",
+          "119": "rtdb_flight_sql::service_step::admit_chain_conflicts",
+          "133": "rtdb_flight_sql::service_step::existing_session_closed_refused",
+          "145": "rtdb_flight_sql::service_step::session_retire_on_revalidate_error",
+          "154": "rtdb_flight_sql::service_step::stateless_placement_eligible",
+          "169": "rtdb_flight_sql::service_step::session_memory_capacity",
+          "178": "rtdb_flight_sql::service_step::routed_delivery_enabled",
+          "189": "rtdb_flight_sql::service_step::action_stream_step",
+          "209": "rtdb_flight_sql::service_step::session_error_kind",
+          "225": "rtdb_flight_sql::service_step::query_ticket_value_bound",
+          "250": "rtdb_flight_sql::service_step::query_ticket_charge_bytes",
+          "271": "rtdb_flight_sql::service_step::stateless_tx_refused"
+        },
+        "rust/crates/flight-sql/src/service_w50_step.rs": {
+          "39": "rtdb_flight_sql::service::service_w50_step::conflict"
+        },
+        "rust/crates/flight-sql/src/ticket_step.rs": {
+          "47": "rtdb_flight_sql::ticket::ticket_step::with_text",
+          "59": "rtdb_flight_sql::ticket::ticket_step::text",
+          "65": "rtdb_flight_sql::ticket::ticket_step::with_visible",
+          "76": "rtdb_flight_sql::ticket::ticket_step::partition",
+          "83": "rtdb_flight_sql::ticket::ticket_step::total",
+          "106": "rtdb_flight_sql::ticket::ticket_step::framed",
+          "112": "rtdb_flight_sql::ticket::ticket_step::is_decimal",
+          "118": "rtdb_flight_sql::ticket::ticket_step::states_range"
+        },
+        "rust/crates/flight-sql/src/upload_step.rs": {
+          "29": "rtdb_flight_sql::upload::upload_step::transport_charge",
+          "35": "rtdb_flight_sql::upload::upload_step::command_charge",
+          "44": "rtdb_flight_sql::upload::upload_step::query_charge",
+          "50": "rtdb_flight_sql::upload::upload_step::names_charge",
+          "65": "rtdb_flight_sql::upload::upload_step::shared_charge",
+          "71": "rtdb_flight_sql::upload::upload_step::binds_nothing",
+          "79": "rtdb_flight_sql::upload::upload_step::loses_arguments",
+          "90": "rtdb_flight_sql::upload::upload_step::rows_to_admit",
+          "102": "rtdb_flight_sql::upload::upload_step::replaces_kept",
+          "110": "rtdb_flight_sql::upload::upload_step::total_rows",
+          "118": "rtdb_flight_sql::upload::upload_step::acknowledged",
+          "124": "rtdb_flight_sql::upload::upload_step::is_foreign_catalog"
         }
       }
     },
@@ -16905,6 +17062,96 @@
           "71": "rtdb_maintenance::walk::walk_step::first_error",
           "78": "rtdb_maintenance::walk::walk_step::resolve",
           "85": "rtdb_maintenance::walk::walk_step::all_or_first"
+        }
+      }
+    },
+    "rust/crates/native-api": {
+      "source": "0c8420df5161051ec09ce2ec870e510ae86010fd25dac73354ded582738f3337",
+      "functions": {
+        "rust/crates/native-api/src/grpc/capabilities_step.rs": {
+          "23": "rtdb_native_api::grpc::capabilities_step::change_features",
+          "30": "rtdb_native_api::grpc::capabilities_step::features",
+          "37": "rtdb_native_api::grpc::capabilities_step::page_limits",
+          "44": "rtdb_native_api::grpc::capabilities_step::wait_fits",
+          "51": "rtdb_native_api::grpc::capabilities_step::wait_millis",
+          "59": "rtdb_native_api::grpc::capabilities_step::key_bytes",
+          "67": "rtdb_native_api::grpc::capabilities_step::key_bounds"
+        },
+        "rust/crates/native-api/src/grpc/changes_step.rs": {
+          "24": "rtdb_native_api::grpc::changes::changes_step::allows_tables",
+          "31": "rtdb_native_api::grpc::changes::changes_step::allows_name",
+          "39": "rtdb_native_api::grpc::changes::changes_step::distinct",
+          "46": "rtdb_native_api::grpc::changes::changes_step::user_cell",
+          "53": "rtdb_native_api::grpc::changes::changes_step::binary_end",
+          "60": "rtdb_native_api::grpc::changes::changes_step::field_charge",
+          "71": "rtdb_native_api::grpc::changes::changes_step::image_charge",
+          "78": "rtdb_native_api::grpc::changes::changes_step::stream_charge",
+          "87": "rtdb_native_api::grpc::changes::changes_step::restore_time",
+          "96": "rtdb_native_api::grpc::changes::changes_step::admits_interval",
+          "108": "rtdb_native_api::grpc::changes::changes_step::deliver_rows",
+          "129": "rtdb_native_api::grpc::changes::changes_step::row_images",
+          "150": "rtdb_native_api::grpc::changes::changes_step::key_image"
+        },
+        "rust/crates/native-api/src/grpc/query/page_cut.rs": {
+          "39": "rtdb_native_api::grpc::query::page_cut::page_cut"
+        },
+        "rust/crates/native-api/src/grpc/query/query_step.rs": {
+          "56": "rtdb_native_api::grpc::query::query_step::admits_selection",
+          "93": "rtdb_native_api::grpc::query::query_step::late_status",
+          "102": "rtdb_native_api::grpc::query::query_step::is_single_row",
+          "110": "rtdb_native_api::grpc::query::query_step::same_enrollment",
+          "118": "rtdb_native_api::grpc::query::query_step::serves_exact_read",
+          "126": "rtdb_native_api::grpc::query::query_step::lacks_clear_input",
+          "132": "rtdb_native_api::grpc::query::query_step::needs_tokens",
+          "143": "rtdb_native_api::grpc::query::query_step::page_rows",
+          "152": "rtdb_native_api::grpc::query::query_step::resumes",
+          "158": "rtdb_native_api::grpc::query::query_step::reads_at_cut",
+          "164": "rtdb_native_api::grpc::query::query_step::statement_clock",
+          "170": "rtdb_native_api::grpc::query::query_step::token_lapse",
+          "181": "rtdb_native_api::grpc::query::query_step::next_offset",
+          "188": "rtdb_native_api::grpc::query::query_step::order_changed",
+          "197": "rtdb_native_api::grpc::query::query_step::is_paged",
+          "203": "rtdb_native_api::grpc::query::query_step::ends_early",
+          "213": "rtdb_native_api::grpc::query::query_step::claim_source",
+          "238": "rtdb_native_api::grpc::query::query_step::query_progress",
+          "254": "rtdb_native_api::grpc::query::query_step::trailer_progress",
+          "269": "rtdb_native_api::grpc::query::query_step::frame_identity"
+        },
+        "rust/crates/native-api/src/grpc/query/query_w29_step.rs": {
+          "40": "rtdb_native_api::grpc::query::query_w29_step::asks_rank_proof",
+          "46": "rtdb_native_api::grpc::query::query_w29_step::rank_refusal"
+        },
+        "rust/crates/native-api/src/grpc/query/sent_rows_step.rs": {
+          "23": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::include_column",
+          "33": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::pair",
+          "43": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::row_at",
+          "50": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::first_row",
+          "57": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::next_row",
+          "64": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::has_bytes",
+          "71": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::row_bytes",
+          "79": "rtdb_native_api::grpc::query::sent_rows::sent_rows_step::advance"
+        },
+        "rust/crates/native-api/src/grpc/session_service_step.rs": {
+          "31": "rtdb_native_api::grpc::session_service::session_service_step::request_charge",
+          "41": "rtdb_native_api::grpc::session_service::session_service_step::right_asked",
+          "55": "rtdb_native_api::grpc::session_service::session_service_step::replica_identity",
+          "69": "rtdb_native_api::grpc::session_service::session_service_step::replica_scope",
+          "85": "rtdb_native_api::grpc::session_service::session_service_step::plan_answers",
+          "93": "rtdb_native_api::grpc::session_service::session_service_step::plans_full",
+          "101": "rtdb_native_api::grpc::session_service::session_service_step::is_query"
+        },
+        "rust/crates/native-api/src/transact_step.rs": {
+          "115": "rtdb_native_api::transact::transact_step::schema_bytes",
+          "121": "rtdb_native_api::transact::transact_step::columns_match",
+          "133": "rtdb_native_api::transact::transact_step::index_plan",
+          "151": "rtdb_native_api::transact::transact_step::row_time",
+          "165": "rtdb_native_api::transact::transact_step::end_of",
+          "180": "rtdb_native_api::transact::transact_step::bound",
+          "201": "rtdb_native_api::transact::transact_step::interval_step",
+          "220": "rtdb_native_api::transact::transact_step::instant",
+          "231": "rtdb_native_api::transact::transact_step::one_cell",
+          "237": "rtdb_native_api::transact::transact_step::states_expression",
+          "247": "rtdb_native_api::transact::transact_step::wire_index"
         }
       }
     },

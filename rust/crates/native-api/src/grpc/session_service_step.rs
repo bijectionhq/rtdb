@@ -68,7 +68,12 @@ pub(super) fn replica_identity(enrolled: [u8; 16], served: [u8; 16], birth_bytes
 ))]
 pub(super) fn replica_scope(enrolled_pool: &str, enrolled_birth: &[u8], served: Option<(&str, &[u8])>) -> bool {
     match served {
-        Some((pool, birth)) => pool == enrolled_pool && birth == enrolled_birth,
+        Some((pool, birth)) => {
+            let same = pool == enrolled_pool && birth == enrolled_birth;
+            #[cfg(verus_keep_ghost)]
+            proof! { if same { assert(birth@ =~= enrolled_birth@); } }
+            same
+        }
         None => false,
     }
 }
