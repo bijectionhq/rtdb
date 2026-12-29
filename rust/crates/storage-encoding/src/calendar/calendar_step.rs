@@ -33,6 +33,7 @@ pub(crate) open spec fn digit(byte: u8) -> bool { 48 <= byte && byte <= 57 }
 pub(crate) open spec fn digits_only(bytes: Seq<u8>) -> bool { forall|i: int| 0 <= i < bytes.len() ==> digit(#[trigger] bytes[i]) }
 
 /// The number that decimal digits write, the first one the greatest.
+#[verifier::opaque]
 pub(super) open spec fn written(digits: Seq<u8>) -> int
     decreases digits.len(),
 {
@@ -149,6 +150,8 @@ pub(super) fn is_year(sign: Sign, digits: usize, zero: bool) -> bool {
 pub(super) fn number_of(digits: &[u8]) -> u64 {
     let mut value: u64 = 0;
     let mut next: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(written(digits@.take(0)) == 0) by { reveal(written); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             digits@.len() <= 10,
@@ -161,6 +164,7 @@ pub(super) fn number_of(digits: &[u8]) -> u64 {
     while next < digits.len() {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(written);
             let longer = digits@.take(next as int + 1);
             assert(longer.drop_last() =~= digits@.take(next as int));
             assert(longer.last() == digits@[next as int]);

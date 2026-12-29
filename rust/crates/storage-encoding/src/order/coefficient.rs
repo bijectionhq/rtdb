@@ -23,6 +23,7 @@ const ROOM: i128 = 664613997892457936451903530140172288;
 verus! {
 
 /// `start` followed by the digits `bytes` in base 256.
+#[verifier::opaque]
 pub open spec fn followed_by(start: int, bytes: Seq<u8>) -> int
     decreases bytes.len(),
 {
@@ -52,6 +53,7 @@ proof fn stays_wide(start: int, bytes: Seq<u8>, at: int)
     if at == bytes.len() {
         assert(bytes.take(at) == bytes);
     } else {
+        reveal(followed_by);
         assert(bytes.take(at + 1).drop_last() == bytes.take(at));
         assert(bytes.take(at + 1).last() == bytes[at]);
         stays_wide(start, bytes, at + 1);
@@ -62,6 +64,7 @@ proof fn stays_negative(bytes: Seq<u8>)
     ensures followed_by(-1, bytes) < 0,
     decreases bytes.len(),
 {
+    reveal(followed_by);
     if bytes.len() > 0 { stays_negative(bytes.drop_last()); }
 }
 
@@ -71,6 +74,7 @@ proof fn zero_is_all_zeros(bytes: Seq<u8>)
         followed_by(0, bytes) == 0 <==> (forall|i: int| 0 <= i < bytes.len() ==> bytes[i] == 0),
     decreases bytes.len(),
 {
+    reveal(followed_by);
     if bytes.len() > 0 {
         let front = bytes.drop_last();
         zero_is_all_zeros(front);
@@ -101,7 +105,12 @@ fn narrowed(bytes: &[u8]) -> Option<i128> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost start = value as int; }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@.take(0).len() == 0); }
+    proof! {
+        assert(followed_by(start, bytes@.take(0)) == start) by {
+            reveal(followed_by);
+            assert(bytes@.take(0).len() == 0);
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= bytes@.len(),
@@ -113,6 +122,7 @@ fn narrowed(bytes: &[u8]) -> Option<i128> {
     while at < bytes.len() {
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(followed_by);
             assert(bytes@.take(at + 1).drop_last() == bytes@.take(at as int));
             assert(bytes@.take(at + 1).last() == bytes@[at as int]);
         }

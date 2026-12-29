@@ -82,6 +82,7 @@ proof fn a_clock_is_read_back(hour: int, minute: int, second: int, nanos: int)
 proof fn a_digit_more_is_a_place_more(digits: Seq<u8>, digit: u8)
     ensures calendar_step::written(digits.push(digit)) == calendar_step::written(digits) * 10 + (digit - 48),
 {
+    reveal(calendar_step::written);
     assert(digits.push(digit).drop_last() =~= digits);
 }
 

@@ -39,6 +39,7 @@ pub open spec fn chunk_ended(chunk: int, last: bool, written: int) -> bool {
 }
 
 /// What remains after taking the low `n` digits, including zero padding.
+#[verifier::opaque]
 pub open spec fn remaining(value: int, n: int) -> int
     decreases n,
 {
@@ -144,6 +145,8 @@ pub(crate) fn ends_chunk(chunk: u128, last: bool, written: usize) -> bool {
 pub(crate) fn spell_chunk(digits: &mut [u8; 77], end: usize, value: u128, last: bool) -> Option<usize> {
     let mut start = end;
     let mut chunk = value;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(remaining(value as int, 0) == value) by { reveal(remaining); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             start <= end <= 77, digits@.len() == 77,
@@ -160,7 +163,7 @@ pub(crate) fn spell_chunk(digits: &mut [u8; 77], end: usize, value: u128, last: 
         digits[at] = digit;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(remaining(value as int, end - at) == rest);
+            assert(remaining(value as int, end - at) == rest) by { reveal(remaining); }
             assert forall|i: int| 0 <= i < digits@.len() implies ((#[trigger] digits@[i]) as int) ==
                 (if at <= i < end { last_digit(remaining(value as int, end - 1 - i)) } else { old(digits)@[i] as int }) by {
                 if i != at { assert(digits@[i] == prior[i]); }

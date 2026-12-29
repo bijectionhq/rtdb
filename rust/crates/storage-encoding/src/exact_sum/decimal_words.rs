@@ -13,6 +13,7 @@ use vstd::{arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_fundamental_di
 #[cfg(verus_keep_ghost)]
 verus! {
 /// The limbs from `n` up, as a number of their own.
+#[verifier::opaque]
 pub open spec fn high(limbs: Seq<u64>, n: nat) -> int
     decreases 6 - n,
 {
@@ -27,6 +28,7 @@ proof fn high_reads_its_limbs(left: Seq<u64>, right: Seq<u64>, n: nat)
     ensures high(left, n) == high(right, n),
     decreases 6 - n,
 {
+    reveal(high);
     if n < 6 { high_reads_its_limbs(left, right, n + 1); }
 }
 
@@ -36,6 +38,7 @@ proof fn split(limbs: Seq<u64>, n: nat)
     ensures whole(limbs) == low(limbs, n) + place(n) * high(limbs, n),
     decreases 6 - n,
 {
+    reveal(high);
     if n < 6 {
         split(limbs, n + 1);
         let (limb, unit, rest) = (limbs[n as int] as int, place(n), high(limbs, n + 1));
@@ -119,7 +122,10 @@ pub(super) fn divided(limbs: [u64; 6], divisor: u64) -> ([u64; 6], u64) {
     let mut rest = 0u64;
     let mut i = 6usize;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(0 * divisor == 0); }
+    proof! {
+        assert(high(limbs@, 6) == 0 && high(out@, 6) == 0) by { reveal(high); }
+        assert(0 * divisor == 0);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= 6, out@.len() == 6, limbs@.len() == 6, rest < divisor,
@@ -148,6 +154,7 @@ pub(super) fn divided(limbs: [u64; 6], divisor: u64) -> ([u64; 6], u64) {
         rest = (wide % divisor as u128) as u64;
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(high);
             high_reads_its_limbs(out@, before, i as nat + 1);
             let above = high(before, i as nat + 1);
             assert(high(limbs@, i as nat) == limbs@[i as int] + base() * high(limbs@, i as nat + 1));

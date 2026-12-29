@@ -19,6 +19,7 @@ pub proof fn a_byte_more(bytes: Seq<u8>, byte: u8)
     requires bytes.len() > 0,
     ensures spelled(bytes.push(byte)) == spelled(bytes) * 256 + byte,
 {
+    reveal(followed_by);
     assert(bytes.push(byte).drop_last() == bytes);
 }
 
