@@ -44,9 +44,11 @@ fn erase_after_eviction(
     if crate::given_up::is_over(held, most) {
         omitted.one(empty);
     }
+    let before_erase = omitted;
     if crate::later::is_later(Some(floor), erase) {
         omitted.erased();
     }
+    assert(omitted.count == before_erase.count && omitted.emptied == before_erase.emptied);
     assert(omitted.short == (!crate::later::covers(floor, erase) && (count > 0 || (held > most && held > 1))));
     assert(omitted.emptied == (held > most && held > 1 && empty));
 }

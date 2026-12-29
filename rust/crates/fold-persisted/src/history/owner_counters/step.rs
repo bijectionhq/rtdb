@@ -314,7 +314,8 @@ pub(super) fn settles_from(ends: bool, other_tenure: bool, due_micros: i64, atte
 pub(super) fn closed(due: i64, floor: i64) -> bool { due <= floor }
 
 /// What a page does with a pending counter.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Stand {
     /// It is closed, and the page gives it.
@@ -407,7 +408,7 @@ pub(super) fn found(standing: Option<(i64, Option<(u128, u32)>)>, close_at: i64)
 }
 
 /// A counter that is still owed.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Owed {
     /// It was opened in another tenure than the one that settles.
@@ -418,7 +419,8 @@ pub(super) struct Owed {
 }
 
 /// What a settlement does to the counter.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Settled {
     /// It was made for another image of the counter.

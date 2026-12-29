@@ -79,7 +79,8 @@ pub(super) fn feed_name<T>(recovered: Option<T>, recorded: Option<T>) -> Option<
 }
 
 /// Which attachments a row still needs after checking the exact coordinate.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Attachments { Skip, Columns, DeleteUnits }
 
