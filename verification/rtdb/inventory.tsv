@@ -7712,6 +7712,7 @@ rust/crates/scalar/src/lex_native.rs	zone_compiled	verus	keep	r-w2-fold	The deci
 rust/crates/scalar/src/lex_native.rs	zone_question	verus	keep	r-w2-fold	The question of a read (no Lean rule): the union of two questions and the one for newer versions keep every row that is needed	inferred	active
 rust/crates/scalar/src/lib.rs	packed_bits	verus	retire	r-w1-core	Area no longer reads this source. Former target: Module registration of packed_bits	inferred	retired
 rust/crates/scalar/src/limbs.rs	decimal_row	verus	keep	r-w4-query	The four operators and the casts over decimals are exact, rounded once and never cut (decimal_row)	design	active
+rust/crates/scalar/src/limbs.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/scalar/src/limbs.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
 rust/crates/scalar/src/limbs.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 rust/crates/scalar/src/limbs.rs	exact_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, sum_append, sum_perm (matched by reading): EXACT-SUM-1 to 7, a sum state depends only on the signed contributors that it took, and holds their total where it fits; a total and a mean are rounded once, to the nearest binary64 with ties to even	design	active
@@ -7811,12 +7812,15 @@ rust/crates/scalar/src/tens.rs	decimal_row	verus	keep	r-w4-query	The four operat
 rust/crates/scalar/src/tens.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
 rust/crates/scalar/src/tens.rs	decimal_total	verus	keep	r-w4-query	Powers of ten bound the divisor of each exact decimal rescaling step.	design	active
 rust/crates/scalar/src/tens.rs	maintained_total	verus	keep	r-w4-query	MAINTAINED-TOTAL-1: a maintained decimal sum is exact at every step or refuses, and a count of rows never wraps or falls below zero	design	active
+rust/crates/scalar/src/float_bits.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/scalar/src/float_bits.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/scalar/src/float_bits.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/scalar/src/scalar_order.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/scalar/src/scalar_order.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/scalar/src/scalar_order.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/scalar/src/sum_total.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/scalar/src/sum_total.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/scalar/src/truth.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/scalar/src/truth.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/scalar/src/truth.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/scalar/src/tens.rs	typed_steps	verus	retire	r-w1-core	TYPED-STEPS-1: the deciding step of a dated admission, a page of global changes, a replaced window entry, a decimal cast, a seed reservation and a join conjunct keeps its law	design	retired
@@ -10859,11 +10863,13 @@ rust/crates/storage-encoding/src/exact_sum.rs	exact_sum	verus	keep	r-w4-query	RT
 rust/crates/storage-encoding/src/exact_sum.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/answer.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/answer.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/coefficient.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/coefficients.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficients.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/coefficients.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/decimal_words.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
@@ -10872,8 +10878,10 @@ rust/crates/storage-encoding/src/exact_sum/digits.rs	decimal_sum	verus	keep	r-w1
 rust/crates/storage-encoding/src/exact_sum/digits.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/exact_sum_w29_step.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/magnitude.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/magnitude.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/magnitude.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/nearest.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/nearest.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/nearest.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/product.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
@@ -10882,8 +10890,10 @@ rust/crates/storage-encoding/src/exact_sum/product_step.rs	decimal_sum	verus	kee
 rust/crates/storage-encoding/src/exact_sum/product_step.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/ratio.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/ratio.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/state.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/state.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/state.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
+rust/crates/storage-encoding/src/exact_sum/sum_step.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 rust/crates/storage-encoding/src/exact_sum/sum_step.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
 rust/crates/storage-encoding/src/exact_sum/sum_step.rs	maintained_total	verus	keep	r-w4-query	Exact decimal accumulation (maintained_total)	design	active
 rust/crates/storage-encoding/src/exact_sum/wide.rs	decimal_sum	verus	keep	r-w1-core	Exact decimal accumulation (decimal_sum)	design	active
@@ -14666,6 +14676,12 @@ verification/verus/codec/proof.rs	-	verus	keep	r-w2-fold	RTDB.Recovery.Image, wr
 verification/verus/codec/proof.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Image, writer_receipt, entry_round_trip, charged_roundtrip, charged_lengths, envelope_pair, framed_replay, imported_identity, imported_position and no_import_read	design	active
 verification/verus/codec/read_back.rs	-	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
 verification/verus/codec/read_back.rs	codec	verus	keep	r-w2-fold	Bijection AcknowledgedSurvives Named and RTDB.System.Multi.DurableOutcome record_roundtrip: a_record_is_read_back, the fingerprint, receipt and remaining fields that a replay opens from an entry are the ones that the writer encoded	design	active
+verification/verus/coefficient_bytes/area.json	-	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
+verification/verus/coefficient_bytes/area.json	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
+verification/verus/coefficient_bytes/laws.rs	-	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
+verification/verus/coefficient_bytes/laws.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
+verification/verus/coefficient_bytes/proof.rs	-	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
+verification/verus/coefficient_bytes/proof.rs	coefficient_bytes	verus	keep	r-w4-query	COEFFICIENT-BYTES-1/2: an integer of 128 bits is read back from the 32 bytes of its coefficient, and a coefficient and its opposite add up to zero modulo 2^256 (coefficient_bytes)	design	active
 verification/verus/coercion/area.json	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 verification/verus/coercion/area.json	coercion	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
 verification/verus/coercion/proof.rs	-	verus	keep	r-w4-query	A coercion that is refused at one door is refused at all of them, with one code (coercion)	design	active
