@@ -46,7 +46,6 @@ rtdb-keys.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rtdb-tx.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-typed-index.workspace = true
 rtdb-unit-store.workspace = true
 serde.workspace = true
 rtdb-index.workspace = true

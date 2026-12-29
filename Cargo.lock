@@ -4714,7 +4714,6 @@ dependencies = [
  "rtdb-submit",
  "rtdb-tx",
  "rtdb-tx-contract",
- "rtdb-typed-index",
  "rtdb-unit-store",
  "rtdb-value",
  "serde",

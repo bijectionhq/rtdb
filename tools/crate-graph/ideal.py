@@ -58,7 +58,7 @@ EMBEDDED_USES = {
     'rtdb-query', 'rtdb-read', 'rtdb-schema', 'rtdb-changes', 'rtdb-submit', 'rtdb-value',
     'rtdb-arrow-ipc', 'rtdb-format',
     'rtdb-adapter-feeds', 'rtdb-blob', 'rtdb-budget', 'rtdb-catalog', 'rtdb-crypto', 'rtdb-effects',
-    'rtdb-fold-persisted', 'rtdb-index', 'rtdb-index-witness', 'rtdb-keys', 'rtdb-reclaim-ledger',
+    'rtdb-fold-core', 'rtdb-fold-persisted', 'rtdb-index', 'rtdb-index-witness', 'rtdb-keys', 'rtdb-reclaim-ledger',
     'rtdb-tx', 'rtdb-tx-contract', 'rtdb-unit-store',
 }
 # The store of an embedded database: Logkeeper's local log, and the values and ports that it keeps.

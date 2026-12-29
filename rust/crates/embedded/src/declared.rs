@@ -6,7 +6,6 @@ use rtdb_fold_persisted::{index::{Repair, build_live_sections, section_coverage}
 use rtdb_storage_encoding::coord::LogId;
 use rtdb_submit::submit::Submit;
 use rtdb_tx::typed::{cells, derive::{TypedDerivation, registry_live_definitions}};
-use rtdb_typed_index::index_projection::maintained_keys;
 use rtdb_value::error::Result;
 
 use crate::{engine::Engine, fold_step};
@@ -36,14 +35,13 @@ impl Engine {
         let position = self.cut().basis.position();
         let repair = Repair { memory: self.state.memory(), derivation: &derivation };
         let mut head = self.head().clone();
-        for defined in derivation.definitions.values() {
-            let table = defined.def.table.table_ref();
-            let definition = head.meta.definition_at_version(&table, self.cut().basis.version());
-            let generation = fold_step::section_generation(definition.map(|d| d.generation));
-            for (.., key) in maintained_keys(defined, generation, derivation.cut_time.0) {
-                if !fold_step::needs_sections(section_coverage(head.snapshot(), &key, position).missing) { continue; }
-                head = build_live_sections(&head, self.buffers(), &key, position, repair).await?;
-            }
+        let keys = derivation.maintained_sections(|table| {
+            let definition = self.head().meta.definition_at_version(table, self.cut().basis.version());
+            fold_step::section_generation(definition.map(|d| d.generation))
+        });
+        for key in keys {
+            if !fold_step::needs_sections(section_coverage(head.snapshot(), &key, position).missing) { continue; }
+            head = build_live_sections(&head, self.buffers(), &key, position, repair).await?;
         }
         self.state.rebase(head)
     }

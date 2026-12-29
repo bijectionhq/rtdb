@@ -566,6 +566,7 @@ The cell, session and protocols use `rtdb-database` to serve. The registers of t
 It supplies the [decision log](../../rust/crates/embedded/src/decision_log.rs) of a standalone database and the [journal](../../rust/crates/journal/src/lib.rs) of an installation or a family.
 Opening returns an `EmbeddedDatabase` that implements `rtdb-client-api::Database`.
 `rtdb-embedded` joins the local log to `rtdb-tx` and the shared read and change feed ports.
+It keeps erase masks from `rtdb-fold-core` beside its head and asks `rtdb-tx` which index sections to build at the captured cut.
 The crate-graph check refuses it every other crate of the Logkeeper repository, whatever its name.
 Its tests use `rtdb-effects::system` to supply a clock.
 `rtdb-ffi-core` is the one production crate that depends on it, and its tests run the portable conformance vectors.

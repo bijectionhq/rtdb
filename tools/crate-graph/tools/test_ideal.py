@@ -355,7 +355,7 @@ class Architecture(unittest.TestCase):
         })
 
     def test_embedded_uses_the_shared_transaction_fold(self):
-        for name in ('tx', 'query', 'adapter-feeds', 'fold-persisted'):
+        for name in ('tx', 'query', 'adapter-feeds', 'fold-core', 'fold-persisted'):
             self.assertTrue(ideal.permits('rtdb-embedded', f'rtdb-{name}', 'normal'))
         self.assertTrue(ideal.permits('rtdb-embedded', 'rtdb-conformance', 'dev'))
         for consumer in ('host', 'sim'):

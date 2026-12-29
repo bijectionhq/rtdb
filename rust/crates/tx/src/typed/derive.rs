@@ -1557,6 +1557,16 @@ pub struct TypedDerivation {
     pub definitions: BTreeMap<TableName, Defined>,
 }
 
+impl TypedDerivation {
+    /// The sections maintained at this cut, including stages whose leases are still live.
+    pub fn maintained_sections<'a>(&'a self, generation: impl Fn(&TableRef) -> u64 + 'a) -> impl Iterator<Item = SectionKey> + 'a {
+        self.definitions.values().flat_map(move |defined| {
+            let generation = generation(&defined.def.table.table_ref());
+            maintained_keys(defined, generation, self.cut_time.0).map(|(.., key)| key)
+        })
+    }
+}
+
 impl SectionDerivation for TypedDerivation {
     fn derive(&self, key: &SectionKey, file: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
         if occupancy::is_occupancy(key) { return occupancy_section(file); }
@@ -1638,6 +1648,18 @@ mod tests {
             expires: false,
             primary_key: vec!["_id".into()], partition_by: None,
         })
+    }
+
+    #[test]
+    fn maintained_sections_use_the_generation_of_each_table() {
+        let first = parts();
+        let mut second = parts();
+        second.def.table = TableName::new("app", "spares").unwrap();
+        let expected = [section_key(&first.def, "by_part", 3).unwrap(), section_key(&second.def, "by_part", 7).unwrap()];
+        let definitions = [first, second].into_iter().map(|defined| (defined.def.table.clone(), defined)).collect();
+        let derivation = TypedDerivation { cut_time: Timestamp(10), definitions };
+        let keys = derivation.maintained_sections(|table| if table.table == "parts" { 3 } else { 7 });
+        assert_eq!(keys.collect::<Vec<_>>(), expected);
     }
 
     /// An erase of versions writes no row, and its record is the only one that can take their ends out of the deadline index.
