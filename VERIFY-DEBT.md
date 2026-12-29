@@ -13498,7 +13498,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `signed_size`, `DecimalSum::at_scale` and `DecimalSum::fits_scale` promised `true`. They promise the sign and the size, the exact quotient, and that a scale fits only where no digit is lost.
   - [ ] The Verus areas `decimal_sum` and `maintained_total` do not compile. They mount `exact_sum.rs`, whose children no longer lie beside it and which itself uses `num_bigint`.
     The state of the decimal sum needs a file of its own that an area can mount, as `decimal_total` mounts `state.rs`.
-  - [ ] Run `python3 -B verification/vacuity_audit.py --check`. On 2026-12-29 it refused one place, the `admit` of `router_retirement` in `rust/crates/tx/src/transact/outcome/outcome_step.rs`.
+  - [ ] Run `python3 -B verification/vacuity_audit.py --check`. On 2026-12-29 it refused one place, the callback `admit` of `router_retirement` in `rust/crates/tx/src/transact/outcome/outcome_step.rs`.
+    The callback is named `check_admission` since then, so by reading that refusal is gone. No later run is recorded here.
 - **fix(verification): four shell laws over the reads of a database follow the code that moved to `adapter-feeds` and `erasure` (2026-12-28, by reading).** Two of them forbade a call in `rust/crates/database/src` alone, while the code that can make it had left for `rust/crates/adapter-feeds/src`; both crates are read now.
   Each planted error of these laws stands once in the source, and the expression of its law refuses it.
   Nothing was compiled, tested or proved. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.
