@@ -116,6 +116,7 @@ proof fn is_form(legs: Seq<(i8, LegKind)>, put: bool, redacted: bool)
 {}
 
 /// The first of the columns `behind` that the page has, or the end of its `columns`.
+#[verifier::opaque]
 pub open spec fn first_behind(behind: Seq<Option<usize>>, columns: int) -> int
     decreases behind.len(),
 {
@@ -218,9 +219,18 @@ pub fn place_before(behind: &[Option<usize>], columns: usize) -> usize {
     ))]
     while at < behind.len() {
         #[cfg(verus_keep_ghost)]
-        proof! { assert(behind@.skip(at as int).skip(1) =~= behind@.skip(at + 1)); }
+        proof! {
+            reveal(first_behind);
+            let rest = behind@.skip(at as int);
+            assert(rest[0] == behind@[at as int]);
+            assert(rest.skip(1) =~= behind@.skip(at + 1));
+        }
         if let Some(place) = behind[at] { return place; }
         at += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(first_behind(behind@.skip(at as int), columns as int) == columns) by { reveal(first_behind); }
     }
     columns
 }

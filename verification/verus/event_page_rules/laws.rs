@@ -57,6 +57,7 @@ proof fn the_first_is_one_of_them(behind: Seq<Option<usize>>, columns: int)
             && forall|j: int| 0 <= j < i ==> (#[trigger] behind[j]) is None,
     decreases behind.len(),
 {
+    reveal(first_behind);
     if behind.len() > 0 {
         if behind[0] is Some {
             assert(behind[0]->0 == first_behind(behind, columns));

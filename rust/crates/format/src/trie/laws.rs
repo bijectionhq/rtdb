@@ -31,12 +31,14 @@ pub(crate) proof fn multiplicities_determine_the_ordered_row_sequence(
     lemma_sorted_unique(actual, expected, precedes);
 }
 
+#[verifier::opaque]
 spec fn pow256(bytes: nat) -> int
     decreases bytes,
 {
     if bytes == 0 { 1 } else { 256 * pow256((bytes - 1) as nat) }
 }
 
+#[verifier::opaque]
 spec fn unsigned_bytes(bytes: Seq<u8>) -> int
     decreases bytes.len(),
 {
@@ -51,6 +53,8 @@ proof fn unsigned_bytes_fits(bytes: Seq<u8>)
     ensures 0 <= unsigned_bytes(bytes) < pow256(bytes.len()),
     decreases bytes.len(),
 {
+    reveal(pow256);
+    reveal(unsigned_bytes);
     if bytes.len() > 0 {
         unsigned_bytes_fits(bytes.drop_first());
         let cap = pow256((bytes.len() - 1) as nat);
@@ -87,8 +91,8 @@ proof fn unsigned_bytes_preserves_order(left: Seq<u8>, right: Seq<u8>)
         unsigned_bytes_fits(right_tail);
         assert(left_tail.len() == right_tail.len() == left.len() - 1);
         two_byte_strings(left, right);
-        assert(unsigned_bytes(left) == left_head * cap + left_value);
-        assert(unsigned_bytes(right) == right_head * cap + right_value);
+        assert(unsigned_bytes(left) == left_head * cap + left_value) by { reveal(unsigned_bytes); }
+        assert(unsigned_bytes(right) == right_head * cap + right_value) by { reveal(unsigned_bytes); }
         if left_head == right_head {
             unsigned_bytes_preserves_order(left_tail, right_tail);
             let head = seq![left[0]];

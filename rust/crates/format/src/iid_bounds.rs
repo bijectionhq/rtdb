@@ -266,6 +266,7 @@ pub open spec fn pow4(depth: nat) -> nat
 }
 
 /// The number that the digits of `path` write.
+#[verifier::opaque]
 pub open spec fn numbered(path: Seq<u8>) -> int
     decreases path.len(),
 {
@@ -292,6 +293,7 @@ proof fn numbered_below(path: Seq<u8>)
     ensures 0 <= numbered(path) < pow4(path.len()),
     decreases path.len(),
 {
+    reveal(numbered);
     if path.len() > 0 {
         without_its_end(path);
         numbered_below(path.drop_last());
@@ -306,7 +308,7 @@ proof fn one_number_one_path(a: Seq<u8>, b: Seq<u8>)
     if a.len() > 0 {
         without_its_end(a);
         without_its_end(b);
-        assert(a.last() == b.last() && numbered(a.drop_last()) == numbered(b.drop_last()));
+        assert(a.last() == b.last() && numbered(a.drop_last()) == numbered(b.drop_last())) by { reveal(numbered); }
         one_number_one_path(a.drop_last(), b.drop_last());
         assert(a =~= a.drop_last().push(a.last()));
         assert(b =~= b.drop_last().push(b.last()));
@@ -356,6 +358,8 @@ pub proof fn one_path_of_each_id(paths: Seq<Vec<u8>>, depth: nat, id: Seq<u8>)
     decreases depth,
 ))]
 fn path_of(number: usize, depth: usize) -> Vec<u8> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(numbered); }
     if depth == 0 { return Vec::new(); }
     let mut path = path_of(number / 4, depth - 1);
     #[cfg(verus_keep_ghost)]
