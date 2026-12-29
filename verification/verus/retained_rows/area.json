@@ -1,5 +1,5 @@
 {
-  "summary": "How many retained records a floor leaves behind: rows_below counts the records below a new floor, at most all of them, so a trim removes exactly the records below it and two trims in order remove what the later one alone would. resident finds a range of positions among the records, and only where every one of them is held. Link area retained_rows proves the count equal to Lean RTDB.Writer.RetainedRelease.Prefix.removed.",
+  "summary": "How many retained records a floor leaves behind: rows_below counts the records below a new floor, at most all of them, so a trim removes exactly the records below it and two trims in order remove what the later one alone would. resident finds a range of positions among the records, and only where every one of them is held. After a trim, surviving ranges address the same records at offsets reduced by the drained count. Link area retained_rows proves the count equal to Lean RTDB.Writer.RetainedRelease.Prefix.removed.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs"
   ],
@@ -11,9 +11,35 @@
     "proof::rows_below::resident": "rust/crates/tx/src/replay/rows_below.rs",
     "proof::laws::a_trim_removes_exactly_the_records_below": "verification/verus/retained_rows/laws.rs",
     "proof::laws::trims_compose": "verification/verus/retained_rows/laws.rs",
-    "proof::laws::a_floor_that_stays_removes_nothing": "verification/verus/retained_rows/laws.rs"
+    "proof::laws::a_floor_that_stays_removes_nothing": "verification/verus/retained_rows/laws.rs",
+    "proof::laws::retained_entries_after_trim": "verification/verus/retained_rows/laws.rs"
   },
   "controls": {
+    "lookup_keeps_old_floor": {
+      "defect": "After draining the prefix the lookup still computes offsets from the old floor.",
+      "mutate": [{"file": "verification/verus/retained_rows/laws.rs", "find": "resident(base, first, last, rows - gone)", "replace": "resident(floor, first, last, rows - gone)"}],
+      "expect": [{"file": "verification/verus/retained_rows/laws.rs", "function": "retained_entries_after_trim", "category": "assertion failed"}]
+    },
+    "lookup_keeps_old_length": {
+      "defect": "The original row count lets a post-trim lookup reach beyond the applied head.",
+      "mutate": [{"file": "verification/verus/retained_rows/laws.rs", "find": "resident(base, first, last, rows - gone)", "replace": "resident(base, first, last, rows)"}],
+      "expect": [{"file": "verification/verus/retained_rows/laws.rs", "function": "retained_entries_after_trim", "category": "assertion failed"}]
+    },
+    "lookup_drops_floor": {
+      "defect": "The first record kept by a trim cannot start a resident range.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/rows_below.rs", "find": "if first < floor || last < floor", "replace": "if first <= floor || last < floor"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/rows_below.rs", "function": "resident", "category": "postcondition not satisfied"}]
+    },
+    "empty_slice_refused": {
+      "defect": "A valid empty slice immediately after a retained record is refused.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/rows_below.rs", "find": "if from > end { return None; }", "replace": "if from >= end { return None; }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/rows_below.rs", "function": "resident", "category": "postcondition not satisfied"}]
+    },
+    "lookup_omits_last_record": {
+      "defect": "The inclusive final position is used as the exclusive slice end.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/rows_below.rs", "find": "let end = to + 1;", "replace": "let end = to;"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/rows_below.rs", "function": "resident", "category": "postcondition not satisfied"}]
+    },
     "a_range_past_the_head_is_held": {
       "defect": "A range that runs one record past the head counts as held.",
       "mutate": [

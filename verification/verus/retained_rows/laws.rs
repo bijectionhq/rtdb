@@ -1,5 +1,5 @@
 // What a trim keeps (Lean `RTDB.Writer.RetainedRelease`).
-use crate::rows_below::{removed, rows_below};
+use crate::rows_below::{removed, resident, rows_below};
 use vstd::prelude::*;
 
 verus! {
@@ -23,6 +23,20 @@ proof fn trims_compose(floor: u64, first: u64, second: u64, rows: nat)
 pub fn a_floor_that_stays_removes_nothing(floor: u64, rows: usize) {
     let gone = rows_below(floor, floor, rows);
     assert(gone == 0);
+}
+
+/// Draining the prefix preserves both slice boundaries relative to the original records.
+fn retained_entries_after_trim(floor: u64, base: u64, rows: usize, first: u64, last: u64)
+    requires floor <= base,
+{
+    let before = resident(floor, first, last, rows);
+    let gone = rows_below(floor, base, rows);
+    let after = resident(base, first, last, rows - gone);
+    assert((after is Some) == ((before is Some) && base <= first && base <= last));
+    if let (Some(old_range), Some(new_range)) = (before, after) {
+        assert(old_range.0 == gone + new_range.0);
+        assert(old_range.1 == gone + new_range.1);
+    }
 }
 
 }
