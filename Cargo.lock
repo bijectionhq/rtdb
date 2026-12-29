@@ -4667,11 +4667,11 @@ version = "0.1.0"
 dependencies = [
  "bijection-effects",
  "futures-util",
- "libc",
  "rtdb-buggify",
  "rtdb-guidance",
  "rtdb-run-plan",
  "rtdb-value",
+ "rustix",
  "tokio",
 ]
 

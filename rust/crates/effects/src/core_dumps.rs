@@ -7,42 +7,36 @@
 /// setting, and nothing changes there.
 ///
 /// Root, `CAP_SYS_PTRACE`, the kernel, the hypervisor and physical access can still read the memory.
-#[allow(unsafe_code)]
 pub fn disable() -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        // SAFETY: `none` is a valid rlimit for the duration of the call.
-        if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        use rustix::process::{Resource, Rlimit, setrlimit};
+
+        setrlimit(Resource::Core, Rlimit { current: Some(0), maximum: Some(0) })?;
     }
     #[cfg(target_os = "linux")]
     {
-        let zero: libc::c_ulong = 0;
-        // SAFETY: `PR_SET_DUMPABLE` takes its flag by value and touches no memory of ours.
-        if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, zero, zero, zero, zero) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
+        use rustix::process::{DumpableBehavior, set_dumpable_behavior};
+
+        set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     }
     Ok(())
 }
 
 #[cfg(all(test, unix))]
-#[allow(unsafe_code)]
 mod tests {
     #[test]
     fn a_process_that_disabled_core_dumps_leaves_none() {
+        use rustix::process::{Resource, getrlimit};
+
         super::disable().unwrap();
-        let mut limit = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
-        // SAFETY: `limit` is a valid writable rlimit for the duration of the call.
-        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut limit) }, 0);
-        assert_eq!((limit.rlim_cur, limit.rlim_max), (0, 0));
+        let limit = getrlimit(Resource::Core);
+        assert_eq!((limit.current, limit.maximum), (Some(0), Some(0)));
         #[cfg(target_os = "linux")]
         {
-            let zero: libc::c_ulong = 0;
-            // SAFETY: `PR_GET_DUMPABLE` only reads an attribute of this process.
-            assert_eq!(unsafe { libc::prctl(libc::PR_GET_DUMPABLE, zero, zero, zero, zero) }, 0);
+            use rustix::process::{DumpableBehavior, dumpable_behavior};
+
+            assert_eq!(dumpable_behavior().unwrap(), DumpableBehavior::NotDumpable);
         }
     }
 }

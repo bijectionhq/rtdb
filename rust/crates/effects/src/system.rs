@@ -14,17 +14,12 @@ pub struct ThreadCpu;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl CpuMeter for ThreadCpu {
-    #[allow(unsafe_code)]
     fn thread_cpu(&self) -> Result<Duration> {
-        let mut ts = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
-        // SAFETY: clock_gettime writes only into the uniquely borrowed timespec.
-        let status = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
-        if status != 0 {
-            return Err(Anomaly::from_code(crate::errors::THREAD_CPU, "Could not read thread CPU time from the OS"));
-        }
+        use rustix::time::{ClockId, DynamicClockId, clock_gettime_dynamic};
+
+        let ts = clock_gettime_dynamic(DynamicClockId::Known(ClockId::ThreadCPUTime)).map_err(|_| {
+            Anomaly::from_code(crate::errors::THREAD_CPU, "Could not read thread CPU time from the OS")
+        })?;
         let secs = u64::try_from(ts.tv_sec).map_err(|_| {
             Anomaly::from_code(crate::errors::THREAD_CPU, "Negative thread CPU seconds")
         })?;
@@ -78,6 +73,10 @@ mod tests {
         let wall = effects.wall().now();
         assert!(wall.as_secs() > 1_600_000_000);
         #[cfg(any(target_os = "linux", target_os = "macos"))]
-        assert!(effects.cpu().unwrap().thread_cpu().is_ok());
+        {
+            let meter = effects.cpu().unwrap();
+            let before = meter.thread_cpu().unwrap();
+            assert!(meter.thread_cpu().unwrap() >= before);
+        }
     }
 }
