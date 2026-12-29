@@ -30,6 +30,66 @@
     "proof::laws::a_change_of_an_operation_is_appended": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
+    "write_licence_unnamed_put": {
+      "defect": "Lose the operation naming an admitted put during replay.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let replayed = licensed(By::Batch, owner, Change::Put, true, bare)", "replace": "let replayed = licensed(By::Batch, owner, Change::Put, false, bare)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "an_admitted_put_replays", "category": "assertion failed"}]
+    },
+    "write_licence_unnamed_interval": {
+      "defect": "Replay an interval removal without its naming operation.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "licensed(By::Batch, owner, Change::RemoveInterval, true, bare)", "replace": "licensed(By::Batch, owner, Change::RemoveInterval, false, bare)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "an_admitted_removal_replays", "category": "assertion failed"}]
+    },
+    "write_licence_invent_row_request": {
+      "defect": "Credit an unnamed client change with a matching operation.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let unnamed = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, false, bare))", "replace": "let unnamed = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, true, bare))"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_client_s_row_changes_only_by_name", "category": "assertion failed"}]
+    },
+    "write_licence_arm_for_sweep": {
+      "defect": "Apply batch permissions to a record without an execution arm.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let ruled = ruling(Occasion::BeforeAppend, licensed(by, owner, change, named, bare))", "replace": "let ruled = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, named, bare))"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_record_without_an_arm_only_ends_rows", "category": "assertion failed"}]
+    },
+    "write_licence_own_unit_end": {
+      "defect": "Treat a judge removal that depends on a unit as bare.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let own = licensed(By::Batch, owner, change, false, bare)", "replace": "let own = licensed(By::Batch, owner, change, false, true)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "the_judge_s_own_change_stays_in_its_own_tables", "category": "assertion failed"}]
+    },
+    "write_licence_page_drops_table": {
+      "defect": "Grant a writer page the batch right to drop a table.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let drop = licensed(by, owner, Change::Drop, true, bare)", "replace": "let drop = licensed(By::Batch, owner, Change::Drop, true, bare)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_page_puts_only_refunds", "category": "assertion failed"}]
+    },
+    "write_licence_refusal_as_batch": {
+      "defect": "Allow a refused arm to write a named client operation.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "licensed(By::Refusal, owner, change, named, bare)", "replace": "licensed(By::Batch, owner, change, named, bare)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_refusal_writes_no_operation", "category": "assertion failed"}]
+    },
+    "write_licence_operation_as_reclaim": {
+      "defect": "Judge an ordinary batch operation under reclamation rules.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let ruled = ruling(Occasion::BeforeAppend, licensed(By::Batch, owner, change, true, bare))", "replace": "let ruled = ruling(Occasion::BeforeAppend, licensed(By::Reclaim, owner, change, true, bare))"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_change_of_an_operation_is_appended", "category": "assertion failed"}]
+    },
+    "write_licence_refund_with_unit": {
+      "defect": "Attach a unit to the sweep refund owed to a bounds ledger.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "licensed(By::Sweep, owner, Change::Put, false, true)", "replace": "licensed(By::Sweep, owner, Change::Put, false, false)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_put_of_the_judge_is_appended", "category": "assertion failed"}]
+    },
+    "write_licence_reclaim_interval": {
+      "defect": "Restrict a reclamation end to an interval.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "licensed(By::Reclaim, Owner::Bounds, change, false, true)", "replace": "licensed(By::Reclaim, Owner::Bounds, Change::RemoveInterval, false, true)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "an_end_of_the_judge_is_appended", "category": "assertion failed"}]
+    },
+    "write_licence_recheck_append": {
+      "defect": "Reject unexplained recorded puts under the stricter append rule.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let now = ruling(Occasion::Recorded,", "replace": "let now = ruling(Occasion::BeforeAppend,"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "a_recorded_change_replays_as_before", "category": "assertion failed"}]
+    },
+    "write_licence_report_before_append": {
+      "defect": "Report an unexplained write before append instead of refusing it.",
+      "mutate": [{"file": "verification/verus/write_licence/laws.rs", "find": "let before = ruling(Occasion::BeforeAppend, licence)", "replace": "let before = ruling(Occasion::Recorded, licence)"}],
+      "expect": [{"file": "verification/verus/write_licence/laws.rs", "function": "an_append_is_never_reported_later", "category": "assertion failed"}]
+    },
     "write_licence_default_row": {
       "defect": "An empty request names a row by key.",
       "mutate": [

@@ -62,6 +62,41 @@
     "proof::laws::an_entry_without_pages_is_never_read": "verification/verus/w19_c01_steps/laws.rs"
   },
   "controls": {
+    "w19_c01_discard_tail": {
+      "defect": "Forget the original tail while retaining pruning frontiers.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "codec_step::has_tail(before_tail)", "replace": "codec_step::has_tail(0)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "pruning_frontiers_follow_a_tail", "category": "assertion failed"}]
+    },
+    "w19_c01_invent_page": {
+      "defect": "Count a nonexistent first page when checking an empty entry.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "codec_step::paged_fault(0, maximum)", "replace": "codec_step::paged_fault(1, maximum)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "an_entry_without_pages_is_never_read", "category": "assertion failed"}]
+    },
+    "w19_c01_skip_placement_bytes": {
+      "defect": "Read a nonempty placement section as exhausted.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "codec_step::has_tail(bytes)", "replace": "codec_step::has_tail(0)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "placement_section_round_trip", "category": "assertion failed"}]
+    },
+    "w19_c01_absent_receipt": {
+      "defect": "Return an absent receipt even when the export lookup found one.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "crate::export_step::receipt_status(lookup)", "replace": "crate::export_step::receipt_status::<u64, u64>(Ok(None))"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "only_a_published_receipt_settles_an_erase", "category": "assertion failed"}]
+    },
+    "w19_c01_early_tenure": {
+      "defect": "Take tenure from a record below the requested cut.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "tenure_of(None, part.epoch, epoch)", "replace": "tenure_of(None, true, epoch)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "the_barrier_gets_its_epoch_only_at_the_cut", "category": "assertion failed"}]
+    },
+    "w19_c01_local_as_keyed": {
+      "defect": "Export a stream-local table as an ordinary keyed file.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "cut_step::source(rows, true, through)", "replace": "cut_step::source(rows, false, through)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "an_exact_cut_has_one_position_and_no_local_file", "category": "assertion failed"}]
+    },
+    "w19_c01_empty_leaf_budget": {
+      "defect": "Skip the weighing reservation for a populated leaf.",
+      "mutate": [{"file": "verification/verus/w19_c01_steps/laws.rs", "find": "cut_step::leaf_budget(rows)", "replace": "cut_step::leaf_budget(0)"}],
+      "expect": [{"file": "verification/verus/w19_c01_steps/laws.rs", "function": "a_nonempty_leaf_reserves_before_weighing", "category": "assertion failed"}]
+    },
     "missing_replay_damage": {
       "defect": "Lose the cause of an unreadable root when no older image opens.",
       "mutate": [

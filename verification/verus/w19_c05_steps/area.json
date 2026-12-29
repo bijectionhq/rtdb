@@ -117,6 +117,51 @@
     "proof::status_admission::unread_detail": "rust/crates/adapter-api/src/status/admission/step.rs"
   },
   "controls": {
+    "w19_c05_assume_grant": {
+      "defect": "Infer a feed grant from the read request itself.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "projects_exchange(read, granted, route, closed)", "replace": "projects_exchange(read, read, route, closed)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "exchange_projection_is_scoped", "category": "assertion failed"}]
+    },
+    "w19_c05_ignore_header": {
+      "defect": "Let the body override the receipt position in a complete header.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "receipt_position(Some(position), body)", "replace": "receipt_position(None, body)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "header_owns_the_receipt", "category": "assertion failed"}]
+    },
+    "w19_c05_forget_recording": {
+      "defect": "Treat recorded evidence as eligible for a final writer verdict.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "judged(at_head, recorded, nothing, unapplied)", "replace": "judged(at_head, false, nothing, unapplied)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_final_request_needs_an_unrecorded_writer_verdict", "category": "assertion failed"}]
+    },
+    "w19_c05_trust_reply_revision": {
+      "defect": "Use the reply revision as its own replay baseline.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "answers_raise(u64::MAX, requested, reply, bound)", "replace": "answers_raise(reply, requested, reply, bound)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_founder_raise_at_the_last_revision_can_only_replay", "category": "assertion failed"}]
+    },
+    "w19_c05_grant_disposal": {
+      "defect": "Release a born issuer even when disposal was denied.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "may_lack_birth(fork, if read { Some(admitted) } else { None })", "replace": "may_lack_birth(fork, if read { Some(true) } else { None })"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_born_issuer_needs_positive_admission", "category": "assertion failed"}]
+    },
+    "w19_c05_repeat_operand": {
+      "defect": "Count the second charge twice when reversing the addition.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "arguments_step::plus(other, one)", "replace": "arguments_step::plus(other, other)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "charges_add_in_any_order", "category": "assertion failed"}]
+    },
+    "w19_c05_reset_balance": {
+      "defect": "Discard the held balance when charging extra bytes.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "arguments_step::plus(held, extra)", "replace": "arguments_step::plus(0, extra)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_charge_never_falls", "category": "assertion failed"}]
+    },
+    "w19_c05_omit_value": {
+      "defect": "Omit the value text from the entry charge.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "arguments_step::with_entry(held, key, value)", "replace": "arguments_step::with_entry(held, key, 0)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "an_entry_is_charged_by_its_text", "category": "assertion failed"}]
+    },
+    "w19_c05_use_column_limit": {
+      "defect": "Apply the column limit to the row count.",
+      "mutate": [{"file": "verification/verus/w19_c05_steps/laws.rs", "find": "arguments_step::row_breach(rows, height)", "replace": "arguments_step::row_breach(rows, width)"}],
+      "expect": [{"file": "verification/verus/w19_c05_steps/laws.rs", "function": "a_single_row_limit_admits_one_row", "category": "assertion failed"}]
+    },
     "moved_route_lost_generation": {
       "defect": "Replace the generation of a moved route with the initial generation.",
       "mutate": [
