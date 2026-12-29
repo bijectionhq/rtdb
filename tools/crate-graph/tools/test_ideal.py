@@ -882,19 +882,21 @@ class Architecture(unittest.TestCase):
                         self.assertEqual(ideal.outright_reason(edge), ideal.FORBIDDEN.get(edge[1:], ideal.QUARANTINE_REASON))
 
     def test_upstream_packages_require_an_explicit_port_even_without_the_engine_prefix(self):
-        for kind in (None, 'build', 'dev'):
-            dep = dict(name='new-internal', rename='bytes', kind=kind,
-                       source='git+https://github.com/bijectionhq/logkeeper.git?rev=0')
-            packages = {'rtdb-log': dict(dependencies=[dep])}
-            expected = {(kind or 'normal', 'rtdb-log', 'new-internal')}
-            self.assertEqual(ideal.quarantined_edges(packages), expected)
-            self.assertEqual(ideal.inversions(packages), expected)
-            self.assertTrue(any('forbidden outright' in problem for problem in
-                                ideal.check(packages, expected, {next(iter(expected)): ('lane', 'reason')})))
+        for repo in ('logkeeper', 'datum'):
+            for kind in (None, 'build', 'dev'):
+                dep = dict(name='new-internal', rename='bytes', kind=kind,
+                           source=f'git+https://github.com/bijectionhq/{repo}.git?rev=0')
+                packages = {'rtdb-log': dict(dependencies=[dep])}
+                expected = {(kind or 'normal', 'rtdb-log', 'new-internal')}
+                self.assertEqual(ideal.quarantined_edges(packages), expected)
+                self.assertEqual(ideal.inversions(packages), expected)
+                self.assertTrue(any('forbidden outright' in problem for problem in
+                                    ideal.check(packages, expected, {next(iter(expected)): ('lane', 'reason')})))
 
     def test_shared_libraries_do_not_inherit_the_engine_quarantine_from_the_git_url(self):
         packages = {src: dict(dependencies=[
-            dict(name=dst, kind=None, source='git+https://github.com/bijectionhq/logkeeper.git?rev=0')
+            dict(name=dst, kind=None, source=f'git+https://github.com/bijectionhq/{repo}.git?rev=0')
+            for repo in ('logkeeper', 'datum')
             for dst in ('bijection-effects', 'bijection-outbound', 'bijection-object-store', 'bijection-sim-wire',
                         'dst-engine', 'fault-sites')
         ]) for src in ('rtdb-domain', 'rtdb-net', 'rtdb-testkit')}

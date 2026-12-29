@@ -544,7 +544,7 @@ def own_feature_toggle(src, dep):
 
 def from_logkeeper(dep):
     return (dep['name'] in SHARED_FOUNDATION or dep['name'] == 'keyhome' or engine_package(dep['name'])
-            or re.search(r'/bijectionhq/logkeeper(?:\.git)?(?:[?#]|$)', dep.get('source') or '', re.I) is not None)
+            or re.search(r'/bijectionhq/(?:logkeeper|datum)(?:\.git)?(?:[?#]|$)', dep.get('source') or '', re.I) is not None)
 
 
 # Only the owning feature may activate a port. Weak forwarding to an active port is fine.
