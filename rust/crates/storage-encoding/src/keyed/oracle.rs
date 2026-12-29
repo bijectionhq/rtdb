@@ -5191,3 +5191,118 @@ pub(super) fn shared_set_independent(removed: Option<u32>, displaced: Option<u32
 pub(super) fn extreme_rejoin(equal: bool, remaining: usize, smallest: Option<u32>, largest: Option<u32>) -> bool {
     remaining == 0 && equal && largest == Some(u32::MAX) && smallest == Some(0)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut <= len && (lower is Some) == (cut > 0) && (upper is Some) == (cut < len)
+        && (lower is Some && upper is Some ==> lower->Some_0 < upper->Some_0)),
+))]
+pub(super) fn ordered_cut(len: usize, cut: usize, lower: Option<u32>, upper: Option<u32>) -> bool {
+    if cut > len { return false; }
+    match (lower, upper) {
+        (Some(a), Some(b)) => cut > 0 && cut < len && a < b,
+        (Some(_), None) => cut == len && len > 0,
+        (None, Some(_)) => cut == 0 && len > 0,
+        (None, None) => len == 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (second == (if odd || first_even is None { first_odd } else if first_odd is None {
+        first_even
+    } else if first_odd->Some_0.0 < first_even->Some_0.0 { first_odd } else { first_even })),
+))]
+pub(super) fn resumed_parity(
+    odd: bool, second: Option<(u32, u32)>, first_odd: Option<(u32, u32)>, first_even: Option<(u32, u32)>,
+) -> bool {
+    if odd { return second == first_odd; }
+    match (first_odd, first_even) {
+        (Some(a), Some(b)) => second == Some(if a.0 < b.0 { a } else { b }),
+        (Some(_), None) => second == first_odd,
+        (None, _) => second == first_even,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + 2 && repeated == after && unchanged),
+))]
+pub(super) fn duplicate_erasure(before: usize, after: usize, repeated: usize, unchanged: bool) -> bool {
+    before >= 2 && before - 2 == after && unchanged && repeated == after
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((next is Some) == (remaining > 0) && (next is Some ==> cut < next->Some_0)),
+))]
+pub(super) fn scan_remainder(next: Option<i32>, remaining: usize, cut: i32) -> bool {
+    match next {
+        Some(key) => remaining > 0 && key > cut,
+        None => remaining == 0,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (displaced is None && equal),
+))]
+pub(super) fn detached_restore(displaced: Option<u32>, equal: bool) -> bool {
+    displaced.is_none() && equal
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits <= 3 && (second is Some) == (hits >= 2) && (previous is Some) == (hits >= 2)
+        && (hits == 2 ==> previous->Some_0 < second->Some_0) && (hits == 3 ==> previous == second)),
+))]
+pub(super) fn time_middle(hits: usize, second: Option<i64>, previous: Option<i64>) -> bool {
+    match (second, previous) {
+        (Some(a), Some(b)) => (hits == 2 && b < a) || (hits == 3 && a == b),
+        (None, None) => hits < 2,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key as int + reverse == 23 && selected is Some && selected->Some_0.0 == key
+        && held == Some(selected->Some_0.1)),
+))]
+pub(super) fn reverse_rank(key: u32, reverse: usize, selected: Option<(u32, u32)>, held: Option<u32>) -> bool {
+    if key >= 24 || reverse != (23 - key) as usize { return false; }
+    match selected {
+        Some((k, v)) => k == key && held == Some(v),
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old is None && alias == Some(8u32) && !live && !saved),
+))]
+pub(super) fn alias_reuse(old: Option<u32>, alias: Option<u32>, live: bool, saved: bool) -> bool {
+    !live && !saved && old.is_none() && alias == Some(8)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && added && !low && high && size == 1),
+))]
+pub(super) fn tag_swap(removed: bool, added: bool, low: bool, high: bool, size: usize) -> bool {
+    size == 1 && removed && added && high && !low
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && live == 0 && saved == 1 && retained),
+))]
+pub(super) fn group_redetached(removed: bool, live: usize, saved: usize, retained: bool) -> bool {
+    live == 0 && saved == 1 && removed && retained
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (inserted is None && removed == Some(1u32) && equal && size == 1),
+))]
+pub(super) fn shared_set_exchange(
+    inserted: Option<u32>, removed: Option<u32>, equal: bool, size: usize,
+) -> bool {
+    size == 1 && equal && inserted.is_none() && removed == Some(1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower == Some(11u32) && upper == Some(u32::MAX) && below == 2 && above == 1),
+))]
+pub(super) fn maximum_split(lower: Option<u32>, upper: Option<u32>, below: usize, above: usize) -> bool {
+    below == 2 && above == 1 && lower == Some(11) && upper == Some(u32::MAX)
+}
