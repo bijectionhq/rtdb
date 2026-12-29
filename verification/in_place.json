@@ -150585,6 +150585,18 @@
         "rtdb_storage_encoding::keyed::oracle::tag_boundary": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_difference": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::shared_reentry": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::hit_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::hit_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_cuts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_cuts": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_time": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::trace_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::checked_visit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_observation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::walk_consumption": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::map_snapshot_check": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_snapshot_check": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::joined_fourth": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::extreme_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::last_extreme": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::group_missed_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -157503,6 +157515,90 @@
           "find": "pub(super) fn shared_reentry(displaced: Option<u32>, live: bool, saved: bool, size: usize) -> bool {\n    live && saved && size == 1 && displaced.is_none()\n}",
           "replace": "pub(super) fn shared_reentry(displaced: Option<u32>, live: bool, saved: bool, size: usize) -> bool {\n    live && saved && size == 1 && displaced.is_some()\n}",
           "defect": "Claims that reinsertion displaced the item held by the snapshot."
+        },
+        "keyed_oracle_hit_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::hit_key",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn hit_key<K: Copy, V>(hit: Option<(&K, &V)>) -> Option<K> {\n    match hit { Some((key, _)) => Some(*key), None => None }\n}",
+          "replace": "pub(super) fn hit_key<K: Copy, V>(hit: Option<(&K, &V)>) -> Option<K> {\n    match hit { Some((_key, _)) => None, None => None }\n}",
+          "defect": "Drops the key of a successful lookup."
+        },
+        "keyed_oracle_hit_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::hit_value",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn hit_value(hit: Option<(&u32, &u32)>) -> Option<u32> {\n    match hit { Some((_, value)) => Some(*value), None => None }\n}",
+          "replace": "pub(super) fn hit_value(hit: Option<(&u32, &u32)>) -> Option<u32> {\n    match hit { Some((value, _)) => Some(*value), None => None }\n}",
+          "defect": "Uses key parity in place of value parity."
+        },
+        "keyed_oracle_page_cuts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_cuts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_cuts(\n    after: Option<u32>, through: Option<u32>, hit: Option<(u32, u32)>,\n) -> (Option<u32>, Option<u32>) {\n    (resume_key(after, hit), resume_key(through, hit))\n}",
+          "replace": "pub(super) fn page_cuts(\n    after: Option<u32>, through: Option<u32>, hit: Option<(u32, u32)>,\n) -> (Option<u32>, Option<u32>) {\n    (resume_key(after, hit), resume_key(if hit.is_none() { after } else { through }, hit))\n}",
+          "defect": "Resets the upper cut to the lower cut on a miss."
+        },
+        "keyed_oracle_instant_cuts": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_cuts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_cuts(after: Option<i64>, through: i64, hit: Option<i64>) -> (Option<i64>, i64) {\n    (resume_after(after, hit), time_clip(hit, through))\n}",
+          "replace": "pub(super) fn instant_cuts(after: Option<i64>, through: i64, hit: Option<i64>) -> (Option<i64>, i64) {\n    (resume_after(after, hit), through)\n}",
+          "defect": "Leaves a successful timestamp search unclipped."
+        },
+        "keyed_oracle_reverse_time": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_time",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn reverse_time(hit: Option<(&i64, &i32)>, after: Option<i64>, through: i64) -> Option<i64> {\n    let time = hit_time(hit);\n    if valid_time(time, after, through) { time } else { None }\n}",
+          "replace": "pub(super) fn reverse_time(hit: Option<(&i64, &i32)>, after: Option<i64>, through: i64) -> Option<i64> {\n    let time = hit_time(hit);\n    if valid_time(time, after, through) || after.is_some() { time } else { None }\n}",
+          "defect": "Includes instants at or below the exclusive cut."
+        },
+        "keyed_oracle_trace_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::trace_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn trace_row(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> bool {\n    trace_position(lo, hi, visited, key) && trace_payload(key, value)\n}",
+          "replace": "pub(super) fn trace_row(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> bool {\n    trace_position(lo, hi, visited, key) || trace_payload(key, value)\n}",
+          "defect": "Accepts a valid payload at the wrong scan position."
+        },
+        "keyed_oracle_checked_visit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::checked_visit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn checked_visit(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> Option<usize> {\n    if trace_row(lo, hi, visited, key, value) { next_trace_count(visited) } else { None }\n}",
+          "replace": "pub(super) fn checked_visit(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> Option<usize> {\n    if trace_row(lo, hi, visited, key, value) { Some(visited) } else { None }\n}",
+          "defect": "Does not advance the count after a valid visit."
+        },
+        "keyed_oracle_threshold_observation": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_observation",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_observation(lo: i32, hi: i32, target: i32, hit: Option<i32>, visits: usize) -> bool {\n    lower_bound_hit(lo, hi, target, hit) && threshold_prefix(lo, hi, hit, visits)\n}",
+          "replace": "pub(super) fn threshold_observation(lo: i32, hi: i32, target: i32, hit: Option<i32>, visits: usize) -> bool {\n    lower_bound_hit(lo, hi, target, hit) || threshold_prefix(lo, hi, hit, visits)\n}",
+          "defect": "Accepts a correct threshold hit after extra probes."
+        },
+        "keyed_oracle_walk_consumption": {
+          "function": "rtdb_storage_encoding::keyed::oracle::walk_consumption",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn walk_consumption(len: usize, skip: usize) -> (usize, usize, usize) {\n    let used = skip_used(len, skip);\n    let endpoints = after_endpoints(len, used);\n    (used, endpoints, skip_used(len, endpoints))\n}",
+          "replace": "pub(super) fn walk_consumption(len: usize, skip: usize) -> (usize, usize, usize) {\n    let used = skip_used(len, skip);\n    let endpoints = after_endpoints(len, used);\n    (used, endpoints, endpoints)\n}",
+          "defect": "Omits the last advance after consuming the endpoints."
+        },
+        "keyed_oracle_map_snapshot_check": {
+          "function": "rtdb_storage_encoding::keyed::oracle::map_snapshot_check",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn map_snapshot_check(step: u32, selected: bool, before: usize, after: usize, captured: bool) -> bool {\n    selected == captured && snapshot_slot(selected, before, after)\n        && map_history(step, after) && map_capture(step, before, captured)\n}",
+          "replace": "pub(super) fn map_snapshot_check(step: u32, selected: bool, before: usize, after: usize, captured: bool) -> bool {\n    selected != captured && snapshot_slot(selected, before, after)\n        && map_history(step, after) && map_capture(step, before, captured)\n}",
+          "defect": "Requires the map capture to disagree with its schedule."
+        },
+        "keyed_oracle_set_snapshot_check": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_snapshot_check",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn set_snapshot_check(step: u32, selected: bool, before: usize, after: usize, captured: bool) -> bool {\n    selected == captured && snapshot_slot(selected, before, after)\n        && set_history(step, after) && set_capture(step, before, captured)\n}",
+          "replace": "pub(super) fn set_snapshot_check(step: u32, selected: bool, before: usize, after: usize, captured: bool) -> bool {\n    selected == captured && snapshot_slot(selected, after, before)\n        && set_history(step, after) && set_capture(step, before, captured)\n}",
+          "defect": "Checks set snapshot growth backwards."
+        },
+        "keyed_oracle_joined_fourth": {
+          "function": "rtdb_storage_encoding::keyed::oracle::joined_fourth",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn joined_fourth(\n    fourth: Option<(u32, u32)>, left: [Option<(u32, u32)>; 4], right: [Option<(u32, u32)>; 4],\n) -> bool {\n    if left[0].is_none() { return fourth == right[3]; }\n    if left[1].is_none() { return fourth == right[2]; }\n    if left[2].is_none() { return fourth == right[1]; }\n    if left[3].is_none() { return fourth == right[0]; }\n    fourth == left[3]\n}",
+          "replace": "pub(super) fn joined_fourth(\n    fourth: Option<(u32, u32)>, left: [Option<(u32, u32)>; 4], right: [Option<(u32, u32)>; 4],\n) -> bool {\n    if left[0].is_none() { return fourth == right[3]; }\n    if left[1].is_none() { return fourth == right[1]; }\n    if left[2].is_none() { return fourth == right[1]; }\n    if left[3].is_none() { return fourth == right[0]; }\n    fourth == left[3]\n}",
+          "defect": "Takes the second right row when one left row precedes the right page."
         },
         "keyed_oracle_extreme_split": {
           "function": "rtdb_storage_encoding::keyed::oracle::extreme_split",

@@ -4934,3 +4934,120 @@ pub(super) fn shared_reentry(displaced: Option<u32>, live: bool, saved: bool, si
 pub(super) fn extreme_split(low: Option<u32>, high: Option<u32>, left: usize, right: usize) -> bool {
     left == 1 && right == 2 && high == Some(11) && low == Some(0)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((k, _)) => Some(*k), None => None }),
+))]
+pub(super) fn hit_key<K: Copy, V>(hit: Option<(&K, &V)>) -> Option<K> {
+    match hit { Some((key, _)) => Some(*key), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((_, v)) => Some(*v), None => None }),
+))]
+pub(super) fn hit_value(hit: Option<(&u32, &u32)>) -> Option<u32> {
+    match hit { Some((_, value)) => Some(*value), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (match hit { Some(row) => Some(row.0), None => after }),
+        out.1 == (match hit { Some(row) => Some(row.0), None => through }),
+))]
+pub(super) fn page_cuts(
+    after: Option<u32>, through: Option<u32>, hit: Option<(u32, u32)>,
+) -> (Option<u32>, Option<u32>) {
+    (resume_key(after, hit), resume_key(through, hit))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if hit is Some { hit } else { after }),
+        out.1 == (match hit { Some(t) => t, None => through }),
+))]
+pub(super) fn instant_cuts(after: Option<i64>, through: i64, hit: Option<i64>) -> (Option<i64>, i64) {
+    (resume_after(after, hit), time_clip(hit, through))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((t, _)) => if *t <= through && (after is None || after->Some_0 < *t) { Some(*t) } else { None },
+        None => None,
+    }),
+))]
+pub(super) fn reverse_time(hit: Option<(&i64, &i32)>, after: Option<i64>, through: i64) -> Option<i64> {
+    let time = hit_time(hit);
+    if valid_time(time, after, through) { time } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lo < key <= hi && key as int == lo as int + visited + 1
+        && 1 <= key <= 4 && value == 10 * key),
+))]
+pub(super) fn trace_row(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> bool {
+    trace_position(lo, hi, visited, key) && trace_payload(key, value)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Some) == (visited < 4 && lo < key <= hi && key as int == lo as int + visited + 1
+        && 1 <= key <= 4 && value == 10 * key),
+        out is Some ==> out->Some_0 == visited + 1,
+))]
+pub(super) fn checked_visit(lo: i32, hi: i32, visited: usize, key: i32, value: i32) -> Option<usize> {
+    if trace_row(lo, hi, visited, key, value) { next_trace_count(visited) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hit == (if lo >= hi || target > hi { None }
+        else if target > lo { Some(target) } else { Some((lo + 1) as i32) })
+        && match hit {
+            Some(key) => lo < key <= hi && visits == key - lo,
+            None => visits == (if lo < hi { hi - lo } else { 0int }),
+        }),
+))]
+pub(super) fn threshold_observation(lo: i32, hi: i32, target: i32, hit: Option<i32>, visits: usize) -> bool {
+    lower_bound_hit(lo, hi, target, hit) && threshold_prefix(lo, hi, hit, visits)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if skip + 1 < len { skip + 1 } else { len as int }),
+        out.1 == (if skip + 3 < len { skip + 3 } else { len as int }),
+        out.2 == (if skip + 4 < len { skip + 4 } else { len as int }),
+))]
+pub(super) fn walk_consumption(len: usize, skip: usize) -> (usize, usize, usize) {
+    let used = skip_used(len, skip);
+    let endpoints = after_endpoints(len, used);
+    (used, endpoints, skip_used(len, endpoints))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selected == (step % 16 == 0) && captured == selected
+        && (captured ==> before * 16 == step)
+        && after == step / 16 + 1 && after == before + (if selected { 1int } else { 0int })),
+))]
+pub(super) fn map_snapshot_check(step: u32, selected: bool, before: usize, after: usize, captured: bool) -> bool {
+    selected == captured && snapshot_slot(selected, before, after)
+        && map_history(step, after) && map_capture(step, before, captured)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selected == (step % 10 == 0) && captured == selected
+        && (captured ==> before * 10 == step)
+        && after == step / 10 + 1 && after == before + (if selected { 1int } else { 0int })),
+))]
+pub(super) fn set_snapshot_check(step: u32, selected: bool, before: usize, after: usize, captured: bool) -> bool {
+    selected == captured && snapshot_slot(selected, before, after)
+        && set_history(step, after) && set_capture(step, before, captured)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (fourth == (if left[0] is None { right[3] } else if left[1] is None { right[2] }
+        else if left[2] is None { right[1] } else if left[3] is None { right[0] } else { left[3] })),
+))]
+pub(super) fn joined_fourth(
+    fourth: Option<(u32, u32)>, left: [Option<(u32, u32)>; 4], right: [Option<(u32, u32)>; 4],
+) -> bool {
+    if left[0].is_none() { return fourth == right[3]; }
+    if left[1].is_none() { return fourth == right[2]; }
+    if left[2].is_none() { return fourth == right[1]; }
+    if left[3].is_none() { return fourth == right[0]; }
+    fourth == left[3]
+}
