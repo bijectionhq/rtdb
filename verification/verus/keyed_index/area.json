@@ -96,6 +96,26 @@
     "proof::keyed::oracle::endpoint_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::endpoint_interval_count": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::endpoint_survivors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::extreme_items": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::duplicate_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::stale_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edited_rows": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::neighbor_keys": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scan_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::endpoint_values": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::remaining_values": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::excluded_instants": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::split_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::alias_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::tag_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::union_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::entered_items": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::disjoint_singletons": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::popped_minimum": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::singleton_ranks": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::maximum_split": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::suffix_length": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::reflected_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -884,6 +904,106 @@
       "defect": "Drops the maximum on the second removal of zero.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn endpoint_survivors(step: usize, zero: bool, middle: bool, top: bool) -> bool {\n    !zero && top == (step < 2) && middle == (step < 3) && step < 5\n}", "replace": "pub(super) fn endpoint_survivors(step: usize, zero: bool, middle: bool, top: bool) -> bool {\n    !zero && top == (step < 1) && middle == (step < 3) && step < 5\n}"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "endpoint_survivors", "category": "postcondition not satisfied"}]
+    },
+    "oracle_scan_rows": {
+      "defect": "Uses the final payload at the scan stop.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_rows() -> [(i32, i32); 4] {\n    [(1, 10), (2, 20), (3, 30), (4, 40)]\n}", "replace": "pub(super) fn scan_rows() -> [(i32, i32); 4] {\n    [(1, 10), (2, 20), (3, 40), (4, 40)]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_rows", "category": "postcondition not satisfied"}]
+    },
+    "oracle_instant_rows": {
+      "defect": "Moves the middle instant beyond the zero cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn instant_rows() -> [(i64, i32); 3] {\n    [(i64::MIN, 1), (0, 2), (i64::MAX, 3)]\n}", "replace": "pub(super) fn instant_rows() -> [(i64, i32); 3] {\n    [(i64::MIN, 1), (1, 2), (i64::MAX, 3)]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_rows", "category": "postcondition not satisfied"}]
+    },
+    "oracle_extreme_items": {
+      "defect": "Omits the unsigned minimum from the split fixture.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn extreme_items() -> [u32; 3] {\n    [11, u32::MAX, 0]\n}", "replace": "pub(super) fn extreme_items() -> [u32; 3] {\n    [11, u32::MAX, 1]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "extreme_items", "category": "postcondition not satisfied"}]
+    },
+    "oracle_duplicate_rows": {
+      "defect": "Makes the first lookup indistinguishable from the minimum duplicate.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn duplicate_rows() -> [(u32, u32); 4] {\n    [(7, 9), (3, 8), (7, 5), (1, 3)]\n}", "replace": "pub(super) fn duplicate_rows() -> [(u32, u32); 4] {\n    [(7, 5), (3, 8), (7, 5), (1, 3)]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "duplicate_rows", "category": "postcondition not satisfied"}]
+    },
+    "oracle_stale_rows": {
+      "defect": "Changes the witness at the first missing key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn stale_rows() -> [(u32, u32); 2] {\n    [(7, 9), (3, 8)]\n}", "replace": "pub(super) fn stale_rows() -> [(u32, u32); 2] {\n    [(7, 9), (3, 9)]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "stale_rows", "category": "postcondition not satisfied"}]
+    },
+    "oracle_edited_rows": {
+      "defect": "Leaves the supposedly changed snapshot untouched.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn edited_rows() -> [(u32, u32); 2] {\n    [(7, 10), (3, 8)]\n}", "replace": "pub(super) fn edited_rows() -> [(u32, u32); 2] {\n    [(7, 9), (3, 8)]\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edited_rows", "category": "postcondition not satisfied"}]
+    },
+    "oracle_neighbor_keys": {
+      "defect": "Accepts a repeated key on a forward walk.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn neighbor_keys(current: Option<u32>, following: Option<u32>, ascending: bool) -> bool {\n    match (current, following) {\n        (_, None) => true,\n        (Some(a), Some(b)) => if ascending { b > a } else { b < a },\n        _ => false,\n    }\n}", "replace": "pub(super) fn neighbor_keys(current: Option<u32>, following: Option<u32>, ascending: bool) -> bool {\n    match (current, following) {\n        (_, None) => true,\n        (Some(a), Some(b)) => if ascending { b >= a } else { b < a },\n        _ => false,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "neighbor_keys", "category": "postcondition not satisfied"}]
+    },
+    "oracle_scan_prefix": {
+      "defect": "Allows the lower bound scan to run past an exact match.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn scan_prefix(first: usize, threshold: usize, exact: usize, total: usize) -> bool {\n    first == (if total == 0 { 0 } else { 1 }) && first <= threshold && threshold <= exact && exact <= total\n}", "replace": "pub(super) fn scan_prefix(first: usize, threshold: usize, exact: usize, total: usize) -> bool {\n    first == (if total == 0 { 0 } else { 1 }) && first <= threshold && threshold >= exact && exact <= total\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scan_prefix", "category": "postcondition not satisfied"}]
+    },
+    "oracle_endpoint_values": {
+      "defect": "Replaces zero on the interior write.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn endpoint_values(step: usize, zero: Option<u32>, middle: Option<u32>, top: Option<u32>) -> bool {\n    step <= 3 && zero == Some(if step < 3 { 7 } else { 10 })\n        && middle == (if step < 2 { None } else { Some(8) })\n        && top == (if step == 0 { None } else { Some(9) })\n}", "replace": "pub(super) fn endpoint_values(step: usize, zero: Option<u32>, middle: Option<u32>, top: Option<u32>) -> bool {\n    step <= 3 && zero == Some(if step < 2 { 7 } else { 10 })\n        && middle == (if step < 2 { None } else { Some(8) })\n        && top == (if step == 0 { None } else { Some(9) })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "endpoint_values", "category": "postcondition not satisfied"}]
+    },
+    "oracle_remaining_values": {
+      "defect": "Deletes zero on a repeated removal of the maximum.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn remaining_values(step: usize, zero: Option<u32>, middle: Option<u32>, top: Option<u32>) -> bool {\n    step <= 3 && top.is_none() && middle == (if step == 3 { None } else { Some(8) })\n        && zero == (if step >= 2 { None } else { Some(10) })\n}", "replace": "pub(super) fn remaining_values(step: usize, zero: Option<u32>, middle: Option<u32>, top: Option<u32>) -> bool {\n    step <= 3 && top.is_none() && middle == (if step == 3 { None } else { Some(8) })\n        && zero == (if step >= 1 { None } else { Some(10) })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "remaining_values", "category": "postcondition not satisfied"}]
+    },
+    "oracle_edit_extent": {
+      "defect": "Preserves the size after deleting an existing key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn edit_extent(before: usize, after: usize, held: Option<u32>, written: Option<u32>) -> bool {\n    match (held, written) {\n        (None, Some(_)) => after > 0 && after - 1 == before,\n        (Some(_), None) => before > 0 && before - 1 == after,\n        _ => before == after,\n    }\n}", "replace": "pub(super) fn edit_extent(before: usize, after: usize, held: Option<u32>, written: Option<u32>) -> bool {\n    match (held, written) {\n        (None, Some(_)) => after > 0 && after - 1 == before,\n        (Some(_), None) => before > 0 && before == after,\n        _ => before == after,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_extent", "category": "postcondition not satisfied"}]
+    },
+    "oracle_excluded_instants": {
+      "defect": "Excludes the minimum instant without a lower cut.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn excluded_instants(after: Option<i64>, excluded: usize) -> bool {\n    match after {\n        None => excluded == 0,\n        Some(t) => instant_rank(t, excluded),\n    }\n}", "replace": "pub(super) fn excluded_instants(after: Option<i64>, excluded: usize) -> bool {\n    match after {\n        None => excluded == 1,\n        Some(t) => instant_rank(t, excluded),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "excluded_instants", "category": "postcondition not satisfied"}]
+    },
+    "oracle_split_neighbors": {
+      "defect": "Includes the split key in both halves of the dense map.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn split_neighbors(key: u32, left: Option<u32>, right: Option<u32>) -> bool {\n    right == Some(key) && (if key == 0 { left.is_none() } else { left == Some(key - 1) })\n}", "replace": "pub(super) fn split_neighbors(key: u32, left: Option<u32>, right: Option<u32>) -> bool {\n    right == Some(key) && (if key == 0 { left.is_none() } else { left == Some(key) })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "split_neighbors", "category": "postcondition not satisfied"}]
+    },
+    "oracle_alias_versions": {
+      "defect": "Leaks an alias overwrite into the parent snapshot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn alias_versions(live: Option<u32>, saved: Option<u32>, original: Option<u32>, sibling: Option<u32>) -> bool {\n    original == Some(5) && saved == Some(6) && live == Some(7) && sibling.is_none()\n}", "replace": "pub(super) fn alias_versions(live: Option<u32>, saved: Option<u32>, original: Option<u32>, sibling: Option<u32>) -> bool {\n    original == Some(5) && saved == Some(7) && live == Some(7) && sibling.is_none()\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "alias_versions", "category": "postcondition not satisfied"}]
+    },
+    "oracle_tag_extent": {
+      "defect": "Collapses equal borrowed names across distinct tags.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn tag_extent(size: usize, first: bool, second: bool, other: bool) -> bool {\n    let aliases: usize = if first && second { 2 } else if first || second { 1 } else { 0 };\n    size == aliases + (if other { 1 } else { 0 })\n}", "replace": "pub(super) fn tag_extent(size: usize, first: bool, second: bool, other: bool) -> bool {\n    let aliases: usize = if first && second { 1 } else if first || second { 1 } else { 0 };\n    size == aliases + (if other { 1 } else { 0 })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "tag_extent", "category": "postcondition not satisfied"}]
+    },
+    "oracle_union_extent": {
+      "defect": "Counts shared names twice in the union.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn union_extent(live: usize, saved: usize, common: usize, union: usize) -> bool {\n    common <= live && common <= saved && union >= saved && union - saved == live - common\n}", "replace": "pub(super) fn union_extent(live: usize, saved: usize, common: usize, union: usize) -> bool {\n    common <= live && common <= saved && union >= saved && union - saved == live\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "union_extent", "category": "postcondition not satisfied"}]
+    },
+    "oracle_entered_items": {
+      "defect": "Adds the interior member on a duplicate insertion.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn entered_items(step: usize, zero: bool, middle: bool, top: bool) -> bool {\n    zero && top == (step != 0) && middle == (step > 2) && step <= 4\n}", "replace": "pub(super) fn entered_items(step: usize, zero: bool, middle: bool, top: bool) -> bool {\n    zero && top == (step != 0) && middle == (step > 1) && step <= 4\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "entered_items", "category": "postcondition not satisfied"}]
+    },
+    "oracle_disjoint_singletons": {
+      "defect": "Keeps the displaced zero in the live singleton.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn disjoint_singletons(live: usize, saved: usize, live_zero: bool, saved_zero: bool, live_one: bool, saved_one: bool) -> bool {\n    live_one && saved_zero && !saved_one && !live_zero && live == 1 && saved == live\n}", "replace": "pub(super) fn disjoint_singletons(live: usize, saved: usize, live_zero: bool, saved_zero: bool, live_one: bool, saved_one: bool) -> bool {\n    live_one && saved_zero && !saved_one && live_zero && live == 1 && saved == live\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "disjoint_singletons", "category": "postcondition not satisfied"}]
+    },
+    "oracle_popped_minimum": {
+      "defect": "Leaves the removed minimum at the front.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn popped_minimum(removed: Option<u32>, next: Option<u32>, last: Option<u32>, remaining: usize) -> bool {\n    remaining == 2 && last == Some(u32::MAX) && next == Some(11) && removed == Some(0)\n}", "replace": "pub(super) fn popped_minimum(removed: Option<u32>, next: Option<u32>, last: Option<u32>, remaining: usize) -> bool {\n    remaining == 2 && last == Some(u32::MAX) && next == Some(0) && removed == Some(0)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "popped_minimum", "category": "postcondition not satisfied"}]
+    },
+    "oracle_singleton_ranks": {
+      "defect": "Requires a rank increase even at a missing key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn singleton_ranks(present: bool, lower: usize, through: usize) -> bool {\n    through >= lower && through - lower == (if present { 1 } else { 0 })\n}", "replace": "pub(super) fn singleton_ranks(present: bool, lower: usize, through: usize) -> bool {\n    through > lower && through - lower == (if present { 1 } else { 0 })\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "singleton_ranks", "category": "postcondition not satisfied"}]
     },
     "oracle_maximum_split": {
       "defect": "Omits the maximum key from the upper partition.",

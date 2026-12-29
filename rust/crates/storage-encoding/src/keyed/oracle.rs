@@ -5799,3 +5799,186 @@ pub(super) fn endpoint_interval_count(step: usize, low: u32, high: u32, count: u
 pub(super) fn endpoint_survivors(step: usize, zero: bool, middle: bool, top: bool) -> bool {
     !zero && top == (step < 2) && middle == (step < 3) && step < 5
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (1i32, 10i32),
+        out@[1] == (2i32, 20i32),
+        out@[2] == (3i32, 30i32),
+        out@[3] == (4i32, 40i32),
+))]
+pub(super) fn scan_rows() -> [(i32, i32); 4] {
+    [(1, 10), (2, 20), (3, 30), (4, 40)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (i64::MIN, 1i32),
+        out@[1] == (0i64, 2i32),
+        out@[2] == (i64::MAX, 3i32),
+))]
+pub(super) fn instant_rows() -> [(i64, i32); 3] {
+    [(i64::MIN, 1), (0, 2), (i64::MAX, 3)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == 11u32,
+        out@[1] == u32::MAX,
+        out@[2] == 0u32,
+))]
+pub(super) fn extreme_items() -> [u32; 3] {
+    [11, u32::MAX, 0]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (7u32, 9u32),
+        out@[1] == (3u32, 8u32),
+        out@[2] == (7u32, 5u32),
+        out@[3] == (1u32, 3u32),
+))]
+pub(super) fn duplicate_rows() -> [(u32, u32); 4] {
+    [(7, 9), (3, 8), (7, 5), (1, 3)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (7u32, 9u32),
+        out@[1] == (3u32, 8u32),
+))]
+pub(super) fn stale_rows() -> [(u32, u32); 2] {
+    [(7, 9), (3, 8)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@[0] == (7u32, 10u32),
+        out@[1] == (3u32, 8u32),
+))]
+pub(super) fn edited_rows() -> [(u32, u32); 2] {
+    [(7, 10), (3, 8)]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (current, following) {
+        (_, None) => true,
+        (None, Some(_)) => false,
+        (Some(a), Some(b)) => if ascending { a < b } else { a > b },
+    }),
+))]
+pub(super) fn neighbor_keys(current: Option<u32>, following: Option<u32>, ascending: bool) -> bool {
+    match (current, following) {
+        (_, None) => true,
+        (Some(a), Some(b)) => if ascending { b > a } else { b < a },
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == (if total == 0 { 0int } else { 1int })
+        && first <= threshold && threshold <= exact && exact <= total),
+))]
+pub(super) fn scan_prefix(first: usize, threshold: usize, exact: usize, total: usize) -> bool {
+    first == (if total == 0 { 0 } else { 1 }) && first <= threshold && threshold <= exact && exact <= total
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (step < 4 && zero == Some(if step == 3 { 10u32 } else { 7u32 })
+        && middle == (if step >= 2 { Some(8u32) } else { None })
+        && top == (if step >= 1 { Some(9u32) } else { None })),
+))]
+pub(super) fn endpoint_values(step: usize, zero: Option<u32>, middle: Option<u32>, top: Option<u32>) -> bool {
+    step <= 3 && zero == Some(if step < 3 { 7 } else { 10 })
+        && middle == (if step < 2 { None } else { Some(8) })
+        && top == (if step == 0 { None } else { Some(9) })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (step < 4 && top == None && zero == (if step < 2 { Some(10u32) } else { None })
+        && middle == (if step < 3 { Some(8u32) } else { None })),
+))]
+pub(super) fn remaining_values(step: usize, zero: Option<u32>, middle: Option<u32>, top: Option<u32>) -> bool {
+    step <= 3 && top.is_none() && middle == (if step == 3 { None } else { Some(8) })
+        && zero == (if step >= 2 { None } else { Some(10) })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before + (if written is Some { 1int } else { 0int })
+        == after + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn edit_extent(before: usize, after: usize, held: Option<u32>, written: Option<u32>) -> bool {
+    match (held, written) {
+        (None, Some(_)) => after > 0 && after - 1 == before,
+        (Some(_), None) => before > 0 && before - 1 == after,
+        _ => before == after,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (excluded == (match after {
+        None => 0int,
+        Some(t) => if t < 0 { 1int } else if t == i64::MAX { 3int } else { 2int },
+    })),
+))]
+pub(super) fn excluded_instants(after: Option<i64>, excluded: usize) -> bool {
+    match after {
+        None => excluded == 0,
+        Some(t) => instant_rank(t, excluded),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (right == Some(key) && (if key == 0 { left == None }
+        else { left is Some && left->Some_0 + 1 == key })),
+))]
+pub(super) fn split_neighbors(key: u32, left: Option<u32>, right: Option<u32>) -> bool {
+    right == Some(key) && (if key == 0 { left.is_none() } else { left == Some(key - 1) })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live == Some(7u32) && saved == Some(6u32)
+        && original == Some(5u32) && sibling == None),
+))]
+pub(super) fn alias_versions(live: Option<u32>, saved: Option<u32>, original: Option<u32>, sibling: Option<u32>) -> bool {
+    original == Some(5) && saved == Some(6) && live == Some(7) && sibling.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == (if first { 1int } else { 0int }) + (if second { 1int } else { 0int })
+        + (if other { 1int } else { 0int })),
+))]
+pub(super) fn tag_extent(size: usize, first: bool, second: bool, other: bool) -> bool {
+    let aliases: usize = if first && second { 2 } else if first || second { 1 } else { 0 };
+    size == aliases + (if other { 1 } else { 0 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (common <= live && common <= saved
+        && live + saved == union + common),
+))]
+pub(super) fn union_extent(live: usize, saved: usize, common: usize, union: usize) -> bool {
+    common <= live && common <= saved && union >= saved && union - saved == live - common
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (step < 5 && zero && middle == (step >= 3) && top == (step >= 1)),
+))]
+pub(super) fn entered_items(step: usize, zero: bool, middle: bool, top: bool) -> bool {
+    zero && top == (step != 0) && middle == (step > 2) && step <= 4
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live == 1 && saved == 1 && !live_zero && saved_zero && live_one && !saved_one),
+))]
+pub(super) fn disjoint_singletons(live: usize, saved: usize, live_zero: bool, saved_zero: bool, live_one: bool, saved_one: bool) -> bool {
+    live_one && saved_zero && !saved_one && !live_zero && live == 1 && saved == live
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed == Some(0u32) && remaining == 2 && next == Some(11u32) && last == Some(u32::MAX)),
+))]
+pub(super) fn popped_minimum(removed: Option<u32>, next: Option<u32>, last: Option<u32>, remaining: usize) -> bool {
+    remaining == 2 && last == Some(u32::MAX) && next == Some(11) && removed == Some(0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (through == lower + (if present { 1int } else { 0int })),
+))]
+pub(super) fn singleton_ranks(present: bool, lower: usize, through: usize) -> bool {
+    through >= lower && through - lower == (if present { 1 } else { 0 })
+}
