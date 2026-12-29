@@ -140269,6 +140269,18 @@
         "rtdb_storage_encoding::keyed::oracle::set_history_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::first_group_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_after_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::replay_table": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::range_observation": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::duplicate_minima": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::trace_end": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::shared_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::replay_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::consecutive_times": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::alias_snapshot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::scheduled_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::cleared_selection": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::repeated_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::start_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::erase_and_search": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -144031,6 +144043,90 @@
           "find": "isolated_removal(removed, same_suffix, same_prefix) && !unseeded",
           "replace": "isolated_removal(removed, same_suffix, same_prefix) && unseeded",
           "defect": "Requires the unseeded pair to appear after removal."
+        },
+        "keyed_oracle_replay_table": {
+          "function": "rtdb_storage_encoding::keyed::oracle::replay_table",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (model == expected && replay_lookup(map, key, expected, reported), model)",
+          "replace": "    (model != expected && replay_lookup(map, key, expected, reported), model)",
+          "defect": "Accepts a report whose expected value disagrees with the list."
+        },
+        "keyed_oracle_range_observation": {
+          "function": "rtdb_storage_encoding::keyed::oracle::range_observation",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (baseline, refined && range_hit(map, found, after, through, odd))",
+          "replace": "    (baseline, refined || range_hit(map, found, after, through, odd))",
+          "defect": "Lets a valid hit excuse a filter refinement failure."
+        },
+        "keyed_oracle_duplicate_minima": {
+          "function": "rtdb_storage_encoding::keyed::oracle::duplicate_minima",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "        Some((first, _)) => first < key && smaller_duplicate(key, value, odd) && filter_refines(least, odd),",
+          "replace": "        Some((first, _)) => first <= key && smaller_duplicate(key, value, odd) && filter_refines(least, odd),",
+          "defect": "Allows the unfiltered minimum to use the duplicate key."
+        },
+        "keyed_oracle_trace_end": {
+          "function": "rtdb_storage_encoding::keyed::oracle::trace_end",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "        Some((key, _)) => lo < *key && *key <= hi && hit_ends_trace(hit, visits),",
+          "replace": "        Some((key, _)) => lo <= *key && *key <= hi && hit_ends_trace(hit, visits),",
+          "defect": "Accepts a terminal visit at the excluded lower cut."
+        },
+        "keyed_oracle_shared_edit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    key == map_key(step) && prior == shared_value(step, key) && shared_snapshot_key(map, step + 1, key)",
+          "replace": "    key == map_key(step) && prior == shared_value(step + 1, key) && shared_snapshot_key(map, step + 1, key)",
+          "defect": "Checks the prior value against the state after the edit."
+        },
+        "keyed_oracle_replay_edit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::replay_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "        Some((probe, _, _, actual)) => edit_witness(failure, key, written) && read_value(map, probe) == actual,",
+          "replace": "        Some((probe, _, _, actual)) => edit_witness(failure, key, written) && read_value(map, key) == actual,",
+          "defect": "Replays a collateral edit at the written key instead of the failing probe."
+        },
+        "keyed_oracle_consecutive_times": {
+          "function": "rtdb_storage_encoding::keyed::oracle::consecutive_times",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    check_time(first, after, through) && next_time(first, next, through)",
+          "replace": "    check_time(first, None, through) && next_time(first, next, through)",
+          "defect": "Ignores the previous cut when checking the first timestamp."
+        },
+        "keyed_oracle_standard_edit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_edit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    key == map_key(step) && standard_write(step, displaced, size) && read_value(map, key) == Some(step)",
+          "replace": "    key == map_key(step) && standard_write(step, displaced, size) && read_value(map, key) == displaced",
+          "defect": "Expects the displaced value to remain visible after replacement."
+        },
+        "keyed_oracle_alias_snapshot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::alias_snapshot",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    let snapshot = borrowed_pair(map, selected, other);",
+          "replace": "    let snapshot = borrowed_pair(map, selected, equal);",
+          "defect": "Captures the alias in place of the unrelated key."
+        },
+        "keyed_oracle_scheduled_probe": {
+          "function": "rtdb_storage_encoding::keyed::oracle::scheduled_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    check_step_probe(prior, model, probe, step, observed) && scheduled_member(step + 1, probe) == observed",
+          "replace": "    check_step_probe(prior, model, probe, step, observed) && scheduled_member(step, probe) == observed",
+          "defect": "Compares membership with the schedule before the edit."
+        },
+        "keyed_oracle_cleared_selection": {
+          "function": "rtdb_storage_encoding::keyed::oracle::cleared_selection",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    !selected && !other",
+          "replace": "    !selected || !other",
+          "defect": "Accepts a removal that leaves one of the two items present."
+        },
+        "keyed_oracle_repeated_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::repeated_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    repeated && present && !empty",
+          "replace": "    repeated && present && empty",
+          "defect": "Requires a group containing its repeated member to report empty."
         },
         "keyed_oracle_pair_searches": {
           "function": "rtdb_storage_encoding::keyed::oracle::pair_searches",

@@ -2395,3 +2395,150 @@ pub(super) fn first_group_member(states: (bool, bool, bool), present: bool) -> b
 pub(super) fn pair_after_removal(removed: bool, same_suffix: bool, same_prefix: bool, unseeded: bool) -> bool {
     isolated_removal(removed, same_suffix, same_prefix) && !unseeded
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(entries@, key, out.1),
+        out.0 == (key < 24 && expected == out.1 && reported != expected && map.held(key) == reported),
+))]
+pub(super) fn replay_table<M: Tables<u32, u32>>(
+    map: &M, entries: &[(u32, u32)], key: u32, expected: Option<u32>, reported: Option<u32>,
+) -> (bool, Option<u32>) {
+    let model = get(entries, key);
+    (model == expected && replay_lookup(map, key, expected, reported), model)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires case < 98,
+    ensures out.0 == (if case % 2 == 1 { previous } else { found }),
+        out.1 == ((case % 2 == 1 ==> refines(previous, found)) && match found {
+            None => true,
+            Some(pair) => eligible(pair, edge_at(case / 14), edge_at((case / 2) % 7), case % 2 == 1)
+                && map.held(pair.0) == Some(pair.1),
+        }),
+))]
+pub(super) fn range_observation<M: Tables<u32, u32>>(
+    map: &M, case: u32, previous: Option<(u32, u32)>, found: Option<(u32, u32)>,
+) -> (Option<(u32, u32)>, bool) {
+    let (after, through, odd) = range_case(case);
+    let (baseline, refined) = pair_searches(previous, found, odd);
+    (baseline, refined && range_hit(map, found, after, through, odd))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (value, least, odd) {
+        (Some(v), Some(a), Some(b)) => b.0 == key && b.1 < v && b.1 % 2 == 1
+            && a.0 < key && refines(least, odd),
+        _ => false,
+    }),
+))]
+pub(super) fn duplicate_minima(
+    key: u32, value: Option<u32>, least: Option<(u32, u32)>, odd: Option<(u32, u32)>,
+) -> bool {
+    match least {
+        Some((first, _)) => first < key && smaller_duplicate(key, value, odd) && filter_refines(least, odd),
+        None => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some((k, v)) => lo < *k && *k <= hi && *v >= 30 && visits@.len() > 0
+            && visits@[visits@.len() - 1] == *k,
+        None => if lo >= hi { visits@.len() == 0 }
+            else { visits@.len() > 0 && visits@[visits@.len() - 1] == hi },
+    }),
+))]
+pub(super) fn trace_end(lo: i32, hi: i32, hit: Option<(&i32, &i32)>, visits: &[i32]) -> bool {
+    match hit {
+        Some((key, _)) => lo < *key && *key <= hi && hit_ends_trace(hit, visits),
+        None => miss_exhausts_range(lo, hi, hit, visits),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168,
+    ensures out == (key == (step * 7) % 24 && prior == shared_before(step as nat, key)
+        && map.held(key) == shared_before((step + 1) as nat, key)),
+))]
+pub(super) fn shared_edit<M: Tables<u32, u32>>(map: &M, step: u32, key: u32, prior: Option<u32>) -> bool {
+    key == map_key(step) && prior == shared_value(step, key) && shared_snapshot_key(map, step + 1, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match failure {
+        None => false,
+        Some((probe, prior, model, actual)) => probe < 24 && map.held(probe) == actual
+            && (actual != model || actual != (if probe == key { written } else { prior })),
+    }),
+))]
+pub(super) fn replay_edit<M: Tables<u32, u32>>(
+    map: &M, failure: Option<(u32, Option<u32>, Option<u32>, Option<u32>)>, key: u32, written: Option<u32>,
+) -> bool {
+    match failure {
+        None => false,
+        Some((probe, _, _, actual)) => edit_witness(failure, key, written) && read_value(map, probe) == actual,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == (if after is None { Some(i64::MIN) }
+            else if after->Some_0 < 0 && through >= 0 { Some(0i64) }
+            else if after->Some_0 < i64::MAX && through == i64::MAX { Some(i64::MAX) }
+            else { None })
+        && next == (match first {
+            None => None,
+            Some(t) => if t < 0 && through >= 0 { Some(0i64) }
+                else if t < i64::MAX && through == i64::MAX { Some(i64::MAX) }
+                else { None },
+        })),
+))]
+pub(super) fn consecutive_times(after: Option<i64>, first: Option<i64>, next: Option<i64>, through: i64) -> bool {
+    check_time(first, after, through) && next_time(first, next, through)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 96,
+    ensures out == (key == (step * 7) % 24 && map.held(key) == Some(step)
+        && (if step < 24 { displaced is None && size == step + 1 }
+            else { displaced is Some && displaced->Some_0 + 24 == step && size == 24 })),
+))]
+pub(super) fn standard_edit<M: Tables<u32, u32>>(
+    map: &M, step: u32, key: u32, displaced: Option<u32>, size: usize,
+) -> bool {
+    key == map_key(step) && standard_write(step, displaced, size) && read_value(map, key) == Some(step)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1 == (map.held(*selected), map.held(*other)),
+        out.0 == (out.1 == (Some(1u32), None::<u32>) && map.held(*equal) == Some(1u32)),
+))]
+pub(super) fn alias_snapshot<K, M: Tables<K, u32>>(
+    map: &M, selected: &K, equal: &K, other: &K,
+) -> (bool, (Option<u32>, Option<u32>)) {
+    let snapshot = borrowed_pair(map, selected, other);
+    (borrowed_alias(map, selected, equal, other), snapshot)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60, probe <= 11,
+    ensures out == (observed == present_before((step + 1) as u32, probe)
+        && observed == model@.contains(probe)
+        && observed == (if probe == (step * 5) % 11 { step % 3 != 0 } else { prior@.contains(probe) })),
+))]
+pub(super) fn scheduled_probe(prior: &[u32], model: &[u32], probe: u32, step: u32, observed: bool) -> bool {
+    check_step_probe(prior, model, probe, step, observed) && scheduled_member(step + 1, probe) == observed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!selected && !other),
+))]
+pub(super) fn cleared_selection(selected: bool, other: bool) -> bool {
+    !selected && !other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (repeated && present && !empty),
+))]
+pub(super) fn repeated_member(repeated: bool, present: bool, empty: bool) -> bool {
+    repeated && present && !empty
+}
