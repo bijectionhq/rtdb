@@ -39,6 +39,46 @@
     "proof::answer_step::erased_evidence": "rust/crates/adapter-services/src/verbs/answer_step.rs"
   },
   "controls": {
+    "retained_commit_without_seal": {
+      "defect": "Accept a retained commit with an unsealed frame.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "recorded && frame && sealed", "replace": "recorded && frame"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "retained_commit_is_recorded", "category": "assertion failed"}]
+    },
+    "reverse_page_coverage": {
+      "defect": "Swap the reader and page positions when measuring progress.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "progress(after, through, reach, same_event)", "replace": "progress(through, after, reach, same_event)"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "a_delivered_page_never_goes_back", "category": "assertion failed"}]
+    },
+    "partial_page_reported_whole": {
+      "defect": "Close a feed at its end while events remain in the commit.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "completes(moved, Some(through), through, false)", "replace": "completes(moved, Some(through), through, true)"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "a_feed_closes_on_a_delivered_page", "category": "assertion failed"}]
+    },
+    "raise_excludes_requested_floor": {
+      "defect": "Exclude an unclamped raise that reaches the requested floor.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "raise.raised_to <= asked", "replace": "raise.raised_to < asked"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "a_raise_ends_at_or_below_the_asked_floor", "category": "assertion failed"}]
+    },
+    "restore_excludes_cursor_at_cap": {
+      "defect": "Exclude the cursor exactly at the restored cap.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "cap < at && cap <= after", "replace": "cap < at && cap < after"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "a_restore_that_meets_a_cursor_undid_what_follows_it", "category": "assertion failed"}]
+    },
+    "initial_floor_counts_as_raise": {
+      "defect": "Give a new writer a fictitious previous floor of zero.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "rose(None, floor)", "replace": "rose(Some(0), floor)"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "a_new_writer_raises_nothing", "category": "assertion failed"}]
+    },
+    "floor_loses_pending_read": {
+      "defect": "Handle the floor change using the state before the writer advanced.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "proceed(owed, Met::FloorRose { judges })", "replace": "proceed(held, Met::FloorRose { judges })"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "an_owed_read_is_made", "category": "assertion failed"}]
+    },
+    "partial_commit_stops_reading": {
+      "defect": "Report a partial commit as complete when choosing whether to read on.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "end, through, whole_commit: false, draining", "replace": "end, through, whole_commit: true, draining"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "a_commit_is_told_to_its_end", "category": "assertion failed"}]
+    },
     "earlier_event_advances": {
       "defect": "A page ending before the last delivered event advances the reader.",
       "mutate": [

@@ -19,6 +19,31 @@
     "proof::laws::the_queue_stays_within_its_bound": "verification/verus/admission_step/laws.rs"
   },
   "controls": {
+    "recovery_uses_wake_budget": {
+      "defect": "Apply the wake refusal rule to a recovery that should queue.",
+      "mutate": [{"file": "verification/verus/admission_step/laws.rs", "find": "let recovery = decide(Activation::Failover, budgets);\n    assert(recovery", "replace": "let recovery = decide(Activation::Wake, budgets);\n    assert(recovery"}],
+      "expect": [{"file": "verification/verus/admission_step/laws.rs", "function": "a_recovery_waits_where_a_wake_is_refused", "category": "assertion failed"}]
+    },
+    "wake_inherits_reserved_capacity": {
+      "defect": "Make reserved failover capacity available to ordinary wakes.",
+      "mutate": [{"file": "verification/verus/admission_step/laws.rs", "find": "wake is Admit ==> recovery is Admit", "replace": "recovery is Admit ==> wake is Admit"}],
+      "expect": [{"file": "verification/verus/admission_step/laws.rs", "function": "a_wake_is_never_put_before_a_recovery", "category": "assertion failed"}]
+    },
+    "occupied_slot_counts_twice": {
+      "defect": "Charge an extra slot for a wake that already holds one.",
+      "mutate": [{"file": "verification/verus/admission_step/laws.rs", "find": "held + (if occupied { 0int } else { 1int })", "replace": "held + 1int"}],
+      "expect": [{"file": "verification/verus/admission_step/laws.rs", "function": "an_admitted_wake_keeps_the_slots_within_the_limit", "category": "assertion failed"}]
+    },
+    "ignore_reserved_turn": {
+      "defect": "Let a newcomer bypass the waiter holding the turn.",
+      "mutate": [{"file": "verification/verus/admission_step/laws.rs", "find": "turn(true, waiting, queued, max_queued)", "replace": "turn(false, waiting, queued, max_queued)"}],
+      "expect": [{"file": "verification/verus/admission_step/laws.rs", "function": "a_newcomer_never_passes_the_waiter_whose_turn_it_is", "category": "assertion failed"}]
+    },
+    "queue_loses_last_slot": {
+      "defect": "Reject a join that exactly fills the queue.",
+      "mutate": [{"file": "verification/verus/admission_step/laws.rs", "find": "queued + 1 <= max_queued", "replace": "queued + 1 < max_queued"}],
+      "expect": [{"file": "verification/verus/admission_step/laws.rs", "function": "the_queue_stays_within_its_bound", "category": "assertion failed"}]
+    },
     "a_wake_takes_the_share_of_the_recoveries": {
       "defect": "A wake uses the activations that are kept for recoveries.",
       "mutate": [

@@ -49,6 +49,46 @@
     "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
+    "discard_section_time": {
+      "defect": "Drop the section time when selecting a restored evaluation frame.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "ensures at == section_time { section_time }", "replace": "ensures at is None { None }"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "a_held_summary_is_live_again", "category": "assertion failed"}]
+    },
+    "accept_ambiguous_matcher": {
+      "defect": "Report successful restoration despite two candidate ranges.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "assert(restored is Err && *held == *old(held))", "replace": "assert(restored is Ok && *held == *old(held))"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "an_unclear_section_is_refused", "category": "assertion failed"}]
+    },
+    "read_before_setting_instant": {
+      "defect": "Read the old judgment time before recording the new instant.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "footprint.set_live_at(instant);\n    let judged = footprint.rows_live_at();", "replace": "let judged = footprint.rows_live_at();\n    footprint.set_live_at(instant);"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "a_judged_instant_is_read_back", "category": "assertion failed"}]
+    },
+    "earliest_excludes_ties": {
+      "defect": "Require the earliest instant to precede even the part that supplied it.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "first.0 <= at.0", "replace": "first.0 < at.0"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "no_part_was_judged_earlier", "category": "assertion failed"}]
+    },
+    "guard_folds_live_summary": {
+      "defect": "Let a guard fold a summary as a live reader would.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "let guarded = part.folded(false);", "replace": "let guarded = part.folded(true);"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "a_held_answer_folds_nothing", "category": "assertion failed"}]
+    },
+    "exact_vector_watches_router": {
+      "defect": "Make an exact vector read watch the router as well as the data.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "&& router is None);", "replace": "&& router == data);"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "vector_watches_follow_the_read_mode", "category": "assertion failed"}]
+    },
+    "transfer_rows_to_other_sections": {
+      "defect": "Credit the kept rows to parts outside the named section.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "==> counted == 0);", "replace": "==> counted == rows);"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "kept_rows_reach_their_section_alone", "category": "assertion failed"}]
+    },
+    "held_answer_exposes_summary": {
+      "defect": "Expect a live summary projection to survive conversion to held ranges.",
+      "mutate": [{"file": "verification/verus/answer_footprint/laws.rs", "find": "assert(projection is None);", "replace": "assert(projection is Some);"}],
+      "expect": [{"file": "verification/verus/answer_footprint/laws.rs", "function": "a_held_answer_has_no_summary_projection", "category": "assertion failed"}]
+    },
     "a_restored_frame_uses_the_cut": {
       "defect": "A restored summary starts at the cut even when it captured a different evaluation time.",
       "mutate": [

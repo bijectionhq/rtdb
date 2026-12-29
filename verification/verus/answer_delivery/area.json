@@ -20,6 +20,31 @@
     "proof::laws::a_refused_chain_admits_nothing_more": "verification/verus/answer_delivery/laws.rs"
   },
   "controls": {
+    "skip_authority_recheck": {
+      "defect": "Ignore a withdrawn authority when access still holds.",
+      "mutate": [{"file": "verification/verus/answer_delivery/laws.rs", "find": "may_leave(access, authority, interrupted, current)", "replace": "may_leave(access, Ok(()), interrupted, current)"}],
+      "expect": [{"file": "verification/verus/answer_delivery/laws.rs", "function": "a_withdrawn_right_ends_the_answer", "category": "assertion failed"}]
+    },
+    "deliver_from_replaced_attachment": {
+      "defect": "Treat a replaced attachment as current at delivery.",
+      "mutate": [{"file": "verification/verus/answer_delivery/laws.rs", "find": "may_leave(access, authority, interrupted, false)", "replace": "may_leave(access, authority, interrupted, true)"}],
+      "expect": [{"file": "verification/verus/answer_delivery/laws.rs", "function": "a_replaced_attachment_delivers_nothing", "category": "assertion failed"}]
+    },
+    "interruption_revokes_access": {
+      "defect": "Report an interruption as a loss of access.",
+      "mutate": [{"file": "verification/verus/answer_delivery/laws.rs", "find": "may_leave::<u64>(Ok(()), Ok(()), interrupted, current)", "replace": "may_leave::<u64>(if interrupted { Err(0) } else { Ok(()) }, Ok(()), interrupted, current)"}],
+      "expect": [{"file": "verification/verus/answer_delivery/laws.rs", "function": "a_kept_right_is_never_told_as_lost", "category": "assertion failed"}]
+    },
+    "configured_scope_reset": {
+      "defect": "Replace the configured grant with a fixed set of labels.",
+      "mutate": [{"file": "verification/verus/answer_delivery/laws.rs", "find": "DatabaseAdmission::Configured(granted)", "replace": "DatabaseAdmission::Configured(ScopeFilter(0))"}],
+      "expect": [{"file": "verification/verus/answer_delivery/laws.rs", "function": "a_configured_read_sees_its_own_labels", "category": "assertion failed"}]
+    },
+    "discard_chain_refusal_reason": {
+      "defect": "Expect every chain refusal to carry the same reason.",
+      "mutate": [{"file": "verification/verus/answer_delivery/laws.rs", "find": "assert(out == Err::<DatabaseAdmission, u64>(why))", "replace": "assert(out == Err::<DatabaseAdmission, u64>(0))"}],
+      "expect": [{"file": "verification/verus/answer_delivery/laws.rs", "function": "a_refused_chain_admits_nothing_more", "category": "assertion failed"}]
+    },
     "a_permit_does_not_bind_its_reader_scope": {
       "defect": "A permit lends a scope without guaranteeing that it carries the labels of its chain.",
       "mutate": [
