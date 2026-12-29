@@ -113,7 +113,9 @@ impl CatalogHead {
 
     pub fn last_root_publish(&self) -> Option<&rtdb_catalog::publish::RootPublish> { self.last_root_publish.as_ref() }
 
-    pub(crate) fn puncture(&mut self, punctured: Punctured) { self.punctured.push(punctured); }
+    pub(crate) fn puncture(&mut self, punctured: Punctured) {
+        snapshots_step::append_puncture(&mut self.punctured, punctured);
+    }
 
     pub(crate) fn flush_cut(&mut self, cut: FlushCut) { self.pending_flush_cut = Some(cut); }
 

@@ -284,8 +284,8 @@ impl RootImage {
     }
 
     fn cold_archive_image(&self) -> Result<crate::history::ColdArchiveIndex> {
-        let Some(sections) = self.head_sections()? else { return Ok(crate::history::ColdArchiveIndex::default()) };
-        Ok(sections.decode_section::<crate::history::ColdArchiveIndex>()?.unwrap_or_default())
+        let decoded = self.head_sections()?.map(|sections| sections.decode_section::<crate::history::ColdArchiveIndex>());
+        root_step::cold_index(decoded, crate::history::ColdArchiveIndex::default())
     }
 
     /// The head the image records, with the separate census rows installed.

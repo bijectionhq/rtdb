@@ -94,3 +94,22 @@ pub(crate) fn top_pages<T>(previous: Option<T>, current: T, changed: bool) -> (O
 pub(crate) fn identity(space: [u8; 32], sequence: u64, digest: [u8; 32]) -> Root {
     (space, sequence, digest)
 }
+
+/// A source file owns its physical keys. Only standalone runs use the manifest's key pair.
+pub(super) enum RunObjects<S, K> {
+    Source(S),
+    Standalone(K, K),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match source {
+        Some(file) => RunObjects::Source(file),
+        None => RunObjects::Standalone(data, meta),
+    },
+))]
+pub(super) fn run_objects<S, K>(source: Option<S>, data: K, meta: K) -> RunObjects<S, K> {
+    match source {
+        Some(file) => RunObjects::Source(file),
+        None => RunObjects::Standalone(data, meta),
+    }
+}

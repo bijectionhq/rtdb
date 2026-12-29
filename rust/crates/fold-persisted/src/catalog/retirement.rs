@@ -33,6 +33,21 @@ fn published(names: BTreeSet<ObjectName>) -> Result<BTreeSet<ObjectKey>> {
     names.into_iter().map(|name| Ok(ObjectKey::new(published_object_key(name)?)?)).collect()
 }
 
+fn collect_run_objects(entry: rtdb_catalog::ColdRunEntry, keys: &mut BTreeSet<ObjectKey>) -> Result<()> {
+    match step::run_objects(entry.source, entry.data_key, entry.meta_key) {
+        step::RunObjects::Source(source) => {
+            for key in source.file()?.physical_keys() {
+                keys.insert(key?);
+            }
+        }
+        step::RunObjects::Standalone(data, meta) => {
+            keys.insert(data);
+            keys.insert(meta);
+        }
+    }
+    Ok(())
+}
+
 /// All object keys referenced by a cold archive index: its manifests and every physical object of their runs.
 async fn cold_archive_objects(index: &crate::history::ColdArchiveIndex, store: &UnitStore) -> Result<BTreeSet<ObjectKey>> {
     let mut keys = BTreeSet::new();
@@ -42,14 +57,7 @@ async fn cold_archive_objects(index: &crate::history::ColdArchiveIndex, store: &
             let bytes = store.read_object(&summary.manifest_key, rtdb_store::ObjectRead::Whole).await?;
             let manifest = rtdb_catalog::ColdManifest::decode(&bytes)?;
             for entry in manifest.entries {
-                if let Some(source) = entry.source {
-                    for key in source.file()?.physical_keys() {
-                        keys.insert(key?);
-                    }
-                } else {
-                    keys.insert(entry.data_key);
-                    keys.insert(entry.meta_key);
-                }
+                collect_run_objects(entry, &mut keys)?;
             }
         }
     }

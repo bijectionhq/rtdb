@@ -221,3 +221,20 @@ pub(super) fn series_memory<'a, T>(node: Option<&'a T>, cache: &'a T) -> &'a T {
         None => cache,
     }
 }
+
+/// An absent head or omitted cold register denotes an empty index. Decode failures survive.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match decoded {
+        None => Ok(empty),
+        Some(Ok(None)) => Ok(empty),
+        Some(Ok(Some(index))) => Ok(index),
+        Some(Err(error)) => Err(error),
+    },
+))]
+pub(super) fn cold_index<T, E>(decoded: Option<Result<Option<T>, E>>, empty: T) -> Result<T, E> {
+    match decoded {
+        Some(Ok(Some(index))) => Ok(index),
+        Some(Err(error)) => Err(error),
+        None | Some(Ok(None)) => Ok(empty),
+    }
+}

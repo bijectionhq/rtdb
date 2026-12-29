@@ -56017,6 +56017,7 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::catalog::retirement::retirement_step::run_objects": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::identity": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::retired": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
         "rtdb_fold_persisted::catalog::retirement::retirement_step::same_bytes": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
@@ -56124,6 +56125,7 @@
         "rtdb_fold_persisted::catalog_image::pages::root::root_w39_step::slice_of": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root::root_w39_step::slices_hold": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w39_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root::root_w43_step::series_bounds": "rust/crates/fold-persisted/src/catalog_image/pages/root/root_w43_step.rs",
+        "rtdb_fold_persisted::catalog_image::pages::root_step::cold_index": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::head_child_count_matches": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::root_step::head_sections_state": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
@@ -56808,6 +56810,7 @@
         "rtdb_fold_persisted::history::signers::signer": "rust/crates/fold-persisted/src/history/signers.rs",
         "rtdb_fold_persisted::history::signers::takes_turn": "rust/crates/fold-persisted/src/history/signers.rs",
         "rtdb_fold_persisted::history::signers::turns_within": "rust/crates/fold-persisted/src/history/signers.rs",
+        "rtdb_fold_persisted::history::snapshots_step::append_puncture": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::applied_erase_ascending": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::cap_index_u32": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
         "rtdb_fold_persisted::history::snapshots_step::decimal_bit_width_u16": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
@@ -63305,6 +63308,12 @@
           "replace": "Prefix::SortAll => located == 8,",
           "defect": "The walker stops on an unordered prefix."
         },
+        "fold_persisted_cold_index": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::root_step::cold_index",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
+          "find": "Some(Err(error)) => Err(error),\n        None | Some(Ok(None))",
+          "replace": "Some(Err(_)) => Ok(empty),\n        None | Some(Ok(None))"
+        },
         "catalog_reads_empty_schema": {
           "function": "rtdb_fold_persisted::catalog_image::pages::root_step::schema_payload_step",
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
@@ -65262,6 +65271,12 @@
           "find": "    entry_at <= cut && !is_hidden\n}",
           "replace": "    entry_at < cut && !is_hidden\n}",
           "defect": "Hides signed entries committed exactly at the read cut."
+        },
+        "fold_persisted_append_puncture": {
+          "function": "rtdb_fold_persisted::history::snapshots_step::append_puncture",
+          "file": "rust/crates/fold-persisted/src/history/snapshots_step.rs",
+          "find": "    markers.push(marker);",
+          "replace": "    if markers.is_empty() { markers.push(marker); }"
         },
         "w12_snap_cap_idx_lt": {
           "function": "rtdb_fold_persisted::history::snapshots_step::cap_index_u32",
@@ -69170,6 +69185,12 @@
           "file": "rust/crates/fold-persisted/src/typed_cell_step.rs",
           "find": "        Some(at) => Ok(Some(at)),\n",
           "replace": "        Some(_) => Ok(None),\n"
+        },
+        "fold_persisted_run_objects": {
+          "function": "rtdb_fold_persisted::catalog::retirement::retirement_step::run_objects",
+          "file": "rust/crates/fold-persisted/src/catalog/retirement_step.rs",
+          "find": "    match source {\n        Some(file) => RunObjects::Source(file),",
+          "replace": "    match source {\n        Some(_) => RunObjects::Standalone(data, meta),"
         },
         "w27_c12_retirement_identity": {
           "function": "rtdb_fold_persisted::catalog::retirement::retirement_step::identity",

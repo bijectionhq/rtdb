@@ -148,3 +148,12 @@ pub fn time_bit_width_u8(width: u32) -> Option<u8> {
         None
     }
 }
+
+/// Preserve replay order, including repeated punctures.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires old(markers)@.len() < usize::MAX,
+    ensures final(markers)@ == old(markers)@.push(marker),
+))]
+pub(super) fn append_puncture<T>(markers: &mut Vec<T>, marker: T) {
+    markers.push(marker);
+}

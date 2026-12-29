@@ -13228,6 +13228,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/root.rs	advance_table_walk	sh
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	build_schema_page	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	check_census_digest	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	checked_top	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
+rust/crates/fold-persisted/src/catalog_image/pages/root.rs	cold_archive_image	shell	Forwards to the root, which decodes the optional register and delegates absence and errors to root_step::cold_index.
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	collect_schema_entries	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	empty	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
 rust/crates/fold-persisted/src/catalog_image/pages/root.rs	ensure_schema	shell	thin catalog-root wrapper delegating pure memory accounting, schema emptiness, head-sections state, OID uniqueness, and shift/delta bounds to root_step/head/readback
@@ -13418,7 +13419,9 @@ rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tries	shell	thin ca
 rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	tries_as_published	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
 rust/crates/fold-persisted/src/catalog_image/pages/tables.rs	write_pages	shell	thin catalog table-page and residency wrapper delegating pure refcount, slot/leaf equality, pin-matching, pruning-horizon, and cold-admission decisions to tables_step
 rust/crates/fold-persisted/src/catalog_image/placed.rs	placed	shell	Asks selects_placed about each admitted family, including the inherited admissions of a head.
-rust/crates/fold-persisted/src/catalog/retirement.rs	image_changes	shell	Resolves published keys and seals, then extends both sets with the staging graph differences.
+rust/crates/fold-persisted/src/catalog/retirement.rs	cold_archive_objects	shell	Reads and decodes each manifest and collects its key and the objects of each run.
+rust/crates/fold-persisted/src/catalog/retirement.rs	collect_run_objects	shell	Resolves the physical keys or inserts the standalone pair selected by retirement_step::run_objects.
+rust/crates/fold-persisted/src/catalog/retirement.rs	image_changes	shell	Resolves published keys and seals, then extends both sets with cold archive and staging graph differences.
 rust/crates/fold-persisted/src/catalog/retirement.rs	published	shell	gives back what `new`, `published_object_key` answer for its own arguments and fields
 rust/crates/fold-persisted/src/catalog/retirement.rs	root_changes	shell	Resolves the optional retired root and mandatory added root after applying image changes.
 rust/crates/fold-persisted/src/catalog/roots.rs	apply_birth_window	shell	Frames the checked window_micros value and submits it to fold_control.
@@ -13979,6 +13982,7 @@ rust/crates/fold-persisted/src/history.rs	publish	shell	thin index-head and hist
 rust/crates/fold-persisted/src/history.rs	push_optional_snapshots_a	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	push_optional_snapshots_b	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	push_optional_snapshots_c	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
+rust/crates/fold-persisted/src/history.rs	record_punctured	shell	Clones the head and delegates the catalog append to CatalogHead::puncture without changing the cut.
 rust/crates/fold-persisted/src/history.rs	record_row_addresses	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
 rust/crates/fold-persisted/src/history.rs	require_admitted_family	shell	refuses a family that the admitted schemas do not list
 rust/crates/fold-persisted/src/history.rs	require_applied	shell	thin index-head and history-watch wrapper delegating pure cut, fold, claim, and wait decisions to history_step/named_cut/signed_line/witness
