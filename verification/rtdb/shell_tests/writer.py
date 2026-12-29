@@ -2595,6 +2595,35 @@ class WriterShellTests(ShellCase):
             shell, "a held feed pin is confirmed only by a writer that read the log", held,
             (held.replace("self.database.authority()?;", ""), held.replace("self.database.refresh().await?;", "")))
 
+    def test_active_trim_defers_only_end_mismatch_and_still_needed_before_adopting_the_generation(self):
+        deferred = "Err(MutationError::Refused(StorageRefusal::EndMismatch { .. } | StorageRefusal::StillNeeded { .. })) => return Ok(()),"
+        for shell, law in (
+            ("registered-retained-roots", "the writer gives up nothing past the end of its trim basis"),
+            ("restore-chain", "a trim needs a complete archive through the published cut and a settled writer at the same root"),
+            ("retained-trust-predecessor", "active trim rests on the evidence of the prepared root and on the root that the log holds"),
+            ("suspension", "both active and parked trims honour suspension retention"),
+        ):
+            with self.subTest(shell=shell):
+                self.check_rejected_replacements(shell, law, deferred, (
+                    "Err(MutationError::Refused(StorageRefusal::StillNeeded { .. })) => return Ok(()),",
+                    "Err(MutationError::Refused(_)) => return Ok(()),",
+                    deferred.replace("return Ok(())", "{ if let Some(seat) = self.database.db_log.seat() { seat.adopt_generation(); } return Ok(()); }"),
+                ))
+
+    def test_deferred_trim_leaves_the_retirement_owed(self):
+        deferred = "Err(MutationError::Refused(StorageRefusal::StillNeeded { .. } | StorageRefusal::EndMismatch { .. })) => return Ok(row),"
+        for shell, law in (
+            ("shard-disposal", "a trim is confirmed only by the root of the backend at the cursor and digest it asked for"),
+            ("suspension", "a log counts as trimmed only once Logkeeper answers the root of this trim"),
+        ):
+            with self.subTest(shell=shell):
+                self.check_rejected_replacements(shell, law, deferred, (
+                    "Err(MutationError::Refused(StorageRefusal::StillNeeded { .. })) => return Ok(row),",
+                    "Err(MutationError::Refused(_)) => return Ok(row),",
+                    deferred.replace("return Ok(row)", "return self.edit_log_retirement(cursor.database().uuid(), "
+                                     "|row| { row.confirmed = cursor.through().0; Ok(()) }).await"),
+                ))
+
     def test_every_shard_give_up_is_stored_before_logkeeper_destroys_anything(self):
         shell = "shard-disposal"
         self.check_rejected_replacements(

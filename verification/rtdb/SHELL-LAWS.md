@@ -765,7 +765,10 @@ The writer certifies the image against the cursor consumed by the cut and rechec
 The idle decision no longer reads a segment tail.
 `registered-retained-roots` follows the applied publication and its coverage through the archive to a verified cursor at a packet boundary.
 `retained-trust-predecessor` binds that cursor and the image digest to the trim reply after the writer rechecks the publication.
-The writer adopts the resulting generation and checks the installed root against the published cut.
+On success the writer adopts the resulting generation and checks the installed root against the published cut.
+For `EndMismatch` or `StillNeeded`, the writer returns before adopting a generation or retiring history.
+`shard-disposal` and `suspension` require the ledger to return the outstanding row unchanged on either refusal.
+Both trim paths propagate every other error.
 
 `suspension` checks the active limit after releasing read records and the parked limit before resuming retirement.
 Both paths pass their evidence to the same retirement operation.
