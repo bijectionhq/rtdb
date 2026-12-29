@@ -9574,7 +9574,7 @@ pub(super) fn page_cursor(page: SlotHits, last: SlotHit, count: usize, after: Op
     ensures out == (match row {
         Some((k, v)) => v % 2 == 1 && member == Some(k) && rank + 1 + rest == size,
         None => rank >= size && member is None && rest == 0,
-    })),
+    }),
 ))]
 pub(super) fn odd_cursor(size: usize, rank: usize, row: SlotHit, member: Option<u32>, rest: usize) -> bool {
     rank_residue(size, rank, member.is_some(), rest) && row_key(row) == member
