@@ -129,6 +129,7 @@ spec fn covers(pass: Fetch, q: i64) -> bool {
     !pass.nonempty || pass.requested.0 <= q || pass.cut.0 <= q
 }
 
+#[verifier::opaque]
 spec fn total(passes: Seq<Fetch>) -> int
     decreases passes.len(),
 {
@@ -151,7 +152,7 @@ fn accumulated(passes: &[Fetch]) -> (out: Account)
 {
     let mut account = Account::EMPTY;
     let mut i = 0;
-    assert(measured(account, passes@.take(0)));
+    assert(measured(account, passes@.take(0))) by { reveal(total); }
     while i < passes.len()
         invariant i <= passes@.len(), measured(account, passes@.take(i as int)),
         decreases passes@.len() - i,
@@ -165,7 +166,7 @@ fn accumulated(passes: &[Fetch]) -> (out: Account)
             let next = passes@.take(i + 1);
             assert(next.drop_last() =~= old);
             assert(next.last() == *item);
-            assert(total(next) == total(old) + item.charged);
+            assert(total(next) == total(old) + item.charged) by { reveal(total); }
             assert forall|q: i64| #[trigger] permits(account, q) <==>
                 (forall|j: int| 0 <= j < next.len() ==> #[trigger] covers(next[j], q)) by {
                 assert(permits(prior, q) <==>

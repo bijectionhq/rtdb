@@ -55,6 +55,7 @@ pub open spec fn next<T>(run: Run<T>, event: Event<T>) -> Run<T> {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn ran<T>(first: u64, events: Seq<Event<T>>) -> Run<T>
     decreases events.len()
 {
@@ -117,6 +118,7 @@ proof fn all_events<T>(first: u64, events: Seq<Event<T>>)
     ensures sound(ran(first, events))
     decreases events.len()
 {
+    reveal(ran);
     if events.len() > 0 {
         all_events(first, events.drop_last());
         one_event(ran(first, events.drop_last()), events.last());

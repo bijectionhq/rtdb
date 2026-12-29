@@ -161,6 +161,7 @@ pub open spec fn runs_in_order(run: Seq<Head>, pages: Seq<Seq<Key>>) -> bool {
 }
 
 /// How many rows of the first `n` pages stand from `next` on.
+#[verifier::opaque]
 spec fn left(pages: Seq<Seq<Key>>, next: Seq<int>, n: int) -> int
     decreases n,
 {
@@ -172,6 +173,7 @@ proof fn one_row_fewer_is_left(pages: Seq<Seq<Key>>, next: Seq<int>, stream: int
     ensures left(pages, next.update(stream, next[stream] + 1), n) == left(pages, next, n) - if stream < n { 1int } else { 0 },
     decreases n,
 {
+    reveal(left);
     if n > 0 { one_row_fewer_is_left(pages, next, stream, n - 1); }
 }
 
@@ -180,6 +182,7 @@ proof fn rows_are_left(pages: Seq<Seq<Key>>, next: Seq<int>, n: int)
     ensures left(pages, next, n) >= 0,
     decreases n,
 {
+    reveal(left);
     if n > 0 {
         rows_are_left(pages, next, n - 1);
         assert(next[n - 1] <= pages[n - 1].len());

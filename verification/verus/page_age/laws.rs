@@ -34,6 +34,7 @@ pub open spec fn next(before: Cached, step: Step) -> Cached {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn ran(steps: Seq<Step>) -> Cached
     decreases steps.len()
 {
@@ -54,6 +55,7 @@ pub proof fn a_page_is_gone_at_its_second_turn(steps: Seq<Step>)
     ensures young(ran(steps)), ran(steps).ended >= 2 ==> !ran(steps).here
     decreases steps.len()
 {
+    reveal(ran);
     if steps.len() > 0 {
         a_page_is_gone_at_its_second_turn(steps.drop_last());
         assert(ran(steps) == next(ran(steps.drop_last()), steps.last()));

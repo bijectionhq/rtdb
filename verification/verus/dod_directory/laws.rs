@@ -6,6 +6,7 @@ use vstd::prelude::*;
 verus! {
 
 /// The timestamps of the first `n` pages, in order.
+#[verifier::opaque]
 spec fn read(pages: Seq<(Entry, Vec<i64>)>, n: int) -> Seq<i64>
     decreases n,
 {
@@ -24,6 +25,7 @@ fn an_accepted_stream_has_every_row_in_order(pages: &Vec<(Entry, Vec<i64>)>, cou
         accepted ==> read(pages@, pages@.len() as int).len() == count,
         accepted && ordered ==> ascends(read(pages@, pages@.len() as int)),
 {
+    assert(read(pages@, 0) == Seq::<i64>::empty()) by { reveal(read); }
     let mut before: Option<i64> = None;
     let mut next = 0;
     while next < pages.len()
@@ -44,6 +46,7 @@ fn an_accepted_stream_has_every_row_in_order(pages: &Vec<(Entry, Vec<i64>)>, cou
         if !entry.stands(rows, entry.offset, ordered, before) { return false; }
         if !holds(pages[next].1.as_slice(), entry.max, ordered) { return false; }
         proof {
+            reveal(read);
             let (old, page) = (read(pages@, next as int), pages@[next as int].1@);
             let all = read(pages@, next + 1);
             assert(all == old + page);

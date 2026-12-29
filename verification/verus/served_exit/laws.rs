@@ -63,6 +63,7 @@ spec fn may(row: Option<Row>, by: Try) -> bool {
     }
 }
 
+#[verifier::opaque]
 spec fn after(row: Option<Row>, tries: Seq<Try>) -> Option<Row>
     decreases tries.len(),
 {
@@ -96,6 +97,7 @@ proof fn two_exits_are_ten_minutes_apart(row: Option<Row>, tries: Seq<Try>, by: 
         after(row, tries.push(by)) == Some(Row { node: by.node, at: by.now }),
         by.now - after(row, tries)->Some_0.at >= 600_000,
 {
+    reveal(after);
     assert(tries.push(by).drop_last() =~= tries);
     assert(tries.push(by).last() == by);
 }

@@ -81,6 +81,7 @@ fn retained_span(same_generation: bool, from: u64, through: u64, end: usize) {
 }
 
 /// The end of a walk from `from` over decisions at `positions`: the left fold of production's one step `KeptRun::then`.
+#[verifier::opaque]
 spec fn walked(from: u64, positions: Seq<u64>) -> Option<u64>
     decreases positions.len(),
 {
@@ -99,6 +100,7 @@ proof fn a_walk_ends_only_on_an_unbroken_run(from: u64, positions: Seq<u64>)
         walked(from, positions) matches Some(at) ==> at == from + positions.len(),
     decreases positions.len(),
 {
+    reveal(walked);
     if positions.len() > 0 {
         let head = positions.drop_last();
         let n = head.len() as int;

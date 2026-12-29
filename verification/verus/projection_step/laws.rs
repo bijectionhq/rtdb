@@ -98,6 +98,7 @@ fn a_reader_finds_its_columns(steps: &[Step], wanted: &[usize]) -> (out: Option<
 }
 
 /// How a column is read that lies at the end of `path` below one with the step `from`.
+#[verifier::opaque]
 pub open spec fn reached(from: Step, path: Seq<(bool, bool)>) -> Step
     decreases path.len(),
 {
@@ -110,6 +111,7 @@ pub proof fn nothing_comes_back(from: Step, path: Seq<(bool, bool)>)
     ensures reached(from, path) == from,
     decreases path.len(),
 {
+    reveal(reached);
     if path.len() > 0 { nothing_comes_back(below(from, path[0].0, path[0].1), path.skip(1)); }
 }
 

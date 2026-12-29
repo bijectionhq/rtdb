@@ -56,6 +56,7 @@ fn rollback_after_release<T>(
 }
 
 /// Count the original holders' releases independently of how the reserve pays them.
+#[verifier::opaque]
 spec fn released_prefix(drops: Seq<usize>, end: int) -> int
     decreases end,
 {
@@ -68,6 +69,7 @@ proof fn prefix_fits(drops: Seq<usize>, end: int)
     ensures released_prefix(drops, end) <= released_prefix(drops, drops.len() as int),
     decreases drops.len() - end,
 {
+    reveal(released_prefix);
     if end < drops.len() {
         assert(released_prefix(drops, end + 1) == released_prefix(drops, end) + drops[end]);
         prefix_fits(drops, end + 1);
@@ -100,6 +102,7 @@ fn rollback_after_releases<T>(
     let charged = hold(&mut balance, pending, &mut permit, candidate).is_ok();
     let ghost initial = balance;
     let ghost owned = permit;
+    assert(released_prefix(drops@, 0) == 0) by { reveal(released_prefix); }
     let mut index = 0usize;
     while index < drops.len()
         invariant
@@ -119,6 +122,7 @@ fn rollback_after_releases<T>(
         decreases drops@.len() - index,
     {
         proof {
+            reveal(released_prefix);
             prefix_fits(drops@, index + 1);
             assert(released_prefix(drops@, index + 1)
                 == released_prefix(drops@, index as int) + drops@[index as int]);
@@ -163,7 +167,10 @@ fn overlapping_overdraft_claims<T>(
     let mut permit = turn;
     let candidate = if needs_turn(reserve, first, permit.is_some()) { first_available } else { None };
     let earlier = hold(&mut reserve, first, &mut permit, candidate).is_ok();
-    proof { prefix_fits(drops@, 0); }
+    proof {
+        assert(released_prefix(drops@, 0) == 0) by { reveal(released_prefix); }
+        prefix_fits(drops@, 0);
+    }
     let (mut parent, mut balance, mut retained, later) =
         rollback_after_releases(funded, reserve, second, drops, permit, second_available, waited);
     if earlier {

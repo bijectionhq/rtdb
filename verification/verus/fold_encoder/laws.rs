@@ -29,6 +29,7 @@ pub(crate) open spec fn one_encoder(log: Log) -> bool {
 }
 
 /// The state a build with encoder `own` folds `records` to. `fold` is the family of folds, one for each encoder.
+#[verifier::opaque]
 pub(crate) open spec fn replayed<S, R>(fold: spec_fn(u64, S, R) -> S, own: u64, base: S, records: Seq<R>) -> S
     decreases records.len(),
 {
@@ -38,6 +39,7 @@ pub(crate) open spec fn replayed<S, R>(fold: spec_fn(u64, S, R) -> S, own: u64, 
 }
 
 /// The state the writers were in: each record folded by the build that wrote it.
+#[verifier::opaque]
 pub(crate) open spec fn written<S, R>(fold: spec_fn(u64, S, R) -> S, writers: Seq<u64>, base: S, records: Seq<R>) -> S
     decreases records.len(),
 {
@@ -83,6 +85,8 @@ pub(crate) proof fn recovery_folds_as_written<S, R>(
     ensures replayed(fold, own, base, records) == written(fold, log.writers, base, records),
     decreases records.len(),
 {
+    reveal(replayed);
+    reveal(written);
     if records.len() > 0 {
         recovery_folds_as_written(fold, log, own, base, records.drop_last());
         assert(log.writers[records.len() - 1] == log.named);
@@ -108,6 +112,8 @@ pub(crate) proof fn unchecked_replay_diverges(own: u64, named: u64)
     requires own != named,
     ensures replayed(marked(), own, 0u64, seq![()]) != written(marked(), seq![named], 0u64, seq![()]),
 {
+    reveal(replayed);
+    reveal(written);
     let records = seq![()];
     assert(records.len() == 1);
     assert(replayed(marked(), own, 0u64, records) == own);

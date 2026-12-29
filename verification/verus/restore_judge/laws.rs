@@ -30,6 +30,7 @@ spec fn written(key: Option<Word>, word: Word) -> Option<Word> {
 }
 
 /// The key after `words` were written in their order.
+#[verifier::opaque]
 spec fn after(words: Seq<Word>) -> Option<Word>
     decreases words.len(),
 {
@@ -42,6 +43,7 @@ proof fn a_word_stays(words: Seq<Word>, more: Seq<Word>)
     ensures after(words + more) == after(words),
     decreases more.len(),
 {
+    reveal(after);
     if more.len() == 0 {
         assert(words + more =~= words);
     } else {

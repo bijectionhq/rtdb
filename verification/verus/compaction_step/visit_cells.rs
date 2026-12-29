@@ -31,6 +31,7 @@ pub open spec fn well_formed(versions: Seq<(i64, i64, bool, u64)>, times: Seq<i6
 
 /// When the first `met` events ended the instant for an older one: the time of the oldest of them that covers it, or the last
 /// timestamp where none does.
+#[verifier::opaque]
 pub open spec fn ended_at(versions: Seq<(i64, i64, bool, u64)>, times: Seq<i64>, met: int, at: int) -> i64
     decreases met,
 {
@@ -49,6 +50,7 @@ proof fn an_end_is_the_time_of_a_newer_event(versions: Seq<(i64, i64, bool, u64)
     ensures closed_by(versions, times, met, at, ended_at(versions, times, met, at)),
     decreases met,
 {
+    reveal(ended_at);
     let end = ended_at(versions, times, met, at);
     if met > 0 {
         if versions[met - 1].0 <= at && at < versions[met - 1].1 {
@@ -85,6 +87,7 @@ fn opened(Ghost(versions): Ghost<Seq<(i64, i64, bool, u64)>>, Ghost(times): Ghos
             implies #[trigger] bounds@[i].0 < #[trigger] bounds@[j].0 by { assert(i == 0 && j == 1); }
         assert forall|cell: int, at: i64| #[trigger] covers(bounds@, cell, at)
             implies ceilings@[cell].0 == ended_at(versions, times, 0, at as int) by {
+            reveal(ended_at);
             assert(cell == 0);
         }
     }
@@ -109,6 +112,7 @@ fn taken(
     proof {
         assert forall|cell: int, at: i64| #[trigger] covers(bounds@, cell, at)
             implies ceilings@[cell].0 == ended_at(versions, times, met + 1, at as int) by {
+            reveal(ended_at);
             if version.0 <= at && at < version.1 {
                 assert(ceilings@[cell] == Timestamp(time));
             } else {
@@ -269,6 +273,7 @@ pub fn a_visit_tells_what_the_newer_events_ended(versions: &[(i64, i64, bool, u6
                     if !pending {
                         assert forall|cell: int, at: i64| #[trigger] covers(bounds@, cell, at)
                             implies ceilings@[cell].0 == ended_at(versions@, times@, 1, at as int) by {
+                            reveal(ended_at);
                             assert(ended_at(versions@, times@, 1, at as int) == ended_at(versions@, times@, 0, at as int));
                         }
                     }
