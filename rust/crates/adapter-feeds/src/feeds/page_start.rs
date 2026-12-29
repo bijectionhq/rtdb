@@ -5,7 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use rtdb_changes::changes::delivery::is_within;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_changes::changes::is_within;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
