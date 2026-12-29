@@ -16,6 +16,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_mask_hides_both_bit_values": "verification/verus/w21_c10_steps/laws.rs",
+    "proof::laws::every_signed_cell_fits_the_final_total": "verification/verus/w21_c10_steps/laws.rs",
+    "proof::laws::pending_carries_stay_outside_the_window": "verification/verus/w21_c10_steps/laws.rs",
+    "proof::laws::overflow_is_resolved_only_at_observation": "verification/verus/w21_c10_steps/laws.rs",
+    "proof::laws::an_answer_belongs_to_only_one_request_kind": "verification/verus/w21_c10_steps/laws.rs",
+    "proof::laws::only_an_act_retries_a_writer_seat_loss": "verification/verus/w21_c10_steps/laws.rs",
+    "proof::laws::a_busy_counter_reset_cannot_inflate_usage": "verification/verus/w21_c10_steps/laws.rs",
     "proof::pool_acts_step::forward_target": "rust/crates/cell/src/agent/pool_acts_step.rs",
     "proof::pool_acts_step::writer_attempts": "rust/crates/cell/src/agent/pool_acts_step.rs",
     "proof::pool_acts_step::forwarded": "rust/crates/cell/src/agent/pool_acts_step.rs",
@@ -65,6 +72,46 @@
     "proof::total_step::observe": "rust/crates/index/src/total_step.rs"
   },
   "controls": {
+    "set_bit_loses_mask": {
+      "defect": "A set bit bypasses the validity mask.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"cell::visible(true, Some(false))","replace":"cell::visible(true, None)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"a_mask_hides_both_bit_values","category":"postcondition not satisfied"}]
+    },
+    "total_uses_unsigned_cell": {
+      "defect": "The aggregate receives the unsigned encoding of a negative cell.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"total::observed(Some(cell::decode_signed_spec(value as int, sign) as i128), clamp, false)","replace":"total::observed(Some(value as i128), clamp, false)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"every_signed_cell_fits_the_final_total","category":"postcondition not satisfied"}]
+    },
+    "reverse_order_drops_pending": {
+      "defect": "Reversing the inputs discards the earlier pending carry.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"total::earliest(Some(b), a)","replace":"total::earliest(None, a)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"pending_carries_stay_outside_the_window","category":"postcondition not satisfied"}]
+    },
+    "overflow_loses_sign": {
+      "defect": "Clamping an overflow always chooses the positive limit.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"total::observed(None, true, negative)","replace":"total::observed(None, true, false)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"overflow_is_resolved_only_at_observation","category":"postcondition not satisfied"}]
+    },
+    "refusal_treated_as_exclusive": {
+      "defect": "The dispatcher assumes even a shared refusal belongs to a single request kind.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"requires !(reply is Refused),","replace":"requires !(reply is Other),"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"an_answer_belongs_to_only_one_request_kind","category":"postcondition not satisfied"}]
+    },
+    "seat_loss_becomes_final": {
+      "defect": "An act treats a lost writer seat as a terminal refusal.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"pool::act_result(pool::Reply::<A, R, E>::Refused(error), true)","replace":"pool::act_result(pool::Reply::<A, R, E>::Refused(error), false)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"only_an_act_retries_a_writer_seat_loss","category":"postcondition not satisfied"}]
+    },
+    "sample_reverses_busy_counters": {
+      "defect": "A reset becomes positive usage when the previous and current busy counters trade places.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"cpu::measured(old_busy, old_total, busy, total, sample)","replace":"cpu::measured(busy, old_total, old_busy, total, sample)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"a_busy_counter_reset_cannot_inflate_usage","category":"postcondition not satisfied"}]
+    },
+    "projection_inverts_ground": {
+      "defect": "The projection receives the opposite dimension flag from the measurement.",
+      "mutate": [{"file":"verification/verus/w21_c10_steps/laws.rs","find":"kernel_dimension(Some(PureKernel::<u8>::GroundProjection), ground)","replace":"kernel_dimension(Some(PureKernel::<u8>::GroundProjection), !ground)"}],
+      "expect": [{"file":"verification/verus/w21_c10_steps/laws.rs","function":"a_planar_input_cannot_run_a_projection","category":"assertion failed"}]
+    },
     "w21_c10_requires_ground": {
       "defect": "Admits an elevated input for a spherical destination.",
       "mutate": [{"file": "rust/crates/geometry/src/operation_space_step.rs", "find": "matches!(rule, SpaceRule::Xy | SpaceRule::Wgs84Xy)", "replace": "matches!(rule, SpaceRule::Xy)"}],
