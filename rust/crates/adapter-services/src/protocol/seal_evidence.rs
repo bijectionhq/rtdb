@@ -34,9 +34,7 @@ fn malformed() -> Anomaly { Invalid::Malformed.anomaly() }
 
 /// The frame at `at` of `packet` under the seal of its batch. Every frame that a reply shows is built here.
 pub fn committed_frame(packet: &CommittedPacket, at: Lsn) -> Result<SealedFrame> {
-    let (genesis, seal) = packet.proof().sealed_batch().ok_or_else(malformed)?;
-    let (payload, path) = packet.frame_opening(at).ok_or_else(malformed)?;
-    Ok(SealedFrame { genesis, seal, payload, path })
+    packet.certificate_frame(at).map_err(rtdb_log::StorageRefusal::anomaly)
 }
 
 /// A frame as a reply shows it, with what shows that its batch committed.

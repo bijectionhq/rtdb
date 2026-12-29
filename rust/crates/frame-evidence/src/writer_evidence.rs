@@ -113,7 +113,7 @@ impl WriterSegment {
     }
 
     /// Check only shape and identity. Use [`Self::decode_history`] to authenticate the writer.
-    pub(super) fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
+    pub fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
         // WriterSegment opens hosted receipts. Local decisions use SealedFrame
         // and must establish the kind of decision before naming a version.

@@ -152,8 +152,8 @@ impl NodeHeads {
         Ok(proto::RetainedFloor {
             floor: Some(proto::Cut {
                 database_id: database_id.clone(),
-                position: Some(history.in_force.position),
-                time_micros: history.in_force.time_micros,
+                position: Some(history.floor.position),
+                time_micros: history.floor.time_micros,
             }),
             collected_before: history.collected_before,
             seal: Bytes::new(),

@@ -108,7 +108,7 @@ impl Answer for p::Restoration {
         Some(Self { outcome: Some(match reply {
             Reply::Restored { name, receipt } => Outcome::Restored(p::Restored {
                 name, predecessor: Some(scope(receipt.predecessor)), successor: Some(scope(receipt.successor)),
-                restored: receipt.restored.map(cut), marker_home_lsn: receipt.marker_home_lsn.map(|v| v.0),
+                restored: receipt.restored.map(cut), marker_home_lsn: None,
             }),
             Reply::Gone => Outcome::Gone(p::Empty {}),
             _ => return None,
@@ -120,7 +120,7 @@ impl Answer for p::Restoration {
             Outcome::Gone(_) => Reply::Gone,
             Outcome::Restored(v) => Reply::Restored { name: v.name, receipt: RestoreReceipt {
                 predecessor: serving(v.predecessor?)?, successor: serving(v.successor?)?,
-                restored: optional(v.restored, restored)?, marker_home_lsn: v.marker_home_lsn.map(Lsn),
+                restored: optional(v.restored, restored)?,
             } },
         })
     }
