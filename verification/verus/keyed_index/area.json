@@ -184,6 +184,18 @@
     "proof::keyed::oracle::record_increment": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::record_even": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::seed_sentinel": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::lookup_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::transition_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::plan_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_membership_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::record_membership": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_range_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::check_trace_case": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::timestamp_payload": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::remove_selected": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fresh_group_cycle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::lookup_and_minima": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::check_absent_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::remove_both": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::check_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -3336,6 +3348,210 @@
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "function": "seed_sentinel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_lookup_prefix": {
+      "defect": "Counts the first mismatching lookup as a successful probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !matches { return key; }",
+          "replace": "if !matches { return key + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "lookup_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_transition_prefix": {
+      "defect": "Includes a failed transition in the matching prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if !matches { return probe; }",
+          "replace": "if !matches { return probe + 1; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "transition_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_plan_edit": {
+      "defect": "Reads the prior value at the step number instead of the scheduled key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(key, snapshot, get(entries, key), edit(step))",
+          "replace": "(key, snapshot, get(entries, step), edit(step))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "plan_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_membership_step": {
+      "defect": "Judges the observed change against the opposite membership operation.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "check_set_edit(prior, item, removing, changed, observed)",
+          "replace": "check_set_edit(prior, item, !removing, changed, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_membership_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_displacement": {
+      "defect": "Swaps key and value in the replacement model.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "record_replace(entries, key, value);",
+          "replace": "record_replace(entries, value, key);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_displacement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_record_membership": {
+      "defect": "Inverts the sentinel observation after updating membership.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "check_set_state(before, items, present, removing, sentinel)",
+          "replace": "check_set_state(before, items, present, removing, !sentinel)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "record_membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_range_case": {
+      "defect": "Exchanges the exclusive and inclusive cuts in the expected search.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "check_search(entries, hit, after, through, odd)",
+          "replace": "check_search(entries, hit, through, after, odd)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_range_case",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_check_trace_case": {
+      "defect": "Checks the visit trace for the reversed interval.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "check_trace(lo, hi, opened, hit, visits)",
+          "replace": "check_trace(hi, lo, opened, hit, visits)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "check_trace_case",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_timestamp_payload": {
+      "defect": "Accepts the last payload for the zero timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(i64::MIN, 1) | (0, 2) | (i64::MAX, 3)",
+          "replace": "(i64::MIN, 1) | (0, 3) | (i64::MAX, 3)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "timestamp_payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_remove_selected": {
+      "defect": "Accepts a failed selected removal when the missing item was absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "absent && removed",
+          "replace": "absent || removed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "remove_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_fresh_group_cycle": {
+      "defect": "Reports a fresh group as nonempty.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(empty, check_group(&mut group, item))",
+          "replace": "(!empty, check_group(&mut group, item))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "fresh_group_cycle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "oracle_lookup_and_minima": {
+      "defect": "Filters out even values from the unrestricted minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "first(entries, after, Some(key), false)",
+          "replace": "first(entries, after, Some(key), true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "function": "lookup_and_minima",
           "category": "postcondition not satisfied"
         }
       ]

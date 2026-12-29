@@ -1414,3 +1414,189 @@ pub(super) fn seed_sentinel<S: Members<u32>>(set: &mut S, model: &mut Vec<u32>) 
 pub(super) fn check_absent_removal<T, S: Members<T>>(set: &mut S, missing: &T) -> bool {
     !set.leave(missing)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= 24,
+        forall|k: u32| k < out ==> first_value(entries@, k, #[trigger] map.held(k)),
+        out < 24 ==> exists|expected: Option<u32>| first_value(entries@, out, expected)
+            && expected != map.held(out),
+))]
+pub(super) fn lookup_prefix<M: Tables<u32, u32>>(map: &M, entries: &[(u32, u32)]) -> u32 {
+    let mut key = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant key <= 24,
+            forall|k: u32| k < key ==> first_value(entries@, k, #[trigger] map.held(k)),
+        decreases 24 - key,
+    ))]
+    while key < 24 {
+        let (matches, _expected, _) = check_lookup(map, entries, key);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(first_value(entries@, key, _expected)); }
+        if !matches { return key; }
+        key += 1;
+    }
+    key
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn follows_edit(
+        prior: Seq<(u32, u32)>, current: Seq<(u32, u32)>, probe: u32,
+        key: u32, written: Option<u32>, actual: Option<u32>,
+    ) -> bool {
+        first_value(current, probe, actual)
+            && (if probe == key { actual == written } else { first_value(prior, probe, actual) })
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <= 24,
+        forall|k: u32| k < out ==> follows_edit(prior@, current@, k, key, written, #[trigger] map.held(k)),
+        out < 24 ==> exists|previous: Option<u32>, model: Option<u32>|
+            first_value(prior@, out, previous) && first_value(current@, out, model)
+            && (model != map.held(out) || map.held(out) != (if out == key { written } else { previous })),
+))]
+pub(super) fn transition_prefix<M: Tables<u32, u32>>(
+    map: &M, prior: &[(u32, u32)], current: &[(u32, u32)], key: u32, written: Option<u32>,
+) -> u32 {
+    let mut probe = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant probe <= 24,
+            forall|k: u32| k < probe ==> follows_edit(prior@, current@, k, key, written, #[trigger] map.held(k)),
+        decreases 24 - probe,
+    ))]
+    while probe < 24 {
+        let (matches, _, _, _) = check_transition(map, prior, current, probe, key, written);
+        if !matches { return probe; }
+        probe += 1;
+    }
+    probe
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168,
+    ensures out.0 == (step * 7) % 24, out.1 == (step % 16 == 0),
+        first_value(entries@, out.0, out.2),
+        ({
+            let op = (step + step / 24) % 6;
+            out.3 == if op == 1 { Edit::Insert } else if op == 3 { Edit::Increment }
+                else if op == 4 { Edit::KeepEven } else if op == 5 { Edit::Remove } else { Edit::Replace }
+        }),
+))]
+pub(super) fn plan_edit(entries: &[(u32, u32)], step: u32) -> (u32, bool, Option<u32>, Edit) {
+    let (key, snapshot) = map_step(step);
+    (key, snapshot, get(entries, key), edit(step))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out.1 == prior@.contains(((step * 5) % 11) as u32),
+        out.0 == (observed == (step % 3 != 0) && changed == (out.1 != observed)),
+))]
+pub(super) fn check_membership_step(prior: &[u32], step: u32, changed: bool, observed: bool) -> (bool, bool) {
+    let (item, removing, _) = set_step(step);
+    check_set_edit(prior, item, removing, changed, observed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(old(entries)@, key, out.1),
+        out.0 == (displaced == out.1 && map.held(key) == Some(value)),
+        final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key).push((key, value)),
+))]
+pub(super) fn record_displacement<M: Tables<u32, u32>>(
+    map: &M, entries: &mut Vec<(u32, u32)>, key: u32, displaced: Option<u32>, value: u32,
+) -> (bool, Option<u32>) {
+    let verdict = check_displacement(map, entries, key, displaced, value);
+    record_replace(entries, key, value);
+    verdict
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures final(items)@ == (if removing {
+        other_items(old(items)@, old(items)@.len(), item)
+    } else if old(items)@.contains(item) { old(items)@ } else { old(items)@.push(item) }),
+        out == (sentinel && final(items)@.contains(11u32)
+            && old(items)@.len() + (if removing { 0int } else { 1int })
+                == final(items)@.len() + (if present { 1int } else { 0int })),
+))]
+pub(super) fn record_membership(
+    items: &mut Vec<u32>, item: u32, removing: bool, present: bool, sentinel: bool,
+) -> bool {
+    let before = items.len();
+    update_set(items, item, removing);
+    check_set_state(before, items, present, removing, sentinel)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires case < 98,
+    ensures minimum(entries@, entries@.len() as int, edge_at(case / 14), edge_at((case / 2) % 7), case % 2 == 1, out.2),
+        out.1 == (match hit { Some((k, v)) => Some((*k, *v)), None => None }),
+        out.0 == (out.1 == out.2),
+))]
+pub(super) fn check_range_case(
+    entries: &[(u32, u32)], hit: Option<(&u32, &u32)>, case: u32,
+) -> (bool, Option<(u32, u32)>, Option<(u32, u32)>) {
+    let (after, through, odd) = range_case(case);
+    check_search(entries, hit, after, through, odd)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires case < 25,
+    ensures out == ({
+        let lo = case / 5;
+        let hi = case % 5;
+        let found = match hit { Some((k, v)) => Some((*k, *v)), None => None };
+        &&& opened == (if lo < hi { 1int } else { 0int })
+        &&& found == (if lo < 3 && hi >= 3 { Some((3i32, 30i32)) }
+            else if lo == 3 && hi == 4 { Some((4i32, 40i32)) } else { None })
+        &&& visits@.len() == (if lo >= hi { 0int } else if lo < 3 && hi >= 3 { 3 - lo } else { hi - lo })
+        &&& forall|i: int| 0 <= i < visits@.len() ==> #[trigger] visits@[i] == lo + i + 1
+    }),
+))]
+pub(super) fn check_trace_case(case: u32, opened: usize, hit: Option<(&i32, &i32)>, visits: &[i32]) -> bool {
+    let (lo, hi) = trace_case(case);
+    check_trace(lo, hi, opened, hit, visits)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        None => true,
+        Some((t, v)) => (*t == i64::MIN && *v == 1) || (*t == 0 && *v == 2) || (*t == i64::MAX && *v == 3),
+    }),
+))]
+pub(super) fn timestamp_payload(hit: Option<(&i64, &i32)>) -> bool {
+    match hit {
+        None => true,
+        Some((time, value)) => matches!((*time, *value), (i64::MIN, 1) | (0, 2) | (i64::MAX, 3)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(*missing) && old(set).has(*selected)),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) && other != *missing && other != *selected),
+))]
+pub(super) fn remove_selected<T, S: Members<T>>(set: &mut S, missing: &T, selected: &T) -> bool {
+    let absent = check_absent_removal(set, missing);
+    let removed = check_removal(set, selected);
+    absent && removed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0, out.1,
+))]
+pub(super) fn fresh_group_cycle<T: Copy, S: Members<T> + EmptyGroup<T>>(item: T) -> (bool, bool) {
+    let (mut group, empty) = new_group::<T, S>();
+    (empty, check_group(&mut group, item))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(entries@, key, out.0),
+        minimum(entries@, entries@.len() as int, after, Some(key), false, out.1),
+        minimum(entries@, entries@.len() as int, after, Some(key), true, out.2),
+))]
+pub(super) fn lookup_and_minima(
+    entries: &[(u32, u32)], key: u32, after: Option<u32>,
+) -> (Option<u32>, Option<(u32, u32)>, Option<(u32, u32)>) {
+    (get(entries, key), first(entries, after, Some(key), false), first(entries, after, Some(key), true))
+}
