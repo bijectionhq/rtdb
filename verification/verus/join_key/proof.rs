@@ -36,8 +36,8 @@ pub mod value;
 pub mod bound;
 pub mod index_key {
     pub use crate::bound::*;
-    pub use crate::field::{self, Scalar};
-    pub use crate::value::{self, FieldValue};
+    pub use crate::field::{Key, Scalar, key, key_before};
+    pub use crate::value::{FieldValue, key_with};
     pub use crate::order::compare_scalars;
 }
 

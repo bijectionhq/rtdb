@@ -40,8 +40,8 @@ pub mod index_key {
     pub use crate::component::{component_read_back, split_ordered_component};
     pub use crate::ordered::{ordered_bytes, ordered_spec};
     pub use crate::bound::*;
-    pub use crate::field::{self, Scalar};
-    pub use crate::value::{self, FieldValue};
+    pub use crate::field::{Key, Scalar, key, key_before};
+    pub use crate::value::{FieldValue, key_with};
     pub use crate::order::compare_scalars;
 }
 #[path = "../../../rust/crates/storage-encoding/src/algebra/heap.rs"]
