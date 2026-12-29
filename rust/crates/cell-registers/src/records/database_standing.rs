@@ -196,7 +196,7 @@ impl StandingRecord {
 
     /// Refuses whoever has to wait for the move that holds the database.
     pub fn require_not_moving(&self) -> Result<()> {
-        if self.moving.is_some() { Err(pending_move::moving(self.database)) } else { Ok(()) }
+        if step::move_clear(self.moving.is_some()) { Ok(()) } else { Err(pending_move::moving(self.database)) }
     }
 
     pub fn last_restore(&self) -> &LastRestore { &self.restore }
@@ -213,8 +213,10 @@ impl StandingRecord {
 
     /// Whether a writer that was judged over `judged` may take the seat here: only facts of the history changed since.
     pub fn seats_as(&self, judged: &Self) -> bool {
-        self.body == judged.body && self.seat == judged.seat && self.epoch == judged.epoch && self.moving == judged.moving
-            && self.home == judged.home && self.loss == judged.loss
+        step::same_seating_basis(
+            self.body == judged.body, self.seat == judged.seat, self.epoch, judged.epoch,
+            self.moving == judged.moving, self.home == judged.home, self.loss == judged.loss,
+        )
     }
 
     /// The record with the writer `seat`, or `None` where it has it. An ended database has no writer, and an older one never

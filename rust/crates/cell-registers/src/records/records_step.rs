@@ -12,6 +12,15 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Prefer the newest matching receipt, then the retained suspension fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if newest_matches { Some(newest) } else if fence_matches { fence } else { None },
+))]
+pub(super) fn select_seal<T>(newest: T, newest_matches: bool, fence: Option<T>, fence_matches: bool) -> Option<T> {
+    if newest_matches { return Some(newest); }
+    if fence_matches { fence } else { None }
+}
+
 /// The byte budget counts the original statement, including surrounding whitespace.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (trimmed_bytes > 0 && original_bytes <= limit),

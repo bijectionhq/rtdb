@@ -35,7 +35,7 @@ impl PendingMove {
 
     /// Whether `asked` is the order that this move carries out. An order does not name the end of the log.
     pub fn is_order_of(&self, asked: &Self) -> bool {
-        self.source == asked.source && self.destination == asked.destination && self.authority == asked.authority
+        step::same_move_order(self.source == asked.source, self.destination == asked.destination, self.authority == asked.authority)
     }
 
     /// Whether `next` can be recorded over `held`. `false` where it stands.

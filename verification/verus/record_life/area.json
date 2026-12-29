@@ -27,6 +27,9 @@
     "laws"
   ],
   "required_functions": {
+    "proof::pending_move_step::same_move_order": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+    "proof::database_standing_step::same_seating_basis": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+    "proof::database_standing_step::move_clear": "rust/crates/cell-registers/src/records/database_standing_step.rs",
     "proof::life_step::names_its_writer": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::resume_holds_together": "rust/crates/cell-registers/src/records/life_step.rs",
     "proof::life_step::suspension_began": "rust/crates/cell-registers/src/records/life_step.rs",
@@ -60,6 +63,57 @@
     "proof::laws::a_move_leads_to_another_pool": "verification/verus/record_life/laws.rs"
   },
   "controls": {
+    "move_ignores_authority": {
+      "defect": "Treats a different authority on the same route as the original order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    source && destination && authority",
+          "replace": "    source && destination"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "function": "same_move_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seat_after_loss_change": {
+      "defect": "Reuses a seating judgment after the loss reservation changes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    body && seat && epoch == judged_epoch && movement && home && loss",
+          "replace": "    body && seat && epoch == judged_epoch && movement && home"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "same_seating_basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_move_admitted": {
+      "defect": "Allows a guarded operation while a move holds the database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    !moving",
+          "replace": "    moving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "function": "move_clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_drop_names_no_writer": {
       "defect": "An ordered drop is taken without the writer that stopped.",
       "mutate": [

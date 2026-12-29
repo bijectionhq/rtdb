@@ -508,7 +508,10 @@ pub struct ParkedSeals {
 
 impl ParkedSeals {
     pub fn named(self, name: EvidenceDigest) -> Option<KeptSeal> {
-        [Some(self.newest.sealed), self.fence].into_iter().flatten().find(|sealed| sealed.digest() == name)
+        let newest = self.newest.sealed;
+        let newest_matches = newest.digest() == name;
+        let fence_matches = !newest_matches && self.fence.as_ref().is_some_and(|seal| seal.digest() == name);
+        records_step::select_seal(newest, newest_matches, self.fence, fence_matches)
     }
 }
 

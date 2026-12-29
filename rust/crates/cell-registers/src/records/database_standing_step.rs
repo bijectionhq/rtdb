@@ -171,6 +171,24 @@ pub(super) fn may_refuse_move(recorded: Option<u128>, refused: u128) -> bool {
     }
 }
 
+/// A pending move excludes operations that require a stationary database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !moving,
+))]
+pub(super) fn move_clear(moving: bool) -> bool {
+    !moving
+}
+
+/// History edits alone do not invalidate a seating judgment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (body && seat && epoch == judged_epoch && movement && home && loss),
+))]
+pub(super) fn same_seating_basis(
+    body: bool, seat: bool, epoch: u64, judged_epoch: u64, movement: bool, home: bool, loss: bool,
+) -> bool {
+    body && seat && epoch == judged_epoch && movement && home && loss
+}
+
 #[test]
 fn an_older_writer_never_replaces_a_newer_one() {
     assert!(may_seat(false, 4, 5) && may_seat(false, 4, 4) && may_seat(false, 0, 1));

@@ -14,6 +14,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::records_step::select_seal": "rust/crates/cell-registers/src/records/records_step.rs",
     "proof::section_step::add_expiry_rows": "rust/crates/index/src/section/section_step.rs",
     "proof::section_step::restamp_needs_key_replace": "rust/crates/index/src/section/section_step.rs",
     "proof::section_step::slice_width": "rust/crates/index/src/section/section_step.rs",
@@ -102,6 +103,23 @@
     "proof::service_step::stream_witness": "rust/crates/adapter-services/src/data/service/service_step.rs"
   },
   "controls": {
+    "wrong_fence_digest": {
+      "defect": "Returns the retained fence only when its digest does not match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "find": "    if newest_matches { return Some(newest); }\n    if fence_matches { fence } else { None }",
+          "replace": "    if newest_matches { return Some(newest); }\n    if fence_matches { None } else { fence }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "function": "select_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "delegation_selects_peer_codec": {
       "defect": "A direct caller selects peer framing with an untrusted header.",
       "mutate": [

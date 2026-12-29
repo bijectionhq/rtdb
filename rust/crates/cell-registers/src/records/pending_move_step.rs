@@ -19,6 +19,14 @@ pub(super) enum Begin {
     Open,
 }
 
+/// The parked log position is determined after the order is issued.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (source && destination && authority),
+))]
+pub(super) fn same_move_order(source: bool, destination: bool, authority: bool) -> bool {
+    source && destination && authority
+}
+
 /// `held` says that a move is recorded, and `same` that it is the one that begins.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if held {

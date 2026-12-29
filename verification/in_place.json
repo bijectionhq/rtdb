@@ -25040,6 +25040,10 @@
         "founder"
       ],
       "required": {
+        "rtdb_cell_registers::records::records_step::select_seal": "rust/crates/cell-registers/src/records/records_step.rs",
+        "rtdb_cell_registers::records::pending_move::pending_move_step::same_move_order": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::same_seating_basis": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+        "rtdb_cell_registers::records::database_standing::database_standing_step::move_clear": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move": "rust/crates/cell-registers/src/records/database_standing_step.rs",
         "rtdb_cell_registers::standing::next_step::proves_fence": "rust/crates/cell-registers/src/standing/next_step.rs",
         "rtdb_cell_registers::standing::next_step::receipt_start": "rust/crates/cell-registers/src/standing/next_step.rs",
@@ -25478,6 +25482,34 @@
         "rtdb_cell_registers::records::restore_step::AdmittedRestore::covers_scope": "rust/crates/cell-registers/src/records/restore_step.rs"
       },
       "controls": {
+        "wrong_fence_digest": {
+          "function": "rtdb_cell_registers::records::records_step::select_seal",
+          "file": "rust/crates/cell-registers/src/records/records_step.rs",
+          "find": "    if newest_matches { return Some(newest); }\n    if fence_matches { fence } else { None }",
+          "replace": "    if newest_matches { return Some(newest); }\n    if fence_matches { None } else { fence }",
+          "defect": "Returns the retained fence only when its digest does not match."
+        },
+        "move_ignores_authority": {
+          "function": "rtdb_cell_registers::records::pending_move::pending_move_step::same_move_order",
+          "file": "rust/crates/cell-registers/src/records/pending_move_step.rs",
+          "find": "    source && destination && authority",
+          "replace": "    source && destination",
+          "defect": "Treats a different authority on the same route as the original order."
+        },
+        "seat_after_loss_change": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::same_seating_basis",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    body && seat && epoch == judged_epoch && movement && home && loss",
+          "replace": "    body && seat && epoch == judged_epoch && movement && home",
+          "defect": "Reuses a seating judgment after the loss reservation changes."
+        },
+        "pending_move_admitted": {
+          "function": "rtdb_cell_registers::records::database_standing::database_standing_step::move_clear",
+          "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
+          "find": "    !moving",
+          "replace": "    moving",
+          "defect": "Allows a guarded operation while a move holds the database."
+        },
         "retire_foreign_move": {
           "function": "rtdb_cell_registers::records::database_standing::database_standing_step::may_refuse_move",
           "file": "rust/crates/cell-registers/src/records/database_standing_step.rs",
