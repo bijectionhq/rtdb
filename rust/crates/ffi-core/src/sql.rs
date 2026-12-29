@@ -80,23 +80,6 @@ fn new_statement<'a>(
     })
 }
 
-/// Applies typed `rtdb.session.v1.Settings` and/or `rtdb.session.v1.TxnCharacteristics` protobuf bytes.
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn session_configure(
-    session: u64, operation: u64, settings: RtdbSlice, characteristics: RtdbSlice, error: *mut u64,
-) -> i32 {
-    // SAFETY: the caller lends two immutable spans disjoint from the diagnostic.
-    // Check both lengths even when a null pointer would omit the message.
-    unsafe {
-        call::<crate::RtdbAbi>(error, |handles, scope| session::configure_request(handles, session, operation, || {
-            Ok(session::Configuration {
-                settings: (!settings.data.is_null()).then_some(scope.bytes(settings)?),
-                characteristics: (!characteristics.data.is_null()).then_some(scope.bytes(characteristics)?),
-            })
-        }))
-    }
-}
-
 pub(super) enum DriverInfo {}
 impl crate::slots::HandleCall<u64> for DriverInfo {
     const RUN: crate::slots::Operation<u64> = session::driver_info;
@@ -191,41 +174,67 @@ fn deliver_schema(
     })
 }
 
+pub(super) enum OperationInputs {
+    Configure { settings: RtdbSlice, characteristics: RtdbSlice },
+    Schema { request: SchemaRequest, out: *mut FFI_ArrowSchema },
+}
+
 pub(super) enum SchemaRequest {
     Describe { parameters: bool },
     WithParameters(*const FFI_ArrowSchema),
 }
 
-impl From<u32> for SchemaRequest {
-    fn from(flag: u32) -> Self { Self::Describe { parameters: flag != 0 } }
+impl From<(RtdbSlice, RtdbSlice)> for OperationInputs {
+    fn from((settings, characteristics): (RtdbSlice, RtdbSlice)) -> Self {
+        Self::Configure { settings, characteristics }
+    }
 }
 
-impl From<*const FFI_ArrowSchema> for SchemaRequest {
-    fn from(schema: *const FFI_ArrowSchema) -> Self { Self::WithParameters(schema) }
+impl From<(u32, *mut FFI_ArrowSchema)> for OperationInputs {
+    fn from((flag, out): (u32, *mut FFI_ArrowSchema)) -> Self {
+        Self::Schema { request: SchemaRequest::Describe { parameters: flag != 0 }, out }
+    }
+}
+
+impl From<(*const FFI_ArrowSchema, *mut FFI_ArrowSchema)> for OperationInputs {
+    fn from((parameters, out): (*const FFI_ArrowSchema, *mut FFI_ArrowSchema)) -> Self {
+        Self::Schema { request: SchemaRequest::WithParameters(parameters), out }
+    }
 }
 
 #[allow(unsafe_code)]
-pub(super) unsafe extern "C" fn statement_schema<P: Copy>(
-    statement: u64, operation: u64, parameters: P, out: *mut FFI_ArrowSchema, error: *mut u64,
+pub(super) unsafe extern "C" fn operation_inputs<A: Copy, B: Copy>(
+    target: u64, operation: u64, first: A, second: B, error: *mut u64,
 ) -> i32
-where SchemaRequest: From<P> {
-    // SAFETY: the table selects the flag or the borrowed C schema by signature.
-    // Reject identical headers before borrowing either. The caller lends distinct
-    // writable slots and initializes the output release field.
+where OperationInputs: From<(A, B)> {
+    // SAFETY: the table lends either two immutable spans or an exclusive schema
+    // output with release initialized and an optional immutable input tree.
+    // The diagnostic is disjoint. Reject identical headers before borrowing either.
     unsafe {
         call::<crate::RtdbAbi>(error, |handles, scope| {
-            let request = SchemaRequest::from(parameters);
+            let (request, out) = match OperationInputs::from((first, second)) {
+                OperationInputs::Configure { settings, characteristics } => {
+                    return session::configure_request(handles, target, operation, || {
+                        // Validate lengths even for null pointers before treating them as omissions.
+                        Ok(session::Configuration {
+                            settings: (!settings.data.is_null()).then_some(scope.bytes(settings)?),
+                            characteristics: (!characteristics.data.is_null()).then_some(scope.bytes(characteristics)?),
+                        })
+                    });
+                }
+                OperationInputs::Schema { request, out } => (request, out),
+            };
             if matches!(request, SchemaRequest::WithParameters(pointer) if std::ptr::eq(pointer, out)) {
                 return Err(invalid("Parameter and output schemas must be distinct").into());
             }
             let out = scope.output(out)?.empty_schema()?;
             match request {
-                SchemaRequest::Describe { parameters } => deliver_schema(handles, statement, operation, out, |statement, running| {
+                SchemaRequest::Describe { parameters } => deliver_schema(handles, target, operation, out, |statement, running| {
                     statement.schema(parameters, running.token())
                 }),
                 SchemaRequest::WithParameters(pointer) => {
                     let parameters = scope.input(pointer)?;
-                    deliver_schema(handles, statement, operation, out, |statement, running| {
+                    deliver_schema(handles, target, operation, out, |statement, running| {
                         if parameters.release().is_none() {
                             return Err(invalid("Arrow parameter schema has already been released"));
                         }

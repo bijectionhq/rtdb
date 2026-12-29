@@ -267,6 +267,15 @@ fn statement_schema_checks_output_ownership_before_lookup_in_both_slots() {
 }
 
 #[test]
+fn typed_schema_checks_pointer_equality_before_borrowing_either_slot() {
+    let mut error = 0;
+    let status = unsafe { (abi().statement_schema_with_parameters)(0, 0, std::ptr::null(), std::ptr::null_mut(), &mut error) };
+    let refusal = diagnostic(status, error);
+    assert_eq!(refusal.code, errors::INVALID_ARGUMENT);
+    assert_eq!(refusal.message.as_deref(), Some("Parameter and output schemas must be distinct"));
+}
+
+#[test]
 fn typed_statement_schema_borrows_fields_by_position_and_exports_independent_metadata() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
@@ -2042,6 +2051,18 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
     assert_eq!(statement.update(&token).unwrap(), -1);
     let show = native.statement("SHOW TIME ZONE");
     assert_eq!(native.query_value(show, operation), rtdb_storage_encoding::value::Value::Utf8("Europe/Paris".into()));
+}
+
+#[test]
+fn session_configure_rejects_nonempty_null_spans_after_admission() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
+    for (settings, characteristics) in [(missing, NO_BYTES), (NO_BYTES, missing)] {
+        let mut error = 0;
+        let status = unsafe { (abi().session_configure)(native.session, operation, settings, characteristics, &mut error) };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    }
 }
 
 #[test]
