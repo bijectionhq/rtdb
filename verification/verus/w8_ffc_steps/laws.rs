@@ -84,10 +84,16 @@ fn batch_ipc_framing_and_bounds_invariants_hold(a: usize, b: usize, cols: usize,
     assert(fd2 is Copied);
     let cs0 = ipc_step::compact_stream_has_pages(0);
     assert(!cs0);
-    let is_n = ipc_step::inline_schema_needed(false);
+    let is_n = ipc_step::inline_schema_needed(Some(false));
     assert(is_n);
-    let is_nn = ipc_step::inline_schema_needed(true);
+    let is_nn = ipc_step::inline_schema_needed(Some(true));
     assert(!is_nn);
+    let external_registry = ipc_step::inline_schema_needed(None);
+    assert(!external_registry);
+    let copied = ipc_step::retained_slice_body(Some(a), false);
+    assert(copied is None);
+    let retained = ipc_step::retained_slice_body(Some(a), true);
+    assert(retained == Some(a));
     let lim = ipc_step::narrow_frame_limit(a, b);
     assert(lim <= a && lim <= b);
     if let Some(base) = ipc_step::batch_base_reservation(cols, col_sz) {

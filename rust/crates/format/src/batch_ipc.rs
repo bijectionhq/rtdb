@@ -207,20 +207,6 @@ impl SchemaRegistry {
         self.inner.read().ok()?.by_table.get(&(table_id, schema_version)).cloned()
     }
 
-    /// Registers the wire schema for a `ColumnBatch` whose columns are plain `Column::Arrow` columns.
-    #[cfg(test)]
-    pub fn register_arrow_batch_schema(&self, batch: &ColumnBatch) -> Result<Arc<RegisteredSchema>> {
-        let mut fields = Vec::with_capacity(batch.columns.len());
-        for (position, column) in batch.columns.iter().enumerate() {
-            let Column::Arrow { field, logical, .. } = column else {
-                return Err(invalid(crate::errors::FRAGMENT_ENCODE, "Batch schema registration requires packed Arrow columns"));
-            };
-            fields.push(wire_field(position, field, logical.as_ref())?);
-        }
-        let schema = Arc::new(ArrowSchema::new(fields));
-        self.register_wire_schema(&schema)
-    }
-
     /// Inserts an already-validated [`RegisteredSchema`] (e.g. learned from an inline `DEF` frame).
     pub fn register_decoded(&self, schema: Arc<RegisteredSchema>) {
         if let Ok(state) = self.inner.read()
@@ -354,7 +340,7 @@ pub fn encode_batch_with_registered_schema_stream(
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<()> {
-    let inline = ipc_step::inline_schema_needed(emitted.contains(&registered.id))
+    let inline = ipc_step::inline_schema_needed(Some(emitted.contains(&registered.id)))
         .then_some(registered.schema_ipc_bytes.as_ref());
     encode_batch_with_registered_schema_inner(batch, registered, inline, memory, out)?;
     emitted.insert(registered.id);
@@ -548,7 +534,7 @@ fn clear_record(record: RecordBatch, slice_bodies: &mut [Option<usize>], reserva
     memory: &Arc<MemoryBudget>) -> Result<RecordBatch> {
     let Some((clear, charges)) = rtdb_columnar::rows_only_within(&record, memory)? else { return Ok(record); };
     for ((before, after), body) in record.columns().iter().zip(clear.columns()).zip(slice_bodies) {
-        if !Arc::ptr_eq(before, after) { *body = None; }
+        *body = ipc_step::retained_slice_body(*body, Arc::ptr_eq(before, after));
     }
     reservations.extend(charges);
     Ok(clear)
@@ -630,10 +616,9 @@ fn encode_compact_frame(
 ) -> Result<SchemaId> {
     let PreparedFrame { record, slice_bodies, _reservations } = prepare_frame_record(batch, rows, memory)?;
     let registered = registry.register_wire_schema(record.schema_ref())?;
-    let inline_schema = match &emitted {
-        Some(seen) if ipc_step::inline_schema_needed(seen.contains(&registered.id)) => Some(registered.schema_ipc_bytes.as_ref()),
-        _ => None,
-    };
+    let already_emitted = emitted.as_ref().map(|seen| seen.contains(&registered.id));
+    let inline_schema = ipc_step::inline_schema_needed(already_emitted)
+        .then_some(registered.schema_ipc_bytes.as_ref());
     write_compact_record(&record, &slice_bodies, &registered, inline_schema, memory, out)?;
     if let Some(seen) = emitted { seen.insert(registered.id); }
     Ok(registered.id)
@@ -926,6 +911,20 @@ mod tests {
     use rtdb_arrow_ipc::writer::StreamWriter;
     use rtdb_storage_encoding::value::Value;
     use super::*;
+
+    impl SchemaRegistry {
+        fn register_arrow_batch_schema(&self, batch: &ColumnBatch) -> Result<Arc<RegisteredSchema>> {
+            let mut fields = Vec::with_capacity(batch.columns.len());
+            for (position, column) in batch.columns.iter().enumerate() {
+                let Column::Arrow { field, logical, .. } = column else {
+                    return Err(invalid(crate::errors::FRAGMENT_ENCODE, "Batch schema registration requires packed Arrow columns"));
+                };
+                fields.push(wire_field(position, field, logical.as_ref())?);
+            }
+            let schema = Arc::new(ArrowSchema::new(fields));
+            self.register_wire_schema(&schema)
+        }
+    }
 
     #[test]
     fn encoded_buffer_keeps_the_charge_until_the_last_slice_drops() {

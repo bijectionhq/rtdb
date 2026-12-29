@@ -63,6 +63,7 @@
     "proof::ipc_step::frame_range_mode": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::inline_schema_needed": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::narrow_frame_limit": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::retained_slice_body": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::schema_column_count_matches": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::schema_column_matches": "rust/crates/format/src/batch_ipc/ipc_step.rs",
     "proof::ipc_step::scratch_bound_step": "rust/crates/format/src/batch_ipc/ipc_step.rs",
@@ -949,8 +950,25 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
-          "find": "    !already_emitted\n}",
+          "find": "    matches!(already_emitted, Some(false))\n}",
           "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "inline_schema_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_inline_schema_without_stream": {
+      "defect": "Emits a definition even when the caller uses an external registry.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    matches!(already_emitted, Some(false))\n}",
+          "replace": "    !matches!(already_emitted, Some(true))\n}"
         }
       ],
       "expect": [
@@ -974,6 +992,23 @@
         {
           "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
           "function": "narrow_frame_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_retains_copied_slice_size": {
+      "defect": "Reuses the original slice size after copying the array.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if same_array { body } else { None }",
+          "replace": "    if same_array { body } else { body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "retained_slice_body",
           "category": "postcondition not satisfied"
         }
       ]

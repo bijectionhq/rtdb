@@ -16512,7 +16512,7 @@ rust/crates/format/src/batch/selected.rs	union_leg	shell	Uses the first tag for 
 rust/crates/format/src/batch_ipc.rs	append_compact_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	append_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	canonical_schema_id	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
-rust/crates/format/src/batch_ipc.rs	clear_record	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
+rust/crates/format/src/batch_ipc.rs	clear_record	shell	retained_slice_body decides whether a cleared array keeps its cached body size
 rust/crates/format/src/batch_ipc.rs	close_fragment	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	compact_ipc_write_options	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	count_dictionary_fields	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
@@ -16533,7 +16533,7 @@ rust/crates/format/src/batch_ipc.rs	encode_batch_compact_stream	shell	thin IPC f
 rust/crates/format/src/batch_ipc.rs	encode_batch_with_registered_schema	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	encode_batch_with_registered_schema_inner	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	encode_batch_with_registered_schema_stream	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
-rust/crates/format/src/batch_ipc.rs	encode_compact_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
+rust/crates/format/src/batch_ipc.rs	encode_compact_frame	shell	inline_schema_needed decides definition emission before writing the record and recording its schema
 rust/crates/format/src/batch_ipc.rs	encode_frame	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	for_each_frame_range	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit
 rust/crates/format/src/batch_ipc.rs	fragment_arrow_error	shell	thin IPC framing wrapper delegating pure framing, slicing, and memory-bound decisions to ipc_step/frames/fragment/run_limit

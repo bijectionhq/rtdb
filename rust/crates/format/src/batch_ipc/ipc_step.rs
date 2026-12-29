@@ -106,12 +106,23 @@ pub fn scratch_bound_step(bound: usize, column_bytes: usize) -> Option<usize> {
     bound.checked_add(scaled)
 }
 
-/// Whether a compact stream must emit an inline `DEF` schema message before its `REF` batches.
+/// A copied array no longer has the original slice's encoded body size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> !already_emitted,
+    ensures
+        same_array ==> out == body,
+        !same_array ==> out is None,
 ))]
-pub fn inline_schema_needed(already_emitted: bool) -> bool {
-    !already_emitted
+pub fn retained_slice_body(body: Option<usize>, same_array: bool) -> Option<usize> {
+    if same_array { body } else { None }
+}
+
+/// Only the first occurrence in a self-contained stream needs a definition.
+/// Without an emission set the caller supplies the schema registry separately.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (already_emitted == Some(false)),
+))]
+pub fn inline_schema_needed(already_emitted: Option<bool>) -> bool {
+    matches!(already_emitted, Some(false))
 }
 
 /// Conservative scratch reservation bound for decoding an inline compact schema message: `schema_len * 16 + 8192`.
