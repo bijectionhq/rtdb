@@ -16,6 +16,7 @@ proof fn first_in_base<S, C>(base: S, changes: Changes<C>, step: spec_fn(S, C) -
     ensures stepped(step(base, changes[0].1), changes.skip(1), step) == stepped(base, changes, step),
     decreases changes.len(),
 {
+    reveal(stepped);
     let rest = changes.drop_last();
     if changes.len() == 1 {
         assert(changes.last() == changes[0]);
@@ -39,6 +40,7 @@ proof fn first_is_reached<C>(changes: Changes<C>, through: u64)
         upto(changes.skip(1), through) == upto(changes, through).skip(1),
     decreases changes.len(),
 {
+    reveal(upto);
     if changes.last().0.0 <= through {
         if changes.len() > 1 { assert(changes.skip(1).last() == changes.last()); }
     } else {
@@ -71,6 +73,7 @@ pub fn a_change_that_leaves_still_counts<S, C, const N: usize>(
     proof {
         assert(whole.drop_last() =~= held);
         assert(whole.last() == (at, change));
+        assert(stepped(base, whole, step) == step(stepped(base, held, step), change)) by { reveal(stepped); }
         if left is Some {
             assert(held.skip(1).push((at, change)) =~= whole.skip(1));
             assert(whole[0] == held[0]);
@@ -100,6 +103,8 @@ pub proof fn a_joined_change_adds_what_is_new<S, C>(
             &&& through < changes.last().0.0 ==> upto(next, through) == upto(changes, through)
         }),
 {
+    reveal(stepped);
+    reveal(upto);
     let next = changes.drop_last().push((changes.last().0, whole));
     assert(next.drop_last() =~= changes.drop_last());
     assert(next.last() == (changes.last().0, whole));

@@ -51,6 +51,7 @@ verus! {
 pub type Changes<C> = Seq<(Version, C)>;
 
 /// The register after `changes`, from `base` on.
+#[verifier::opaque]
 pub open spec fn stepped<S, C>(base: S, changes: Changes<C>, step: spec_fn(S, C) -> S) -> S
     decreases changes.len(),
 {
@@ -58,6 +59,7 @@ pub open spec fn stepped<S, C>(base: S, changes: Changes<C>, step: spec_fn(S, C)
 }
 
 /// The changes that a cut at `through` reaches.
+#[verifier::opaque]
 pub open spec fn upto<C>(changes: Changes<C>, through: u64) -> Changes<C>
     decreases changes.len(),
 {
@@ -69,6 +71,7 @@ pub proof fn reached_are_upto<C>(changes: Changes<C>, through: u64, count: int)
     ensures upto(changes, through) == changes.take(count),
     decreases changes.len(),
 {
+    reveal(upto);
     if changes.len() == 0 {
         assert(changes.take(count) =~= changes);
     } else {

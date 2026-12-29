@@ -51,6 +51,7 @@ pub(super) open spec fn stepped(mark: Mark, seen: Seen, generation: u64) -> Mark
 }
 
 /// The mark after the writes `seen`, one after another.
+#[verifier::opaque]
 pub(super) open spec fn run(mark: Mark, seen: Seq<Seen>, generation: u64) -> Mark
     decreases seen.len(),
 {
@@ -87,6 +88,8 @@ pub(super) fn over<W, See: Fn(&W) -> Seen>(mark: Mark, generation: u64, writes: 
     let mut next: usize = 0;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost mut all: Seq<Seen> = Seq::empty(); }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(run(mark, all, generation) == mark) by { reveal(run); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= writes@.len(), all.len() == next,
@@ -102,6 +105,9 @@ pub(super) fn over<W, See: Fn(&W) -> Seen>(mark: Mark, generation: u64, writes: 
         proof! {
             assert(all.push(seen).drop_last() =~= all);
             assert(all.push(seen).last() == seen);
+            assert(run(mark, all.push(seen), generation) == stepped(run(mark, all, generation), seen, generation)) by {
+                reveal(run);
+            }
             all = all.push(seen);
         }
         next += 1;

@@ -10,6 +10,7 @@ proof fn a_run_splits_anywhere(mark: Mark, first: Seq<Seen>, then: Seq<Seen>, ge
     ensures run(mark, first + then, generation) == run(run(mark, first, generation), then, generation),
     decreases then.len(),
 {
+    reveal(run);
     if then.len() == 0 {
         assert(first + then =~= first);
     } else {
@@ -65,6 +66,7 @@ proof fn a_gap_lasts(mark: Mark, seen: Seq<Seen>, generation: u64, i: int)
     }),
     decreases seen.len(),
 {
+    reveal(run);
     let before = seen.drop_last();
     if i < seen.len() - 1 {
         assert(before[i] == seen[i]);
@@ -110,6 +112,7 @@ proof fn a_segment_covers_without_a_gap(seen: Seq<Seen>, generation: u64)
     }),
     decreases seen.len(),
 {
+    reveal(run);
     if seen.len() > 0 {
         let before = seen.drop_last();
         let last = seen.last();
@@ -183,6 +186,7 @@ proof fn the_last_rows_are_noted(mark: Mark, seen: Seq<Seen>, generation: u64, i
     }),
     decreases seen.len(),
 {
+    reveal(run);
     let before = seen.drop_last();
     if i < seen.len() - 1 {
         assert(before[i] == seen[i]);
