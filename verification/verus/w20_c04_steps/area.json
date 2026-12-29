@@ -73,7 +73,9 @@
     "proof::expression_step::column_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::case_guard_step": "rust/crates/sql/src/expression/expression_step.rs",
     "proof::expression_step::case_else_step": "rust/crates/sql/src/expression/expression_step.rs",
-    "proof::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs"
+    "proof::lowering_step::aggregate_dispatch_step": "rust/crates/sql/src/expression/lowering_step.rs",
+    "proof::expression_step::bound_or_step": "rust/crates/sql/src/expression/expression_step.rs",
+    "proof::expression_step::expression_error_step": "rust/crates/sql/src/expression/expression_step.rs"
   },
   "controls": {
     "sql_scalar_modifier_masks_aggregate": {
@@ -859,6 +861,40 @@
         {
           "file": "rust/crates/sql/src/expression/lowering_step.rs",
           "function": "aggregate_dispatch_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bind_shadowed_syntax": {
+      "defect": "The fallback binder runs even when an existing binding shadows the syntax.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "match bound {\n        Some(expr) => Ok(expr),\n        None => bind(),",
+          "replace": "let fallback = bind();\n    match bound {\n        Some(expr) => Ok(expr),\n        None => fallback,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "bound_or_step",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "lose_expression_location": {
+      "defect": "An unlocated error escapes without receiving its source location.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if located { error } else { annotate(error) }",
+          "replace": "error"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "function": "expression_error_step",
           "category": "postcondition not satisfied"
         }
       ]

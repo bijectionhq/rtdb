@@ -96,7 +96,8 @@
     "proof::literals_step::cell_type_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::pack_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::gather_step": "rust/crates/query-operators/src/literals/literals_step.rs",
-    "proof::literals_step::literal_support_step": "rust/crates/query-operators/src/literals/literals_step.rs"
+    "proof::literals_step::literal_support_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+    "proof::literals_step::bound_column_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
     "values_gather_swallows_size_error": {
@@ -1301,6 +1302,23 @@
         {
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",
           "function": "literal_support_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "use_null_type_for_non_nulls": {
+      "defect": "A populated column is packed with the null type.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "mode => Some((mode, source)),",
+          "replace": "mode => Some((mode, null)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "bound_column_step",
           "category": "postcondition not satisfied"
         }
       ]
