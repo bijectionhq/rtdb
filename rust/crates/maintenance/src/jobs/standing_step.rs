@@ -18,6 +18,7 @@ pub(crate) struct Owed {
 verus! {
 
 /// The bytes of the first `n` files.
+#[verifier::opaque]
 pub(crate) open spec fn total(order: Seq<Owed>, n: int) -> int
     decreases n,
 {
@@ -49,6 +50,8 @@ pub(crate) fn all_in_time(order: &[Owed], now: i64, rate: u64) -> bool {
     let pace: u128 = if rate == 0 { 1 } else { rate as u128 };
     let mut bytes: u128 = 0;
     let mut at: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(total(order@, 0) == 0) by { reveal(total); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= order@.len(), pace == pace_of(rate), pace > 0,
@@ -58,7 +61,9 @@ pub(crate) fn all_in_time(order: &[Owed], now: i64, rate: u64) -> bool {
     ))]
     while at < order.len() {
         #[cfg(verus_keep_ghost)]
-        proof! { assert(total(order@, at + 1) == total(order@, at as int) + order@[at as int].bytes); }
+        proof! {
+            assert(total(order@, at + 1) == total(order@, at as int) + order@[at as int].bytes) by { reveal(total); }
+        }
         bytes += order[at].bytes as u128;
         let scaled = match bytes.checked_mul(1_000_000) {
             Some(scaled) => scaled,

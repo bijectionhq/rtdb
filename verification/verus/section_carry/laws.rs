@@ -43,6 +43,7 @@ proof fn a_released_run_lowers_the_sum(held: Seq<u64>, place: int)
     ensures held_sum(held.update(place, 0)) == held_sum(held) - held[place],
     decreases held.len(),
 {
+    reveal(held_sum);
     let after = held.update(place, 0);
     if place == held.len() - 1 {
         assert(after.drop_last() =~= held.drop_last());
@@ -79,6 +80,7 @@ proof fn a_sum_is_not_negative(held: Seq<u64>)
     ensures held_sum(held) >= 0,
     decreases held.len(),
 {
+    reveal(held_sum);
     if held.len() > 0 { a_sum_is_not_negative(held.drop_last()); }
 }
 

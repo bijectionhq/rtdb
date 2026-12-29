@@ -23,6 +23,7 @@ pub open spec fn output_number(slot: usize, count: nat) -> Option<usize> {
 }
 
 /// Nonempty outputs among the first `end` slots, in slot order.
+#[verifier::opaque]
 pub open spec fn listed<T>(slots: Seq<Vec<T>>, end: nat) -> Seq<(usize, Vec<T>)>
     decreases end,
 {
@@ -92,6 +93,8 @@ impl<T> Dealt<T> {
         let mut rows = self.rows;
         let mut outputs = Vec::new();
         let mut slot = 0;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(listed(held, 0) == Seq::empty()) by { reveal(listed); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 slot <= rows@.len(),
@@ -109,7 +112,7 @@ impl<T> Dealt<T> {
                     outputs@
                 } else {
                     outputs@.push((slot, group))
-                });
+                }) by { reveal(listed); }
             }
             if !rows[slot].is_empty() {
                 let mut group = Vec::new();

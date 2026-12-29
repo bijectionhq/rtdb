@@ -30,6 +30,7 @@ pub open spec fn keeps_entry_spec(erased: bool, closed: bool) -> bool {
     !erased && !closed
 }
 
+#[verifier::opaque]
 pub open spec fn held_sum(held: Seq<u64>) -> int
     decreases held.len()
 {
@@ -88,6 +89,8 @@ pub fn run_to_store(held: &[u64], limit: u64) -> Option<usize> {
     let mut over = false;
     let mut largest: usize = 0;
     let mut next: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(held_sum(held@.take(0)) == 0) by { reveal(held_sum); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= held@.len(), room <= limit,
@@ -102,6 +105,9 @@ pub fn run_to_store(held: &[u64], limit: u64) -> Option<usize> {
         proof! {
             assert(held@.take(next + 1).drop_last() =~= held@.take(next as int));
             assert(held@.take(next + 1).last() == held@[next as int]);
+            assert(held_sum(held@.take(next + 1)) == held_sum(held@.take(next as int)) + held@[next as int]) by {
+                reveal(held_sum);
+            }
         }
         if held[next] > held[largest] { largest = next; }
         if !over {
