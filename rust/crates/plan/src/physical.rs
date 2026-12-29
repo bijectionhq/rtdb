@@ -7,7 +7,7 @@ use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
     OrdinalityScope, Relation, RelationNode, Scan, ScanAccess, ScanPath, Schema, SetOperator, SortExpr, TableSource, WindowExpr,
     WindowFunction, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit, number_bound::numbered_limit,
-    physical_step::{self, Operand, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, prefix_width, sorted_by},
+    physical_step::{self, Operand, OrderStep, Replay, ReplaySource}, sorted_prefix::{Key, sorted_by, window_columns_step},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,13 +49,8 @@ pub struct WindowInputOrder {
 
 impl WindowInputOrder {
     pub fn plan(input: &PhysicalNode, partition_by: &[ColumnId], order_by: &[SortExpr]) -> Option<Self> {
-        let width = prefix_width(partition_by.len(), order_by.len())?;
-        let mut columns = Vec::with_capacity(width);
-        columns.extend_from_slice(partition_by);
-        for order in order_by {
-            columns.push(order.expr.direct_column_id()?);
-        }
-        let mut keys = Vec::with_capacity(width);
+        let mut columns = window_columns_step(partition_by, order_by, |order| order.expr.direct_column_id())?;
+        let mut keys = Vec::with_capacity(columns.len());
         for &id in &columns {
             let position = input.schema().position(id)?;
             keys.push((position, WindowKeyLayout::bind(&input.schema().fields().get(position)?.data_type)?));

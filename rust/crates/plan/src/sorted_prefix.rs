@@ -23,6 +23,62 @@ pub(crate) fn prefix_width(partition: usize, order: usize) -> Option<usize> {
     }
 }
 
+/// A window traces its entire partition prefix followed by every direct order column.
+/// One computed key disqualifies the whole prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < order@.len() ==> #[trigger] read.requires((&order@[i],)),
+    ensures
+        out matches Some(keys) ==> {
+            &&& keys@.len() > 0
+            &&& keys@.len() == partition@.len() + order@.len()
+            &&& forall|i: int| 0 <= i < partition@.len() ==> #[trigger] keys@[i] == partition@[i]
+            &&& forall|i: int| 0 <= i < order@.len() ==>
+                #[trigger] read.ensures((&order@[i],), Some(keys@[partition@.len() + i]))
+        },
+        out is None ==> partition@.len() + order@.len() == 0
+            || partition@.len() + order@.len() > usize::MAX
+            || exists|i: int| 0 <= i < order@.len() && #[trigger] read.ensures((&order@[i],), None::<C>),
+))]
+pub(crate) fn window_columns_step<C: Copy, K, F: Fn(&K) -> Option<C>>(
+    partition: &[C], order: &[K], read: F,
+) -> Option<Vec<C>> {
+    let width = prefix_width(partition.len(), order.len())?;
+    let mut keys = Vec::with_capacity(width);
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            keys@.len() <= partition@.len(),
+            forall|i: int| 0 <= i < keys@.len() ==> #[trigger] keys@[i] == partition@[i],
+        decreases partition@.len() - keys@.len(),
+    ))]
+    while keys.len() < partition.len() {
+        let id = partition[keys.len()];
+        keys.push(id);
+    }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            width > 0,
+            width == partition@.len() + order@.len(),
+            at <= order@.len(),
+            keys@.len() == partition@.len() + at,
+            forall|i: int| 0 <= i < partition@.len() ==> #[trigger] keys@[i] == partition@[i],
+            forall|i: int| 0 <= i < order@.len() ==> #[trigger] read.requires((&order@[i],)),
+            forall|i: int| 0 <= i < at ==>
+                #[trigger] read.ensures((&order@[i],), Some(keys@[partition@.len() + i])),
+        decreases order@.len() - at,
+    ))]
+    while at < order.len() {
+        let Some(id) = read(&order[at]) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(read.ensures((&order@[at as int],), None::<C>)); }
+            return None;
+        };
+        keys.push(id);
+        at += 1;
+    }
+    Some(keys)
+}
+
 /// A key of a sort.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -81,6 +137,19 @@ mod tests {
     use super::*;
 
     const fn up(column: u32) -> Key { Key { column: Some(column), descending: false, nulls_first: false } }
+
+    #[test]
+    fn window_columns_keep_duplicates_and_stop_at_the_first_computed_key() {
+        let read = |key: &Option<u32>| *key;
+        assert_eq!(window_columns_step(&[], &[], read), None);
+        assert_eq!(window_columns_step(&[4, 2], &[], read), Some(vec![4, 2]));
+        assert_eq!(window_columns_step(&[], &[Some(3), Some(1)], read), Some(vec![3, 1]));
+        assert_eq!(window_columns_step(&[4, 2], &[Some(2), Some(1)], read), Some(vec![4, 2, 2, 1]));
+        assert_eq!(window_columns_step(&[4], &[Some(2), None, Some(1)], |key| {
+            assert_ne!(*key, Some(1));
+            *key
+        }), None);
+    }
 
     #[test]
     fn prefix_width_is_nonempty_and_never_wraps() {
