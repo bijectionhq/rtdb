@@ -407,6 +407,7 @@ pub(super) fn schema_header(schema: &FFI_ArrowSchema) -> &SchemaHeader {
 
 /// Visit child slots in annotation order, then the optional dictionary slot.
 /// Only freshly constructed arrow-rs exports own every target exclusively.
+#[forbid(unsafe_code)]
 fn export_slots<T>(children: *mut *mut T, count: usize, dictionary: &*mut T) -> impl Iterator<Item = *const *mut T> + '_ {
     let children = (0..count).map(move |index| children.wrapping_add(index).cast_const());
     children.chain((!dictionary.is_null()).then_some(std::ptr::from_ref(dictionary)))
@@ -431,23 +432,35 @@ fn export_slots_preserve_child_order_and_skip_absent_dictionaries() {
 /// Install leases in postorder on a fresh arrow-rs export.
 /// On error the root still owns all nodes, including those already leased.
 fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<H::Arrow> {
-    fn visit<H: ExportHeader>(node: &mut H::Arrow, prepare: &mut impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<()> {
-        for slot in header::<H>(node).slots() {
-            // SAFETY: H::export initialized each child and present dictionary
-            // slot with a distinct, exclusively owned node of the same type.
-            // No visitor sees the parent until all its descendants are visited.
-            #[allow(unsafe_code)]
-            let child = unsafe { &mut **slot };
-            visit::<H>(child, prepare)?;
+    // Only the root returned by H::export and its unvisited descendants qualify.
+    struct Fresh<'a, H: ExportHeader>(&'a mut H::Arrow);
+
+    impl<H: ExportHeader> Fresh<'_, H> {
+        fn children(&mut self) -> impl Iterator<Item = Fresh<'_, H>> {
+            header::<H>(self.0).slots().map(|slot| {
+                // SAFETY: each slot in this fresh export points to a distinct,
+                // exclusively owned subtree and occurs once, including the
+                // dictionary. The parent stays borrowed for every child loan.
+                #[allow(unsafe_code)]
+                let child = unsafe { &mut **slot };
+                Fresh::<H>(child)
+            })
         }
-        let attachment = prepare(node)?;
-        let lease = Box::new(ExportLease::<H> { original: std::mem::replace(node, H::empty()), attachment });
-        *node = lease.publish();
-        Ok(())
+
+        #[forbid(unsafe_code)]
+        fn visit(mut self, prepare: &mut impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<()> {
+            for child in self.children() {
+                child.visit(prepare)?;
+            }
+            let attachment = prepare(self.0)?;
+            let original = std::mem::replace(self.0, H::empty());
+            *self.0 = Box::new(ExportLease::<H> { original, attachment }).publish();
+            Ok(())
+        }
     }
 
     let mut root = H::export(source)?;
-    visit::<H>(&mut root, &mut prepare)?;
+    Fresh::<H>(&mut root).visit(&mut prepare)?;
     Ok(root)
 }
 
@@ -595,18 +608,29 @@ fn export_headers_match_arrow_release_and_private_fields() {
     assert_eq!(schema_view.slots().count(), 1);
 }
 
+impl<H: ExportHeader> ExportLease<H> {
+    #[forbid(unsafe_code)]
+    fn detach(header: &mut H) -> Option<*mut Self> {
+        header.release().take()?;
+        Some(std::mem::replace(header.private_data(), std::ptr::null_mut()).cast())
+    }
+}
+
 /// # Safety
 /// A non-null pointer lends exclusive access to an exported H::Arrow with H's C layout.
 /// While release is set, private_data owns the unique ExportLease installed with this callback.
 #[allow(unsafe_code)]
 unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
-    // SAFETY: exclusive access lets us detach the matching box exactly once.
-    // Clear both fields before dropping it, including on recursive release.
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe {
-        let Some(header) = pointer.cast::<H>().as_mut() else { return; };
-        if header.release().take().is_none() { return; }
-        let private = std::mem::replace(header.private_data(), std::ptr::null_mut());
-        drop(Box::from_raw(private.cast::<ExportLease<H>>()));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: H matches the exclusive C header. Only a live callback
+        // owns the Box::into_raw pointer installed by publish. Detachment
+        // clears both fields before any destructor can reenter release.
+        let lease = unsafe {
+            let Some(header) = pointer.cast::<H>().as_mut() else { return; };
+            let Some(owner) = ExportLease::<H>::detach(header) else { return; };
+            Box::from_raw(owner)
+        };
+        drop(lease);
     }));
 }
 
@@ -1613,6 +1637,35 @@ fn refused_parent_releases_children_with_replaced_decimal_formats() {
     });
     assert!(reached_parent);
     assert!(result.is_err());
+    assert_eq!(Arc::strong_count(&reservation), 1);
+    drop(reservation);
+    assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn refused_dictionary_releases_its_values_and_the_preceding_sibling() {
+    use arrow_schema::Field;
+
+    let schema = Schema::new(vec![
+        Field::new("first", DataType::Int64, false),
+        Field::new_dictionary("codes", DataType::Int8, DataType::Utf8, false),
+        Field::new("last", DataType::Int64, false),
+    ]);
+    let memory = MemoryBudget::new(1 << 20);
+    let reservation = memory.reserve(schema_bound(&schema).unwrap()).unwrap();
+    let mut formats = Vec::new();
+    let result = export_tree::<SchemaHeader>(&schema, |node| {
+        formats.push(node.format().to_owned());
+        if node.name() == Some("codes") {
+            assert_eq!(Arc::strong_count(&reservation), 3);
+            assert_eq!(node.dictionary().unwrap().format(), "u");
+            return Err(super::invalid("Refused dictionary"));
+        }
+        schema_attachment(node, Arc::clone(&reservation), &mut std::iter::empty())
+    });
+    assert!(result.is_err());
+    assert_eq!(formats, ["l", "u", "c"]);
     assert_eq!(Arc::strong_count(&reservation), 1);
     drop(reservation);
     assert_eq!(memory.used_bytes(), 0);
