@@ -19,9 +19,16 @@
     "proof::layout::check_directory": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::accepted_row": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::borrow_row": "rust/crates/storage-encoding/src/aligned/layout.rs",
+    "proof::aligned_step::aligned_base": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::frame_size": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::supported": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::aligned_step::starts_at": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::aligned_step::field_end": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::aligned_step::zero_padding": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::consumed": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::has_entry": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::entry_at": "rust/crates/storage-encoding/src/aligned_step.rs",
+    "proof::aligned_step::entry_span": "rust/crates/storage-encoding/src/aligned_step.rs",
     "proof::layout::read_entry": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::read_field": "rust/crates/storage-encoding/src/aligned/layout.rs",
     "proof::layout::aligned": "rust/crates/storage-encoding/src/aligned/layout.rs",
@@ -30,6 +37,61 @@
     "proof::layout::capacity": "rust/crates/storage-encoding/src/aligned/layout.rs"
   },
   "controls": {
+    "one_byte_misalignment_is_allowed": {
+      "defect": "A frame one byte off its required boundary passes alignment.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    offset == 0\n}", "replace": "    offset <= 1\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "aligned_base", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_directory_needs_payload": {
+      "defect": "A frame containing exactly the header fails the size check.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    header <= size && size <= u32::MAX as usize\n}", "replace": "    header < size && size <= u32::MAX as usize\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "frame_size", "category": "postcondition not satisfied"}]
+    },
+    "version_zero_is_supported": {
+      "defect": "The reader accepts a zero version word.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    version == 1\n}", "replace": "    version <= 1\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "supported", "category": "postcondition not satisfied"}]
+    },
+    "a_cursor_past_the_frame_counts_as_complete": {
+      "defect": "A cursor beyond the supplied bytes satisfies the exact consumption check.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    cursor == size\n}", "replace": "    cursor >= size\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "consumed", "category": "postcondition not satisfied"}]
+    },
+    "the_first_entry_is_skipped": {
+      "defect": "The directory lookup treats row indices as starting at one.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    index < count\n}", "replace": "    index > 0 && index <= count\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "has_entry", "category": "postcondition not satisfied"}]
+    },
+    "directory_offsets_exclude_the_header": {
+      "defect": "The first entry starts at the beginning of the frame.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    header.checked_add(index.checked_mul(stride)?)\n}", "replace": "    index.checked_mul(stride)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "entry_at", "category": "postcondition not satisfied"}]
+    },
+    "the_entry_end_is_relative_to_the_header": {
+      "defect": "Every entry ends where the first entry ends.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "find": "    Some((at, at.checked_add(stride)?))\n}", "replace": "    Some((at, header.checked_add(stride)?))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned_step.rs", "function": "entry_span", "category": "postcondition not satisfied"}]
+    },
+    "the_header_assumes_alignment": {
+      "defect": "Header admission ignores the actual alignment offset.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "aligned_step::aligned_base(alignment)", "replace": "aligned_step::aligned_base(0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "header_count", "category": "postcondition not satisfied"}]
+    },
+    "the_header_requires_a_directory_entry": {
+      "defect": "The minimum frame length includes a directory entry even for a zero count.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "aligned_step::frame_size(bytes.len(), HEADER)", "replace": "aligned_step::frame_size(bytes.len(), HEADER + ENTRY)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "header_count", "category": "postcondition not satisfied"}]
+    },
+    "the_count_selects_the_version": {
+      "defect": "The version check reads the row count at byte twelve.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "aligned_step::supported(word(bytes, 8)?)", "replace": "aligned_step::supported(word(bytes, 12)?)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "header_count", "category": "postcondition not satisfied"}]
+    },
+    "a_singleton_directory_cannot_be_borrowed": {
+      "defect": "The reader refuses the sole row of a valid one-row frame.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "if !aligned_step::has_entry(index, count) { return None; }", "replace": "if count == 1 || !aligned_step::has_entry(index, count) { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "function": "borrow_row", "category": "postcondition not satisfied"}]
+    },
     "a_borrow_exchanges_value_and_label": {
       "defect": "The reader lends the label as the value and the value as the label.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/aligned/layout.rs", "find": "Some([key_bytes, value_bytes, label_bytes, epoch_bytes])", "replace": "Some([key_bytes, label_bytes, value_bytes, epoch_bytes])"}],
