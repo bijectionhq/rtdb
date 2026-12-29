@@ -24,6 +24,7 @@ pub proof fn a_passed_connective_has_a_truth_value(conjunctive: bool, gots: Seq<
         chained(conjunctive, Seq::new(gots.len(), |at: int| truth_of(gots[at], held[at]))) is Some,
     decreases gots.len(),
 {
+    reveal(chained);
     let operands = Seq::new(gots.len(), |at: int| truth_of(gots[at], held[at]));
     if gots.len() > 0 {
         let less = gots.drop_last();

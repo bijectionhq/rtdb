@@ -26,6 +26,7 @@ pub open spec fn word(bytes: Seq<u8>) -> int {
 /// XTDB's comparison number: the first nonzero difference of two-byte words, then of a last byte that both
 /// operands still have, then of the lengths. Lean `RTDB.Query.Relational.chunkDifference` (link area
 /// `byte_difference`).
+#[verifier::opaque]
 // lean-link: byte_difference = RTDB.Query.Relational.chunkDifference
 pub open spec fn chunk_difference(left: Seq<u8>, right: Seq<u8>) -> int
     decreases left.len(),
@@ -80,6 +81,11 @@ pub fn difference(left: &[u8], right: &[u8]) -> Option<i32> {
             assert(word(rest) == mine as int && word(other) == theirs as int);
             assert(rest.drop_first().drop_first() =~= left@.skip(at as int + 2));
             assert(other.drop_first().drop_first() =~= right@.skip(at as int + 2));
+            assert(chunk_difference(rest, other) == if mine != theirs {
+                (mine as int) - (theirs as int)
+            } else {
+                chunk_difference(left@.skip(at as int + 2), right@.skip(at as int + 2))
+            }) by { reveal(chunk_difference); }
         }
         if mine != theirs {
             return Some(mine - theirs);
@@ -93,6 +99,11 @@ pub fn difference(left: &[u8], right: &[u8]) -> Option<i32> {
         if at < common {
             assert(rest[0] == left@[at as int] && other[0] == right@[at as int]);
         }
+        assert(chunk_difference(rest, other) == if at < common && rest[0] != other[0] {
+            (rest[0] as int) - (other[0] as int)
+        } else {
+            (rest.len() as int) - (other.len() as int)
+        }) by { reveal(chunk_difference); }
     }
     if at < common && left[at] != right[at] {
         return Some(left[at] as i32 - right[at] as i32);

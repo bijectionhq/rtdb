@@ -14,6 +14,7 @@ pub proof fn a_row_is_listed_where_one_equality_holds(equalities: Seq<Option<Opt
             <==> exists|at: int| 0 <= at < equalities.len() && #[trigger] equalities[at] == Some(Some(true)),
     decreases equalities.len(),
 {
+    reveal(chained);
     if equalities.len() > 0 {
         let fewer = equalities.drop_last();
         a_row_is_listed_where_one_equality_holds(fewer);

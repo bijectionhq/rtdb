@@ -179,6 +179,7 @@ pub open spec fn truth_read<E>(read: Result<Option<bool>, E>) -> Option<Option<b
 
 /// `a AND b AND …` (`conjunctive`) or `a OR b OR …` as it is written, over operands that can fail. `x IN (…)` is the OR of its
 /// equalities, and `x BETWEEN low AND high` the AND of its two comparisons (Lean `Query.Failures.anyOf`, `allOf`).
+#[verifier::opaque]
 pub open spec fn chained(conjunctive: bool, operands: Seq<Option<Option<bool>>>) -> Option<Option<bool>>
     decreases operands.len(),
 {
@@ -244,6 +245,7 @@ pub proof fn a_decided_chain_stays(conjunctive: bool, operands: Seq<Option<Optio
     ensures chained(conjunctive, operands) == chained(conjunctive, operands.take(read)),
     decreases operands.len(),
 {
+    reveal(chained);
     if read == operands.len() {
         assert(operands.take(read) =~= operands);
     } else {
@@ -258,6 +260,7 @@ pub proof fn a_short_chain(conjunctive: bool, first: Option<Option<bool>>, secon
         chained(conjunctive, seq![first]) == first,
         chained(conjunctive, seq![first, second]) == connective(conjunctive, first, second),
 {
+    reveal(chained);
     let none = Seq::<Option<Option<bool>>>::empty();
     assert(seq![first].drop_last() =~= none);
     assert(seq![first, second].drop_last() =~= seq![first]);

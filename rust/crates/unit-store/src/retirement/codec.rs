@@ -95,6 +95,7 @@ verus! {
                 varint::width(b.len() as u64);
                 varint::width(r);
                 varint::fits(n, 9);
+                reveal(varint::capacity);
                 assert(varint::capacity(9) == 9223372036854775808int) by (compute_only);
             }
         }

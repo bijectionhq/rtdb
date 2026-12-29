@@ -225,7 +225,7 @@ proof fn wrong_tag(record: Record, tag: u8)
             if tag == 10 {
                 submessage::appended(10, b, Seq::empty());
                 assert(wrong =~= submessage::bytes(10, b) + Seq::<u8>::empty());
-                assert(varint::parse(Seq::empty(), u64::MAX).is_err());
+                assert(varint::parse(Seq::empty(), u64::MAX).is_err()) by { reveal(varint::parse); }
             }
         },
         Record::Settled => {
@@ -249,6 +249,7 @@ proof fn full_width(bucket: Seq<u8>)
     let r = 1u64 << 63;
     let n = 1u64 << 56;
     assert((1u64 << 63) == 9223372036854775808u64 && (1u64 << 56) == 72057594037927936u64) by (compute_only);
+    reveal(varint::capacity);
     assert(varint::capacity(9) == 9223372036854775808int) by (compute_only);
     assert(varint::capacity(8) == 72057594037927936int) by (compute_only);
     varint::width(r);

@@ -27,6 +27,7 @@ verus! {
         else { seq![(128 + n % 128) as u8] + bytes(n / 128) }
     }
 
+    #[verifier::opaque]
     pub open spec fn parse(input: Seq<u8>, limit: u64) -> Result<(u64, Seq<u8>), Issue>
         decreases limit,
     {
@@ -48,6 +49,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     pub open spec fn capacity(width: u8) -> int
         decreases width,
     {
@@ -62,6 +64,7 @@ verus! {
             (bytes(n).len() <= k) == (n < capacity(k)),
         decreases k,
     {
+        reveal(capacity);
         let prev = (k - 1) as u8;
         assert(capacity(k) == 128 * capacity(prev));
         if k == 1 {
@@ -75,6 +78,7 @@ verus! {
     pub proof fn width(n: u64)
         ensures 1 <= bytes(n).len() <= 10,
     {
+        reveal(capacity);
         assert(capacity(10) == 1180591620717411303424int) by (compute_only);
         fits(n, 10);
     }
@@ -101,6 +105,7 @@ verus! {
     pub proof fn measured(n: u64)
         ensures bytes(n).len() == length(n),
     {
+        reveal(capacity);
         assert(capacity(1) == 128int) by (compute_only);
         assert(capacity(2) == 16384int) by (compute_only);
         assert(capacity(3) == 2097152int) by (compute_only);
@@ -129,6 +134,7 @@ verus! {
         ensures parse(bytes(n) + tail, limit) == Ok((n, tail)),
         decreases n,
     {
+        reveal(parse);
         let input = bytes(n) + tail;
         if n < 128 {
             assert(input[0] == n);
@@ -146,6 +152,7 @@ verus! {
         ensures parse(bytes(n).take(cut), limit) == Err(Issue::Truncated),
         decreases n,
     {
+        reveal(parse);
         if cut > 0 {
             assert(n >= 128);
             let shortened = bytes(n).take(cut);
@@ -160,6 +167,7 @@ verus! {
             n <= limit && input == bytes(n) + tail,
         decreases limit,
     {
+        reveal(parse);
         if input.len() == 0 { return; }
         let b = input[0];
         let rest = input.skip(1);
@@ -188,6 +196,7 @@ verus! {
     }
 
     /// [`parse`] at 128 bits, case for case.
+    #[verifier::opaque]
     pub open spec fn parse_u128(input: Seq<u8>, limit: u128) -> Result<(u128, Seq<u8>), Issue>
         decreases limit,
     {
@@ -227,6 +236,7 @@ verus! {
         ensures parse_u128(bytes_u128(n) + tail, limit) == Ok((n, tail)),
         decreases n,
     {
+        reveal(parse_u128);
         let input = bytes_u128(n) + tail;
         if n < 128 {
             assert(input[0] == n);
@@ -245,6 +255,7 @@ verus! {
             n <= limit && input == bytes_u128(n) + tail,
         decreases limit,
     {
+        reveal(parse_u128);
         if input.len() == 0 { return; }
         let b = input[0];
         let rest = input.skip(1);
@@ -282,7 +293,7 @@ verus! {
                 -capacity(k) <= 2 * n < capacity(k),
     {
         fits(encoded_signed(n), k);
-        assert(capacity(k) == 128 * capacity((k - 1) as u8));
+        assert(capacity(k) == 128 * capacity((k - 1) as u8)) by { reveal(capacity); }
     }
 
     pub proof fn signed_reencode(code: u64)
@@ -387,6 +398,8 @@ pub fn append(out: &mut Vec<u8>, n: u64) {
     decreases limit,
 ))]
 fn take(input: &[u8], limit: u64) -> Result<(u64, &[u8]), Issue> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(parse); }
     if input.is_empty() { return Err(Issue::Truncated); }
     let b = input[0];
     if b < 128 {
@@ -452,6 +465,8 @@ pub fn append_u128(out: &mut Vec<u8>, n: u128) {
     decreases limit,
 ))]
 fn take_u128(input: &[u8], limit: u128) -> Result<(u128, &[u8]), Issue> {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(parse_u128); }
     if input.len() == 0 { return Err(Issue::Truncated); }
     let first = input[0];
     if first < 128 {
