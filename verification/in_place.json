@@ -160891,6 +160891,209 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "tx_visit_head_at_origin": {
+          "function": "rtdb_tx::replay::visit::Visited::head",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub(super) fn head(&self) -> u64 { self.head }",
+          "replace": "pub(super) fn head(&self) -> u64 { self.start }",
+          "defect": "Report the opening position after the visit has advanced."
+        },
+        "tx_visit_epoch_from_head": {
+          "function": "rtdb_tx::replay::visit::Visited::epoch",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub(super) fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub(super) fn epoch(&self) -> u64 { self.head }",
+          "defect": "Use the log position as the authority of the last entry."
+        },
+        "tx_visit_requires_new_epoch": {
+          "function": "rtdb_tx::replay::visit::Visited::next",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "if !replay_order::admits_entry(expected, position, self.epoch, epoch) {",
+          "replace": "if epoch == self.epoch || !replay_order::admits_entry(expected, position, self.epoch, epoch) {",
+          "defect": "Reject a consecutive entry written under the same epoch."
+        },
+        "tx_visit_covers_head": {
+          "function": "rtdb_tx::replay::visit::Visited::covering",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "join::raised(self.covered, Some(root))",
+          "replace": "join::raised(self.covered, Some(self.head))",
+          "defect": "Raise coverage to the position of the record instead of the root it names."
+        },
+        "tx_visit_accepts_lagging_state": {
+          "function": "rtdb_tx::replay::visit::Visited::replayed",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "if applied != self.head || self.head < self.image || !kept {",
+          "replace": "if applied > self.head || self.head < self.image || !kept {",
+          "defect": "Finish replay when the applied state still trails the visit."
+        },
+        "tx_replayed_start_at_image": {
+          "function": "rtdb_tx::replay::visit::Replayed::start",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn start(&self) -> u64 { self.start }",
+          "replace": "pub fn start(&self) -> u64 { self.image }",
+          "defect": "Omit the interval visited before reaching the image cut."
+        },
+        "tx_replayed_image_at_head": {
+          "function": "rtdb_tx::replay::visit::Replayed::image",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn image(&self) -> u64 { self.image }",
+          "replace": "pub fn image(&self) -> u64 { self.head }",
+          "defect": "Attribute entries applied after the image to the image itself."
+        },
+        "tx_replayed_head_at_floor": {
+          "function": "rtdb_tx::replay::visit::Replayed::head",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "        self.head\n    }",
+          "replace": "        self.floor\n    }",
+          "defect": "Return the retention floor as the last applied position."
+        },
+        "tx_replayed_epoch_from_image": {
+          "function": "rtdb_tx::replay::visit::Replayed::epoch",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn epoch(&self) -> u64 { self.epoch }",
+          "replace": "pub fn epoch(&self) -> u64 { self.image }",
+          "defect": "Report the image cut as the final writer epoch."
+        },
+        "tx_replayed_floor_at_origin": {
+          "function": "rtdb_tx::replay::visit::Replayed::floor",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "pub fn floor(&self) -> u64 { self.floor }",
+          "replace": "pub fn floor(&self) -> u64 { self.start }",
+          "defect": "Pin retention to the start of replay even when the floor has moved."
+        },
+        "tx_replayed_invents_coverage": {
+          "function": "rtdb_tx::replay::visit::Replayed::covered",
+          "file": "rust/crates/tx/src/replay/visit.rs",
+          "find": "        self.covered\n    }",
+          "replace": "        Some(self.head)\n    }",
+          "defect": "Claim coverage at the applied head even without a covered root."
+        },
+        "tx_standing_opens_at_cut": {
+          "function": "rtdb_tx::replay::standing::Standing::opened",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "Visited::opened(database, start, image)?",
+          "replace": "Visited::opened(database, start, cut)?",
+          "defect": "Use the state head in place of the replay image when opening a visit."
+        },
+        "tx_standing_reuses_epoch": {
+          "function": "rtdb_tx::replay::standing::Standing::due",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.next(position, epoch)?",
+          "replace": "self.visited.next(position, self.visited.epoch())?",
+          "defect": "Admit an older writer by substituting the current epoch for the incoming one."
+        },
+        "tx_standing_records_state_cut": {
+          "function": "rtdb_tx::replay::standing::Standing::covering",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.covering(root)",
+          "replace": "self.visited.covering(self.cut)",
+          "defect": "Record coverage of the state cut even when the supplied root differs."
+        },
+        "tx_standing_shows_future_cut": {
+          "function": "rtdb_tx::replay::standing::Standing::shown",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "if cut != self.cut { return None; }",
+          "replace": "if cut < self.cut { return None; }",
+          "defect": "Show a state ahead of the cut established by the folded records."
+        },
+        "tx_standing_uses_cut_as_floor": {
+          "function": "rtdb_tx::replay::standing::Standing::replayed",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "self.visited.replayed(applied, floor, covered)",
+          "replace": "self.visited.replayed(applied, self.cut, covered)",
+          "defect": "Replace the supplied retention floor with the decision cut at completion."
+        },
+        "tx_due_moves_on_quiet_record": {
+          "function": "rtdb_tx::replay::standing::Due::folded",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "quiet::moved(moves_cut, at, standing.cut)",
+          "replace": "quiet::moved(true, at, standing.cut)",
+          "defect": "Advance the cut for a record that carries no decision."
+        },
+        "tx_shown_head_from_decision": {
+          "function": "rtdb_tx::replay::standing::Shown::head",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "{ self.standing.visited.head() }",
+          "replace": "{ self.standing.cut }",
+          "defect": "Hide the visited suffix after the last decision by reporting the decision cut."
+        },
+        "tx_shown_epoch_from_position": {
+          "function": "rtdb_tx::replay::standing::Shown::epoch",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "{ self.standing.visited.epoch() }",
+          "replace": "{ self.standing.visited.head() }",
+          "defect": "Expose the visited position as the epoch of the shown state."
+        },
+        "tx_grant_requires_later_predecessor": {
+          "function": "rtdb_tx::model::granted::GrantedTime::follows",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "(Some(t), Some(p)) => t.0 <= p.0,",
+          "replace": "(Some(t), Some(p)) => t.0 < p.0,",
+          "defect": "Reject a grant whose predecessor exactly matches the prior timestamp."
+        },
+        "tx_order_accepts_max_census": {
+          "function": "rtdb_tx::model::granted::RecordOrder::check",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "|| census.0 == i64::MAX || census.0 < floor.0",
+          "replace": "|| census.0 < floor.0",
+          "defect": "Accept the reserved maximum timestamp as a census time."
+        },
+        "tx_order_repeats_receipt": {
+          "function": "rtdb_tx::model::granted::RecordOrder::cuts",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "        (self.head, self.receipt)\n    }",
+          "replace": "        (self.receipt, self.receipt)\n    }",
+          "defect": "Return the receipt for both cuts and lose the preceding head."
+        },
+        "tx_empty_ignores_row_effects": {
+          "function": "rtdb_tx::model::effects::Effects::is_empty",
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "self.catalog.is_empty() && self.rows.is_empty()",
+          "replace": "self.catalog.is_empty()",
+          "defect": "Treat row edits without catalog changes as empty."
+        },
+        "tx_span_inverts_request": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_span",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "span: if span { Some(Span::Requested) } else { None }, ..held",
+          "replace": "span: if !span { Some(Span::Requested) } else { None }, ..held",
+          "defect": "Request an all-owner turn only when the caller disabled it."
+        },
+        "tx_append_mark_closes_ancestors": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_append_mark",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { append, ..held })",
+          "replace": "Some(AdapterSubmission { append, closed_ancestors: true, ..held })",
+          "defect": "Treat an append mark as evidence that every ancestor has closed."
+        },
+        "tx_turn_clears_span": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_turn",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { turn, ..held })",
+          "replace": "Some(AdapterSubmission { turn, span: None, ..held })",
+          "defect": "Drop the all-owner request when recording the reservation turn."
+        },
+        "tx_lease_drops_deadline": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_publication_lease",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { publication_live_until: live_until, ..held })",
+          "replace": "Some(AdapterSubmission { publication_live_until: None, ..held })",
+          "defect": "Accept a publication lease while discarding its deadline."
+        },
+        "tx_release_accepts_growth": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::releasing",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "write.publication_manifest.is_none() || next >= held",
+          "replace": "write.publication_manifest.is_none() || next == held",
+          "defect": "Accept an edit that increases the number of staged bytes as a release."
+        },
+        "tx_validation_ignores_success": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::validates_only",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()",
+          "replace": "self.adapter.is_none() && self.otherwise.is_empty()",
+          "defect": "Classify a write with effects on success as validation only."
+        },
         "tx_claim_step_unchanged": {
           "function": "rtdb_tx::claim_step::unchanged",
           "file": "rust/crates/tx/src/claim_step.rs",
