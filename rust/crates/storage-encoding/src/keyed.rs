@@ -680,6 +680,85 @@ mod tests {
     impl Ordered for u32 {}
     impl Ordered for i64 {}
 
+    fn check_prefix_scans(tree: &BTreeMap<(u32, u32), u32>, rows: oracle::PrefixRows) {
+        for after in oracle::slot_keys() {
+            for through in oracle::slot_keys() {
+                for odd in [false, true] {
+                    let found = tree.first_where(
+                        Some(&(0, after)), Some(&(1, through)),
+                        |_, value| oracle::passes_filter(*value, odd),
+                    );
+                    assert_eq!(
+                        found.map(|(k, v)| (*k, *v)),
+                        oracle::prefix_first(rows, after, through, odd),
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn borrowed_edits_preserve_sibling_prefixes_and_scans_cross_the_cut() {
+        type Key = (u32, u32);
+        let keys = [(0, 0), (0, 1), (0, u32::MAX), (1, 0), (1, 1), (1, u32::MAX)];
+        for left in oracle::slot_cases() {
+            for right in oracle::slot_cases() {
+                let mut rows = (left, right);
+                let mut tree = BTreeMap::<Key, u32>::new();
+                let mut shared = SharedMap::<Key, u32>::new();
+                let mut members = <BTreeSet<Key> as EmptyGroup<Key>>::none();
+                let mut group = <imbl::OrdSet<Key> as EmptyGroup<Key>>::none();
+                for key in keys {
+                    if let Some(value) = oracle::prefix_value(rows, key) {
+                        tree.insert(key, value);
+                        shared.insert(key, value);
+                        members.insert(key);
+                        group.insert(key);
+                    }
+                }
+                for key in keys {
+                    let borrowed = (key.0, &key.1);
+                    let original = oracle::prefix_value(rows, key);
+                    for made in [Some(10), Some(11), None, None, original] {
+                        let prior = oracle::prefix_value(rows, key);
+                        match made {
+                            Some(value) => {
+                                Edited::set(&mut shared, borrowed, value);
+                                assert!(oracle::prefix_insert(
+                                    prior, tree.insert(key, value), members.enter(borrowed), group.enter(borrowed),
+                                ));
+                            }
+                            None => {
+                                assert!(oracle::prefix_remove(
+                                    prior, (tree.remove(&key), Rows::take(&mut shared, &key)),
+                                    members.leave(&borrowed), group.leave(&borrowed),
+                                ));
+                            }
+                        }
+                        rows = oracle::prefix_edit(rows, key, made);
+                        assert!(oracle::prefix_extent(rows, (tree.len(), shared.len(), members.len(), group.len())));
+                        assert!(oracle::prefix_empty(rows, (
+                            EmptyGroup::<Key>::is_none(&members), EmptyGroup::<Key>::is_none(&group),
+                        )));
+                        for probe in keys {
+                            let alias = (probe.0, &probe.1);
+                            let expected = oracle::prefix_value(rows, probe);
+                            assert!(oracle::prefix_lookup(
+                                expected, Tables::get(&tree, &probe).copied(),
+                                Tables::get(&shared, &probe).copied(), Tables::get(&shared, &alias).copied(),
+                            ));
+                            assert!(oracle::prefix_presence(
+                                expected, members.holds(&probe), members.holds(&alias), group.contains(&probe),
+                            ));
+                        }
+                        check_prefix_scans(&tree, rows);
+                    }
+                    assert_eq!(rows, (left, right));
+                }
+            }
+        }
+    }
+
     fn agrees_table<'a, M, I>(map: &'a M, plain: &[(u32, u32)])
     where
         M: Tables<u32, u32>,

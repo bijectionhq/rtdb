@@ -10257,3 +10257,141 @@ pub(super) fn instant_reverse_step(
     if accepted { *low = Some(time); }
     accepted
 }
+
+type PairKey = (u32, u32);
+pub(super) type PrefixRows = (Slots, Slots);
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn selected_rows(rows: PrefixRows, tag: u32) -> Slots {
+        if tag == 0 { rows.0 } else if tag == 1 { rows.1 } else { (None, None, None) }
+    }
+
+    pub(super) open spec fn edited_prefix_slots(rows: Slots, key: u32, value: Option<u32>) -> Slots {
+        (if key == 0 { value } else { rows.0 },
+         if key == 1 { value } else { rows.1 },
+         if key == u32::MAX { value } else { rows.2 })
+    }
+
+    pub(super) open spec fn prefix_size(rows: Slots) -> int {
+        (if rows.0 is Some { 1int } else { 0int })
+        + (if rows.1 is Some { 1int } else { 0int })
+        + (if rows.2 is Some { 1int } else { 0int })
+    }
+
+    pub(super) open spec fn prefix_candidate(rows: Slots, after: Option<u32>, through: Option<u32>, odd: bool) -> SlotHit {
+        let low = eligible_hit(0, rows.0, after, through, odd);
+        let middle = eligible_hit(1, rows.1, after, through, odd);
+        if low is Some { low } else if middle is Some { middle }
+        else { eligible_hit(u32::MAX, rows.2, after, through, odd) }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if tag == 0 { rows.0 } else if tag == 1 { rows.1 } else { (None, None, None) }),
+))]
+pub(super) fn prefix_rows(rows: PrefixRows, tag: u32) -> Slots {
+    if tag == 0 { rows.0 } else if tag == 1 { rows.1 } else { (None, None, None) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key.1 == 0 { selected_rows(rows, key.0).0 }
+        else if key.1 == 1 { selected_rows(rows, key.0).1 }
+        else if key.1 == u32::MAX { selected_rows(rows, key.0).2 } else { None }),
+))]
+pub(super) fn prefix_value(rows: PrefixRows, key: PairKey) -> Option<u32> {
+    slot_value(prefix_rows(rows, key.0), key.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key.0 == 0 { (edited_prefix_slots(rows.0, key.1, value), rows.1) }
+        else if key.0 == 1 { (rows.0, edited_prefix_slots(rows.1, key.1, value)) } else { rows }),
+))]
+pub(super) fn prefix_edit(rows: PrefixRows, key: PairKey, value: Option<u32>) -> PrefixRows {
+    if key.0 == 0 {
+        (slot_edit(rows.0, key.1, value), rows.1)
+    } else if key.0 == 1 {
+        (rows.0, slot_edit(rows.1, key.1, value))
+    } else {
+        rows
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == prefix_size(rows.0) + prefix_size(rows.1), out <= 6,
+))]
+pub(super) fn prefix_count(rows: PrefixRows) -> usize {
+    slot_count(rows.0) + slot_count(rows.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sizes.0 == prefix_size(rows.0) + prefix_size(rows.1)
+        && sizes.1 == sizes.0 && sizes.2 == sizes.0 && sizes.3 == sizes.0),
+))]
+pub(super) fn prefix_extent(rows: PrefixRows, sizes: (usize, usize, usize, usize)) -> bool {
+    let count = prefix_count(rows);
+    sizes.0 == count && sizes.1 == count && sizes.2 == count && sizes.3 == count
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (empty.0 == (prefix_size(rows.0) + prefix_size(rows.1) == 0)
+        && empty.1 == empty.0),
+))]
+pub(super) fn prefix_empty(rows: PrefixRows, empty: (bool, bool)) -> bool {
+    let vacant = prefix_count(rows) == 0;
+    empty.0 == vacant && empty.1 == vacant
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tree == expected && shared == expected && borrowed == expected),
+))]
+pub(super) fn prefix_lookup(expected: Option<u32>, tree: Option<u32>, shared: Option<u32>, borrowed: Option<u32>) -> bool {
+    tree == expected && shared == expected && borrowed == expected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (owned == (expected is Some) && borrowed == owned && persistent == owned),
+))]
+pub(super) fn prefix_presence(expected: Option<u32>, owned: bool, borrowed: bool, persistent: bool) -> bool {
+    let present = expected.is_some();
+    owned == present && borrowed == present && persistent == present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (displaced == prior && tree == (prior is None) && shared == tree),
+))]
+pub(super) fn prefix_insert(prior: Option<u32>, displaced: Option<u32>, tree: bool, shared: bool) -> bool {
+    displaced == prior && tree == prior.is_none() && shared == tree
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (taken.0 == prior && taken.1 == prior && tree == (prior is Some) && shared == tree),
+))]
+pub(super) fn prefix_remove(prior: Option<u32>, taken: (Option<u32>, Option<u32>), tree: bool, shared: bool) -> bool {
+    taken.0 == prior && taken.1 == prior && tree == prior.is_some() && shared == tree
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some((k, v)) => Some(((tag, k), v)), None => None }),
+))]
+pub(super) fn prefix_hit(tag: u32, hit: SlotHit) -> Option<(PairKey, u32)> {
+    match hit { Some((k, v)) => Some(((tag, k), v)), None => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match prefix_candidate(rows.0, Some(after), None, odd) {
+        Some((k, v)) => Some(((0u32, k), v)),
+        None => match prefix_candidate(rows.1, None, Some(through), odd) {
+            Some((k, v)) => Some(((1u32, k), v)),
+            None => None,
+        },
+    }),
+))]
+pub(super) fn prefix_first(rows: PrefixRows, after: u32, through: u32, odd: bool) -> Option<(PairKey, u32)> {
+    let left = eligible_slots(rows.0, Some(after), None, odd);
+    let right = eligible_slots(rows.1, None, Some(through), odd);
+    match first_slot(left.0, left.1, left.2) {
+        Some(hit) => prefix_hit(0, Some(hit)),
+        None => prefix_hit(1, first_slot(right.0, right.1, right.2)),
+    }
+}
