@@ -20,14 +20,25 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("seat-roll", law, original, (mutant,))
 
     def test_resolution_keeps_the_opening_and_propagates_the_outcome(self):
-        law = "the writer drives one exclusive resolution and checks settlement against its opening"
-        for original, mutant in (
-            ("seat.resolution(from, epoch).await?", "seat.resolution(seat.stand().cursor(), epoch).await?"),
-            ("Resolution::Reseal(round) => round.reseal().await?", "Resolution::Reseal(round) => round.reseal(checkpoint).await?"),
-            ("Resolution::Finished(answer) => return Ok(answer)", "Resolution::Finished(_) => return Ok(None)"),
-            ("resolve_claims(seat, opening.cursor(), run.epoch.epoch)", "resolve_claims(seat, opening.cursor(), seat.epoch)"),
-            ("rolled_end(opening.segment.id)", "rolled_end(seat.segment().id)"),
-            ("same_segment: seat.stand().cursor() == opening.cursor()", "same_segment: true"),
+        for law, original, mutant in (
+            ("recovery settles the opening writer before adopting its generation and protects acknowledged and landed positions",
+             "let landed = self.settle_claims(&seat).await?;", "let landed = None;"),
+            ("recovery settles the opening writer before adopting its generation and protects acknowledged and landed positions",
+             ".recovers(acknowledged.0, landed.map(|last| last.0))", ".recovers(acknowledged.0, None)"),
+            ("recovery settles the opening writer before adopting its generation and protects acknowledged and landed positions",
+             "self.restore_prefix(writer_epoch, tip).await?;", "self.restore_prefix(writer_epoch, acknowledged).await?;"),
+            ("the seat removes a claim only after a decisive settlement and retains the furthest landed end",
+             "self.quiet().await;", ""),
+            ("the seat removes a claim only after a decisive settlement and retains the furthest landed end",
+             "Settlement::Admitted => landed = Some(claim.through()),", "Settlement::Admitted => {}"),
+            ("the seat removes a claim only after a decisive settlement and retains the furthest landed end",
+             "Settlement::Undecided => return Err(Unsettled::Pending(StorageRefusal::Transient.anomaly())),", "Settlement::Undecided => {}"),
+            ("the seat removes a claim only after a decisive settlement and retains the furthest landed end",
+             "step::settled_end(landed.map(|lsn| lsn.0), withheld.map(|lsn| lsn.0))", "landed.map(|lsn| lsn.0)"),
+            ("pending settlement blocks recovery and a lost writer withdraws without claiming absence",
+             "Err(Unsettled::Pending(why)) => Err(why),", "Err(Unsettled::Pending(_)) => Ok(None),"),
+            ("pending settlement blocks recovery and a lost writer withdraws without claiming absence",
+             "Err(Unsettled::Corrupted(fault)) => Err(self.log_corrupted(fault)),", "Err(Unsettled::Corrupted(fault)) => Err(fault),"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
@@ -3068,14 +3079,26 @@ class WriterShellTests(ShellCase):
 
     def test_recovery_keeps_a_doubtful_batch_separate_from_its_diagnostic(self):
         for law, original, mutant in (
-            ("only a definite segment refusal reaches the key wait or reseal projection",
-             "Err(SegmentLogError::KeyUnavailable) => Self::Unsent,", "Err(SegmentLogError::KeyUnavailable) => Self::Expired,"),
-            ("the log reports uncertainty before the seat sees a fence or quarantine",
-             "RecoveryRefusal::Unknown => Self::Unknown,", "RecoveryRefusal::Unknown => Self::Taken,"),
-            ("the seat distinguishes quarantine and both pressure signals before recovery",
-             "Some(public::LOG_FULL) => Self::LogFull,", "Some(public::LOG_FULL) => Self::FlushPressure,"),
+            ("only a failure before append is unsent and neither doubtful outcome becomes absent",
+             "AttemptError::Local(_) | AttemptError::Log(_) => Self::Absent,", "AttemptError::Local(_) | AttemptError::Log(_) => Self::Unsent,"),
+            ("only a failure before append is unsent and neither doubtful outcome becomes absent",
+             "AttemptError::MayHold(_) => Self::MayHold,", "AttemptError::MayHold(_) => Self::Absent,"),
+            ("only a failure before append is unsent and neither doubtful outcome becomes absent",
+             "AttemptError::Unresolved(_) => Self::Indefinite,", "AttemptError::Unresolved(_) => Self::Absent,"),
+            ("unknown settlement stays pending and an integrity fault stops the writer",
+             "MutationError::Unknown | MutationError::Refused(StorageRefusal::Transient) => Failure::Pending,", "MutationError::Unknown | MutationError::Refused(StorageRefusal::Transient) => Failure::Corrupted,"),
+            ("unknown settlement stays pending and an integrity fault stops the writer",
+             "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Corrupted,", "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Pending,"),
+            ("the seat preserves the settlement failure selected by the log rule",
+             "step::Failure::Never(why) => Unsettled::Never(why.anomaly()),", "step::Failure::Never(why) => Unsettled::Pending(why.anomaly()),"),
+            ("both log pressure details reach the pressure disposition",
+             "Some(public::FLUSH_PRESSURE | public::LOG_FULL) => Self::LogPressure,", "Some(public::FLUSH_PRESSURE) => Self::LogPressure,"),
             ("the batch disposition uses the original attempt before any withdrawal and its own mapped anomaly",
              "let failure_kind = AttemptFailureKind::of(&error);", "let failure_kind = AttemptFailureKind::Absent;"),
+            ("the batch disposition uses the original attempt before any withdrawal and its own mapped anomaly",
+             "let log_refusal = error.log_refusal_step().copied();", "let log_refusal = None;"),
+            ("the batch disposition uses the original attempt before any withdrawal and its own mapped anomaly",
+             "told_as(disposition.write.effect(), anomaly)", "anomaly"),
         ):
             self.check_rejected_replacements("group-commit", law, original, (mutant,))
 
