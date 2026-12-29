@@ -2536,7 +2536,6 @@ rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	R
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
-rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Copies the expired restore's cap, commit and optional timestamp into carried::restored_message.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.
@@ -9670,12 +9669,9 @@ rust/crates/domain/src/birth_terms/audience.rs	digest	shell	Audience wrapper and
 rust/crates/domain/src/birth_terms/audience.rs	over	shell	Audience wrapper and redacted Debug impl delegating canonical hashing to lineage::audience::layout
 rust/crates/domain/src/birth_terms/statement_text.rs	from_slice	shell	Converts the slice to a 32-byte array and passes it to BirthStatement::new for the nonzero check.
 rust/crates/domain/src/birth_terms/statement_text.rs	try_from	shell	Maps failures from fixed::decode_bytes and BirthStatement::new to the same statement wording.
-rust/crates/domain/src/cell.rs	end_bound	shell	one-placer checks that checked_end receives the place and coordinate and the refusal reports the input coordinate.
-rust/crates/domain/src/cell.rs	new	shell	one-placer checks that checked receives both bounds and the refusal reports the input start.
 rust/crates/domain/src/cell.rs	of	shell	one-placer checks that the place and the same iid reach both prefix checking and cell routing
 rust/crates/domain/src/cell.rs	of_row	shell	Returns Home for the home placement class and otherwise maps the optional RowIids::of result to its cell.
 rust/crates/domain/src/cell.rs	try_from	shell	serde tuple adapter that maps an absent KeyHashRange from new to its decode error
-rust/crates/domain/src/cell_account.rs	try_from	shell	operator-names checks that the entire string reaches AccountId::parse and its result is returned unchanged.
 rust/crates/domain/src/claim/footprint.rs	encoded_len	shell	claim-reads checks that the JSON is written whole before its length is taken
 rust/crates/domain/src/claim/footprint.rs	finish_footprint	shell	Measures the precise set and, only on failure, its table projection. claim_step::bounded selects the footprint.
 rust/crates/domain/src/claim/footprint.rs	fits_footprint	shell	claim-reads binds the serialized length or failure to footprint_fits
@@ -9758,7 +9754,6 @@ rust/crates/domain/src/retry_identity.rs	deserialize	shell	reads each class thro
 rust/crates/domain/src/retry_identity.rs	new	shell	Forwards the borrowed bytes to checked_payload or the horizon and borrowed bytes to checked_nonce.
 rust/crates/domain/src/retry_identity.rs	partial_cmp	shell	hands on cmp
 rust/crates/domain/src/retry_identity.rs	perpetual	shell	hands the payload to PerpetualIdentity::new
-rust/crates/domain/src/retry_identity.rs	receipt	shell	Forwards receipt::derived from reply_inputs to identity_result for typed error conversion.
 rust/crates/domain/src/retry_identity.rs	serialize	shell	writes the fields of each class
 rust/crates/domain/src/retry_identity/idempotency.rs	keyed	shell	hands the key to the class that its horizon names
 rust/crates/domain/src/retry_identity/idempotency.rs	new	shell	idempotency_step::is_key decides
