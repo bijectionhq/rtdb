@@ -40613,15 +40613,18 @@
         "rtdb_domain::table_versions::advance_step::next_version": "rust/crates/domain/src/table_versions/advance_step.rs",
         "rtdb_domain::table_versions::compare_step::all_hold": "rust/crates/domain/src/table_versions/compare_step.rs",
         "rtdb_domain::table_versions::compare_step::compare": "rust/crates/domain/src/table_versions/compare_step.rs",
+        "rtdb_domain::table_versions::expected::VersionChange::default": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::VersionChange::is_empty": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::VersionExpectation::answerable": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::VersionExpectation::changes": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::VersionExpectation::checks": "rust/crates/domain/src/table_versions/expected.rs",
+        "rtdb_domain::table_versions::expected::VersionExpectation::default": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::VersionExpectation::tables": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::differs": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::expected::in_force": "rust/crates/domain/src/table_versions/expected.rs",
         "rtdb_domain::table_versions::mask::VersionMask::add": "rust/crates/domain/src/table_versions/mask.rs",
         "rtdb_domain::table_versions::mask::VersionMask::catalog": "rust/crates/domain/src/table_versions/mask.rs",
+        "rtdb_domain::table_versions::mask::VersionMask::default": "rust/crates/domain/src/table_versions/mask.rs",
         "rtdb_domain::table_versions::mask::VersionMask::erasure": "rust/crates/domain/src/table_versions/mask.rs",
         "rtdb_domain::table_versions::mask::VersionMask::is_empty": "rust/crates/domain/src/table_versions/mask.rs",
         "rtdb_domain::table_versions::mask::VersionMask::new": "rust/crates/domain/src/table_versions/mask.rs",
@@ -43614,6 +43617,27 @@
           "find": "else { return Compared::Holds; };",
           "replace": "else { return Compared::Moved; };",
           "defect": "Refuses a caller that expects no version."
+        },
+        "default_expects_genesis": {
+          "function": "rtdb_domain::table_versions::expected::VersionExpectation::default",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Self { catalog: None, erasure: None, tables: Vec::new() }",
+          "replace": "Self { catalog: Some(0), erasure: None, tables: Vec::new() }",
+          "defect": "The empty expectation requires the catalog to be at version zero."
+        },
+        "default_reports_erasure_change": {
+          "function": "rtdb_domain::table_versions::expected::VersionChange::default",
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Self { catalog: false, erasure: false, tables: Vec::new() }",
+          "replace": "Self { catalog: false, erasure: true, tables: Vec::new() }",
+          "defect": "An empty change reports a new erasure version."
+        },
+        "default_mask_advances_catalog": {
+          "function": "rtdb_domain::table_versions::mask::VersionMask::default",
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "Self { catalog: false, erasure: false, tables: BTreeSet::new() }",
+          "replace": "Self { catalog: true, erasure: false, tables: BTreeSet::new() }",
+          "defect": "A mask advances the catalog before any entry is recorded."
         },
         "a_change_of_the_erasure_alone_is_empty": {
           "function": "rtdb_domain::table_versions::expected::VersionChange::is_empty",

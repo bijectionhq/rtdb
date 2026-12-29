@@ -15,6 +15,8 @@
     "proof::laws::moved_table_survives_refusal": "verification/verus/table_versions/laws.rs",
     "proof::frame_step::same_count": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
     "proof::frame_step::cut_time": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
+    "proof::expected::VersionExpectation::default": "rust/crates/domain/src/table_versions/expected.rs",
+    "proof::expected::VersionChange::default": "rust/crates/domain/src/table_versions/expected.rs",
     "proof::expected::in_force": "rust/crates/domain/src/table_versions/expected.rs",
     "proof::expected::differs": "rust/crates/domain/src/table_versions/expected.rs",
     "proof::expected::VersionExpectation::tables": "rust/crates/domain/src/table_versions/expected.rs",
@@ -30,6 +32,7 @@
     "proof::frame_step::write_cut_time": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
     "proof::laws::cut_time_round_trip": "verification/verus/table_versions/laws.rs",
     "proof::laws::accepted_cut_time_reencodes": "verification/verus/table_versions/laws.rs",
+    "proof::mask::VersionMask::default": "rust/crates/domain/src/table_versions/mask.rs",
     "proof::mask::VersionMask::new": "rust/crates/domain/src/table_versions/mask.rs",
     "proof::mask::VersionMask::table": "rust/crates/domain/src/table_versions/mask.rs",
     "proof::mask::VersionMask::add": "rust/crates/domain/src/table_versions/mask.rs",
@@ -155,6 +158,57 @@
         {
           "file": "rust/crates/adapter-api/src/typed/table_versions/frame_step.rs",
           "function": "cut_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "default_expects_genesis": {
+      "defect": "The empty expectation requires the catalog to be at version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Self { catalog: None, erasure: None, tables: Vec::new() }",
+          "replace": "Self { catalog: Some(0), erasure: None, tables: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "default_reports_erasure_change": {
+      "defect": "An empty change reports a new erasure version.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "find": "Self { catalog: false, erasure: false, tables: Vec::new() }",
+          "replace": "Self { catalog: false, erasure: true, tables: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/table_versions/expected.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "default_mask_advances_catalog": {
+      "defect": "A mask advances the catalog before any entry is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "find": "Self { catalog: false, erasure: false, tables: BTreeSet::new() }",
+          "replace": "Self { catalog: true, erasure: false, tables: BTreeSet::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/domain/src/table_versions/mask.rs",
+          "function": "default",
           "category": "postcondition not satisfied"
         }
       ]

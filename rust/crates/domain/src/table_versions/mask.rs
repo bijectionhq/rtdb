@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use vstd::{prelude::*, std_specs::btree::*};
 
 /// The versions that a committed change advances, each by one.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct VersionMask {
     pub(super) catalog: bool,
@@ -39,6 +39,19 @@ impl VersionMask {
     pub closed spec fn advances(self, table: TableRef) -> bool { among(self.tables@, table) }
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for VersionMask {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.stands(), !out.moves_catalog(), !out.moves_erasure(),
+        forall|table: TableRef| !(#[trigger] out.advances(table)),
+    ))]
+    fn default() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { tables_are_ordered(); }
+        Self { catalog: false, erasure: false, tables: BTreeSet::new() }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

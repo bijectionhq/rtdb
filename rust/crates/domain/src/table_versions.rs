@@ -274,6 +274,24 @@ mod tests {
     }
 
     #[test]
+    fn defaults_neither_check_nor_advance_a_version() {
+        let expected = VersionExpectation::default();
+        assert!(!expected.checks());
+        assert!(expected.tables().is_empty());
+        let observed = ObservedVersions { catalog: 7, erasure: None, tables: vec![] };
+        let change = VersionChange::default();
+        assert!(change.is_empty());
+        assert_eq!(expected.changes(&observed), Some(change));
+
+        let held = TableVersions::new(7, 3, BTreeMap::from([(table("grants"), 2)]));
+        let mut mask = VersionMask::default();
+        assert!(mask.is_empty());
+        assert_eq!(held.advanced(&mask), held);
+        mask.add(&table("grants"));
+        assert_eq!(held.advanced(&mask), held.advanced(&VersionMask::table(table("grants"))));
+    }
+
+    #[test]
     fn one_commit_advances_a_table_once_however_many_rows_it_writes() {
         let mut mask = VersionMask::default();
         for wrote in [Entry::Row, Entry::Erases, Entry::Unnamed, Entry::Defines] { mask.record(wrote, Some(&table("grants"))); }
