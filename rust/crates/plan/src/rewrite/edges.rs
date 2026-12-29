@@ -33,6 +33,33 @@ fn unchanged_parents_skip_validation_and_changed_parents_propagate_refusal() {
     assert_eq!(parent_step(Some(5), || 3, Err), Err(5));
 }
 
+/// Compare only a successful rewrite with its original edge and preserve the refusal otherwise.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rewritten matches Ok(child) ==> call_requires(same, (&child,)),
+    ensures match rewritten {
+        Err(error) => out == Err::<Mapped<T>, E>(error),
+        Ok(child) => out matches Ok(mapped) && mapped.child == child
+            && call_ensures(same, (&child,), mapped.reused),
+    },
+))]
+pub(super) fn mapped_child_step<T, E, F: FnOnce(&T) -> bool>(
+    rewritten: Result<T, E>, same: F,
+) -> Result<Mapped<T>, E> {
+    let child = rewritten?;
+    Ok(Mapped { reused: same(&child), child })
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn only_successful_rewrites_compare_the_returned_child() {
+    assert!(matches!(mapped_child_step(Err::<u8, _>(7), |_| panic!()), Err(7)));
+    for child in [1, 2] {
+        let mapped = mapped_child_step(Ok::<_, u8>(child), |next| *next == 1).unwrap();
+        assert_eq!(mapped.child, child);
+        assert_eq!(mapped.reused, child == 1);
+    }
+}
+
 /// The second edge sees the state left by the first. A refusal stops the walk.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|s: S, child: T| #[trigger] call_requires(map, (s, child)),

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use crate::{ColumnId, Relation, RelationNode};
-use crate::rules_step::{Mapped, highest_column};
+use crate::rules_step::highest_column;
 use rtdb_value::error::Result;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -21,8 +21,8 @@ pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> 
 pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Option<RelationNode>> {
     let node = relation.node();
     let (_, mapped) = edges::map_inputs_step(&mut f, node.rewrite_inputs_step(), |rewrite, child| -> Result<_> {
-        let mapped = rewrite(child)?;
-        Ok((rewrite, Mapped { reused: Arc::ptr_eq(&mapped, child), child: mapped }))
+        let mapped = edges::mapped_child_step(rewrite(child), |next| Arc::ptr_eq(next, child))?;
+        Ok((rewrite, mapped))
     })?;
     Ok(edges::install_step(mapped, |edges| {
         node.clone().rewrite_step(edges).expect("mapped edges retain the rewrite arity of this operator")

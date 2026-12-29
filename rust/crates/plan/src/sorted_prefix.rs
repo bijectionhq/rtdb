@@ -79,6 +79,60 @@ pub(crate) fn window_columns_step<C: Copy, K, F: Fn(&K) -> Option<C>>(
     Some(keys)
 }
 
+/// Every key must resolve to a slot and a supported layout in that same slot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|i: int| 0 <= i < columns@.len() ==> #[trigger] locate.requires((columns@[i],)),
+        forall|slot: usize| #[trigger] bind.requires((slot,)),
+    ensures
+        out matches Some(keys) ==> {
+            &&& keys@.len() == columns@.len()
+            &&& forall|i: int| 0 <= i < columns@.len() ==> {
+                &&& locate.ensures((columns@[i],), Some(#[trigger] keys@[i].0))
+                &&& bind.ensures((keys@[i].0,), Some(keys@[i].1))
+            }
+        },
+        out is None ==> (
+            (exists|i: int| 0 <= i < columns@.len() && #[trigger] locate.ensures((columns@[i],), None::<usize>))
+            || (exists|i: int, slot: usize| 0 <= i < columns@.len()
+                && #[trigger] locate.ensures((columns@[i],), Some(slot)) && bind.ensures((slot,), None::<L>))
+        ),
+))]
+pub(crate) fn window_layouts_step<C: Copy, L, P: Fn(C) -> Option<usize>, B: Fn(usize) -> Option<L>>(
+    columns: &[C], locate: P, bind: B,
+) -> Option<Vec<(usize, L)>> {
+    let mut keys: Vec<(usize, L)> = Vec::with_capacity(columns.len());
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            keys@.len() <= columns@.len(),
+            forall|i: int| 0 <= i < columns@.len() ==> #[trigger] locate.requires((columns@[i],)),
+            forall|slot: usize| #[trigger] bind.requires((slot,)),
+            forall|i: int| 0 <= i < keys@.len() ==> {
+                &&& locate.ensures((columns@[i],), Some(#[trigger] keys@[i].0))
+                &&& bind.ensures((keys@[i].0,), Some(keys@[i].1))
+            },
+        decreases columns@.len() - keys@.len(),
+    ))]
+    while keys.len() < columns.len() {
+        let column = columns[keys.len()];
+        let Some(slot) = locate(column) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(locate.ensures((columns@[keys@.len() as int],), None::<usize>)); }
+            return None;
+        };
+        let Some(layout) = bind(slot) else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(locate.ensures((columns@[keys@.len() as int],), Some(slot)));
+                assert(bind.ensures((slot,), None::<L>));
+            }
+            return None;
+        };
+        keys.push((slot, layout));
+    }
+    Some(keys)
+}
+
 /// A key of a sort.
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -149,6 +203,15 @@ mod tests {
             assert_ne!(*key, Some(1));
             *key
         }), None);
+    }
+
+    #[test]
+    fn layouts_keep_repeated_slots_and_stop_at_missing_or_unsupported_keys() {
+        let locate = |id| match id { 1 => Some(3), 2 => Some(0), 3 => None, _ => panic!() };
+        let bind = |slot| match slot { 3 => Some('a'), 0 => Some('b'), _ => panic!() };
+        assert_eq!(window_layouts_step(&[2, 1, 2], locate, bind), Some(vec![(0, 'b'), (3, 'a'), (0, 'b')]));
+        assert_eq!(window_layouts_step(&[1, 3, 4], locate, bind), None);
+        assert_eq!(window_layouts_step(&[1, 2, 4], locate, |slot| (slot == 3).then_some('a')), None);
     }
 
     #[test]

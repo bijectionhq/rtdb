@@ -99659,6 +99659,7 @@
         "rtdb_plan::relation_step::window_offset_valid": "rust/crates/plan/src/relation_step.rs",
         "rtdb_plan::rewrite::edges::changed_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::install_step": "rust/crates/plan/src/rewrite/edges.rs",
+        "rtdb_plan::rewrite::edges::mapped_child_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::issue_column_step": "rust/crates/plan/src/rewrite.rs",
@@ -99762,6 +99763,7 @@
         "rtdb_plan::side_index::spatial_step::slot_step": "rust/crates/plan/src/side_index/spatial_step.rs",
         "rtdb_plan::sorted_prefix::prefix_width": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::sorted_prefix::sorted_by": "rust/crates/plan/src/sorted_prefix.rs",
+        "rtdb_plan::sorted_prefix::window_layouts_step": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::sorted_prefix::window_columns_step": "rust/crates/plan/src/sorted_prefix.rs",
         "rtdb_plan::statement_step::payload": "rust/crates/plan/src/statement_step.rs",
         "rtdb_plan::statement_step::query_width": "rust/crates/plan/src/statement_step.rs",
@@ -100971,6 +100973,12 @@
           "file": "rust/crates/plan/src/rewrite.rs",
           "find": "    Ok(id)\n}",
           "replace": "    Ok(*next)\n}"
+        },
+        "rewrite_inverts_child_identity": {
+          "function": "rtdb_plan::rewrite::edges::mapped_child_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "Ok(Mapped { reused: same(&child), child })",
+          "replace": "Ok(Mapped { reused: !same(&child), child })"
         },
         "plan_rewrite_maps_right_edge_first": {
           "function": "rtdb_plan::rewrite::edges::map_inputs_step",
@@ -102529,6 +102537,12 @@
           "find": "    Built::Page { order: OutputOrder::Given(query.order), offset: None, fetch: None, input: query.input }\n}",
           "replace": "    Built::Page { order: OutputOrder::Given(query.order), offset: None, fetch: Some(()), input: query.input }\n}",
           "defect": "Gives a fetch to a sort that has none."
+        },
+        "window_layout_uses_first_slot": {
+          "function": "rtdb_plan::sorted_prefix::window_layouts_step",
+          "file": "rust/crates/plan/src/sorted_prefix.rs",
+          "find": "keys.push((slot, layout));",
+          "replace": "keys.push((0, layout));"
         },
         "window_reads_order_keys_backwards": {
           "function": "rtdb_plan::sorted_prefix::window_columns_step",
