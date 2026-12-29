@@ -2413,10 +2413,10 @@ impl Reclamation<'_> {
     async fn transfer_rooted_writers(&self, family: &mut Reachability<'_>, db: Uuid) -> Result<()> {
         let collection = CollectionRecords::new(self.storage.store().as_ref());
         let claims = collection.claims(db).await?;
-        if claims.is_empty() { return Ok(()); }
+        if !collection_w50_step::writer_transfer_work(claims.len()) { return Ok(()); }
         family.refresh(db).await?;
         let rooted = self.rooted_writers(family, db, &claims).await?;
-        if !rooted.is_empty() {
+        if collection_w50_step::writer_transfer_work(rooted.len()) {
             self.transfer_writers(db, rooted, &claims).await?;
         }
         Ok(())

@@ -11249,6 +11249,7 @@ rust/crates/erasure/src/passes/collection.rs	sweep_retired_catalog_pages	shell	l
 rust/crates/erasure/src/passes/collection.rs	tell_lost	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	tell_lost_record	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	tend_ledger	shell	thin collection shell; disposal_plan::earliest_timestamp decides
+rust/crates/erasure/src/passes/collection.rs	transfer_rooted_writers	shell	writer_transfer_work gates the reach refresh on listed claims and the transfer on covered objects
 rust/crates/erasure/src/passes/collection.rs	transfer_writers	shell	refresh family reach and transfer the covered writer claims
 rust/crates/erasure/src/passes/collection.rs	unlink_child	shell	coordinate lineage and log completion before releasing the tombstone
 rust/crates/erasure/src/passes/collection.rs	unlink_lost	shell	closes the edge of a lost database, once more after its birth attempts settle, and drops its register

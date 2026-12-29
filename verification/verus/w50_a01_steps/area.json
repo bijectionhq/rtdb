@@ -22,6 +22,7 @@
     "proof::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::page_gone": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::writer_transfer_work": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::root_generation": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::same_parked_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::lost_log_waits": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -150,6 +151,23 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "function": "same_parked_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-writer-transfer-work": {
+      "defect": "Skips the last outstanding claim or leaves a single covered object untransferred.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    items != 0\n",
+          "replace": "    items > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "writer_transfer_work",
           "category": "postcondition not satisfied"
         }
       ]

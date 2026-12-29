@@ -46748,6 +46748,7 @@
         "rtdb_erasure::passes::collection::collection_w50_step::same_parked_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::separate_batch": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::warn_custody": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::sweep_phase": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::is_asked": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::past_retired": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
@@ -48896,6 +48897,13 @@
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "find": "    late && waiting && !released\n",
           "replace": "    late && !released\n"
+        },
+        "w50-a01-writer-transfer-work": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    items != 0\n",
+          "replace": "    items > 1\n",
+          "defect": "Skips the last outstanding claim or leaves a single covered object untransferred."
         },
         "w50-a12-asks-fence": {
           "function": "rtdb_erasure::passes::collection::unrooted_uploads::unrooted_uploads_w50_step::asks_fence",

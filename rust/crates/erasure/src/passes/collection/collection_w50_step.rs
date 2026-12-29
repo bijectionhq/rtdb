@@ -139,9 +139,22 @@ pub(super) fn lost_log_waits<E>(gone: Result<bool, E>, busy: bool) -> Result<boo
     }
 }
 
+/// Refresh reach for any outstanding claims, then transfer only a nonempty batch of covered objects.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (items > 0)))]
+pub(super) fn writer_transfer_work(items: usize) -> bool {
+    items != 0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writer_transfer_skips_only_empty_batches() {
+        assert!(!writer_transfer_work(0));
+        assert!(writer_transfer_work(1));
+        assert!(writer_transfer_work(usize::MAX));
+    }
 
     #[test]
     fn a_stored_root_that_certifies_nothing_still_answers_position_zero() {
