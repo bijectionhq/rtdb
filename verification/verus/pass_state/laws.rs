@@ -14,4 +14,14 @@ fn only_a_loaded_erase_is_finished<T, W>(state: PassState<T, W>, position: u64) 
     assert(owed matches Some(owed) ==> owed.0 == position);
 }
 
+fn finishing_a_copy_preserves_the_blocker(slot: &PassState<u64, u64>, position: u64)
+    requires (*slot) is Blocked,
+{
+    let mut attempt = *slot;
+    attempt.finish();
+    let after = attempt.outstanding(position);
+    let before = (*slot).outstanding(position);
+    assert(after == before && after is Some);
+}
+
 }

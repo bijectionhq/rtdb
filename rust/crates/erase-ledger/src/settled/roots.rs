@@ -52,7 +52,8 @@ pub struct Kept {
 /// A learned model that a fork trained itself from such a unit went with the erase of its own by which the fork resolved this
 /// one. The rows of that erase name the model, and an opening always reads the rows of models.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct RootPastErases {
     database: [u8; 16],
     root: Root,

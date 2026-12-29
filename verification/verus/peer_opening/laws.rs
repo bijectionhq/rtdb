@@ -22,10 +22,15 @@ fn a_reader_carries_no_call(own: PoolOf, from: PoolOf, same_cell: bool, same_poo
 
 fn a_node_uses_a_common_protocol(pgwire: Option<u64>, grpc: Option<u64>, pg: bool, h2: bool) {
     let selected = select_ingress(pgwire, grpc, pg, h2);
-    match selected {
+    let route = selected;
+    match route {
         Some(Served::Pgwire(p)) => { assert(pg && pgwire == Some(p)); }
         Some(Served::Grpc(g)) => { assert(h2 && grpc == Some(g) && (!pg || pgwire is None)); }
         None => { assert((!pg || pgwire is None) && (!h2 || grpc is None)); }
+    }
+    if pg && pgwire.is_some() {
+        let preferred = selected.unwrap();
+        assert(preferred is Pgwire);
     }
 }
 

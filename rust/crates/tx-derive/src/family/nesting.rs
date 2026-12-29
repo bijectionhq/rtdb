@@ -14,7 +14,8 @@ use vstd::prelude::*;
 pub(crate) const DEEPEST: u32 = 100;
 
 /// A message at a level the decoder still reads.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Room {
     left: u32,

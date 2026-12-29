@@ -299,7 +299,8 @@ fn extending_masks_keeps_both_restrictions(prior: Option<u64>, suffix: Option<u6
 fn a_word_about_one_root_does_not_serve_another(past: &RootPastErases, database: [u8; 16], first: Root, second: Root)
     requires !same(first, second),
 {
-    let read = left_through(Some(past), &database, Some(first));
+    let snapshot = *past;
+    let read = left_through(Some(&snapshot), &database, Some(first));
     let now = left_through(Some(past), &database, Some(second));
     let serves = still_serves(read, now);
     proof {

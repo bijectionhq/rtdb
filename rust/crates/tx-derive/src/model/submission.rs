@@ -95,7 +95,8 @@ pub struct GuardedWrite<Work, Replay> {
 }
 
 /// A write lacks what a binding needs, such as its typed submission, so nothing is bound and the write is refused.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Untyped;
 

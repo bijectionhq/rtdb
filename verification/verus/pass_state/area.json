@@ -9,9 +9,27 @@
   "required_functions": {
     "proof::pass_state::PassState::finish": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
     "proof::pass_state::PassState::outstanding": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
-    "proof::laws::only_a_loaded_erase_is_finished": "verification/verus/pass_state/laws.rs"
+    "proof::laws::only_a_loaded_erase_is_finished": "verification/verus/pass_state/laws.rs",
+    "proof::laws::finishing_a_copy_preserves_the_blocker": "verification/verus/pass_state/laws.rs"
   },
   "controls": {
+    "blocked_copy_loses_its_reason": {
+      "defect": "The pass treats a blocked slot as loaded and clears it when finishing.",
+      "mutate": [
+        {
+          "file": "verification/verus/pass_state/laws.rs",
+          "find": "let mut attempt = *slot;",
+          "replace": "let mut attempt: PassState<u64, u64> = PassState::Loaded(0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pass_state/laws.rs",
+          "function": "finishing_a_copy_preserves_the_blocker",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_blocked_erase_is_finished": {
       "defect": "The end of the pass clears what blocked the erase.",
       "mutate": [

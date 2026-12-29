@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// One slot per committed position. Loading a deadline does not finish the pass.
 /// Several blockers at the same position still require only one page.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum PassState<T, W> {
     Unread,
@@ -47,4 +48,17 @@ impl<T, W> PassState<T, W> {
             Self::Complete => None,
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn finishing_a_snapshot_leaves_only_the_blocked_erase_owed() {
+    let slots = [PassState::Loaded(12), PassState::Blocked(15, 3)];
+    let [mut loaded, mut blocked] = slots;
+    loaded.finish();
+    blocked.finish();
+    assert_eq!(loaded.outstanding(7), None);
+    assert_eq!(blocked.outstanding(8), Some((8, Some(15), Some(3))));
+    assert_eq!(slots[0].outstanding(7), Some((7, Some(12), None)));
+    assert_eq!(slots[1].outstanding(8), blocked.outstanding(8));
 }
