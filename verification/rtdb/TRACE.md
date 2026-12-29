@@ -1118,7 +1118,7 @@ The table says what is registered. A run record says what passed.
 | [`give_up_run`](../verus/give_up_run/area.json) | 4 | 6 | `rust/crates/restore-plan/src/give_up_run.rs` |
 | [`given_back`](../verus/given_back/area.json) | 15 | 12 | `rust/crates/cell/src/lifecycle/started_step.rs`, `rust/crates/cell/src/residency/left_step.rs`, `rust/crates/keys/src/keyrings/slot_users.rs` |
 | [`gone_answer`](../verus/gone_answer/area.json) | 4 | 3 | `rust/crates/cell-records/src/gone_answer.rs` |
-| [`grant_step`](../verus/grant_step/area.json) | 3 | 2 | `rust/crates/cell/src/lifecycle/seats/grant_step.rs` |
+| [`grant_step`](../verus/grant_step/area.json) | 7 | 9 | `rust/crates/cell/src/lifecycle/seats/grant_step.rs`, `rust/crates/cell/src/lifecycle/seats/seats_step.rs` |
 | [`ground_shapes`](../verus/ground_shapes/area.json) | 28 | 29 | `rust/crates/geometry/src/extent_step.rs`, `rust/crates/geometry/src/hull_step.rs`, `rust/crates/geometry/src/line_step.rs`, `rust/crates/geometry/src/pattern_step.rs`, `rust/crates/geometry/src/surface_step.rs` |
 | [`group_admission`](../verus/group_admission/area.json) | 6 | 9 | `rust/crates/query-operators/src/group_admission.rs` |
 | [`group_budget`](../verus/group_budget/area.json) | 10 | 9 | `rust/crates/writer/src/pipeline/writer/submission/group_budget.rs` |

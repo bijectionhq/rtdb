@@ -8,10 +8,49 @@
   ],
   "required_functions": {
     "proof::grant_step::judge_grant": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
+    "proof::seats_step::seat_kind_for_standing": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+    "proof::seats_step::erase_only_grant_has_scope": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+    "proof::laws::serving_and_resuming_keep_the_requested_kind": "verification/verus/grant_step/laws.rs",
+    "proof::laws::the_selected_suspended_seat_refuses_non_erase_calls": "verification/verus/grant_step/laws.rs",
     "proof::laws::a_suspension_seats_no_server": "verification/verus/grant_step/laws.rs",
     "proof::laws::an_ended_or_quarantined_database_has_no_seat": "verification/verus/grant_step/laws.rs"
   },
   "controls": {
+    "serve_a_suspended_request": {
+      "defect": "The executable decision grants a serving seat when the suspended database refuses it.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs", "find": "        }\n        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Suspended },", "replace": "        }\n        Stood::Suspended(retired) => if erasure { Granted::ErasureOnly(retired) } else { Granted::Serving(retired) },"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs", "function": "judge_grant", "category": "postcondition not satisfied"}]
+    },
+    "drop_the_retired_epoch_on_resume": {
+      "defect": "The caller substitutes zero for the epoch retired by the resuming database.",
+      "mutate": [{"file": "verification/verus/grant_step/laws.rs", "find": "judge_grant(Stood::Resuming(retired), erasure)", "replace": "judge_grant(Stood::Resuming(0), erasure)"}],
+      "expect": [{"file": "verification/verus/grant_step/laws.rs", "function": "serving_and_resuming_keep_the_requested_kind", "category": "assertion failed"}]
+    },
+    "upgrade_an_erase_request": {
+      "defect": "The caller asks a serving database for a writer even on an erase-only request.",
+      "mutate": [{"file": "verification/verus/grant_step/laws.rs", "find": "judge_grant(Stood::Serving(retired), erasure)", "replace": "judge_grant(Stood::Serving(retired), false)"}],
+      "expect": [{"file": "verification/verus/grant_step/laws.rs", "function": "serving_and_resuming_keep_the_requested_kind", "category": "assertion failed"}]
+    },
+    "select_a_regular_seat_while_suspended": {
+      "defect": "Seat selection overlooks the suspension.",
+      "mutate": [{"file": "verification/verus/grant_step/laws.rs", "find": "seat_kind_for_standing(true)", "replace": "seat_kind_for_standing(false)"}],
+      "expect": [{"file": "verification/verus/grant_step/laws.rs", "function": "the_selected_suspended_seat_refuses_non_erase_calls", "category": "assertion failed"}]
+    },
+    "lose_the_suspension_scope": {
+      "defect": "The refusal check drops the scope supplied by the suspension.",
+      "mutate": [{"file": "verification/verus/grant_step/laws.rs", "find": "erase_only_grant_has_scope(matches!(grant, Granted::ErasureOnly(_)), true)", "replace": "erase_only_grant_has_scope(matches!(grant, Granted::ErasureOnly(_)), false)"}],
+      "expect": [{"file": "verification/verus/grant_step/laws.rs", "function": "the_selected_suspended_seat_refuses_non_erase_calls", "category": "assertion failed"}]
+    },
+    "suspending_grants_service": {
+      "defect": "A writer continues serving while the database is suspending.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs", "find": "Stood::Suspending(retired) => Granted::ErasureOnly(retired),\n        Stood::Serving(retired) |", "replace": "Stood::Suspending(retired) => Granted::Serving(retired),\n        Stood::Serving(retired) |"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs", "function": "judge_grant", "category": "postcondition not satisfied"}]
+    },
+    "erase_after_end": {
+      "defect": "The caller treats an ended database as suspended and grants erasure.",
+      "mutate": [{"file": "verification/verus/grant_step/laws.rs", "find": "judge_grant(Stood::Ended, erasure)", "replace": "judge_grant(Stood::Suspended(0), erasure)"}],
+      "expect": [{"file": "verification/verus/grant_step/laws.rs", "function": "an_ended_or_quarantined_database_has_no_seat", "category": "assertion failed"}]
+    },
     "a_suspended_database_is_served": {
       "defect": "A suspended database gets a serving seat.",
       "mutate": [
