@@ -47,12 +47,12 @@ spec fn no_shorter(kept: Option<u64>, least: Option<u64>) -> bool {
 /// MASK-JOIN-2: a unit that either ledger closed is closed, by the earlier of the two deadlines.
 fn a_closed_unit_keeps_its_earliest_deadline(held: &mut BTreeMap<[u8; 32], Timestamp>, other: &BTreeMap<[u8; 32], Timestamp>)
     requires btree_map_inv(old(held)), btree_map_inv(other),
-    ensures forall|unit: [u8; 32]| #![trigger at(final(held)@, unit)] {
+    ensures (forall|unit: [u8; 32]| #![trigger at(final(held)@, unit)] {
         let (kept, ours, theirs) = (at(final(held)@, unit), at(old(held)@, unit), at(other@, unit));
         &&& kept is Some <==> (ours is Some || theirs is Some)
         &&& no_later(kept, ours)
         &&& no_later(kept, theirs)
-    },
+    }),
 {
     proof { arrays_are_ordered::<32>(); }
     let ghost before = held@;
@@ -63,11 +63,11 @@ fn a_closed_unit_keeps_its_earliest_deadline(held: &mut BTreeMap<[u8; 32], Times
 /// MASK-JOIN-3: a ledger is known to have retired as much as either side knew.
 fn what_was_retired_stays_retired(held: &mut BTreeMap<[u8; 16], u64>, other: &BTreeMap<[u8; 16], u64>)
     requires btree_map_inv(old(held)), btree_map_inv(other),
-    ensures forall|issuer: [u8; 16]| #![trigger at(final(held)@, issuer)] {
+    ensures (forall|issuer: [u8; 16]| #![trigger at(final(held)@, issuer)] {
         let (kept, ours, theirs) = (at(final(held)@, issuer), at(old(held)@, issuer), at(other@, issuer));
         &&& no_shorter(kept, ours)
         &&& no_shorter(kept, theirs)
-    },
+    }),
 {
     proof { arrays_are_ordered::<16>(); }
     let ghost before = held@;
