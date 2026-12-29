@@ -181645,9 +181645,7 @@
     },
     "rust/crates/value": {
       "in_part": [
-        "rust/crates/value/src/error/after_apply.rs",
         "rust/crates/value/src/error/public.rs",
-        "rust/crates/value/src/error/write_end.rs",
         "rust/crates/value/src/model.rs"
       ],
       "left_out": {
@@ -181696,6 +181694,7 @@
         "rtdb_value::epoch_timestamp::epoch_timestamp_step::within_second": "rust/crates/value/src/epoch_timestamp_step.rs",
         "rtdb_value::epoch_timestamp::no_following_chronon": "rust/crates/value/src/epoch_timestamp.rs",
         "rtdb_value::error::after_apply::MayStand::behind": "rust/crates/value/src/error/after_apply.rs",
+        "rtdb_value::error::after_apply::MayStand::from": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::after_apply::MayStand::into_anomaly": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::after_apply::after_apply_step::behind": "rust/crates/value/src/error/after_apply_step.rs",
         "rtdb_value::error::after_apply::after_apply_step::classify": "rust/crates/value/src/error/after_apply_step.rs",
@@ -181715,6 +181714,7 @@
         "rtdb_value::error::anomaly::Anomaly::erased_unit": "rust/crates/value/src/error/report.rs",
         "rtdb_value::error::anomaly::Anomaly::fate": "rust/crates/value/src/error/policy.rs",
         "rtdb_value::error::anomaly::Anomaly::fate_after_send": "rust/crates/value/src/error/policy.rs",
+        "rtdb_value::error::anomaly::Anomaly::from": "rust/crates/value/src/error/after_apply.rs",
         "rtdb_value::error::anomaly::Anomaly::from_code": "rust/crates/value/src/error/anomaly.rs",
         "rtdb_value::error::anomaly::Anomaly::has_detail": "rust/crates/value/src/error/report.rs",
         "rtdb_value::error::anomaly::Anomaly::in_place_of": "rust/crates/value/src/error/anomaly.rs",
@@ -181825,6 +181825,7 @@
         "rtdb_value::error::write_end::WriteEnd::before": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::error::write_end::WriteEnd::behind": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::error::write_end::WriteEnd::effect": "rust/crates/value/src/error/write_end.rs",
+        "rtdb_value::error::write_end::WriteEnd::from": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::error::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs",
         "rtdb_value::errors::errors_step::entropy_message": "rust/crates/value/src/errors_step.rs",
         "rtdb_value::framing::Framing::bytes": "rust/crates/value/src/framing.rs",
@@ -182340,6 +182341,27 @@
           "file": "rust/crates/value/src/codec.rs",
           "find": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n",
           "replace": "            assert(out@ + rest == named + value.ahead(rest));\n        }\n    }\n    out.tag(tag);\n"
+        },
+        "from_anomaly_replaces_the_reason": {
+          "function": "rtdb_value::error::after_apply::MayStand::from",
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "fn from(failed: Anomaly) -> Self { Self::behind(failed) }",
+          "replace": "fn from(failed: Anomaly) -> Self { Self::behind(Anomaly::from_code(failed.code, \"changed\")) }",
+          "defect": "Conversion to MayStand replaces the original failure before marking it."
+        },
+        "from_may_stand_loses_doubt": {
+          "function": "rtdb_value::error::anomaly::Anomaly::from",
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "fn from(failed: MayStand) -> Self { failed.into_anomaly() }",
+          "replace": "fn from(failed: MayStand) -> Self { Anomaly::from_code(failed.into_anomaly().code, \"changed\") }",
+          "defect": "Conversion to Anomaly rebuilds the refusal without its prior-use mark."
+        },
+        "write_end_conversion_loses_doubt": {
+          "function": "rtdb_value::error::write_end::WriteEnd::from",
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "fn from(failed: MayStand) -> Self { Self(failed.into_anomaly()) }",
+          "replace": "fn from(failed: MayStand) -> Self { Self(Anomaly::from_code(failed.into_anomaly().code, \"changed\")) }",
+          "defect": "Conversion to WriteEnd rebuilds the refusal without its prior-use mark."
         },
         "after_apply_answers_another_failure": {
           "function": "rtdb_value::error::after_apply::MayStand::into_anomaly",

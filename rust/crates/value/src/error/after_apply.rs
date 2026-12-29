@@ -48,12 +48,23 @@ impl MayStand {
     closed spec fn is_open(self) -> bool { self.0.leaves_open() }
 }
 
+impl vstd::std_specs::convert::FromSpecImpl<Anomaly> for MayStand {
+    open spec fn obeys_from_spec() -> bool { true }
+    closed spec fn from_spec(failed: Anomaly) -> Self { Self(failed.marked_unknown()) }
+}
+
+impl vstd::std_specs::convert::FromSpecImpl<MayStand> for Anomaly {
+    open spec fn obeys_from_spec() -> bool { true }
+    open spec fn from_spec(failed: MayStand) -> Self { failed.told() }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl MayStand {
     /// `failed` behind the write. It keeps its reason, whatever its kind says of its own attempt.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.told() == failed.marked_unknown(),
         out.told().leaves_open(), out.told().kind == failed.kind, out.told().code == failed.code,
         out.told().message == failed.message,
     ))]
@@ -67,13 +78,15 @@ impl MayStand {
     }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<Anomaly> for MayStand {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.told() == failed.marked_unknown(), out.told().leaves_open()))]
     fn from(failed: Anomaly) -> Self { Self::behind(failed) }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<MayStand> for Anomaly {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == failed.told(), out.leaves_open()))]
     fn from(failed: MayStand) -> Self { failed.into_anomaly() }
 }
 

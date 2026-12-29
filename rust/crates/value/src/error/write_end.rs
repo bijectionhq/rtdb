@@ -24,6 +24,11 @@ impl WriteEnd {
     pub closed spec fn told(self) -> Anomaly { self.0 }
 }
 
+impl vstd::std_specs::convert::FromSpecImpl<MayStand> for WriteEnd {
+    open spec fn obeys_from_spec() -> bool { true }
+    closed spec fn from_spec(failed: MayStand) -> Self { Self(failed.told()) }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -59,8 +64,9 @@ impl WriteEnd {
     pub fn into_anomaly(self) -> Anomaly { self.0 }
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl From<MayStand> for WriteEnd {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.told() == failed.told(), out.told().leaves_open()))]
     fn from(failed: MayStand) -> Self { Self(failed.into_anomaly()) }
 }
 
@@ -68,6 +74,14 @@ impl From<MayStand> for WriteEnd {
 mod tests {
     use super::*;
     use crate::error::{ForbiddenKind, Kind};
+
+    #[test]
+    fn both_exits_from_after_apply_preserve_the_marked_failure() {
+        let failed = Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(), "The right is gone");
+        let expected = failed.clone().with_prior_use_unknown();
+        assert_eq!(Anomaly::from(MayStand::from(failed.clone())), expected);
+        assert_eq!(WriteEnd::from(MayStand::from(failed)).into_anomaly(), expected);
+    }
 
     /// (Unrun.)
     #[test]

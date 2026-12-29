@@ -25,8 +25,10 @@ mod anomaly;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod policy;
 pub use anomaly::{Anomaly, Result, Wording};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod after_apply;
 pub use after_apply::{AfterApply, MayStand, behind_what_stands};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_end;
 pub use write_end::WriteEnd;
 mod facts;

@@ -59,6 +59,9 @@
     "proof::same_kind::a_clone_is_of_one_kind": "rust/crates/value/src/error/same_kind.rs",
     "proof::same_kind::one_kind_of_a_third": "rust/crates/value/src/error/same_kind.rs",
     "proof::code::same_detail": "rust/crates/value/src/error/code.rs",
+    "proof::after_apply::MayStand::from": "rust/crates/value/src/error/after_apply.rs",
+    "proof::anomaly::Anomaly::from": "rust/crates/value/src/error/after_apply.rs",
+    "proof::write_end::WriteEnd::from": "rust/crates/value/src/error/write_end.rs",
     "proof::after_apply::MayStand::behind": "rust/crates/value/src/error/after_apply.rs",
     "proof::after_apply::MayStand::into_anomaly": "rust/crates/value/src/error/after_apply.rs",
     "proof::after_apply::behind_what_stands": "rust/crates/value/src/error/after_apply.rs",
@@ -957,6 +960,57 @@
         {
           "file": "rust/crates/value/src/error/anomaly.rs",
           "function": "in_place_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "from_anomaly_replaces_the_reason": {
+      "defect": "Conversion to MayStand replaces the original failure before marking it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "fn from(failed: Anomaly) -> Self { Self::behind(failed) }",
+          "replace": "fn from(failed: Anomaly) -> Self { Self::behind(Anomaly::from_code(failed.code, \"changed\")) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "from_may_stand_loses_doubt": {
+      "defect": "Conversion to Anomaly rebuilds the refusal without its prior-use mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "find": "fn from(failed: MayStand) -> Self { failed.into_anomaly() }",
+          "replace": "fn from(failed: MayStand) -> Self { Anomaly::from_code(failed.into_anomaly().code, \"changed\") }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/after_apply.rs",
+          "function": "from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_end_conversion_loses_doubt": {
+      "defect": "Conversion to WriteEnd rebuilds the refusal without its prior-use mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "find": "fn from(failed: MayStand) -> Self { Self(failed.into_anomaly()) }",
+          "replace": "fn from(failed: MayStand) -> Self { Self(Anomaly::from_code(failed.into_anomaly().code, \"changed\")) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/write_end.rs",
+          "function": "from",
           "category": "postcondition not satisfied"
         }
       ]

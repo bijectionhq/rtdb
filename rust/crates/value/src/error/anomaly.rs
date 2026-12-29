@@ -56,6 +56,10 @@ impl Anomaly {
     /// Somebody doubts an earlier use of the key.
     pub closed spec fn is_doubted(self) -> bool { self.diagnostics.prior_use_unknown }
 
+    pub closed spec fn marked_unknown(self) -> Self {
+        Self { diagnostics: Diagnostics { prior_use_unknown: true, ..self.diagnostics }, ..self }
+    }
+
     /// Its reader has to take the attempt, or an earlier one under the key, for one that may have applied.
     pub closed spec fn leaves_open(self) -> bool { self.diagnostics.prior_use_unknown || self.kind.may_have_applied() }
 
@@ -145,6 +149,7 @@ impl Anomaly {
 
     /// Preserves the refusal's reason and marks the outcome of the key indeterminate.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.marked_unknown(),
         out.is_doubted(), out.leaves_open(), out.kind == self.kind, out.code == self.code, out.message == self.message,
         out.context == self.context, out.waits_for_nothing() == self.waits_for_nothing(),
     ))]
