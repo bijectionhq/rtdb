@@ -4668,7 +4668,7 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     assert!(touches.iter().all(|touch| touch.visible && !touch.withheld && touch.latest_erasure.is_none()));
 
     let (read, _) = driver.adapter_read(vec![notes_rows(0, false, None)], None, rtdb_adapter_feeds::feeds::AdapterReadEvidence::Exact, &rtdb_domain::scope::ScopeFilter::Database, &cancel, false).await.unwrap();
-    assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
+    assert!(read.commit.is_some(), "the cut's frame digest is delivered as its evidence");
     let origins = answered_rows(&read).0.iter().map(|(row, origin)| (row.key.suffix.clone(), *origin)).collect::<Vec<_>>();
     assert_eq!(origins, vec![(b"k".to_vec(), rtdb_read::read::AdapterOrigin::Committed { database: None, position: second.basis.position() })],
         "the visible version's own write position");
@@ -6608,7 +6608,7 @@ async fn all_place_series_answer_needs_a_writer_and_conflicts_on_the_first_new_p
         driver.adapter_submit_ordered(epoch, [4; 32], submit, None,
             DecisionScope::unrestricted(), None,
             rtdb_tx_contract::adapter::AdapterSubmitOptions { is_writer_bound, ..Default::default() },
-            Default::default(), None, &cancel)
+            None, &cancel)
     };
     let (unbound, _) = check(2, false).await.unwrap();
     assert!(matches!(unbound.adapter, Some(Evidence::Unrecorded(Refusal::InvalidReadWitness { guard: 0, .. }))));

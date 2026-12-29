@@ -187,7 +187,13 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
 /// Each event of the page as (position, id, kind).
 fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
     page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
-        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_) | Event::ErasedAddress(_))) { &[][..] } else { KEY_PREFIX });
+        let (place, id) = if event.primary_key.is_empty() {
+            (Vec::new(), Vec::new())
+        } else {
+            let key = rtdb_adapter_api::typed::primary_key(&event.primary_key).unwrap();
+            (key.prefix, key.suffix)
+        };
+        assert_eq!(place.as_slice(), if matches!(event.event, Some(Event::Schema(_) | Event::ErasedAddress(_))) { &[][..] } else { KEY_PREFIX });
         let kind = match event.event {
             Some(Event::Put(_)) => "put",
             Some(Event::Delete(_)) => "delete",
@@ -199,7 +205,7 @@ fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
             Some(Event::InstantSeries(_)) => "instant_series",
             None => "none",
         };
-        (group.at.unwrap(), event.id.to_vec(), kind)
+        (group.at.unwrap(), id, kind)
     })).collect()
 }
 
@@ -566,7 +572,8 @@ async fn a_commit_that_writes_a_row_twice_or_ends_it_again_lists_each_write_with
     };
     let told = page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
         let put = match &event.event { Some(Event::Put(index)) => Some(value(index)), Some(Event::Delete(_)) => None, other => panic!("{other:?}") };
-        (group.at.unwrap(), event.id.to_vec(), put, event.before.iter().map(value).collect::<Vec<_>>(), event.replaced)
+        let id = rtdb_adapter_api::typed::primary_key(&event.primary_key).unwrap().suffix;
+        (group.at.unwrap(), id, put, event.before.iter().map(value).collect::<Vec<_>>(), event.replaced)
     })).collect::<Vec<_>>();
     let (nothing, shown, unsaid) = (i32::from(proto::Replaced::Nothing), i32::from(proto::Replaced::Shown), i32::from(proto::Replaced::Unspecified));
     assert_eq!(told, [
@@ -1235,7 +1242,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let prefix = change.prefix.unwrap().page.unwrap();
     assert_exact_seal(&prefix, second);
     let ids = |page: &proto::RowChangePage| page.groups.iter().flat_map(|group| &group.events)
-        .map(|event| event.id.clone()).collect::<Vec<_>>();
+        .map(|event| Bytes::from(rtdb_adapter_api::typed::primary_key(&event.primary_key).unwrap().suffix)).collect::<Vec<_>>();
     assert_eq!(ids(&prefix), [Bytes::from_static(b"second")]);
     let pin = change.registry_pin.unwrap();
     assert_eq!(pin.cut.as_ref().unwrap().position.unwrap(), changed);

@@ -270,7 +270,7 @@ fn sim_tree_seeded_fleet_sweep() {
     };
     let elapsed = began.elapsed().as_secs_f64();
     if let Ok(path) = std::env::var("RTDB_SIM_TREE_RECEIPT_PATH") {
-        let sites: serde_json::Map<_, _> = all.sites.clone().with_known().sites.iter().map(|(site, counts)| {
+        let sites: serde_json::Map<_, _> = all.sites.clone().with_known(&rtdb_buggify::BuggifyCatalogue::linked()).sites.iter().map(|(site, counts)| {
             let counts = serde_json::json!({
                 "active_seeds": counts.active_seeds, "hits": counts.hits, "fires": counts.fires,
             });

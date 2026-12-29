@@ -1950,7 +1950,7 @@ async fn typed_batches(world: &World) {
                 let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { counter_actor: Some(ACTOR), ..Default::default() };
                 handle.adapter_submit_ordered(
                     epoch, [7; 32], submit.clone(), None, DecisionScope::unrestricted(), Default::default(), None, options,
-                    Default::default(), None,
+                    None,
                 ).await
             };
             match answer.await {
@@ -3039,7 +3039,7 @@ fn seeded_model_workload_preserves_history_durability_and_cuts() {
         rtdb_buggify::is_compiled(),
     );
     if rtdb_buggify::is_compiled() && !buggify_snap.is_empty() {
-        eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.stats().summary());
+        eprintln!("sim_model BUGGIFY stats:\n{}", buggify_sweep.summary());
     }
 
     const REQUIRED: &[&str] = &[

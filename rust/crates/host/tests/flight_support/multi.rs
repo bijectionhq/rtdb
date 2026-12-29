@@ -220,7 +220,7 @@ impl Running {
         if let Some(side_indexes) = &setup.side_indexes { services.side_indexes = Arc::clone(side_indexes); }
         if let Some(effects) = &setup.effects {
             services.monotonic = Arc::clone(effects.monotonic());
-            services.entropy = Some(Arc::clone(effects.entropy()));
+            services.entropy = Arc::clone(effects.entropy());
             services.cpu = effects.cpu().cloned();
         }
         let (node, driver) = crate::fixtures::node::open(setup.options.clone(), services).await.unwrap(); let node_task = tokio::spawn(driver.run());

@@ -627,7 +627,7 @@ mod tests {
         let wire = typed_wire::submit_to_wire(&single, database, "named", Some(4), None).unwrap();
         let decoded = DecodedSubmit::decode(&wire, wire.encoded_len(), &rtdb_budget::memory::MemoryBudget::new(1 << 26)).unwrap();
         assert_eq!(decoded.required_rights(), RightSet::only(Right::Write).with(Right::Read));
-        assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), (None, single));
+        assert_eq!(decoded.order.unwrap().transaction.unwrap().bind(db_log), (None, single.clone()));
         let probe = tx::UniqueCondition {
             table: table.clone(), index: "by_data".into(), partition_key: b"home".to_vec(), values: vec![Value::Int64(42)],
         };

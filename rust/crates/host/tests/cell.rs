@@ -1074,6 +1074,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     let mut left: Vec<String> = Vec::new();
     // The records below outlive D′ for good, so each holds ids, cuts, positions and digests only: no database name,
     // no operator label, no request payload.
+    let contains = |haystack: &[u8], needle: &[u8]| !needle.is_empty() && haystack.windows(needle.len()).any(|window| window == needle);
     let payload = |bytes: &[u8]| [&b"zebraname"[..], b"zebrainstance", b"zebrastatement"].iter().any(|text| contains(bytes, text));
     let ended = observed(&node, successor).await;
     assert!(matches!(ended.standing, Standing::Ended(TerminalDecision::Dropped { .. })), "D′ ends by its drop, unlost, with no successor");
@@ -1231,7 +1232,7 @@ async fn a_pool_move_creates_the_destination_with_the_committed_floor() {
         image_through: Some(parked_through(&first, db).await),
     };
     let raised = first.registers().control_records().retain(first.acts().cell(), &parked.record, raise).await.unwrap();
-    assert!(matches!(raised, Recorded::Written(written) if written.applied().is_some()));
+    assert!(matches!(raised, Recorded::Written(CasOutcome::Applied(_))));
     let raised = observed(&first, db).await;
 
     cell.move_to(db, "orders", &second).await.unwrap();
@@ -1478,7 +1479,7 @@ async fn seat_outside(node: &Node, db: Db, prior: &Observed) -> rtdb_value::erro
     let opened_at = log.tip(id).await.map_err(StorageRefusal::anomaly)?;
     let seat = SeatedWriter::new(rtdb_store::register::NodeId::new(node.identity().node().to_string()), node.writer_key(), epoch, opened_at);
     match node.registers().control_records().seat_writer(node.acts().cell(), &prior.record, &Opening { seat, birth: None }).await? {
-        Recorded::Written(written) if written.applied().is_some() => Ok(epoch.0),
+        Recorded::Written(CasOutcome::Applied(_)) => Ok(epoch.0),
         Recorded::Written(_) | Recorded::Stands => Err(StorageRefusal::Changed.anomaly()),
     }
 }
@@ -2539,7 +2540,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
     let held = moved.held.expect("the standing suspension");
     assert_eq!((held.retry_key.to_vec(), held.scope.unwrap().r#ref.unwrap().writer_epoch), (vec![1; 16], epoch));
     let head = moved.head.expect("the head that stands");
-    let told = TerminalCut { position: head.position, time_micros: head.time_micros };
+    let told = TerminalCut { position: head.position.unwrap(), time_micros: head.time_micros };
     assert!(matches!(node.acts().resume(db, &target(1), told, order()).await.unwrap(), LifecycleOutcome::Resumed { .. }));
     node.kill().await;
 }

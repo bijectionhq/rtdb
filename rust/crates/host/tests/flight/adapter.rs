@@ -369,7 +369,7 @@ async fn bound_submit_replays_the_receipt_on_the_successor() {
     let Some(Outcome::Applied(checked)) = retried.outcome else { panic!("expected a proved replay") };
     assert!(checked.replayed);
     assert_eq!(checked.cut, original.cut);
-    assert!(rtdb_adapter_api::evidence::commit::from_wire(checked.commit.as_ref()).unwrap().held.is_some());
+    assert!(rtdb_adapter_api::evidence::commit::from_wire(checked.commit.as_ref()).unwrap().is_some());
     seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let running = running.restart().await;
@@ -1931,6 +1931,15 @@ use rtdb_adapter_services::data::service::DataRoutes;
         assert_eq!((replayed.cut, replayed.frame), (applied.cut, applied.frame));
         assert_eq!(count(&mut client, None).await, 1);
         running.stop().await;
+    }
+
+    async fn attach(running: &Running, cell: &HostedCell) -> Seat {
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_history::attachment::access::AttachmentAccess::Open)));
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE.into(), writer_epoch: epoch }, permit).await.unwrap();
+        seat
     }
 
     #[tokio::test]

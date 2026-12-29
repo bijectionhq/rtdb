@@ -528,8 +528,6 @@ async fn a_failover_reaches_control_without_a_writer_and_no_order_of_it_runs_whi
 
 
 #[tokio::test]
-
-#[tokio::test]
 async fn a_control_operator_records_the_accounts_of_the_cell() {
     use rtdb_cell::admin::{CellAccount, CellAccountState::{Closed, Open}, Reply, Request};
     use rtdb_domain::cell_account::AccountId;

@@ -143,7 +143,7 @@ async fn a_native_put_of_an_absent_row_needs_read_and_a_plain_put_only_write() {
     let blind = admission.admit_database(&blind, &database, Right::Write, &cancellation).unwrap();
     assert!(matches!(blind.transact(put(1, false)).await.unwrap().outcome, NativeOutcome::Then));
     let refused = blind.transact(put(2, true)).await.err().unwrap();
-    assert_eq!(refused.code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, "whether the row is there is not told");
+    assert_eq!(refused.into_anomaly().code, rtdb_trust::principal::errors::DATABASE_NOT_GRANTED, "whether the row is there is not told");
 
     let seeing = write.with(Right::Read);
     let seeing = caller(authz::configured_principal("seeing", [("rtdb".into(), PolicyGrant::rights(seeing))].into(), memory).await);

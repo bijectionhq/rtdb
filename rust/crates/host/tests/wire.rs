@@ -3983,7 +3983,7 @@ async fn long_reads(effects: &rtdb_effects::Effects) -> (Running, Arc<fixtures::
     let (reads, side_indexes) = fixtures::lost_file::long_search();
     let running = Running::start_on(wall, cell, ServerConfig::default(), support::Front::Plain, AuthConfig::InsecureLocalRoot, |services| {
         services.monotonic = Arc::clone(effects.monotonic());
-        services.entropy = Some(Arc::clone(effects.entropy()));
+        services.entropy = Arc::clone(effects.entropy());
         services.cpu = effects.cpu().cloned();
         services.side_indexes = Arc::new(side_indexes);
     }, 0).await;

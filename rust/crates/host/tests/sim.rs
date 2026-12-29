@@ -563,7 +563,7 @@ fn sim_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) ->
     }
 }
 
-fn sim_follower_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) -> ProcessSpec {
+fn sim_follower_spec(_cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str) -> ProcessSpec {
     let mut configuration = engine_configuration();
     configuration.auth = sim_auth();
     let allocation_limit_bytes = NODE_ALLOCATION;
@@ -574,7 +574,6 @@ fn sim_follower_spec(cell: &CellMedia, cache_dir: std::path::PathBuf, zone: &str
             configuration,
             allocation_limit_bytes,
             memory,
-            limits: cell.limits(),
             peer: "127.0.0.1:0".parse().unwrap(),
             advertise_host: None,
             zone: zone.to_owned(),
@@ -1944,7 +1943,7 @@ fn full_cluster_multi_seed_chaos_dst_preserves_linearizability_and_bitemporal_mo
         rtdb_buggify::is_compiled(),
     );
     if rtdb_buggify::is_compiled() && !buggify_snap.is_empty() {
-        eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.stats().summary());
+        eprintln!("sim BUGGIFY stats:\n{}", buggify_sweep.summary());
     }
 
     const REQUIRED: &[&str] = &[

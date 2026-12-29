@@ -50,7 +50,7 @@ impl Reference for Embedded {
         Ok(Page {
             cut: read.cut,
             answer: read.result.answers.pop().unwrap().answer,
-            recorded: read.query_dependencies.into_iter().map(|held| held.map(QueryWitness::guard)).collect(),
+            recorded: read.query_dependencies.into_iter().map(|held| held.map(Guard::Query)).collect(),
         })
     }
 

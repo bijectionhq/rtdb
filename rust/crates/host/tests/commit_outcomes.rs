@@ -14,14 +14,11 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::{AtomicI64, Ordering}};
 use std::time::Duration;
 
-use fixtures::{cell_logs::FaultyAppends, hosted_cell::HostedCell};
+use fixtures::hosted_cell::HostedCell;
 use bijection_effects::{WallClock, WallTime};
-use logkeeper_proto::{Cause, UnknownCause, WriteFailure};
-use logkeeper_testkit::LogCall;
 use rtdb_auth::AuthConfig;
 use rtdb_database::{DatabaseHandle, serving::HostedDatabase};
 use rtdb_history::attachment::read_selector::ReadSelector;
-use rtdb_log::seat::test_support::AckRewrite;
 use rtdb_pgwire::ServerConfig;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_session::serving::Attachment;
@@ -58,12 +55,11 @@ macro_rules! ends {
 
 ends! {
     NeverReachedAWriter: [
-        ("native-api/src/grpc/request_codec.rs", a_write_with_a_retired_field_is_refused_and_leaves_its_key_unsettled),
-        ("adapter-server/src/data/service.rs", admission_leaves_only_a_keyed_write_unsettled_and_keeps_its_reason),
+        ("adapter-services/src/data/service.rs", admission_leaves_only_a_keyed_write_unsettled_and_keeps_its_reason),
         ("host/tests/session_serving.rs", a_scratch_database_refuses_writes),
     ],
     AdapterCannotAdmit: [
-        ("adapter-server/src/verbs/tests.rs", stale_keyed_order_is_indeterminate_in_hosted_submit_and_status),
+        ("adapter-services/src/verbs/tests.rs", stale_keyed_order_is_indeterminate_in_hosted_submit_and_status),
     ],
     WriterGone: [("host/tests/commit_outcomes.rs", an_append_that_fails_is_told_as_its_log_shows)],
     StalePremise: [
@@ -74,11 +70,9 @@ ends! {
     Unrecordable: [("tx/src/transact/tests.rs", a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_from_the_log)],
     BatchNotSent: [
         ("host/tests/commit_outcomes.rs", an_append_that_fails_is_told_as_its_log_shows),
-        ("writer/src/pipeline/tests/seated.rs", an_append_every_member_refused_is_answered_as_not_applied_and_the_writer_rolls),
     ],
     AppendUnacknowledged: [
         ("host/tests/commit_outcomes.rs", an_append_that_fails_is_told_as_its_log_shows),
-        ("writer/src/pipeline/tests/seated.rs", an_unknown_burst_outcome_is_unknown_to_its_write_and_the_writer_recovers_before_writing_on),
     ],
     EarlierBatchFailed: [("host/tests/commit_outcomes.rs", every_write_of_a_failed_burst_is_told_as_its_log_shows)],
     KeyOfAnotherWrite: [
@@ -94,7 +88,6 @@ ends! {
         ("host/tests/commit_outcomes.rs", a_write_cancelled_while_its_append_is_open_may_have_applied),
         ("host/tests/commit_outcomes.rs", a_cancelled_session_is_told_what_its_log_shows),
         ("grpc/src/router.rs", a_flight_call_ends_at_its_deadline_and_an_upload_or_action_may_have_applied),
-        ("ffi/src/tests.rs", a_cancelled_write_may_have_applied),
     ],
     TaskStopped: [("value/src/error.rs", a_codes_kind_carries_its_category_limit_and_effect)],
     ReplyFailedAfterRecord: [
@@ -173,14 +166,28 @@ enum Break {
 impl Break {
     const ALL: [Self; 4] = [Self::Refused, Self::Lost, Self::Unread, Self::Gone];
 
-    async fn inject(self, faulty: &FaultyAppends, writer: &WriterHandle) {
+    async fn inject(self, cell: &HostedCell, writer: &WriterHandle) {
+        let keepers = cell.keepers().keepers();
         match self {
-            Self::Refused => for _ in 0..2 {
-                faulty.lost.inject(LogCall::Append, WriteFailure::Definite(Cause::Busy));
-            },
-            Self::Lost => faulty.lost.inject(LogCall::Append, WriteFailure::unknown(UnknownCause::Keepers)),
-            Self::Unread => faulty.replies.lock().unwrap().push_back(AckRewrite::TruncateQuorum),
+            Self::Refused => {
+                // Deposing the writer before it sends makes every keeper refuse its append definitively.
+                drop(cell.writer(ID, 3).await);
+            }
+            Self::Lost => {
+                for member in keepers.members() { keepers.cut([1; 32], member.keeper, true); }
+            }
+            Self::Unread => {
+                for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::from_secs(3)); }
+            }
             Self::Gone => writer.end_by_panic().await,
+        }
+    }
+
+    fn heal(self, cell: &HostedCell) {
+        let keepers = cell.keepers().keepers();
+        for member in keepers.members() {
+            keepers.cut([1; 32], member.keeper, false);
+            keepers.delay_replies(member.keeper, Duration::ZERO);
         }
     }
 
@@ -253,14 +260,14 @@ fn submit(database_id: [u8; 16], key: u8) -> rtdb_submit::submit::Submit {
 
 const ID: Uuid = Uuid::from_u128(1);
 
-/// A cell whose first writer appends as the test says, and that writer with one write applied.
-async fn faulty_writer(surface: Surface) -> (HostedCell, FaultyAppends, Arc<WriterHandle>, u64) {
-    let (cell, faulty) = HostedCell::new(Arc::new(|| Timestamp(10))).with_faulty_appends();
+/// A cell whose first writer has one write applied.
+async fn faulty_writer(surface: Surface) -> (HostedCell, Arc<WriterHandle>, u64) {
+    let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
     cell.create(ID).await;
-    let writer = Arc::new(cell.writer(ID, FaultyAppends::NODE).await);
+    let writer = Arc::new(cell.writer(ID, 1).await);
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     assert!(!surface.send(&writer, &cell, epoch, 1, &CancellationToken::new()).await.unwrap());
-    (cell, faulty, writer, epoch)
+    (cell, writer, epoch)
 }
 
 /// Whether the log holds the write `key`, read by a writer that took the log over: only a stored receipt replays.
@@ -274,9 +281,10 @@ async fn an_append_that_fails_is_told_as_its_log_shows() {
     for surface in Surface::ALL {
         for fault in Break::ALL {
             let case = format!("{surface:?} {fault:?}");
-            let (cell, faulty, writer, epoch) = faulty_writer(surface).await;
-            fault.inject(&faulty, &writer).await;
+            let (cell, writer, epoch) = faulty_writer(surface).await;
+            fault.inject(&cell, &writer).await;
             let told = Told::of(&surface.send(&writer, &cell, epoch, 2, &CancellationToken::new()).await);
+            fault.heal(&cell);
             let successor = Arc::new(cell.writer(ID, 2).await);
             assert!(stands(surface, &cell, &successor, 1).await, "{case}: the write before the fault is kept");
             let stands = stands(surface, &cell, &successor, 2).await;
@@ -291,10 +299,11 @@ async fn an_append_that_fails_is_told_as_its_log_shows() {
 #[tokio::test]
 async fn every_write_of_a_failed_burst_is_told_as_its_log_shows() {
     for fault in [Break::Refused, Break::Lost, Break::Unread] {
-        let (cell, faulty, writer, _) = faulty_writer(Surface::Writer).await;
-        fault.inject(&faulty, &writer).await;
+        let (cell, writer, _) = faulty_writer(Surface::Writer).await;
+        fault.inject(&cell, &writer).await;
         let keys = 2..34u8;
         let answers = futures::future::join_all(keys.clone().map(|key| writer.transact(put(key)))).await;
+        fault.heal(&cell);
         let successor = Arc::new(cell.writer(ID, 2).await);
         for (key, answer) in keys.zip(&answers) {
             Told::of(answer).agrees(stands(Surface::Writer, &cell, &successor, key).await, &format!("{fault:?} write {key}"));
@@ -302,25 +311,34 @@ async fn every_write_of_a_failed_burst_is_told_as_its_log_shows() {
     }
 }
 
-/// Waits until the keepers hold more of `database`'s log than `before`.
-async fn stored(cell: &HostedCell, database: Uuid, before: rtdb_storage_encoding::coord::Lsn) {
+/// Counts WAL events across keepers and waits until a quorum grows past `before`.
+fn wal_lengths(cell: &HostedCell) -> Vec<usize> {
+    let keepers = cell.keepers().keepers();
+    keepers.members().into_iter().map(|member| keepers.wal(member.keeper).len()).collect()
+}
+
+async fn stored_wal(cell: &HostedCell, before: &[usize]) {
+    let quorum = before.len() / 2 + 1;
     tokio::time::timeout(Duration::from_secs(10), async {
-        while cell.logs().committed(database).await.unwrap() <= before { tokio::time::sleep(Duration::from_millis(2)).await; }
+        while wal_lengths(cell).iter().zip(before).filter(|(now, prev)| now > prev).count() < quorum {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
     }).await.expect("the keepers store the append");
 }
 
 #[tokio::test]
 async fn a_write_cancelled_while_its_append_is_open_may_have_applied() {
     let surface = Surface::Attachment;
-    let (cell, faulty, writer, epoch) = faulty_writer(surface).await;
-    let (_open, held) = tokio::sync::oneshot::channel();
-    faulty.replies.lock().unwrap().push_back(AckRewrite::Hold(held));
-    let before = cell.logs().committed(ID).await.unwrap();
+    let (cell, writer, epoch) = faulty_writer(surface).await;
+    let before = wal_lengths(&cell);
+    let keepers = cell.keepers().keepers();
+    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::from_secs(10)); }
     let cancellation = CancellationToken::new();
     let (answer, ()) = tokio::join!(surface.send(&writer, &cell, epoch, 2, &cancellation), async {
-        stored(&cell, ID, before).await;
+        stored_wal(&cell, &before).await;
         cancellation.cancel();
     });
+    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::ZERO); }
     assert_eq!(Told::of(&answer), Told::Unknown);
     let successor = Arc::new(cell.writer(ID, 2).await);
     assert!(stands(surface, &cell, &successor, 2).await);
@@ -418,7 +436,7 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
             let case = format!("{statement:?} {when:?}");
             let clock = Arc::new(Ticks(AtomicI64::new(1_000_000)));
             let stamps = Arc::clone(&clock);
-            let (cell, faulty) = HostedCell::new(Arc::new(move || stamps.tick())).with_faulty_appends();
+            let cell = HostedCell::new(Arc::new(move || stamps.tick()));
             let wall: Arc<dyn WallClock> = clock.clone();
             let running = Running::start_on(
                 wall, cell, ServerConfig::default(), Front::Plain, AuthConfig::InsecureLocalRoot, |_| {}, 0,
@@ -431,7 +449,7 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
 
             let (tag, commit) = statement.open(&mut client, when).await;
             let applied = running.copy_applied_version().await;
-            let before = running.cell.logs().committed(DATABASE).await.unwrap();
+            let before = wal_lengths(&running.cell);
             let frames = match when {
                 When::Before => {
                     if matches!(statement, Statement::Copy) { cancel(&running, &client).await; }
@@ -442,17 +460,22 @@ async fn a_cancelled_session_is_told_what_its_log_shows() {
                     }
                 }
                 When::During => {
-                    let (open, held) = tokio::sync::oneshot::channel();
-                    faulty.replies.lock().unwrap().push_back(AckRewrite::Hold(held));
+                    let keepers = running.cell.keepers().keepers();
+                    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::from_secs(10)); }
                     client.send(tag, &commit).await;
-                    stored(&running.cell, DATABASE, before).await;
+                    stored_wal(&running.cell, &before).await;
                     cancel(&running, &client).await;
                     let mut answer = std::pin::pin!(client.through(b'Z'));
-                    match tokio::time::timeout(Duration::from_secs(2), &mut answer).await {
+                    let frames = match tokio::time::timeout(Duration::from_secs(2), &mut answer).await {
                         Ok(frames) => frames,
                         // The session waits for its commit rather than leave it: the append is acknowledged now.
-                        Err(_) => { let _ = open.send(()); answer.await }
-                    }
+                        Err(_) => {
+                            for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::ZERO); }
+                            answer.await
+                        }
+                    };
+                    for member in keepers.members() { keepers.delay_replies(member.keeper, Duration::ZERO); }
+                    frames
                 }
                 When::After => {
                     client.send(tag, &commit).await;

@@ -459,7 +459,7 @@ impl Cell {
         let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
         let custody = Arc::new(PoolCustody::connect(
             scope, Arc::new(cluster.process(&identity, &effects)?), self.registers.control_records(),
-            Arc::clone(effects.monotonic()), Arc::clone(&parent_roots),
+            Arc::clone(effects.monotonic()),
         ).await?);
         let logs: Arc<dyn PoolLogs> = custody.clone();
 
@@ -532,7 +532,7 @@ impl Cell {
             wall: Arc::clone(effects.wall()),
             identity: identity.clone(),
             registers,
-            logs: custody.lifecycle_logs(),
+            logs,
             databases: Arc::clone(&databases) as Arc<dyn WriterDatabases>,
             disposal,
             opened,
@@ -542,6 +542,7 @@ impl Cell {
             store_admitted: watch::channel(true).1,
             pool_acts,
             read_placement: None,
+            writer_load: None,
             views,
             options: AgentOptions {
                 member_ttl: MEMBER_TTL, admission: options.admission,
@@ -571,7 +572,7 @@ impl Cell {
             });
         }
         let handler = Arc::new(NodeHandler {
-            node: Arc::clone(&agent),
+            node: Arc::clone(&agent) as Arc<dyn peer::PeerNode>,
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
             extension_protocols: vec![Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(&agent), rtdb_adapter_services::idle_owner::MarkTransport::new(&rtdb_budget::memory::MemoryBudget::new(64 << 20))))],
@@ -1197,7 +1198,7 @@ impl Node {
         let options = rtdb_tx_contract::adapter::AdapterSubmitOptions { counter_actor: Some(CounterActor::new([7; 32])), ..Default::default() };
         let receipt = handle.adapter_submit_ordered(
             handle.adapter_writer().await?.epoch, [7; 32], submit, None, rtdb_domain::scope::DecisionScope::unrestricted(),
-            Default::default(), None, options, Default::default(), None,
+            Default::default(), None, options, None,
         ).await?.0;
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the counter applies: {:?}", receipt.adapter);
         Ok(())
@@ -1382,6 +1383,11 @@ impl Session {
             tokio_postgres::SimpleQueryMessage::Row(row) => Some((0..row.len()).map(|i| row.get(i).map(str::to_owned)).collect()),
             _ => None,
         }).collect())
+    }
+
+    /// Prepares `sql` on the session.
+    pub async fn prepare(&self, sql: &str) -> Result<Prepared> {
+        Ok(Prepared(self.client.prepare(sql).await.map_err(pg_error)?))
     }
 
     /// Executes `prepared` with no parameters, answering how many rows it returned.
