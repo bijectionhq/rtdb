@@ -12,9 +12,8 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) const MAX_ITEMS: usize = i32::MAX as usize;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction { Ascending, Descending }
 
 /// Calendar components take precedence over elapsed time when their signs differ.
@@ -46,9 +45,8 @@ pub(crate) fn advances(way: Direction, a: (i64, i64), b: (i64, i64)) -> bool {
     if left.0 == right.0 { left.1 < right.1 } else { left.0 < right.0 }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CalendarStep {
     Done,
     TooMany,
@@ -170,9 +168,8 @@ pub(crate) fn carry_nanos(second: i64, nano: i64, remainder: i64) -> Option<(i64
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ClockStep {
     Overflow,
     WrongDirection,
@@ -209,9 +206,8 @@ pub(crate) fn clock_step(way: Direction, at: (i64, i64), calendar: i64, elapsed:
 }
 
 /// Why a series has no count.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Uncounted {
     /// A step of zero never leaves the start.
     NoStep,

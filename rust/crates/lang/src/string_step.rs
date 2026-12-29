@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Format conversion specifier parsed after `%` in `FORMAT`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FormatSpecifier {
     LiteralPercent,
     String,
@@ -25,9 +24,8 @@ pub(crate) enum FormatSpecifier {
 }
 
 /// Output action for one `FORMAT` argument given its specifier and nullability.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FormatNullAction {
     EmitNullKeyword,
     EmitEmpty,
@@ -35,9 +33,8 @@ pub(crate) enum FormatNullAction {
 }
 
 /// Splitting strategy selected by `STRING_TO_ARRAY`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SplitArrayMode {
     Chars,
     EmptyList,

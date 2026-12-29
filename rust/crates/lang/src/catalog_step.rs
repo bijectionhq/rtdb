@@ -14,9 +14,8 @@
 use vstd::prelude::*;
 
 /// Pure arity specification mirrored from `Params`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ParamsArity {
     Fixed(usize),
     Variadic { min: usize },
@@ -24,9 +23,8 @@ pub(crate) enum ParamsArity {
 }
 
 /// Action for `ResultRule::FixedNullable`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FixedNullableAction {
     ReturnNothing,
     ReturnNull,
@@ -35,9 +33,8 @@ pub(crate) enum FixedNullableAction {
 }
 
 /// Action for `ResultRule::SameAsArg`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SameAsArgAction {
     ReturnNothing,
     ReturnNull,
@@ -46,9 +43,8 @@ pub(crate) enum SameAsArgAction {
 }
 
 /// Action for `ResultRule::PromoteArgs` and `ResultRule::PromotePresent`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PromoteAction {
     ReturnNothing,
     ReturnNull,
@@ -56,9 +52,8 @@ pub(crate) enum PromoteAction {
 }
 
 /// Whether `select_scalar` builds a single handle or expands union legs.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DispatchShape {
     Single,
     PerLeg,

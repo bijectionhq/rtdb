@@ -21,9 +21,8 @@ pub(crate) const MAX_FRACTIONAL_PRECISION: i64 = 9;
 pub const MAX_SQL_DECIMAL_PRECISION: i64 = 64;
 
 /// Validation outcome for an interval qualifier's `(start, end)` field pair.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IntervalUnitsVerdict {
     Valid,
     YearNeedsMonth,
@@ -32,9 +31,8 @@ pub(crate) enum IntervalUnitsVerdict {
 }
 
 /// Result interval storage unit for `IntervalQualifier::result_type`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IntervalResultUnit {
     YearMonth,
     MonthDayMicro,
@@ -42,9 +40,8 @@ pub(crate) enum IntervalResultUnit {
 }
 
 /// Bounds check result for leading or fractional precision values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PrecisionVerdict {
     Valid,
     BelowMin,
@@ -52,9 +49,8 @@ pub(crate) enum PrecisionVerdict {
 }
 
 /// Resolution result for `CastTarget::decimal`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DecimalCastVerdict {
     Default,
     UnsupportedPrecision,
@@ -63,9 +59,8 @@ pub(crate) enum DecimalCastVerdict {
 }
 
 /// Scalar type class used by RTDB's comparison order matrix.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScalarCompareClass {
     Bool,
     Utf8,
@@ -86,9 +81,8 @@ pub(crate) enum ScalarCompareClass {
 }
 
 /// Legality verdict for comparing two scalar classes under RTDB's value order.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ComparePairVerdict {
     Ok,
     DifferentUnitIntervals,
@@ -96,9 +90,8 @@ pub(crate) enum ComparePairVerdict {
 }
 
 /// Step decision while folding COALESCE argument types.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CoalesceAction {
     SkipNothing,
     JoinAndStop,
@@ -106,9 +99,8 @@ pub(crate) enum CoalesceAction {
 }
 
 /// Final nullability wrap for `least_upper_bound`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LubFinalize {
     Nothing,
     Null,
