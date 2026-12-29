@@ -182,17 +182,63 @@ pub fn catalog_name_budget_exceeded(len: usize, max_names: usize) -> bool {
     len > max_names
 }
 
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum InventoryAction {
+    Missing,
+    Judge,
+    WithdrawNamed,
+    Keep,
+}
+
+/// A recorded puncture needs the ring's names even when another upload is undecided.
+/// Beside another claim only named late objects can be withdrawn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Missing) <==> (recorded && !named),
+    (out is Judge) <==> ((!recorded || named) && !other_claims),
+    (out is WithdrawNamed) <==> (other_claims && named && late > 0),
+    (out is Keep) <==> ((!recorded || named) && other_claims && (!named || late == 0)),
+))]
+pub fn inventory_step(named: bool, recorded: bool, other_claims: bool, late: usize) -> InventoryAction {
+    if lost_inventory(named, recorded) {
+        InventoryAction::Missing
+    } else if !other_claims {
+        InventoryAction::Judge
+    } else if withdraw_beside_claims(named, late) {
+        InventoryAction::WithdrawNamed
+    } else {
+        InventoryAction::Keep
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (recorded && !named)))]
-pub fn lost_inventory(named: bool, recorded: bool) -> bool {
+fn lost_inventory(named: bool, recorded: bool) -> bool {
     !named && recorded
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (named && late > 0)))]
-pub fn withdraw_beside_claims(named: bool, late: usize) -> bool {
+fn withdraw_beside_claims(named: bool, late: usize) -> bool {
     named && late != 0
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (absent && opens)))]
 pub fn probe_lost_name(absent: bool, opens: bool) -> bool {
     absent && opens
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InventoryAction::*, inventory_step};
+
+    #[test]
+    fn missing_names_take_precedence_over_competing_claims() {
+        assert_eq!(inventory_step(false, true, true, 1), Missing);
+        assert_eq!(inventory_step(false, true, false, 0), Missing);
+        assert_eq!(inventory_step(false, false, false, 1), Judge);
+        assert_eq!(inventory_step(false, false, true, 1), Keep);
+        assert_eq!(inventory_step(true, true, true, 0), Keep);
+        assert_eq!(inventory_step(true, true, true, 1), WithdrawNamed);
+        assert_eq!(inventory_step(true, true, false, 1), Judge);
+    }
 }

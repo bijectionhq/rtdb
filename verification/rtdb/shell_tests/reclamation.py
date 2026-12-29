@@ -1563,7 +1563,9 @@ class ReclamationShellTests(ShellCase):
             )
         law = "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring"
         for original, mutant in (
-            ("        if has_other_claims {", "        if false {"),
+            ("recorded, has_other_claims, late.len()", "recorded, false, late.len()"),
+            ("let mut recorded = false;", "let mut recorded = true;"),
+            ("recorded = true;\n                leases.prepare(self, scopes).await?;", "leases.prepare(self, scopes).await?;"),
             ("let answered = claims.answered();", "let answered = Observed::now();"),
             ("RingClaims::read(false, claims_answered)", "RingClaims::read(false, Observed::now())"),
             ("let Some(inventory) = keys.inventory(ring).await? else {", "let Some(inventory) = None else {"),

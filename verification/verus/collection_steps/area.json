@@ -24,6 +24,7 @@
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seals_require_replace": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
+    "proof::ring_step::inventory_step": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::admit_entry_budget": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::claim_matches_seal": "rust/crates/gc/src/ring_step.rs",
     "proof::ring_step::add_collected_counts": "rust/crates/gc/src/ring_step.rs",
@@ -61,6 +62,23 @@
     "proof::ring_step::probe_lost_name": "rust/crates/gc/src/ring_step.rs"
   },
   "controls": {
+    "ring_judge_beside_claim": {
+      "defect": "The ring can be judged for retirement beside another claim when there are no late names.",
+      "mutate": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "} else if !other_claims {",
+          "replace": "} else if !other_claims || late == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "function": "inventory_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "collection_database_loses_high_bits": {
       "defect": "A key or final retirement of a different database with the same low 64 bits is accepted.",
       "mutate": [

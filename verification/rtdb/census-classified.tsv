@@ -11157,7 +11157,7 @@ rust/crates/erasure/src/passes/collection.rs	protect_live_pages	shell	walks the 
 rust/crates/erasure/src/passes/collection.rs	protect_pages	shell	streams pages into catalog_candidates::protect until it stops
 rust/crates/erasure/src/passes/collection.rs	prune_settled_disposing_children	shell	thin collection shell; lineage::disposing_children decides
 rust/crates/erasure/src/passes/collection.rs	puncture_retired	shell	gather ring evidence and apply the inventory judgement under leases
-rust/crates/erasure/src/passes/collection.rs	puncture_ring	shell	gather ring evidence and apply the inventory judgement under leases
+rust/crates/erasure/src/passes/collection.rs	puncture_ring	shell	Prepares leases before each recorded puncture and reports whether any recorded seal was present.
 rust/crates/erasure/src/passes/collection.rs	puncture_then_delete	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	raise_parked_floor	shell	parked_root and collection_step::raises_floor decide whether the floor goes up; the edit names the revision that was read
 rust/crates/erasure/src/passes/collection.rs	reach	shell	passes the call to reach_catalogs_in
@@ -11199,7 +11199,7 @@ rust/crates/erasure/src/passes/collection.rs	retained_cut	shell	thin collection 
 rust/crates/erasure/src/passes/collection.rs	retire_disposed_log	shell	sequence log retirement, the disposal cut and ancestor collection
 rust/crates/erasure/src/passes/collection.rs	retire_one_lost_payload	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	retire_parked_log	shell	coordinate the witnessed retirement floor with log and catalog storage
-rust/crates/erasure/src/passes/collection.rs	retire_ring	shell	gather ring evidence and apply the inventory judgement under leases
+rust/crates/erasure/src/passes/collection.rs	retire_ring	shell	Samples inventory after punctures and applies inventory_step under the required leases.
 rust/crates/erasure/src/passes/collection.rs	retire_unheld_lost_payloads	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	retry_leaf_retirements	shell	Settles the records and the final retirement of a leaf once more and adds up both counts.
 rust/crates/erasure/src/passes/collection.rs	ring	shell	thin collection projection or adapter over verified steps

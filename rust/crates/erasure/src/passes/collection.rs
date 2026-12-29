@@ -3038,8 +3038,7 @@ impl Reclamation<'_> {
         let keys = self.storage.units().keys();
         let RingWork { scopes, objects } = work;
         let scopes: Vec<_> = scopes.into_iter().collect();
-        let recorded = objects.values().any(|puncture| matches!(puncture, Puncture::Recorded(_)));
-        self.puncture_ring(leases, ring, &scopes, objects, &mut result.unopened).await?;
+        let recorded = self.puncture_ring(leases, ring, &scopes, objects, &mut result.unopened).await?;
         late.retain(|object| !result.unopened.contains(&(ring, object.clone())));
         // Sample after our own punctures. A concurrent adoption must either
         // appear here or invalidate this exact revision before retirement.
@@ -3048,29 +3047,31 @@ impl Reclamation<'_> {
             result.retired.insert(ring);
             return Ok(());
         };
-        if ring_step::lost_inventory(inventory.names().is_some(), recorded) {
-            return Err(StorageError::UnitKeyMissing {
+        match ring_step::inventory_step(inventory.names().is_some(), recorded, has_other_claims, late.len()) {
+            ring_step::InventoryAction::Missing => Err(StorageError::UnitKeyMissing {
                 key: format!("keyring {}", rtdb_reclaim_ledger::collection::hex(&ring.keyring)),
-            }.into());
-        }
-        if has_other_claims {
-            // Another upload under this keyring is undecided. Only an object that the keyring names can go alone.
-            if ring_step::withdraw_beside_claims(inventory.names().is_some(), late.len()) {
+            }.into()),
+            ring_step::InventoryAction::Keep => Ok(()),
+            ring_step::InventoryAction::WithdrawNamed => {
                 leases.prepare(self, &scopes).await?;
                 let gone = keys.withdraw(ring, &late, Unnamed::Kept).await?;
                 result.unopened.extend(gone.into_iter().map(|object| (ring, object)));
+                Ok(())
             }
-            return Ok(());
+            ring_step::InventoryAction::Judge => {
+                self.judge_inventory(family, leases, ring, &scopes, late, claims_answered, inventory, result).await
+            }
         }
-        self.judge_inventory(family, leases, ring, &scopes, late, claims_answered, inventory, result).await
     }
 
     async fn puncture_ring(
         &self, leases: &mut RetirementLeases, ring: KeyringId, scopes: &[LeaseScope], objects: BTreeMap<ObjectKey, Puncture>,
         unopened: &mut BTreeSet<(KeyringId, ObjectKey)>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let mut recorded = false;
         for (key, puncture) in objects {
             if let Puncture::Recorded(seal) = puncture {
+                recorded = true;
                 leases.prepare(self, scopes).await?;
                 match self.storage.units().puncture_object(&key, seal).await {
                     Ok(()) | Err(StorageError::KeyPunctured { .. }) => {}
@@ -3079,7 +3080,7 @@ impl Reclamation<'_> {
             }
             unopened.insert((ring, key));
         }
-        Ok(())
+        Ok(recorded)
     }
 
     async fn inventory_evidence(

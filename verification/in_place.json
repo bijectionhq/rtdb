@@ -71420,6 +71420,7 @@
         "rtdb_gc::ring_step::is_leased_swap_expiry": "rust/crates/gc/src/ring_step.rs",
         "rtdb_gc::ring_step::judge_swap_exclusive": "rust/crates/gc/src/ring_step.rs",
         "rtdb_gc::ring_step::lost_inventory": "rust/crates/gc/src/ring_step.rs",
+        "rtdb_gc::ring_step::inventory_step": "rust/crates/gc/src/ring_step.rs",
         "rtdb_gc::ring_step::lost_since_requires_probe": "rust/crates/gc/src/ring_step.rs",
         "rtdb_gc::ring_step::missing_rooted_seal": "rust/crates/gc/src/ring_step.rs",
         "rtdb_gc::ring_step::needs_lease_write": "rust/crates/gc/src/ring_step.rs",
@@ -71633,6 +71634,13 @@
           "find": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read | Reference::Orphaned => true, Reference::Unread => false }\n}",
           "replace": "pub(super) fn keeps_birth_root(reference: Reference) -> bool {\n    match reference { Reference::Read => true, Reference::Orphaned | Reference::Unread => false }\n}",
           "defect": "Drops the root of an orphaned child."
+        },
+        "ring_judge_beside_claim": {
+          "function": "rtdb_gc::ring_step::inventory_step",
+          "file": "rust/crates/gc/src/ring_step.rs",
+          "find": "} else if !other_claims {",
+          "replace": "} else if !other_claims || late == 0 {",
+          "defect": "The ring can be judged for retirement beside another claim when there are no late names."
         },
         "erasure_lost_inventory": {
           "function": "rtdb_gc::ring_step::lost_inventory",
