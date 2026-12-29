@@ -14099,7 +14099,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `exact_sum/coefficient_step.rs` composes the limb steps under contract, and `coefficient.rs` only wraps the physical type.
   Nothing was compiled, tested or proved, and `census.tsv` was not regenerated.
   The rows in `TRACE.md` and `contracts/verification.json` were written by hand.
-  - [ ] Run the Verus area `coefficient_bytes` with its five controls, then `decimal_sum` and `maintained_total`, which mount `exact_sum.rs`.
+  - [ ] Run the Verus area `coefficient_bytes` with its seven controls, then `decimal_sum` and `maintained_total`, which mount `exact_sum.rs`.
   - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --controls`.
   - [ ] Run `cargo test --locked -p rtdb-storage-encoding coefficient` with and without the feature `arrow`.
   - [ ] Run `python3 verification/rtdb/census.py`.

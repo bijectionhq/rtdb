@@ -110,6 +110,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_opposite_integer_is_read_back": {
+      "defect": "The integer is read back from the bytes of its opposite.",
+      "mutate": [
+        {
+          "file": "verification/verus/coefficient_bytes/laws.rs",
+          "find": "narrowed(bytes)",
+          "replace": "narrowed(opposite(bytes))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/coefficient_bytes/laws.rs",
+          "function": "a_widened_integer_is_read_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_coefficient_stands_for_its_cancelled_sum": {
+      "defect": "The coefficient itself is handed back in place of the sum with its opposite.",
+      "mutate": [
+        {
+          "file": "verification/verus/coefficient_bytes/laws.rs",
+          "find": "requires left == turns * size, 0 <= left < size;\n    }\n    out\n",
+          "replace": "requires left == turns * size, 0 <= left < size;\n    }\n    bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/coefficient_bytes/laws.rs",
+          "function": "opposites_cancel",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
