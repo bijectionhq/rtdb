@@ -188,6 +188,7 @@ pub(crate) proof fn the_parts_add_up_to_the_net(selection: Selection, cut: u64, 
     ensures total(parts(selection, cut, edits)) == net(selection, cut, edits),
     decreases edits.len(),
 {
+    reveal(total);
     reveal_with_fuel(net, 1);
     if edits.len() > 0 {
         let rest = edits.drop_last();

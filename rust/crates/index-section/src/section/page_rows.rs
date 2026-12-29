@@ -21,12 +21,14 @@ pub(super) struct PageRows {
 verus! {
 
 /// How many of the row keys kept an entry, where each number says how many it kept.
+#[verifier::opaque]
 pub(super) open spec fn rows(kept: Seq<nat>) -> int
     decreases kept.len(),
 {
     if kept.len() == 0 { 0 } else { rows(kept.drop_last()) + if kept.last() > 0 { 1int } else { 0 } }
 }
 
+#[verifier::opaque]
 pub(super) open spec fn entries(kept: Seq<nat>) -> int
     decreases kept.len(),
 {
@@ -37,6 +39,8 @@ proof fn each_row_has_an_entry(kept: Seq<nat>)
     ensures 0 <= rows(kept) <= entries(kept),
     decreases kept.len(),
 {
+    reveal(rows);
+    reveal(entries);
     if kept.len() > 0 { each_row_has_an_entry(kept.drop_last()); }
 }
 
@@ -62,7 +66,11 @@ impl PageRows {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.left(Seq::empty()), out.asks() == if wanted == 0 { 1 } else { wanted as int },
     ))]
-    pub(super) fn new(wanted: usize) -> Self { Self { wanted, held: 0, settled: 0 } }
+    pub(super) fn new(wanted: usize) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(rows); reveal(entries); }
+        Self { wanted, held: 0, settled: 0 }
+    }
 
     /// Leaves a row key when `kept` entries are kept in all. None says that the page has its rows.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -83,6 +91,8 @@ impl PageRows {
                 let all = keys.push((kept - entries(keys)) as nat);
                 rows(all) == self.held + (if another { 1int } else { 0 }) && entries(all) == kept
             } by {
+                reveal(rows);
+                reveal(entries);
                 let all = keys.push((kept - entries(keys)) as nat);
                 assert(all.drop_last() =~= keys);
                 each_row_has_an_entry(keys);

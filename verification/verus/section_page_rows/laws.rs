@@ -10,6 +10,7 @@ pub(crate) fn a_front_stops_with_a_full_page(page: PageRows, kept: usize, Ghost(
     ensures out is None ==> rows(keys.push((kept - entries(keys)) as nat)) == page.asks(),
 {
     proof {
+        reveal(rows);
         page.is_short(keys);
         assert(keys.push((kept - entries(keys)) as nat).drop_last() =~= keys);
     }

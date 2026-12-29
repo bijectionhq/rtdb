@@ -10,6 +10,7 @@ pub(crate) proof fn an_entry_of_the_range_is_given_back(read: Seq<Spelled>, i: i
     ensures exists|j: int| 0 <= j < chosen(read, lo, hi).len() && #[trigger] chosen(read, lo, hi)[j] == read[i].key,
     decreases read.len(),
 {
+    reveal(chosen);
     let front = read.drop_last();
     let earlier = chosen(front, lo, hi);
     let all = chosen(read, lo, hi);

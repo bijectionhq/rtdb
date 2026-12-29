@@ -97,6 +97,7 @@ pub(super) open spec fn last_key(read: Seq<Spelled>) -> Seq<u8> { if read.len() 
 pub(super) open spec fn front(one: Spelled) -> Seq<u8> { seq![one.header] + bytes32(one.suffix.len() as u32) + one.suffix }
 
 /// `bytes` spell the entries `read`, and then `left`.
+#[verifier::opaque]
 pub(super) open spec fn spells(bytes: Seq<u8>, read: Seq<Spelled>, left: Seq<u8>) -> bool
     decreases read.len(),
 {
@@ -120,6 +121,7 @@ pub(super) open spec fn rising(read: Seq<Spelled>) -> bool {
 pub(super) open spec fn lies(key: Seq<u8>, lo: Seq<u8>, hi: Seq<u8>) -> bool { !lex::before(key, lo) && ends_above(hi, key) }
 
 /// The keys of the entries that lie in the range, in their order.
+#[verifier::opaque]
 pub(super) open spec fn chosen(read: Seq<Spelled>, lo: Seq<u8>, hi: Seq<u8>) -> Seq<Seq<u8>>
     decreases read.len(),
 {
@@ -179,12 +181,14 @@ proof fn one_more(bytes: Seq<u8>, read: Seq<Spelled>, one: Spelled, left: Seq<u8
         one.key == last_key(read).take((one.header >> 1u8) as int) + one.suffix,
     ensures spells(bytes, read.push(one), left),
 {
+    reveal(spells);
     assert(read.push(one).drop_last() =~= read);
 }
 
 proof fn one_more_chosen(read: Seq<Spelled>, one: Spelled, lo: Seq<u8>, hi: Seq<u8>)
     ensures chosen(read.push(one), lo, hi) == (if lies(one.key, lo, hi) { chosen(read, lo, hi).push(one.key) } else { chosen(read, lo, hi) }),
 {
+    reveal(chosen);
     assert(read.push(one).drop_last() =~= read);
 }
 
@@ -375,7 +379,10 @@ pub(super) fn read_run<'a, S: Stored<'a>>(
         let ghost start = index as int;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(keys(kept@) =~= chosen(read, lo@, hi@)); }
+    proof! {
+        assert(spells(run.bytes@, read, rest.rest())) by { reveal(spells); }
+        assert(keys(kept@) =~= chosen(read, lo@, hi@)) by { reveal(chosen); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             start == first_of(first, run.count),

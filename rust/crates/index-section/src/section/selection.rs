@@ -112,6 +112,7 @@ pub(super) open spec fn bounds(reach: Reach, edit: Edit) -> bool {
 }
 
 /// What the parts of a version add up to: how much each one adds, whether it asserts, and the entry.
+#[verifier::opaque]
 pub(super) open spec fn total<T>(parts: Seq<(int, bool, T)>) -> int
     decreases parts.len(),
 {
@@ -155,6 +156,7 @@ proof fn a_sum_is_small<T>(parts: Seq<(int, bool, T)>)
     ensures -(parts.len() * 0x1_0000_0000_0000_0000) <= total(parts) <= parts.len() * 0x1_0000_0000_0000_0000,
     decreases parts.len(),
 {
+    reveal(total);
     if parts.len() > 0 {
         let rest = parts.drop_last();
         assert forall|i: int| 0 <= i < rest.len() implies 0 <= (#[trigger] rest[i]).0 <= u64::MAX by {
@@ -173,6 +175,7 @@ proof fn retractions_add_nothing<T>(parts: Seq<(int, bool, T)>)
     ensures total(parts) <= 0,
     decreases parts.len(),
 {
+    reveal(total);
     if parts.len() > 0 {
         let rest = parts.drop_last();
         assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]).0 >= 0 && !vouches(rest[i]) by {
@@ -270,7 +273,11 @@ impl<T> Net<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures folds(out, Seq::<(int, bool, T)>::empty()), has_room(out),
     ))]
-    pub(super) fn nothing() -> Self { Self { sum: 0, assertion: None } }
+    pub(super) fn nothing() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(total); }
+        Self { sum: 0, assertion: None }
+    }
 
     /// Takes the next entry of the version, which adds `amount` before its sign.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -292,6 +299,7 @@ impl<T> Net<T> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|parts: Seq<(int, bool, T)>| #[trigger] folds(before, parts) implies folds(out, parts.push(last)) by {
+                reveal(total);
                 let all = parts.push(last);
                 assert(all.drop_last() =~= parts);
                 assert(all.last() == last);
