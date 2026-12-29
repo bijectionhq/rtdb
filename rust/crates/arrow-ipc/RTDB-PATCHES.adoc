@@ -37,6 +37,7 @@ Fields and both tensor formats share one mapping from type tags to wrappers.
 `MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.
 Message, Schema and Decimal expose shared table references for locating fields.
 An unrecognized union tag still requires a structurally valid table because raw union accessors can follow its offset.
+Scalar table accessors read bounded little-endian slices at verified vtable offsets and use schema defaults only for absent slots.
 Fixed structs and enum scalars use safe little-endian byte conversions and bounded slice copies.
 Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
 The reader checks column counts, types and row counts against the projected schema.

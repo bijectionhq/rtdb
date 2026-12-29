@@ -344,14 +344,9 @@ impl<'a> SparseTensorIndexCOO<'a> {
     /// but it is inverse order of SciPy's canonical coo_matrix
     /// (SciPy employs column-major order for its coo_matrix).
     #[inline]
-    #[allow(unsafe_code)]
     pub fn isCanonical(&self) -> bool {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<bool>(SparseTensorIndexCOO::VT_ISCANONICAL, Some(false))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, SparseTensorIndexCOO::VT_ISCANONICAL)
+            .is_some_and(|[byte]| byte != 0)
     }
 }
 
@@ -499,17 +494,9 @@ impl<'a> SparseMatrixIndexCSX<'a> {
 
     /// Which axis, row or column, is compressed
     #[inline]
-    #[allow(unsafe_code)]
     pub fn compressedAxis(&self) -> SparseMatrixCompressedAxis {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<SparseMatrixCompressedAxis>(
-                    SparseMatrixIndexCSX::VT_COMPRESSEDAXIS,
-                    Some(SparseMatrixCompressedAxis::Row),
-                )
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, SparseMatrixIndexCSX::VT_COMPRESSEDAXIS)
+            .map_or(SparseMatrixCompressedAxis::Row, |bytes| SparseMatrixCompressedAxis(i16::from_le_bytes(bytes)))
     }
     /// The type of values in indptrBuffer
     #[inline]
@@ -1087,14 +1074,9 @@ impl<'a> SparseTensor<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn type_type(&self) -> Type {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Type>(SparseTensor::VT_TYPE_TYPE, Some(Type::NONE))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, SparseTensor::VT_TYPE_TYPE)
+            .map_or(Type::NONE, |[byte]| Type(byte))
     }
     /// The type of data contained in a value cell.
     /// Currently only fixed-width value types are supported,
@@ -1127,27 +1109,14 @@ impl<'a> SparseTensor<'a> {
     }
     /// The number of non-zero values in a sparse tensor.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn non_zero_length(&self) -> i64 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i64>(SparseTensor::VT_NON_ZERO_LENGTH, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, SparseTensor::VT_NON_ZERO_LENGTH)
+            .map_or(0, i64::from_le_bytes)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn sparseIndex_type(&self) -> SparseTensorIndex {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<SparseTensorIndex>(
-                    SparseTensor::VT_SPARSEINDEX_TYPE,
-                    Some(SparseTensorIndex::NONE),
-                )
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, SparseTensor::VT_SPARSEINDEX_TYPE)
+            .map_or(SparseTensorIndex::NONE, |[byte]| SparseTensorIndex(byte))
     }
     /// Sparse tensor index
     #[inline]

@@ -1674,14 +1674,9 @@ impl<'a> FixedSizeList<'a> {
 
     /// Number of list items per value
     #[inline]
-    #[allow(unsafe_code)]
     pub fn listSize(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i32>(FixedSizeList::VT_LISTSIZE, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, FixedSizeList::VT_LISTSIZE)
+            .map_or(0, i32::from_le_bytes)
     }
 }
 
@@ -1789,14 +1784,9 @@ impl<'a> Map<'a> {
 
     /// Set to true if the keys within each value are sorted
     #[inline]
-    #[allow(unsafe_code)]
     pub fn keysSorted(&self) -> bool {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<bool>(Map::VT_KEYSSORTED, Some(false))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, Map::VT_KEYSSORTED)
+            .is_some_and(|[byte]| byte != 0)
     }
 }
 
@@ -1884,14 +1874,9 @@ impl<'a> Union<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn mode(&self) -> UnionMode {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<UnionMode>(Union::VT_MODE, Some(UnionMode::Sparse))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Union::VT_MODE)
+            .map_or(UnionMode::Sparse, |bytes| UnionMode(i16::from_le_bytes(bytes)))
     }
     #[inline]
     #[allow(unsafe_code)]
@@ -2014,20 +1999,14 @@ impl<'a> Int<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn bitWidth(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe { self._tab.get::<i32>(Int::VT_BITWIDTH, Some(0)).unwrap() }
+        super::scalar_bytes(&self._tab, Int::VT_BITWIDTH)
+            .map_or(0, i32::from_le_bytes)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn is_signed(&self) -> bool {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<bool>(Int::VT_IS_SIGNED, Some(false))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, Int::VT_IS_SIGNED)
+            .is_some_and(|[byte]| byte != 0)
     }
 }
 
@@ -2117,14 +2096,9 @@ impl<'a> FloatingPoint<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn precision(&self) -> Precision {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Precision>(FloatingPoint::VT_PRECISION, Some(Precision::HALF))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, FloatingPoint::VT_PRECISION)
+            .map_or(Precision::HALF, |bytes| Precision(i16::from_le_bytes(bytes)))
     }
 }
 
@@ -2611,14 +2585,9 @@ impl<'a> FixedSizeBinary<'a> {
 
     /// Number of bytes per value
     #[inline]
-    #[allow(unsafe_code)]
     pub fn byteWidth(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i32>(FixedSizeBinary::VT_BYTEWIDTH, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, FixedSizeBinary::VT_BYTEWIDTH)
+            .map_or(0, i32::from_le_bytes)
     }
 }
 
@@ -2847,33 +2816,22 @@ impl<'a> Decimal<'a> {
 
     /// Total number of decimal digits
     #[inline]
-    #[allow(unsafe_code)]
     pub fn precision(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i32>(Decimal::VT_PRECISION, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Decimal::VT_PRECISION)
+            .map_or(0, i32::from_le_bytes)
     }
     /// Number of digits after the decimal point "."
     #[inline]
-    #[allow(unsafe_code)]
     pub fn scale(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe { self._tab.get::<i32>(Decimal::VT_SCALE, Some(0)).unwrap() }
+        super::scalar_bytes(&self._tab, Decimal::VT_SCALE)
+            .map_or(0, i32::from_le_bytes)
     }
     /// Number of bits per value. The only accepted widths are 128 and 256.
     /// We use bitWidth for consistency with Int::bitWidth.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn bitWidth(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i32>(Decimal::VT_BITWIDTH, Some(128))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Decimal::VT_BITWIDTH)
+            .map_or(128, i32::from_le_bytes)
     }
 }
 
@@ -2978,14 +2936,9 @@ impl<'a> Date<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn unit(&self) -> DateUnit {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<DateUnit>(Date::VT_UNIT, Some(DateUnit::MILLISECOND))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Date::VT_UNIT)
+            .map_or(DateUnit::MILLISECOND, |bytes| DateUnit(i16::from_le_bytes(bytes)))
     }
 }
 
@@ -3083,20 +3036,14 @@ impl<'a> Time<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn unit(&self) -> TimeUnit {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<TimeUnit>(Time::VT_UNIT, Some(TimeUnit::MILLISECOND))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Time::VT_UNIT)
+            .map_or(TimeUnit::MILLISECOND, |bytes| TimeUnit(i16::from_le_bytes(bytes)))
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn bitWidth(&self) -> i32 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe { self._tab.get::<i32>(Time::VT_BITWIDTH, Some(32)).unwrap() }
+        super::scalar_bytes(&self._tab, Time::VT_BITWIDTH)
+            .map_or(32, i32::from_le_bytes)
     }
 }
 
@@ -3295,14 +3242,9 @@ impl<'a> Timestamp<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn unit(&self) -> TimeUnit {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<TimeUnit>(Timestamp::VT_UNIT, Some(TimeUnit::SECOND))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Timestamp::VT_UNIT)
+            .map_or(TimeUnit::SECOND, |bytes| TimeUnit(i16::from_le_bytes(bytes)))
     }
     /// The timezone is an optional string indicating the name of a timezone,
     /// one of:
@@ -3416,14 +3358,9 @@ impl<'a> Interval<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn unit(&self) -> IntervalUnit {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<IntervalUnit>(Interval::VT_UNIT, Some(IntervalUnit::YEAR_MONTH))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Interval::VT_UNIT)
+            .map_or(IntervalUnit::YEAR_MONTH, |bytes| IntervalUnit(i16::from_le_bytes(bytes)))
     }
 }
 
@@ -3505,14 +3442,9 @@ impl<'a> Duration<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn unit(&self) -> TimeUnit {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<TimeUnit>(Duration::VT_UNIT, Some(TimeUnit::MILLISECOND))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Duration::VT_UNIT)
+            .map_or(TimeUnit::MILLISECOND, |bytes| TimeUnit(i16::from_le_bytes(bytes)))
     }
 }
 
@@ -3748,14 +3680,9 @@ impl<'a> DictionaryEncoding<'a> {
     /// the file or streaming formats, the dictionary ids are found in the
     /// DictionaryBatch messages
     #[inline]
-    #[allow(unsafe_code)]
     pub fn id(&self) -> i64 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i64>(DictionaryEncoding::VT_ID, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, DictionaryEncoding::VT_ID)
+            .map_or(0, i64::from_le_bytes)
     }
     /// The dictionary indices are constrained to be non-negative integers. If
     /// this field is null, the indices must be signed int32. To maximize
@@ -3776,27 +3703,14 @@ impl<'a> DictionaryEncoding<'a> {
     /// is used to represent ordered categorical data, and we provide a way to
     /// preserve that metadata here
     #[inline]
-    #[allow(unsafe_code)]
     pub fn isOrdered(&self) -> bool {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<bool>(DictionaryEncoding::VT_ISORDERED, Some(false))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, DictionaryEncoding::VT_ISORDERED)
+            .is_some_and(|[byte]| byte != 0)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn dictionaryKind(&self) -> DictionaryKind {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<DictionaryKind>(
-                    DictionaryEncoding::VT_DICTIONARYKIND,
-                    Some(DictionaryKind::DenseArray),
-                )
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, DictionaryEncoding::VT_DICTIONARYKIND)
+            .map_or(DictionaryKind::DenseArray, |bytes| DictionaryKind(i16::from_le_bytes(bytes)))
     }
 }
 
@@ -3965,24 +3879,14 @@ impl<'a> Field<'a> {
     }
     /// Whether or not this field can contain nulls. Should be true in general.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn nullable(&self) -> bool {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<bool>(Field::VT_NULLABLE, Some(false))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, Field::VT_NULLABLE)
+            .is_some_and(|[byte]| byte != 0)
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn type_type(&self) -> Type {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Type>(Field::VT_TYPE_TYPE, Some(Type::NONE))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, Field::VT_TYPE_TYPE)
+            .map_or(Type::NONE, |[byte]| Type(byte))
     }
     /// This is the type of the decoded value if the field is dictionary encoded.
     #[inline]
@@ -4695,14 +4599,9 @@ impl<'a> Schema<'a> {
     /// it is Little Endian by default
     /// if endianness doesn't match the underlying system then the vectors need to be converted
     #[inline]
-    #[allow(unsafe_code)]
     pub fn endianness(&self) -> Endianness {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Endianness>(Schema::VT_ENDIANNESS, Some(Endianness::Little))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Schema::VT_ENDIANNESS)
+            .map_or(Endianness::Little, |bytes| Endianness(i16::from_le_bytes(bytes)))
     }
     #[inline]
     #[allow(unsafe_code)]

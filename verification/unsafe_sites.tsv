@@ -1,10 +1,10 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
 rust/crates/arrow-ipc/src/convert.rs	block=1	unsafe-memory	MessageBuffer retains the immutable bytes verified at construction.
-rust/crates/arrow-ipc/src/gen/File.rs	block=7 fn=3	unsafe-memory	File FlatBuffers accessors follow verified tables. Follow and Push require valid input locations and correctly sized output slots.
-rust/crates/arrow-ipc/src/gen/Message.rs	block=19 fn=11	unsafe-memory	Message accessors follow verified tables, including the header table for unknown tags. Follow and Push require valid input locations and correctly sized output slots.
-rust/crates/arrow-ipc/src/gen/Schema.rs	block=41 fn=27	unsafe-memory	Schema accessors follow verified tables. Type wrappers require the matching tag and table from the same verified field or tensor. Follow and Push require valid input locations and correctly sized output slots.
-rust/crates/arrow-ipc/src/gen/SparseTensor.rs	block=22 fn=5	unsafe-memory	SparseTensor accessors follow verified value and index tables. Follow and Push require valid input locations and correctly sized output slots.
-rust/crates/arrow-ipc/src/gen/Tensor.rs	block=9 fn=2	unsafe-memory	Tensor accessors follow verified tables, including the required value type table. Follow requires valid input locations.
+rust/crates/arrow-ipc/src/gen/File.rs	block=6 fn=3	unsafe-memory	File FlatBuffers accessors follow verified tables. Follow and Push require valid input locations and correctly sized output slots.
+rust/crates/arrow-ipc/src/gen/Message.rs	block=11 fn=11	unsafe-memory	Message accessors follow verified tables, including the header table for unknown tags. Follow and Push require valid input locations and correctly sized output slots.
+rust/crates/arrow-ipc/src/gen/Schema.rs	block=19 fn=27	unsafe-memory	Schema accessors follow verified tables. Type wrappers require the matching tag and table from the same verified field or tensor. Follow and Push require valid input locations and correctly sized output slots.
+rust/crates/arrow-ipc/src/gen/SparseTensor.rs	block=17 fn=5	unsafe-memory	SparseTensor accessors follow verified value and index tables. Follow and Push require valid input locations and correctly sized output slots.
+rust/crates/arrow-ipc/src/gen/Tensor.rs	block=7 fn=2	unsafe-memory	Tensor accessors follow verified tables, including the required value type table. Follow requires valid input locations.
 rust/crates/budget/src/arena.rs	block=6 fn=1	unsafe-memory	Aligned bumps reserve disjoint storage. Exclusive reset runs each recorded destructor once before freeing chunks with their original allocator and layout.
 rust/crates/budget/src/credit.rs	block=5 fn=4 impl=1	unsafe-memory	The allocator that charges a budget, and the frozen vector that keeps its allocation.
 rust/crates/columnar/src/funded.rs	block=4	unsafe-memory	Exclusive byte views cover initialized padding-free blocks. Frozen vectors retain their allocations. Rewrapping selects only charge owners and preserves each validated slice.

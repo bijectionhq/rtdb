@@ -492,28 +492,15 @@ impl<'a> BodyCompression<'a> {
     /// Compressor library.
     /// For LZ4_FRAME, each compressed buffer must consist of a single frame.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn codec(&self) -> CompressionType {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<CompressionType>(BodyCompression::VT_CODEC, Some(CompressionType::LZ4_FRAME))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, BodyCompression::VT_CODEC)
+            .map_or(CompressionType::LZ4_FRAME, |bytes| CompressionType(i8::from_le_bytes(bytes)))
     }
     /// Indicates the way the record batch body was compressed
     #[inline]
-    #[allow(unsafe_code)]
     pub fn method(&self) -> BodyCompressionMethod {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<BodyCompressionMethod>(
-                    BodyCompression::VT_METHOD,
-                    Some(BodyCompressionMethod::BUFFER),
-                )
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, BodyCompression::VT_METHOD)
+            .map_or(BodyCompressionMethod::BUFFER, |bytes| BodyCompressionMethod(i8::from_le_bytes(bytes)))
     }
 }
 
@@ -647,14 +634,9 @@ impl<'a> RecordBatch<'a> {
     /// number of records / rows. The arrays in the batch should all have this
     /// length
     #[inline]
-    #[allow(unsafe_code)]
     pub fn length(&self) -> i64 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i64>(RecordBatch::VT_LENGTH, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, RecordBatch::VT_LENGTH)
+            .map_or(0, i64::from_le_bytes)
     }
     /// Nodes correspond to the pre-ordered flattened logical schema
     #[inline]
@@ -883,14 +865,9 @@ impl<'a> DictionaryBatch<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn id(&self) -> i64 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i64>(DictionaryBatch::VT_ID, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, DictionaryBatch::VT_ID)
+            .map_or(0, i64::from_le_bytes)
     }
     #[inline]
     #[allow(unsafe_code)]
@@ -905,14 +882,9 @@ impl<'a> DictionaryBatch<'a> {
     /// dictionary with the indicated id. If isDelta is false this dictionary
     /// should replace the existing dictionary.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn isDelta(&self) -> bool {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<bool>(DictionaryBatch::VT_ISDELTA, Some(false))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, DictionaryBatch::VT_ISDELTA)
+            .is_some_and(|[byte]| byte != 0)
     }
 }
 
@@ -1055,24 +1027,14 @@ impl<'a> Message<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn version(&self) -> MetadataVersion {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<MetadataVersion>(Message::VT_VERSION, Some(MetadataVersion::V1))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Message::VT_VERSION)
+            .map_or(MetadataVersion::V1, |bytes| MetadataVersion(i16::from_le_bytes(bytes)))
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn header_type(&self) -> MessageHeader {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<MessageHeader>(Message::VT_HEADER_TYPE, Some(MessageHeader::NONE))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, Message::VT_HEADER_TYPE)
+            .map_or(MessageHeader::NONE, |[byte]| MessageHeader(byte))
     }
     #[inline]
     #[allow(unsafe_code)]
@@ -1087,14 +1049,9 @@ impl<'a> Message<'a> {
         }
     }
     #[inline]
-    #[allow(unsafe_code)]
     pub fn bodyLength(&self) -> i64 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<i64>(Message::VT_BODYLENGTH, Some(0))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Message::VT_BODYLENGTH)
+            .map_or(0, i64::from_le_bytes)
     }
     #[inline]
     #[allow(unsafe_code)]

@@ -29,3 +29,18 @@ pub mod Schema;
 pub mod SparseTensor;
 #[allow(clippy::all)]
 pub mod Tensor;
+
+/// Only an absent slot uses the schema default.
+/// The verifier has checked the full width of every present scalar.
+#[inline]
+fn scalar_bytes<const N: usize>(
+    table: &flatbuffers::Table<'_>,
+    slot: flatbuffers::VOffsetT,
+) -> Option<[u8; N]> {
+    let offset = usize::from(table.vtable().get(slot));
+    if offset == 0 {
+        return None;
+    }
+    let bytes = &table.buf()[table.loc() + offset..];
+    Some(*bytes.first_chunk::<N>().expect("verified scalar slot"))
+}

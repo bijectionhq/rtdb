@@ -68,3 +68,54 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
     check([crate::FieldNode::new(8, 0), crate::FieldNode::new(12, 3)]);
     check([crate::Buffer::new(0, 8), crate::Buffer::new(8, 32)]);
 }
+
+#[test]
+fn scalar_slots_preserve_signed_values_and_unknown_enum_codes() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let args = crate::DictionaryEncodingArgs {
+        id: -0x0102_0304_0506_0708,
+        dictionaryKind: crate::DictionaryKind(-0x1234),
+        ..Default::default()
+    };
+    let encoding = crate::DictionaryEncoding::create(&mut builder, &args);
+    builder.finish(encoding, None);
+    let decoded = flatbuffers::root::<crate::DictionaryEncoding>(builder.finished_data()).unwrap();
+    assert_eq!(decoded.id(), args.id);
+    assert_eq!(decoded.dictionaryKind(), args.dictionaryKind);
+    assert!(!decoded.isOrdered());
+
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let args = crate::BodyCompressionArgs {
+        codec: crate::CompressionType(-7),
+        ..Default::default()
+    };
+    let compression = crate::BodyCompression::create(&mut builder, &args);
+    builder.finish(compression, None);
+    let decoded = flatbuffers::root::<crate::BodyCompression>(builder.finished_data()).unwrap();
+    assert_eq!(decoded.codec(), args.codec);
+    assert_eq!(decoded.method(), crate::BodyCompressionMethod::BUFFER);
+}
+
+#[test]
+fn scalar_slots_select_the_union_and_default_only_the_omitted_width() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let decimal = crate::Decimal::create(
+        &mut builder,
+        &crate::DecimalArgs { precision: 20, scale: -3, ..Default::default() },
+    );
+    let field = crate::Field::create(
+        &mut builder,
+        &crate::FieldArgs {
+            nullable: true,
+            type_type: crate::Type::Decimal,
+            type_: Some(decimal.as_union_value()),
+            ..Default::default()
+        },
+    );
+    builder.finish(field, None);
+    let decoded = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    assert!(decoded.nullable());
+    assert_eq!(decoded.type_type(), crate::Type::Decimal);
+    let decimal = decoded.type_as_decimal().unwrap();
+    assert_eq!((decimal.precision(), decimal.scale(), decimal.bitWidth()), (20, -3, 128));
+}

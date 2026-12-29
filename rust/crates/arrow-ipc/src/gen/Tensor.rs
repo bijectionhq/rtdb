@@ -68,10 +68,9 @@ impl<'a> TensorDim<'a> {
 
     /// Length of dimension
     #[inline]
-    #[allow(unsafe_code)]
     pub fn size(&self) -> i64 {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe { self._tab.get::<i64>(TensorDim::VT_SIZE, Some(0)).unwrap() }
+        super::scalar_bytes(&self._tab, TensorDim::VT_SIZE)
+            .map_or(0, i64::from_le_bytes)
     }
     /// Name of the dimension, optional
     #[inline]
@@ -211,14 +210,9 @@ impl<'a> Tensor<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn type_type(&self) -> Type {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Type>(Tensor::VT_TYPE_TYPE, Some(Type::NONE))
-                .unwrap()
-        }
+        super::scalar_bytes::<1>(&self._tab, Tensor::VT_TYPE_TYPE)
+            .map_or(Type::NONE, |[byte]| Type(byte))
     }
     /// The type of data contained in a value cell. Currently only fixed-width
     /// value types are supported, no strings or nested types

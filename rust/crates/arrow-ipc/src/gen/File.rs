@@ -175,14 +175,9 @@ impl<'a> Footer<'a> {
     }
 
     #[inline]
-    #[allow(unsafe_code)]
     pub fn version(&self) -> MetadataVersion {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<MetadataVersion>(Footer::VT_VERSION, Some(MetadataVersion::V1))
-                .unwrap()
-        }
+        super::scalar_bytes(&self._tab, Footer::VT_VERSION)
+            .map_or(MetadataVersion::V1, |bytes| MetadataVersion(i16::from_le_bytes(bytes)))
     }
     #[inline]
     #[allow(unsafe_code)]
