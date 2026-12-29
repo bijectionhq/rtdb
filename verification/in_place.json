@@ -64109,6 +64109,216 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_ipc_file_step_sparse_read_in_bounds": {
+          "function": "rtdb_format::ipc::file::file_step::sparse_read_in_bounds",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "    !buffer_empty && position < length",
+          "replace": "    !buffer_empty && position <= length",
+          "defect": "Start a sparse read at EOF."
+        },
+        "format_ipc_file_step_sparse_range_covers": {
+          "function": "rtdb_format::ipc::file::file_step::sparse_range_covers",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "position >= start && position - start < range_len",
+          "replace": "position >= start && position - start <= range_len",
+          "defect": "Include the exclusive end of a fetched range."
+        },
+        "format_ipc_file_step_directory_matches_footer": {
+          "function": "rtdb_format::ipc::file::file_step::directory_matches_footer",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "same_blocks && same_dicts && block_count == digest_count",
+          "replace": "same_blocks && same_dicts && block_count <= digest_count",
+          "defect": "Accept surplus digests in the published directory."
+        },
+        "format_ipc_file_step_has_event_markers": {
+          "function": "rtdb_format::ipc::file::file_step::has_event_markers",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "    has_iid && has_op",
+          "replace": "    has_iid || has_op",
+          "defect": "Recognize an event schema with only one marker."
+        },
+        "format_ipc_file_step_file_page_decode_route": {
+          "function": "rtdb_format::ipc::file::file_step::file_page_decode_route",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "        FilePageRoute::SelectDecoded",
+          "replace": "        FilePageRoute::DirectProjected",
+          "defect": "Bypass selection for a nonidentity event projection."
+        },
+        "format_ipc_file_step_narrow_put_matches": {
+          "function": "rtdb_format::ipc::file::file_step::narrow_put_matches",
+          "file": "rust/crates/format/src/ipc/file_step.rs",
+          "find": "    is_put_leg && is_struct && has_omitted_field",
+          "replace": "    is_put_leg && is_struct && !has_omitted_field",
+          "defect": "Narrow a put only when every field was requested."
+        },
+        "format_ipc_projection_step_root_step": {
+          "function": "rtdb_format::ipc::projection_step::root_step",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "(true, EventColumn::Iid) => Step::Keep,",
+          "replace": "(true, EventColumn::Iid) => Step::Skip,",
+          "defect": "Drop the identity column from an IDs-only projection."
+        },
+        "format_ipc_projection_step_event_step": {
+          "function": "rtdb_format::ipc::projection_step::event_step",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "EventColumn::Op => Step::Operations,",
+          "replace": "EventColumn::Op => Step::Keep,",
+          "defect": "Read the operation union without projecting its children."
+        },
+        "format_ipc_projection_step_child_step": {
+          "function": "rtdb_format::ipc::projection_step::child_step",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "pub fn child_step(parent: Step, put_struct: bool, named: bool) -> Step {\n    match parent {\n        Step::Keep => Step::Keep,",
+          "replace": "pub fn child_step(parent: Step, put_struct: bool, named: bool) -> Step {\n    match parent {\n        Step::Keep => Step::Skip,",
+          "defect": "Discard children of a fully retained column."
+        },
+        "format_ipc_projection_step_kept": {
+          "function": "rtdb_format::ipc::projection_step::kept",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "if !matches!(steps[at], Step::Skip) { out.push(at); }",
+          "replace": "if matches!(steps[at], Step::Skip) { out.push(at); }",
+          "defect": "List the skipped columns as the retained columns."
+        },
+        "format_ipc_projection_step_asked": {
+          "function": "rtdb_format::ipc::projection_step::asked",
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "places.push(before[column]);",
+          "replace": "places.push(column);",
+          "defect": "Use the original column index after projection compacts the file."
+        },
+        "format_page_bounds_byte_bounds": {
+          "function": "rtdb_format::page_bounds::byte_bounds",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "let wider = ByteBounds::with(after, value);",
+          "replace": "let wider = ByteBounds::with(None, value);",
+          "defect": "Restart the byte bounds at each present cell and lose earlier values."
+        },
+        "format_page_bounds_with_number": {
+          "function": "rtdb_format::page_bounds::with_number",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if word < float_bits::key(least)",
+          "replace": "if word > float_bits::key(least)",
+          "defect": "Raise the lower bound past the smallest number."
+        },
+        "format_page_bounds_number_bounds": {
+          "function": "rtdb_format::page_bounds::number_bounds",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "after = Some(with_number(after, value));",
+          "replace": "after = Some(with_number(None, value));",
+          "defect": "Forget earlier numbers whenever another value arrives."
+        },
+        "format_page_bounds_count_present": {
+          "function": "rtdb_format::page_bounds::count_present",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "if found { count += 1; }",
+          "replace": "if !found { count += 1; }",
+          "defect": "Count missing cells as present."
+        },
+        "format_page_bounds_latest_end": {
+          "function": "rtdb_format::page_bounds::latest_end",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "Some((_, last)) => Some(last)",
+          "replace": "Some((first, _)) => Some(first)",
+          "defect": "Close a page at the earliest row end."
+        },
+        "format_page_bounds_later_end": {
+          "function": "rtdb_format::page_bounds::later_end",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "Some(if here < there { there } else { here })",
+          "replace": "Some(if here > there { there } else { here })",
+          "defect": "Use the earlier end when combining two parts."
+        },
+        "format_page_bounds_may_close": {
+          "function": "rtdb_format::page_bounds::may_close",
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "Some(last) => last <= upper",
+          "replace": "Some(last) => last >= upper",
+          "defect": "Allow closure while a row extends beyond the upper bound."
+        },
+        "format_page_times_joined": {
+          "function": "rtdb_format::page_times::PageTimes::joined",
+          "file": "rust/crates/format/src/page_times.rs",
+          "find": "Some(if right.0 < left.0 { right } else { left })",
+          "replace": "Some(if right.0 > left.0 { right } else { left })",
+          "defect": "Take the later minimum system time across leaves."
+        },
+        "format_page_times_may_meet": {
+          "function": "rtdb_format::page_times::PageTimes::may_meet",
+          "file": "rust/crates/format/src/page_times.rs",
+          "find": "lower.0 < to && from < upper.0",
+          "replace": "lower.0 <= from && to <= upper.0",
+          "defect": "Require full containment and miss partial overlaps."
+        },
+        "format_page_times_may_reach": {
+          "function": "rtdb_format::page_times::PageTimes::may_reach",
+          "file": "rust/crates/format/src/page_times.rs",
+          "find": "Some(newest) => than.0 <= newest.0",
+          "replace": "Some(newest) => than.0 < newest.0",
+          "defect": "Skip a page whose newest version equals the threshold."
+        },
+        "format_page_times_may_show_at": {
+          "function": "rtdb_format::page_times::PageTimes::may_show_at",
+          "file": "rust/crates/format/src/page_times.rs",
+          "find": "Some(oldest) => oldest.0 <= cut.0",
+          "replace": "Some(oldest) => oldest.0 < cut.0",
+          "defect": "Hide a page at its earliest system time."
+        },
+        "format_page_times_span": {
+          "function": "rtdb_format::page_times::PageTimes::span",
+          "file": "rust/crates/format/src/page_times.rs",
+          "find": "Some((lower, upper)) => (lower.0, upper.0)",
+          "replace": "Some((lower, upper)) => (upper.0, lower.0)",
+          "defect": "Reverse the recorded valid-time endpoints."
+        },
+        "format_page_ids_id_of": {
+          "function": "rtdb_format::page_ids::id_of",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "id[at] = bytes[at];",
+          "replace": "id[at] = bytes[0];",
+          "defect": "Repeat the first byte across the decoded ID."
+        },
+        "format_page_ids_of_column": {
+          "function": "rtdb_format::page_ids::of_column",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "(Some(least), Some(most)) => Some((least, most))",
+          "replace": "(Some(least), Some(most)) => Some((most, least))",
+          "defect": "Swap the lower and upper IDs decoded from the column."
+        },
+        "format_page_ids_may_stand": {
+          "function": "rtdb_format::page_ids::may_stand",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "!iid_native::before(&id.0, &first.0) && !iid_native::before(&last.0, &id.0)",
+          "replace": "!iid_native::before(&id.0, &first.0) || !iid_native::before(&last.0, &id.0)",
+          "defect": "Admit an ID that satisfies only one page bound."
+        },
+        "format_page_ids_joined": {
+          "function": "rtdb_format::page_ids::joined",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "let highest = if iid_native::before(&last.0, &other_last.0)",
+          "replace": "let highest = if iid_native::before(&other_last.0, &last.0)",
+          "defect": "Use the smaller upper ID when joining page ranges."
+        },
+        "format_page_ids_place_of": {
+          "function": "rtdb_format::page_ids::place_of",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "if found { Some(at) } else { None }",
+          "replace": "if found { Some(0) } else { None }",
+          "defect": "Report the first target for every successful lookup."
+        },
+        "format_page_ids_matching_rows": {
+          "function": "rtdb_format::page_ids::matching_rows",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "found.push((at, row));",
+          "replace": "found.push((row, at));",
+          "defect": "Exchange target and page row positions in a match."
+        },
+        "format_page_ids_selected_on": {
+          "function": "rtdb_format::page_ids::selected_on",
+          "file": "rust/crates/format/src/page_ids.rs",
+          "find": "bounds else { return (0, probes.len()); };",
+          "replace": "bounds else { return (0, 0); };",
+          "defect": "Exclude all probes when the page has no recorded bounds."
+        },
         "excess_run_nodes_are_reported_as_truncated_topology": {
           "function": "rtdb_format::run_index::topology::Misread::reason",
           "file": "rust/crates/format/src/run_index/topology.rs",
