@@ -659,6 +659,14 @@ The collector accounts for missing dependencies before shipping the root and ann
 
 ## Upload coverage during reclamation
 
+`reclaim-wiring` follows the reclamation log into the archive manifest read and checks both endpoints of each certified pack.
+Root ranking uses the same log and the observed database state after stored coverage is known.
+`reverse-birth` checks disposal coverage both before asking the birth owner and when confirming the leaf afterward.
+
+For a pending terminal disposal, stored coverage must reach the checked end unless the log supplies the missing suffix.
+Only the first position returned by `uncertified::held_from` can extend coverage through that end.
+For a declared loss, `ContinuedLoss::end` comes from the verified cut cursor and supplies both the surviving position and the loss end.
+
 `staging-disposal`, `lost-roots` and `restorable-floor` require the collector to capture retirement records and transfer rooted writer claims before retiring superseded root objects.
 `shared-reach` follows the transfer through a fresh reachability check and requires a fresh claim listing after a nonempty transfer in record settlement.
 Both transfers use the captured retirement records.
