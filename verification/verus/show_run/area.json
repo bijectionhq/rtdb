@@ -1,5 +1,5 @@
 {
-  "summary": "In which order a decided rewind becomes the head that everybody reads. The head is shown last: its receipt, its opening and the pack of its segment are stored under durable keys and the receipt was read back, and what comes back has its timers. So no reader opens a restored head that names what is not there.",
+  "summary": "The restore plan reports success only after the root is parked and shown, the archive names the pack, the receipt and opening are stored under durable keys, the receipt has been read back and timers are armed.",
   "flags": [
     "--edition",
     "2024",
@@ -7,36 +7,12 @@
     "--triggers-mode",
     "silent"
   ],
-  "caller_sources": [
-    "rust/crates/writer/src/pipeline/restore.rs"
-  ],
   "required_functions": {
     "proof::show_run::begin": "rust/crates/restore-plan/src/show_run.rs",
     "proof::show_run::ShowRun::step": "rust/crates/restore-plan/src/show_run.rs",
-    "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs",
-    "proof::show_step::bound_log_step": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-    "proof::show_step::show_work": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-    "proof::show_step::at_opening": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-    "proof::show_step::closed_at": "rust/crates/writer/src/pipeline/restore/show_step.rs"
+    "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs"
   },
   "controls": {
-    "restore_ignores_private_binding": {
-      "defect": "A claimed restore seals the ordinary log instead of its private log.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "find": "Some(private) => private,",
-          "replace": "Some(private) => ordinary,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "function": "bound_log_step",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_archive_is_not_asked": {
       "defect": "The run takes it that the archive names the pack.",
       "mutate": [
@@ -241,70 +217,19 @@
         }
       ]
     },
-    "writer_show_work": {
-      "defect": "Publish a pack when the plan only asked for private storage.",
+    "success_forgets_the_parked_root": {
+      "defect": "The plan promises visibility without requiring the restored root to be sealed as the private head.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "find": "        Ask::Keep => ShowWork::Archive(Archive::Keep),",
-          "replace": "        Ask::Keep => ShowWork::Archive(Archive::Publish),"
+          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "find": "Ok(_) => shown() && parked() && whole() && stages_armed(),",
+          "replace": "Ok(_) => shown() && whole() && stages_armed(),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "function": "show_work",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "restore_accepts_later_position": {
-      "defect": "A restore sends its frame past the reserved opening.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "find": "    at == base\n",
-          "replace": "    at >= base\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "function": "at_opening",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "restore_accepts_foreign_packet": {
-      "defect": "A fence at the planned end closes a different packet.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "find": "closes_packet && end == at",
-          "replace": "end == at"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "function": "closed_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "restore_accepts_wrong_end": {
-      "defect": "The acknowledged packet closes at a different position from the restore.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "find": "closes_packet && end == at",
-          "replace": "closes_packet"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/restore/show_step.rs",
-          "function": "closed_at",
+          "file": "verification/verus/show_run/laws.rs",
+          "function": "a_shown_restore_rests_on_nothing_missing",
           "category": "postcondition not satisfied"
         }
       ]

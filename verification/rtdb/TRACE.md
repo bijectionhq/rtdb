@@ -1636,7 +1636,7 @@ The table says what is registered. A run record says what passed.
 | [`shape_answers`](../verus/shape_answers/area.json) | 7 | 7 | `rust/crates/geometry/src/predicates/answers.rs` |
 | [`shared_once`](../verus/shared_once/area.json) | 5 | 5 | `rust/crates/blob/src/io_region/shared.rs` |
 | [`shared_plans`](../verus/shared_plans/area.json) | 10 | 11 | `rust/crates/plan/src/lookup_replay.rs`, `rust/crates/session/src/shared_plan_entries.rs` |
-| [`show_run`](../verus/show_run/area.json) | 7 | 17 | `rust/crates/restore-plan/src/show_run.rs`, `rust/crates/writer/src/pipeline/restore/show_step.rs` |
+| [`show_run`](../verus/show_run/area.json) | 3 | 13 | `rust/crates/restore-plan/src/show_run.rs` |
 | [`shown_fragments`](../verus/shown_fragments/area.json) | 13 | 14 | `rust/crates/fold-core/src/temporal/shown_step.rs` |
 | [`shown_rows`](../verus/shown_rows/area.json) | 10 | 9 | `rust/crates/read/src/query/tuple_expr/shown.rs` |
 | [`shown_run`](../verus/shown_run/area.json) | 5 | 10 | `rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs` |

@@ -11,7 +11,7 @@ proof fn a_shown_restore_rests_on_nothing_missing<E>(scoped: bool)
     requires
         <ShowRun as Law<Ask, Told<E>, Result<(), Refusal<E>>>>::meets(scoped, Ok(())),
     ensures
-        shown(), archived(), receipt_stored(), opening_stored(), keys_durable(), receipt_read(), stages_armed(),
+        shown(), parked(), archived(), receipt_stored(), opening_stored(), keys_durable(), receipt_read(), stages_armed(),
 {
 }
 
