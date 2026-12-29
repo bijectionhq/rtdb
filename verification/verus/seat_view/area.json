@@ -23,6 +23,7 @@
     "proof::phase::Phase::occupant": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::occupancy": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::handed_off": "rust/crates/writer/src/pipeline/seat/view.rs",
+    "proof::phase::Phase::pure_reader": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::parking": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::install": "rust/crates/writer/src/pipeline/seat/view.rs",
     "proof::phase::Phase::hold": "rust/crates/writer/src/pipeline/seat/view.rs",
@@ -387,6 +388,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/seat/view.rs",
           "function": "occupant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vacant_seat_reads_as_pure": {
+      "defect": "Treats a vacant seat awaiting its first writer as a pure reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "find": "Phase::Unseated { .. } => epochs.served.is_none(),",
+          "replace": "Phase::Unseated { .. } | Phase::Vacant { .. } => epochs.served.is_none(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/view.rs",
+          "function": "pure_reader",
           "category": "postcondition not satisfied"
         }
       ]

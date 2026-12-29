@@ -114,7 +114,7 @@ impl WriterState {
 
     /// Whether this database is a read-only follower that has never served a writer epoch.
     pub(super) fn is_pure_reader(&self) -> bool {
-        self.epochs.served.is_none() && matches!(self.phase, SeatPhase::Unseated { .. })
+        self.phase.pure_reader(&self.epochs)
     }
 }
 

@@ -8,7 +8,7 @@
 
 use rtdb_storage_encoding::coord::WriterEpoch;
 
-use super::occupancy::SeatOccupancy;
+use super::occupancy::{SeatEpochs, SeatOccupancy};
 use super::phase::{Admits, Health, Occupant, Phase};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -169,6 +169,17 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
             Phase::Unseated { .. } => SeatOccupancy::Vacated,
             Phase::Vacant { .. } => SeatOccupancy::Vacated,
             Phase::Parked { .. } => SeatOccupancy::Vacated,
+        }
+    }
+
+    /// Unseating a former writer never makes it a pure reader.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (*self is Unseated) && (epochs.served is None),
+    ))]
+    pub(super) fn pure_reader(&self, epochs: &SeatEpochs) -> bool {
+        match self {
+            Phase::Unseated { .. } => epochs.served.is_none(),
+            _ => false,
         }
     }
 
