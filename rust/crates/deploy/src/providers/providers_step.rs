@@ -10,6 +10,24 @@ use vstd::prelude::*;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const LOOK_MICROS: i64 = 60_000_000;
 
+pub(super) enum ClientTrust<T, P> {
+    Inline(T),
+    File(P),
+}
+
+/// An explicit ingress CA, even an empty one, must be parsed on its own merits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        inline is None ==> out == ClientTrust::File(deployment),
+        inline matches Some(value) ==> out == ClientTrust::Inline(value),
+))]
+pub(super) fn client_trust<T, P>(inline: Option<T>, deployment: P) -> ClientTrust<T, P> {
+    match inline {
+        Some(pem) => ClientTrust::Inline(pem),
+        None => ClientTrust::File(deployment),
+    }
+}
+
 /// Who opens a storage domain.
 #[derive(Clone, Copy)]
 pub enum Role {

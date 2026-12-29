@@ -40368,6 +40368,7 @@
         "rtdb_deploy::providers::key_home::key_home_step::replica_directory": "rust/crates/deploy/src/providers/key_home_step.rs",
         "rtdb_deploy::providers::key_home::key_home_step::unversioned": "rust/crates/deploy/src/providers/key_home_step.rs",
         "rtdb_deploy::providers::providers_step::after": "rust/crates/deploy/src/providers/providers_step.rs",
+        "rtdb_deploy::providers::providers_step::client_trust": "rust/crates/deploy/src/providers/providers_step.rs",
         "rtdb_deploy::providers::providers_step::holds_retirement": "rust/crates/deploy/src/providers/providers_step.rs",
         "rtdb_deploy::providers::providers_step::lead_micros": "rust/crates/deploy/src/providers/providers_step.rs",
         "rtdb_deploy::providers::providers_step::local_pair": "rust/crates/deploy/src/providers/providers_step.rs",
@@ -40466,6 +40467,13 @@
           "file": "rust/crates/deploy/src/providers/providers_step.rs",
           "find": "{ now + micros } else { i64::MAX }",
           "replace": "{ now + micros } else { now }"
+        },
+        "w15_c02_providers_client_trust": {
+          "function": "rtdb_deploy::providers::providers_step::client_trust",
+          "file": "rust/crates/deploy/src/providers/providers_step.rs",
+          "find": "Some(pem) => ClientTrust::Inline(pem),",
+          "replace": "Some(_) => ClientTrust::File(deployment),",
+          "defect": "Ignores an explicit ingress client CA and loads deployment trust instead."
         },
         "w15_c02_providers_holds_retirement": {
           "function": "rtdb_deploy::providers::providers_step::holds_retirement",

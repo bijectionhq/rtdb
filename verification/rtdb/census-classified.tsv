@@ -9568,7 +9568,7 @@ rust/crates/deploy/src/providers.rs	domain_objects	shell	opens the objects that 
 rust/crates/deploy/src/providers.rs	fixed_identity	shell	reads the certificate and the key; static_standing follows its time
 rust/crates/deploy/src/providers.rs	follower_providers	shell	opens each provider of a follower in order
 rust/crates/deploy/src/providers.rs	identity	shell	opens the identity from the source that the deployment names
-rust/crates/deploy/src/providers.rs	ingress_providers	shell	opens each provider of the ingress in order
+rust/crates/deploy/src/providers.rs	ingress_providers	shell	client_trust selects the anchors; opens each ingress provider in order
 rust/crates/deploy/src/providers.rs	issuance_port	shell	builds the port of the issuing URL
 rust/crates/deploy/src/providers.rs	key_home	shell	passes the call to key_home::open; open callees: open (this file)
 rust/crates/deploy/src/providers.rs	local_objects	shell	opens the local objects, and their retirement when asked
@@ -9582,6 +9582,7 @@ rust/crates/deploy/src/providers.rs	read_trust	shell	reads one file; Trust::from
 rust/crates/deploy/src/providers.rs	recovery_history	shell	reads_recovery decides
 rust/crates/deploy/src/providers.rs	register_store	shell	opens the register space that the deployment names
 rust/crates/deploy/src/providers.rs	registers	shell	wraps the store that register_store opens; open callees: register_store (this file)
+rust/crates/deploy/src/providers.rs	s3_transport	shell	wraps the HTTP client and credentials from the same bound AWS scope for S3
 rust/crates/deploy/src/providers.rs	static_standing	shell	publishes the phase at each change timed by next_change and next_look until closure or expiry
 rust/crates/deploy/src/providers.rs	storage_media	shell	holds_retirement decides; opens each medium in order
 rust/crates/deploy/src/providers.rs	worker_providers	shell	opens each provider of a worker in order

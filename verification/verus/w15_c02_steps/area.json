@@ -71,6 +71,7 @@
     "proof::desk_step::window_seconds": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::desk_step::founder_tag": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
     "proof::desk_step::may_move": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
+    "proof::providers_step::client_trust": "rust/crates/deploy/src/providers/providers_step.rs",
     "proof::providers_step::local_pair": "rust/crates/deploy/src/providers/providers_step.rs",
     "proof::providers_step::lead_micros": "rust/crates/deploy/src/providers/providers_step.rs",
     "proof::providers_step::after": "rust/crates/deploy/src/providers/providers_step.rs",
@@ -915,6 +916,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/desk/desk_step.rs",
           "function": "may_move",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c02_providers_client_trust": {
+      "defect": "Ignores an explicit ingress client CA and loads deployment trust instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/providers/providers_step.rs",
+          "find": "Some(pem) => ClientTrust::Inline(pem),",
+          "replace": "Some(_) => ClientTrust::File(deployment),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/providers/providers_step.rs",
+          "function": "client_trust",
           "category": "postcondition not satisfied"
         }
       ]

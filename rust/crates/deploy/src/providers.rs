@@ -224,9 +224,9 @@ async fn ingress_providers(bound: &Bound<'_>, ingress: &IngressProcess) -> Resul
     let deployment = bound.deployment();
     let effects = bound.effects().clone();
     let cell = rtdb_domain::names::CellName::try_from(ingress.cell.clone())?;
-    let anchors = match &ingress.client_ca_pem {
-        Some(pem) => pem.as_bytes().to_vec(),
-        None => read(deployment.trust())?,
+    let anchors = match step::client_trust(ingress.client_ca_pem.as_deref(), deployment.trust()) {
+        step::ClientTrust::Inline(pem) => pem.as_bytes().to_vec(),
+        step::ClientTrust::File(path) => read(path)?,
     };
     let clients = rtdb_identity::ingress::ClientPoolTrust::from_pem(cell, &anchors)?;
     let (identity, certification) = identity(bound).await?;

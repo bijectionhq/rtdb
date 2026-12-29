@@ -4,6 +4,15 @@ use rtdb_keys::GenerationState;
 use super::*;
 use rtdb_deploy_config::{FileKeyHome, Keepers, Local};
 
+#[test]
+fn ingress_uses_deployment_trust_only_when_the_client_ca_is_absent() {
+    let path = Path::new("trust.pem");
+    assert!(matches!(step::client_trust(None::<&str>, path), step::ClientTrust::File(p) if p == path));
+    for pem in ["", "client CA"] {
+        assert!(matches!(step::client_trust(Some(pem), path), step::ClientTrust::Inline(value) if value == pem));
+    }
+}
+
 fn local(directory: &Path) -> Deployment {
     let file = |name: &str| directory.join(name);
     Deployment::Local(Local {
