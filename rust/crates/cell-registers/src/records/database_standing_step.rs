@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// What a record has to hold beside the end of its database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EndNeeds {
     /// The database lives, or was never born.
     None,
@@ -19,9 +18,8 @@ pub(crate) enum EndNeeds {
     Proof,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum StandingKind { Live, Unborn, Dropped, Sealed, Lost }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -114,9 +112,8 @@ pub(super) fn may_seat(ended: bool, last: u64, next: u64) -> bool {
     !ended && last <= next
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriterBirth<T> { Fenced, Keep(T), FromOpening }
 
 /// Only an admitted writer whose database has no recorded birth can supply the packet.
@@ -135,9 +132,8 @@ pub(super) fn writer_birth<T>(ended: bool, last: u64, next: u64, recorded: Optio
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Replacement<T> { Ended(T), NeedsEvidence, Live }
 
 /// An existing end is final. A new end must go through the order or loss path.
@@ -156,9 +152,8 @@ pub(super) fn replace_live<T>(current: Option<T>, ends: bool) -> Replacement<T> 
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Retention<T> { Stands, Loss, Moving, Write(T) }
 
 /// A no-op needs no revision. For a change the reserved loss has priority over the move.
@@ -179,9 +174,8 @@ pub(super) fn retention<T>(next: Option<T>, reserved: bool, moving: bool) -> Ret
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MoveCompletion<T> { Stands, Other, Loss, Install(T) }
 
 /// Only a matching move can change the home, and a reserved loss blocks that write.

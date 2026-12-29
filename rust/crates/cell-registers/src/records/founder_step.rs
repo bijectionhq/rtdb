@@ -46,9 +46,8 @@ pub(super) fn renewed_signature<T>(accepted: Option<bool>, renewed: T) -> Option
 }
 
 /// What a rotation finds at the revision that it expects to replace.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rotation {
     /// The revision is the current one. `same` says that it has the asked roots.
     Current { same: bool },
@@ -56,8 +55,8 @@ pub(super) enum Rotation {
     Replaced { same: bool },
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(super) enum Rotate {
     Write,
     /// This rotation happened already.
@@ -135,9 +134,8 @@ pub(super) fn live_decision(issued: i64, watermark: i64) -> bool {
 }
 
 /// What a decision about a raise says it came to.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Raise {
     /// The entry that stood after it, and whether that declares the asked bound.
     Accepted { revision: u64, bound: bool },

@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Action for `ControlRecords::succeed_name` given the currently serving database of the pool name.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SucceedNameAction {
     BindSuccessor,
     AlreadySuccessor,
@@ -19,9 +18,8 @@ pub enum SucceedNameAction {
 }
 
 /// Action for `ControlRecords::select_named_move`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NamedMoveAction {
     AtTarget,
     Open,
@@ -30,9 +28,8 @@ pub enum NamedMoveAction {
 }
 
 /// Tag of a `RouteState` variant for directory-move classification.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirRouteKind {
     Vacant,
     Routed,
@@ -41,9 +38,8 @@ pub enum DirRouteKind {
 }
 
 /// Tag of an `Admission` variant for directory-move progression.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirAdmissionKind {
     SourceReserved,
     DestinationAdmitted,
@@ -51,9 +47,8 @@ pub enum DirAdmissionKind {
 }
 
 /// Route transition selected by `ControlRecords::move_registered_route`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirectoryMoveStep {
     Done,
     Reserve,
@@ -64,9 +59,8 @@ pub enum DirectoryMoveStep {
 }
 
 /// Action for `ControlRecords::forget_route_name`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForgetNameAction {
     Vacate,
     RestoreBound,

@@ -7,9 +7,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Raise { MissingFrame, Reached, Ended, Uncovered, Open }
 
 /// Even a repeated raise must name a committed frame.
@@ -36,9 +35,8 @@ pub(super) fn raise(stored: u64, target: u64, ended: bool, image_through: Option
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Release {
     /// The candidate lies above the floor, where history may still be read.
     AboveFloor,
@@ -72,9 +70,8 @@ pub(super) fn release(floor: u64, collected: u64, pending: Option<(u64, bool)>, 
     Release::Advanced { collected: settled, candidate: if settled == candidate { None } else { Some(candidate) } }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stamp { Stands, Full, Insert }
 
 /// A retry consumes no space, even after the last slot was taken.

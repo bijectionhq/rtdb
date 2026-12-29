@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// Why a record that stands cannot be read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: receipt_write
 pub enum Undecoded {
     Damaged,
@@ -35,8 +34,8 @@ pub fn row_failure(undecodable: bool, bad_key: bool) -> bool {
 }
 
 /// What stands under one key, once the store answered.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Apart<T, E> {
     Absent,
     Found(T),
@@ -63,8 +62,8 @@ pub fn told_apart<T, E>(read: Result<Option<T>, E>, why: Option<Undecoded>) -> R
 }
 
 /// What one receipt means for the start of a node.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum StartRuling<E> {
     GoOn,
     /// The node starts, and tells the operator.
@@ -89,8 +88,8 @@ pub fn start_over<E>(receipt: Apart<bool, E>) -> StartRuling<E> {
 }
 
 /// What the index of a pool says of one database.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Indexed<T, E> {
     /// Its route holds the reference.
     Held(T),
