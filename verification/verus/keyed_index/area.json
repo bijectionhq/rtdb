@@ -9,6 +9,18 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::keyed::oracle::odd_payload": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::odd_slots": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sync_index": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_put": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::index_extent": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_first": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::indexed_search": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::write_then_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::take_then_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::slots_after_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -620,6 +632,66 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "incorrect_odd_payload": {
+      "defect": "Selects even payloads.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn odd_payload(value: Option<u32>) -> Option<u32> {\n    match value { Some(v) if v % 2 == 1 => value, _ => None }\n}", "replace": "pub(super) fn odd_payload(value: Option<u32>) -> Option<u32> {\n    match value { Some(v) if v % 2 == 0 => value, _ => None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_payload", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_odd_slots": {
+      "defect": "Copies the middle payload into the maximum key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn odd_slots(rows: Slots) -> Slots {\n    (odd_payload(rows.0), odd_payload(rows.1), odd_payload(rows.2))\n}", "replace": "pub(super) fn odd_slots(rows: Slots) -> Slots {\n    (odd_payload(rows.0), odd_payload(rows.1), odd_payload(rows.1))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_slots", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_sync_index": {
+      "defect": "Removes eligible keys and inserts ineligible keys.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn sync_index<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>) -> bool {\n    apply_membership(set, key, odd_payload(value).is_none())\n}", "replace": "pub(super) fn sync_index<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>) -> bool {\n    apply_membership(set, key, odd_payload(value).is_some())\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sync_index", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_put": {
+      "defect": "Stores the key in place of its payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_put<M: Edited<u32, u32>, S: Members<u32>>(\n    map: &mut M, set: &mut S, key: u32, value: u32,\n) -> (Option<u32>, bool) {\n    let prior = read_value(map, key);\n    map.set(key, value);\n    (prior, sync_index(set, key, Some(value)))\n}", "replace": "pub(super) fn indexed_put<M: Edited<u32, u32>, S: Members<u32>>(\n    map: &mut M, set: &mut S, key: u32, value: u32,\n) -> (Option<u32>, bool) {\n    let prior = read_value(map, key);\n    map.set(key, key);\n    (prior, sync_index(set, key, Some(value)))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_put", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_take": {
+      "defect": "Adds the removed key to the index.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_take<M: Rows<u32, u32>, S: Members<u32>>(\n    map: &mut M, set: &mut S, key: u32,\n) -> (Option<u32>, bool) {\n    (map.take(&key), set.leave(&key))\n}", "replace": "pub(super) fn indexed_take<M: Rows<u32, u32>, S: Members<u32>>(\n    map: &mut M, set: &mut S, key: u32,\n) -> (Option<u32>, bool) {\n    (map.take(&key), set.enter(key))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_take", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_edit": {
+      "defect": "Exchanges the destination and payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_edit<M: Rows<u32, u32>, S: Members<u32>>(\n    map: &mut M, set: &mut S, key: u32, value: Option<u32>,\n) -> (Option<u32>, bool) {\n    match value {\n        Some(v) => indexed_put(map, set, key, v),\n        None => indexed_take(map, set, key),\n    }\n}", "replace": "pub(super) fn indexed_edit<M: Rows<u32, u32>, S: Members<u32>>(\n    map: &mut M, set: &mut S, key: u32, value: Option<u32>,\n) -> (Option<u32>, bool) {\n    match value {\n        Some(v) => indexed_put(map, set, v, key),\n        None => indexed_take(map, set, key),\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_edit", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_result": {
+      "defect": "Checks the displaced payload against the replacement.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_result(\n    prior: Option<u32>, value: Option<u32>, observed: (Option<u32>, bool), standard: bool,\n) -> bool {\n    observed.0 == prior && observed.1 == standard && standard == (odd_payload(prior).is_some() != odd_payload(value).is_some())\n}", "replace": "pub(super) fn indexed_result(\n    prior: Option<u32>, value: Option<u32>, observed: (Option<u32>, bool), standard: bool,\n) -> bool {\n    observed.0 == value && observed.1 == standard && standard == (odd_payload(prior).is_some() != odd_payload(value).is_some())\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_result", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_lookup": {
+      "defect": "Returns only unindexed rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_lookup<M: Tables<u32, u32>, S: super::Asked<u32>>(map: &M, set: &S, key: u32) -> Option<u32> {\n    if set.holds(&key) { read_value(map, key) } else { None }\n}", "replace": "pub(super) fn indexed_lookup<M: Tables<u32, u32>, S: super::Asked<u32>>(map: &M, set: &S, key: u32) -> Option<u32> {\n    if !set.holds(&key) { read_value(map, key) } else { None }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_lookup", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_probe": {
+      "defect": "Requires the two indexes to disagree.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_probe<M: Tables<u32, u32>, S: super::Asked<u32>>(\n    map: &M, set: &S, key: u32, expected: Option<u32>, shared: bool,\n) -> bool {\n    read_value(map, key) == expected && set.holds(&key) == shared && shared == odd_payload(expected).is_some()\n}", "replace": "pub(super) fn indexed_probe<M: Tables<u32, u32>, S: super::Asked<u32>>(\n    map: &M, set: &S, key: u32, expected: Option<u32>, shared: bool,\n) -> bool {\n    read_value(map, key) == expected && set.holds(&key) != shared && shared == odd_payload(expected).is_some()\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_probe", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_index_extent": {
+      "defect": "Ignores the persistent index cardinality.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn index_extent<A: EmptyGroup<u32>, B: EmptyGroup<u32>>(\n    standard: &A, shared: &B, sizes: (usize, usize), expected: usize,\n) -> bool {\n    sizes == (expected, expected) && compare_empty(standard, expected) && compare_empty(shared, expected)\n}", "replace": "pub(super) fn index_extent<A: EmptyGroup<u32>, B: EmptyGroup<u32>>(\n    standard: &A, shared: &B, sizes: (usize, usize), expected: usize,\n) -> bool {\n    sizes.0 == expected && compare_empty(standard, expected) && compare_empty(shared, expected)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "index_extent", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_first": {
+      "defect": "Chooses the greatest eligible key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_first(rows: Slots, after: Option<u32>, through: Option<u32>) -> SlotHit {\n    let hits = eligible_slots(rows, after, through, true);\n    first_slot(hits.0, hits.1, hits.2)\n}", "replace": "pub(super) fn indexed_first(rows: Slots, after: Option<u32>, through: Option<u32>) -> SlotHit {\n    let hits = eligible_slots(rows, after, through, true);\n    first_slot(hits.2, hits.1, hits.0)\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_first", "category": "postcondition not satisfied"}]
+    },
+    "incorrect_indexed_search": {
+      "defect": "Accepts a divergent persistent search.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn indexed_search(expected: SlotHit, standard: SlotHit, shared: SlotHit) -> bool {\n    standard == expected && shared == expected && match expected {\n        Some((_, v)) => v % 2 == 1,\n        None => true,\n    }\n}", "replace": "pub(super) fn indexed_search(expected: SlotHit, standard: SlotHit, shared: SlotHit) -> bool {\n    standard == expected && shared != expected && match expected {\n        Some((_, v)) => v % 2 == 1,\n        None => true,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "indexed_search", "category": "postcondition not satisfied"}]
+    },
     "incorrect_write_then_take": {
       "defect": "Removes the written key instead of the selected key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "pub(super) fn write_then_take<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {\n    map.set(put, value);\n    map.take(&take)\n}", "replace": "pub(super) fn write_then_take<M: Rows<u32, u32>>(map: &mut M, put: u32, take: u32, value: u32) -> Option<u32> {\n    map.set(put, value);\n    map.take(&put)\n}"}],

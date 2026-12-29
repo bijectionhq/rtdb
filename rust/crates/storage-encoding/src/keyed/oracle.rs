@@ -7407,3 +7407,134 @@ pub(super) fn reversed_changes(
 pub(super) fn exclusive_member(live: bool, saved: bool) -> bool {
     live != saved
 }
+
+// A secondary index contains exactly the keys with odd payloads.
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn indexed(value: Option<u32>) -> bool {
+        value is Some && value->Some_0 % 2 == 1
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if indexed(value) { value } else { None }),
+))]
+pub(super) fn odd_payload(value: Option<u32>) -> Option<u32> {
+    match value { Some(v) if v % 2 == 1 => value, _ => None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if indexed(rows.0) { rows.0 } else { None }),
+        out.1 == (if indexed(rows.1) { rows.1 } else { None }),
+        out.2 == (if indexed(rows.2) { rows.2 } else { None }),
+))]
+pub(super) fn odd_slots(rows: Slots) -> Slots {
+    (odd_payload(rows.0), odd_payload(rows.1), odd_payload(rows.2))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(key) != indexed(value)),
+        forall|k: u32| #[trigger] final(set).has(k) == (if k == key { indexed(value) } else { old(set).has(k) }),
+))]
+pub(super) fn sync_index<S: Members<u32>>(set: &mut S, key: u32, value: Option<u32>) -> bool {
+    apply_membership(set, key, odd_payload(value).is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), old(set).has(key) != indexed(Some(value))),
+        only(*old(map), *final(map), key, Some(value)),
+        forall|k: u32| #[trigger] final(set).has(k) == (if k == key { indexed(Some(value)) } else { old(set).has(k) }),
+))]
+pub(super) fn indexed_put<M: Edited<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, key: u32, value: u32,
+) -> (Option<u32>, bool) {
+    let prior = read_value(map, key);
+    map.set(key, value);
+    (prior, sync_index(set, key, Some(value)))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), old(set).has(key)),
+        only(*old(map), *final(map), key, None::<u32>),
+        forall|k: u32| #[trigger] final(set).has(k) == (k != key && old(set).has(k)),
+))]
+pub(super) fn indexed_take<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, key: u32,
+) -> (Option<u32>, bool) {
+    (map.take(&key), set.leave(&key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), old(set).has(key) != indexed(value)),
+        only(*old(map), *final(map), key, value),
+        forall|k: u32| #[trigger] final(set).has(k) == (if k == key { indexed(value) } else { old(set).has(k) }),
+        forall|k: u32| k == key || old(set).has(k) == indexed(old(map).held(k))
+            ==> #[trigger] final(set).has(k) == indexed(final(map).held(k)),
+))]
+pub(super) fn indexed_edit<M: Rows<u32, u32>, S: Members<u32>>(
+    map: &mut M, set: &mut S, key: u32, value: Option<u32>,
+) -> (Option<u32>, bool) {
+    match value {
+        Some(v) => indexed_put(map, set, key, v),
+        None => indexed_take(map, set, key),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == (prior, indexed(prior) != indexed(value)) && standard == observed.1),
+))]
+pub(super) fn indexed_result(
+    prior: Option<u32>, value: Option<u32>, observed: (Option<u32>, bool), standard: bool,
+) -> bool {
+    observed.0 == prior && observed.1 == standard && standard == (odd_payload(prior).is_some() != odd_payload(value).is_some())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if set.has(key) { map.held(key) } else { None }),
+))]
+pub(super) fn indexed_lookup<M: Tables<u32, u32>, S: super::Asked<u32>>(map: &M, set: &S, key: u32) -> Option<u32> {
+    if set.holds(&key) { read_value(map, key) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(key) == expected && set.has(key) == indexed(expected) && shared == indexed(expected)),
+))]
+pub(super) fn indexed_probe<M: Tables<u32, u32>, S: super::Asked<u32>>(
+    map: &M, set: &S, key: u32, expected: Option<u32>, shared: bool,
+) -> bool {
+    read_value(map, key) == expected && set.holds(&key) == shared && shared == odd_payload(expected).is_some()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (sizes.0 == sizes.1 && sizes.1 == expected
+        && ((forall|k: u32| !#[trigger] standard.has(k)) == (expected == 0))
+        && ((forall|k: u32| !#[trigger] shared.has(k)) == (expected == 0))),
+))]
+pub(super) fn index_extent<A: EmptyGroup<u32>, B: EmptyGroup<u32>>(
+    standard: &A, shared: &B, sizes: (usize, usize), expected: usize,
+) -> bool {
+    sizes == (expected, expected) && compare_empty(standard, expected) && compare_empty(shared, expected)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if eligible_hit(0, rows.0, after, through, true) is Some {
+        eligible_hit(0, rows.0, after, through, true)
+    } else if eligible_hit(1, rows.1, after, through, true) is Some {
+        eligible_hit(1, rows.1, after, through, true)
+    } else { eligible_hit(u32::MAX, rows.2, after, through, true) }),
+))]
+pub(super) fn indexed_first(rows: Slots, after: Option<u32>, through: Option<u32>) -> SlotHit {
+    let hits = eligible_slots(rows, after, through, true);
+    first_slot(hits.0, hits.1, hits.2)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (expected == standard && expected == shared
+        && match expected { Some((_, v)) => indexed(Some(v)), None => true }),
+))]
+pub(super) fn indexed_search(expected: SlotHit, standard: SlotHit, shared: SlotHit) -> bool {
+    standard == expected && shared == expected && match expected {
+        Some((_, v)) => v % 2 == 1,
+        None => true,
+    }
+}

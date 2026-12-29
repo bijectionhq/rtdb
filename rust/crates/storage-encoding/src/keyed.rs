@@ -1396,6 +1396,67 @@ mod tests {
     }
 
     #[test]
+    fn odd_payload_index_tracks_replacements_removals_and_replays() {
+        for rows in oracle::slot_cases() {
+            let mut saved = imbl::OrdMap::<u32, u32>::new();
+            let (mut index, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+            assert!(empty);
+            let mut original = BTreeMap::new();
+            let mut members = BTreeSet::new();
+            for key in oracle::slot_keys() {
+                if let Some(value) = oracle::slot_value(rows, key) {
+                    original.insert(key, value);
+                    saved.insert(key, value);
+                    if value % 2 == 1 {
+                        members.insert(key);
+                        index.insert(key);
+                    }
+                }
+            }
+            for key in oracle::slot_keys() {
+                for value in [None, Some(0), Some(u32::MAX)] {
+                    let (mut map, mut shared) = (saved.clone(), index.clone());
+                    let (mut tree, mut standard) = (original.clone(), members.clone());
+                    let next = oracle::slot_edit(rows, key, value);
+                    let projected = oracle::odd_slots(next);
+                    for prior in [oracle::slot_value(rows, key), value] {
+                        let observed = oracle::indexed_edit(&mut map, &mut shared, key, value);
+                        let changed = oracle::sync_index(&mut standard, key, value);
+                        assert!(oracle::indexed_result(prior, value, observed, changed));
+                        let displaced = match value {
+                            Some(v) => tree.insert(key, v),
+                            None => tree.remove(&key),
+                        };
+                        assert_eq!(displaced, prior);
+                        assert!(oracle::slot_map_state(&map, next, map.len()));
+                        assert!(oracle::index_extent(
+                            &standard, &shared, (standard.len(), shared.len()), oracle::slot_count(projected),
+                        ));
+                        for probe in oracle::slot_keys() {
+                            assert!(oracle::indexed_probe(
+                                &tree, &standard, probe, oracle::slot_value(next, probe), shared.contains(&probe),
+                            ));
+                            assert_eq!(oracle::indexed_lookup(&map, &standard, probe), oracle::slot_value(projected, probe));
+                            assert!(oracle::indexed_probe(
+                                &saved, &members, probe, oracle::slot_value(rows, probe), index.contains(&probe),
+                            ));
+                        }
+                        for after in oracle::slot_cuts() {
+                            for through in oracle::slot_cuts() {
+                                let left = tree.first_where(after.as_ref(), through.as_ref(), |k, _| standard.holds(k));
+                                let right = tree.first_where(after.as_ref(), through.as_ref(), |k, _| shared.contains(k));
+                                assert!(oracle::indexed_search(
+                                    oracle::indexed_first(next, after, through), oracle::copy_hit(left), oracle::copy_hit(right),
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn map_adapters_agree_at_unsigned_endpoints() {
         use std::ops::Bound::{Excluded, Included, Unbounded};
 
