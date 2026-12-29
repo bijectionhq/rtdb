@@ -265,6 +265,61 @@
         }
       ]
     },
+    "w21_c08_suffix": {
+      "defect": "A key exactly as long as its prefix is rejected as short.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "if start > key.len() { return None; }", "replace": "if start >= key.len() { return None; }"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "suffix", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_first_of_key": {
+      "defect": "Distinct keys of equal length collapse into one entry.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "Some(last) => last.len() != key.len() || !matches!(rtdb_value::lex_native::compare(last, key), Ordering::Equal),", "replace": "Some(last) => last.len() != key.len(),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "first_of_key", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_tied": {
+      "defect": "Equal suffixes tie even when they name different places.",
+      "mutate": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "find": "ordered_position(reverse, key, origin, suffix, place)", "replace": "ordered_position(reverse, key, origin, suffix, origin)"}],
+      "expect": [{"file": "rust/crates/query/src/sections/ordered_merge/candidate.rs", "function": "tied", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_is_in_scope": {
+      "defect": "A reply from another cell passes on database identity alone.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    same && cell == expected\n", "replace": "    same\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "is_in_scope", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_policy_matches": {
+      "defect": "The unsigned description alone establishes the policy.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    signed && stated\n", "replace": "    stated\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "policy_matches", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_seal_is_whole": {
+      "defect": "An empty seal passes when genesis is present.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    exact && genesis != 0 && seal != 0\n", "replace": "    exact && genesis != 0\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "seal_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_birth_form_matches": {
+      "defect": "A creation claim passes even when the stated form disagrees.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    created == stated_created\n", "replace": "    created || !stated_created\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "birth_form_matches", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_names_any": {
+      "defect": "A singleton list counts as empty.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    entries != 0\n", "replace": "    entries > 1\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "names_any", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_is_decided_at": {
+      "defect": "The first decision after genesis is rejected.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    position != 0\n", "replace": "    position > 1\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "is_decided_at", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_is_unrecorded": {
+      "defect": "A recorded refusal with a reason passes as unrecorded.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "    !recorded && reason\n", "replace": "    reason\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "is_unrecorded", "category": "postcondition not satisfied"}]
+    },
+    "w21_c08_unrecorded_refusal": {
+      "defect": "An empty append on this exchange incorrectly settles the key.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "find": "(MAY_HAVE_APPLIED, true) => Refusal::NothingAppended,", "replace": "(MAY_HAVE_APPLIED, true) => Refusal::NotApplied,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/reply_step.rs", "function": "unrecorded_refusal", "category": "postcondition not satisfied"}]
+    },
     "w21_c08_footprint_axes_agree": {
       "defect": "Takes a frequency without a term.",
       "mutate": [
