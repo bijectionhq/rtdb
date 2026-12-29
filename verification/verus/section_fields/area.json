@@ -86,6 +86,61 @@
     "proof::laws::repeated_after_a_head": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
+    "bytes_use_numeric_tag": {
+      "defect": "Assign a byte string the numeric wire tag.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "crate::fields::bytes_key(a) == 8 * a + 2,", "replace": "crate::fields::bytes_key(a) == 8 * a,"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "field_keys", "category": "postcondition not satisfied"}]
+    },
+    "refusal_forgets_request": {
+      "defect": "Replace the refused request digest with zeros.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "fn refused(section: HistoryPinRequestRefused) {\n    let bytes = section.payload();", "replace": "fn refused(section: HistoryPinRequestRefused) {\n    let bytes = HistoryPinRequestRefused { request: [0u8; 32] }.payload();"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "refused", "category": "assertion failed"}]
+    },
+    "window_loses_duration": {
+      "defect": "Encode every history window as zero microseconds.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "fn window(section: HistoryWindow) {\n    let bytes = section.payload();", "replace": "fn window(section: HistoryWindow) {\n    let bytes = HistoryWindow { micros: 0 }.payload();"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "window", "category": "assertion failed"}]
+    },
+    "floor_loses_time": {
+      "defect": "Keep the floor position but reset its time.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "fn floor(section: HistoryFloorRaised) {\n    let bytes = section.payload();", "replace": "fn floor(section: HistoryFloorRaised) {\n    let bytes = HistoryFloorRaised { position: section.position, time: 0 }.payload();"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "floor", "category": "assertion failed"}]
+    },
+    "puncture_loses_version": {
+      "defect": "Record the puncture at version zero regardless of its erase version.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "fn punctured(section: Punctured) {\n    let bytes = section.payload();", "replace": "fn punctured(section: Punctured) {\n    let bytes = Punctured { issuer: section.issuer, erase: crate::coord::Version(0) }.payload();"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "punctured", "category": "assertion failed"}]
+    },
+    "coverage_loses_root": {
+      "defect": "Write an empty root digest while preserving both coverage positions.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "fn covered(section: RootCovered) {\n    if let Some(bytes) = section.payload()", "replace": "fn covered(section: RootCovered) {\n    let changed = RootCovered { publication: section.publication, through: section.through, root: [0u8; 32] };\n    if let Some(bytes) = changed.payload()"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "covered", "category": "assertion failed"}]
+    },
+    "second_family_reuses_first_version": {
+      "defect": "Apply the second family decision at the first version.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "forward.fold_family(b, second);", "replace": "forward.fold_family(a, second);"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "family_order", "category": "assertion failed"}]
+    },
+    "missing_family_is_silent": {
+      "defect": "Treat an unknown family as incapable of changing an answer.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "frontier.fold_family(version, None);", "replace": "frontier.fold_family(version, Some(false));"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "missing_sections", "category": "assertion failed"}]
+    },
+    "invert_inherited_completeness": {
+      "defect": "Give a child the opposite of its parent's index completeness.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "let child = IndexRows::inherited(parent);", "replace": "let child = IndexRows::inherited(!parent);"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "inherited_entries", "category": "assertion failed"}]
+    },
+    "decided_frontier_reset": {
+      "defect": "Encode a decision at the origin even for a later frontier.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "if let Some(bytes) = section.payload() {\n        let read = DecidedThrough::read_payload", "replace": "let changed = match section.0 { Some(_) => DecidedThrough::at(crate::coord::Version(0)), None => section };\n    if let Some(bytes) = changed.payload() {\n        let read = DecidedThrough::read_payload"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "decided", "category": "assertion failed"}]
+    },
+    "index_rows_invert_bit": {
+      "defect": "Invert the completeness bit after decoding the index rows.",
+      "mutate": [{"file": "verification/verus/section_fields/laws.rs", "find": "let complete = whole(held.0);", "replace": "let complete = !whole(held.0);"}],
+      "expect": [{"file": "verification/verus/section_fields/laws.rs", "function": "index_rows", "category": "assertion failed"}]
+    },
     "missing_coverage_becomes_explicit": {
       "defect": "An unrecorded birth claims complete index coverage in its checkpoint.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/history/index_rows/record.rs", "find": "Self(None)", "replace": "Self(Some(true))"}],

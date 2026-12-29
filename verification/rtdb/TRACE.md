@@ -1154,7 +1154,7 @@ The table says what is registered. A run record says what passed.
 | [`id_bounds`](../verus/id_bounds/area.json) | 10 | 12 | `rust/crates/query/src/sections/query_witness/early_page.rs`, `rust/crates/read/src/filter/point_ids.rs` |
 | [`id_claim`](../verus/id_claim/area.json) | 20 | 21 | `rust/crates/cell-registers/src/records/claim_run.rs`, `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
 | [`id_slices`](../verus/id_slices/area.json) | 6 | 7 | `rust/crates/session/src/analytical/slice_step.rs` |
-| [`idle_bound`](../verus/idle_bound/area.json) | 35 | 29 | `rust/crates/frame-evidence/src/frame_header/idle_bound.rs` |
+| [`idle_bound`](../verus/idle_bound/area.json) | 35 | 44 | `rust/crates/frame-evidence/src/frame_header/idle_bound.rs` |
 | [`idle_codec`](../verus/idle_codec/area.json) | 21 | 17 | `rust/crates/frame-evidence/src/frame_header/idle/stored.rs` |
 | [`idle_root`](../verus/idle_root/area.json) | 8 | 6 | `rust/crates/writer/src/pipeline/flush/idle_root.rs` |
 | [`iid_block`](../verus/iid_block/area.json) | 41 | 45 | `rust/crates/format/src/iid_block.rs`, `rust/crates/format/src/iid_native.rs`, `rust/crates/scalar/src/big_endian_128.rs`, `rust/crates/scalar/src/lex.rs`, `rust/crates/storage-encoding/src/algebra/cut.rs` |
@@ -1598,7 +1598,7 @@ The table says what is registered. A run record says what passed.
 | [`section_failure`](../verus/section_failure/area.json) | 5 | 11 | `rust/crates/maintenance/src/jobs/section_step.rs` |
 | [`section_family`](../verus/section_family/area.json) | 22 | 22 | `rust/crates/history/src/section_family.rs` |
 | [`section_fences`](../verus/section_fences/area.json) | 10 | 11 | `rust/crates/index-section/src/section/key_run.rs` |
-| [`section_fields`](../verus/section_fields/area.json) | 73 | 54 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/history/index_rows_w46_step.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
+| [`section_fields`](../verus/section_fields/area.json) | 73 | 65 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/history/index_rows_w46_step.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |
 | [`section_group`](../verus/section_group/area.json) | 14 | 12 | `rust/crates/fold-persisted/src/live/section_mark.rs` |
 | [`section_order`](../verus/section_order/area.json) | 8 | 5 | `rust/crates/index-section/src/section/key.rs`, `rust/crates/index-section/src/section/key_order.rs` |
 | [`section_page_rows`](../verus/section_page_rows/area.json) | 7 | 6 | `rust/crates/index-section/src/section/page_rows.rs` |
@@ -1754,7 +1754,7 @@ The table says what is registered. A run record says what passed.
 | [`typed_engine_steps`](../verus/typed_engine_steps/area.json) | 28 | 25 | `rust/crates/read/src/read/read_step.rs`, `rust/crates/submit/src/submit/submit_step.rs` |
 | [`typed_fold_core_steps`](../verus/typed_fold_core_steps/area.json) | 53 | 51 | `rust/crates/bounds/src/bound/bound_step.rs`, `rust/crates/fold-core/src/erasure/mask/mask_step.rs`, `rust/crates/query/src/judge/decision_step.rs`, `rust/crates/read/src/filter/filter_step.rs` |
 | [`typed_steps`](../verus/typed_steps/area.json) | 6 | 6 | `rust/crates/query/src/erase/dated_work/earliest_end.rs` |
-| [`typed_value_order`](../verus/typed_value_order/area.json) | 23 | 21 | `rust/crates/read/src/filter/tuple_expr/alike.rs`, `rust/crates/read/src/filter/tuple_expr/value_order.rs`, `rust/crates/schema/src/model/index_value.rs` |
+| [`typed_value_order`](../verus/typed_value_order/area.json) | 23 | 30 | `rust/crates/read/src/filter/tuple_expr/alike.rs`, `rust/crates/read/src/filter/tuple_expr/value_order.rs`, `rust/crates/schema/src/model/index_value.rs` |
 | [`unbound_run`](../verus/unbound_run/area.json) | 9 | 14 | `rust/crates/cell/src/lifecycle/acts/unbound_run.rs` |
 | [`uncovered`](../verus/uncovered/area.json) | 5 | 4 | `rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs` |
 | [`under_null`](../verus/under_null/area.json) | 17 | 15 | `rust/crates/columnar/src/under_null.rs` |

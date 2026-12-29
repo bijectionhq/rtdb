@@ -45,6 +45,81 @@
     "proof::idle_bound::strictly_ascending_segment": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs"
   },
   "controls": {
+    "vote_keeps_its_slot": {
+      "defect": "Require a vote to keep its index after a permutation.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "one.stamps.stamps@[k] == other.stamps.stamps@[i],", "replace": "one.stamps.stamps@[k] == other.stamps.stamps@[i], k == i,"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "found", "category": "postcondition not satisfied"}]
+    },
+    "joined_requires_one_segment": {
+      "defect": "Require compatible rounds to name the same segment.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "ensures joined(same_one, same_other),", "replace": "ensures joined(same_one, same_other), same_one.stamps.segment == same_other.stamps.segment,"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "joined_carries_over", "category": "postcondition not satisfied"}]
+    },
+    "whole_needs_an_append": {
+      "defect": "Exclude a Beacon consisting of a fresh round alone.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "ensures whole(other, at),", "replace": "ensures whole(other, at), other.len() > 1,"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "carries_over", "category": "postcondition not satisfied"}]
+    },
+    "same_votes_imply_acceptance": {
+      "defect": "Accept even two empty round sequences when their votes agree.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "ensures whole(one, at) == whole(other, at),", "replace": "ensures whole(one, at) && whole(other, at),"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "the_order_of_the_votes_decides_nothing", "category": "postcondition not satisfied"}]
+    },
+    "accept_split_history": {
+      "defect": "Accept a Beacon whose votes name conflicting chains at one position.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "let accepted = is_whole(rounds, at);", "replace": "let accepted = !is_whole(rounds, at);"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "a_split_history_is_refused_and_named", "category": "assertion failed"}]
+    },
+    "extension_requires_conflict": {
+      "defect": "Demand a conflict witness even when every differing chain has a distinct position.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "assert(named is None);", "replace": "assert(named is Some);"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "a_longer_history_is_no_split", "category": "assertion failed"}]
+    },
+    "replay_fresh_round_as_append": {
+      "defect": "Count a fresh response as an append acknowledgement.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "ensures !appended(round, other),", "replace": "ensures appended(round, other),"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "a_replay_is_never_fresh", "category": "postcondition not satisfied"}]
+    },
+    "latest_strictly_beats_request": {
+      "defect": "Require an append to advance the floor even when the request already proves the latest time.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "latest(asked, rounds, n) >= asked.floor(),", "replace": "latest(asked, rounds, n) > asked.floor(),"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "none_is_later", "category": "postcondition not satisfied"}]
+    },
+    "only_appends_prove_latest": {
+      "defect": "Require an append witness even for the empty prefix.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "latest(asked, rounds, n) == asked.floor()\n            || exists|i: int|", "replace": "exists|i: int|"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "one_of_them_proves_it", "category": "postcondition not satisfied"}]
+    },
+    "discard_later_append_time": {
+      "defect": "Report the requested time even when an append proves a later time.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "let Some(proven) = lower_bound(own, at, older, asked, rounds) else { return; };", "replace": "let Some(_) = lower_bound(own, at, older, asked, rounds) else { return; };\n    let proven = asked;"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "a_beacon_takes_the_latest_time", "category": "assertion failed"}]
+    },
+    "append_positions_are_consecutive": {
+      "defect": "Forbid gaps between any two ordered append positions.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "ensures rounds[i].through.0 < rounds[j].through.0,", "replace": "ensures rounds[i].through.0 + 1 == rounds[j].through.0,"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "rounds_ascend", "category": "postcondition not satisfied"}]
+    },
+    "count_one_append_twice": {
+      "defect": "Allow both references to select the same append.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "if i >= j || j >= rounds.len() || proven.is_none()", "replace": "if i > j || j >= rounds.len() || proven.is_none()"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "no_append_is_folded_twice", "category": "precondition not satisfied"}]
+    },
+    "votes_cannot_widen_policy": {
+      "defect": "Claim the starting policy already covers every keeper.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "covers(votes_widen(floor, votes, n), floor),", "replace": "covers(floor, votes_widen(floor, votes, n)),"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "votes_are_covered", "category": "postcondition not satisfied"}]
+    },
+    "one_vote_covers_all_rounds": {
+      "defect": "Treat one keeper's bounds as sufficient for all rounds.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "ensures covers(rounds_widen(floor, rounds, n), of_keeper(rounds[i].stamps.stamps@[k].clock_bounds)),", "replace": "ensures covers(of_keeper(rounds[i].stamps.stamps@[k].clock_bounds), rounds_widen(floor, rounds, n)),"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "rounds_are_covered", "category": "postcondition not satisfied"}]
+    },
+    "ignore_signed_widening": {
+      "defect": "Replay under the original policy after a keeper widened it.",
+      "mutate": [{"file": "verification/verus/idle_bound/laws.rs", "find": "let Some(bounds) = signed_bounds(floor, rounds) else { return; };", "replace": "let Some(_) = signed_bounds(floor, rounds) else { return; };\n    let bounds = floor;"}],
+      "expect": [{"file": "verification/verus/idle_bound/laws.rs", "function": "no_signed_bound_shrinks", "category": "assertion failed"}]
+    },
     "clock_accepts_excessive_rate": {
       "defect": "Clock validation accepts an excessive drift rate when both time bounds fit.",
       "mutate": [
