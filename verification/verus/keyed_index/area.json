@@ -238,9 +238,81 @@
     "proof::keyed::oracle::edit_witness": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::borrowed_alias": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::reinsert_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "proof::keyed::oracle::repeat_in_group": "rust/crates/storage-encoding/src/keyed/oracle.rs"
+    "proof::keyed::oracle::repeat_in_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_phase": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_phase": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::standard_value": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::last_set_edit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scheduled_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::standard_snapshot_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_snapshot_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::scheduled_change": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::standard_displacement": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::standard_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::resume_after": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "oracle_map_phase": {
+      "defect": "Uses the wrong inverse for the map key permutation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(7 * key) % 24", "replace": "(5 * key) % 24"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_phase", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_phase": {
+      "defect": "Uses the forward set permutation to recover the edit phase.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(9 * item) % 11", "replace": "(5 * item) % 11"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_phase", "category": "postcondition not satisfied"}]
+    },
+    "oracle_standard_value": {
+      "defect": "Wraps the map schedule one key too early.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(last - (last - phase) % 24)", "replace": "Some(last - (last - phase) % 23)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "standard_value", "category": "postcondition not satisfied"}]
+    },
+    "oracle_last_set_edit": {
+      "defect": "Drops one position from the set edit cycle.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(last - (last - phase) % 11)", "replace": "Some(last - (last - phase) % 10)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "last_set_edit", "category": "postcondition not satisfied"}]
+    },
+    "oracle_scheduled_member": {
+      "defect": "Treats removal as evidence of membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(step) => !set_removal(step)", "replace": "Some(step) => set_removal(step)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scheduled_member", "category": "postcondition not satisfied"}]
+    },
+    "oracle_standard_snapshot_key": {
+      "defect": "Checks every saved key against the history of key zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "read_value(map, key) == standard_value(end, key)", "replace": "read_value(map, key) == standard_value(end, 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "standard_snapshot_key", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_snapshot_item": {
+      "defect": "Accepts a stale set when its saved list is also stale.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "agrees_snapshot(saved, item, observed) && observed == scheduled_member(end, item)", "replace": "agrees_snapshot(saved, item, observed) || observed == scheduled_member(end, item)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_snapshot_item", "category": "postcondition not satisfied"}]
+    },
+    "oracle_scheduled_change": {
+      "defect": "Reports redundant membership edits as changes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "changed == (present == set_removal(step))", "replace": "changed == (present != set_removal(step))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "scheduled_change", "category": "postcondition not satisfied"}]
+    },
+    "oracle_standard_displacement": {
+      "defect": "Expects the value from the following key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "displaced == Some(step - 24)", "replace": "displaced == Some(step - 23)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "standard_displacement", "category": "postcondition not satisfied"}]
+    },
+    "oracle_standard_size": {
+      "defect": "Allows a missing key after the first full cycle.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if end >= 24 { size == 24 }", "replace": "if end >= 24 { size == 23 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "standard_size", "category": "postcondition not satisfied"}]
+    },
+    "oracle_resume_after": {
+      "defect": "Reopens the entire timestamp range after a miss.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(time) => Some(time), None => after", "replace": "Some(time) => Some(time), None => None"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "resume_after", "category": "postcondition not satisfied"}]
+    },
+    "oracle_pair_searches": {
+      "defect": "Overwrites the unfiltered baseline with the filtered result.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(previous, filter_refines(previous, found))", "replace": "(found, filter_refines(previous, found))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "pair_searches", "category": "postcondition not satisfied"}]
+    },
     "oracle_map_history": {
       "defect": "The map accepts missing snapshots after the first edit interval.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "saved == (step / 16) as usize + 1", "replace": "saved <= (step / 16) as usize + 1"}],

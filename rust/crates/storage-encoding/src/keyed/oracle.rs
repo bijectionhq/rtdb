@@ -1903,12 +1903,19 @@ pub(super) fn set_cardinality(items: &[u32], size: usize) -> bool {
     size <= 12 && items.len() == size && contains(items, 11)
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn refines(first: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
+        match first {
+            None => odd is None,
+            Some(pair) => if pair.1 % 2 == 1 { odd == Some(pair) }
+                else { odd is Some ==> precedes(pair, odd->Some_0) && odd->Some_0.1 % 2 == 1 },
+        }
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (match first {
-        None => odd is None,
-        Some(pair) => if pair.1 % 2 == 1 { odd == Some(pair) }
-            else { odd is Some ==> precedes(pair, odd->Some_0) && odd->Some_0.1 % 2 == 1 },
-    }),
+    ensures out == refines(first, odd),
 ))]
 pub(super) fn filter_refines(first: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
     match first {
@@ -2003,4 +2010,133 @@ pub(super) fn reinsert_removed<T: Copy, S: Members<T>>(set: &mut S, item: T) -> 
 pub(super) fn repeat_in_group<T, S: Members<T> + EmptyGroup<T>>(group: &mut S, item: T) -> bool {
     let (added, empty) = enter_and_check_empty(group, item);
     !added && !empty
+}
+
+// Reconstruct a snapshot from its exclusive edit count, independently of the saved list.
+// Multiplication by 7 modulo 24 is its own inverse. The inverse of 5 modulo 11 is 9.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key < 24,
+    ensures out < 24, (out * 7) % 24 == key, out == (key * 7) % 24,
+))]
+fn map_phase(key: u32) -> u32 {
+    (7 * key) % 24
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires item < 11,
+    ensures out < 11, (out * 5) % 11 == item, out == (item * 9) % 11,
+))]
+fn set_phase(item: u32) -> u32 {
+    (9 * item) % 11
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn last_visit(end: int, phase: int, period: int) -> Option<u32> {
+        if end <= phase { None } else {
+            Some((end - 1 - (end - 1 - phase) % period) as u32)
+        }
+    }
+
+    pub(super) open spec fn present_before(end: u32, item: u32) -> bool {
+        item == 11 || match last_visit(end as int, (item * 9) % 11, 11) {
+            None => false,
+            Some(step) => step % 3 != 0,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key < 24,
+    ensures out == last_visit(end as int, (key * 7) % 24, 24),
+        out matches Some(step) ==> step < end && end <= step + 24 && (step * 7) % 24 == key,
+))]
+fn standard_value(end: u32, key: u32) -> Option<u32> {
+    let phase = map_phase(key);
+    if end <= phase { return None; }
+    let last = end - 1;
+    Some(last - (last - phase) % 24)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires item < 11,
+    ensures out == last_visit(end as int, (item * 9) % 11, 11),
+        out matches Some(step) ==> step < end && end <= step + 11 && (step * 5) % 11 == item,
+))]
+fn last_set_edit(end: u32, item: u32) -> Option<u32> {
+    let phase = set_phase(item);
+    if end <= phase { return None; }
+    let last = end - 1;
+    Some(last - (last - phase) % 11)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires item <= 11,
+    ensures out == present_before(end, item),
+))]
+fn scheduled_member(end: u32, item: u32) -> bool {
+    if item == 11 { return true; }
+    match last_set_edit(end, item) {
+        None => false,
+        Some(step) => !set_removal(step),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires key < 24,
+    ensures out == (map.held(key) == last_visit(end as int, (key * 7) % 24, 24)),
+))]
+pub(super) fn standard_snapshot_key<M: Tables<u32, u32>>(map: &M, end: u32, key: u32) -> bool {
+    read_value(map, key) == standard_value(end, key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires item <= 11,
+    ensures out == (observed == present_before(end, item) && observed == saved@.contains(item)),
+))]
+pub(super) fn set_snapshot_item(saved: &[u32], end: u32, item: u32, observed: bool) -> bool {
+    agrees_snapshot(saved, item, observed) && observed == scheduled_member(end, item)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out == (changed == (present_before(step, ((step * 5) % 11) as u32) == (step % 3 == 0))),
+))]
+pub(super) fn scheduled_change(step: u32, changed: bool) -> bool {
+    let present = scheduled_member(step, set_item(step));
+    changed == (present == set_removal(step))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match displaced {
+        None => step < 24,
+        Some(prior) => prior + 24 == step,
+    }),
+))]
+pub(super) fn standard_displacement(step: u32, displaced: Option<u32>) -> bool {
+    if step < 24 { displaced.is_none() } else { displaced == Some(step - 24) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == (if end < 24 { end } else { 24u32 })),
+))]
+pub(super) fn standard_size(end: u32, size: usize) -> bool {
+    if end >= 24 { size == 24 } else { size == end as usize }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some(_) => hit, None => after }),
+))]
+pub(super) fn resume_after(after: Option<i64>, hit: Option<i64>) -> Option<i64> {
+    match hit { Some(time) => Some(time), None => after }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == (if odd { previous } else { found }),
+        out.1 == (!odd || refines(previous, found)),
+))]
+pub(super) fn pair_searches(
+    previous: Option<(u32, u32)>, found: Option<(u32, u32)>, odd: bool,
+) -> (Option<(u32, u32)>, bool) {
+    if odd { (previous, filter_refines(previous, found)) } else { (found, true) }
 }

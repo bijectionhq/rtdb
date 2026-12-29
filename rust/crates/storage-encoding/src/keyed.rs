@@ -639,11 +639,9 @@ mod tests {
                 after.as_ref(), through.as_ref(), |_, value| oracle::accepts_value(*value, odd),
             );
             let (matches, found, expected) = oracle::check_range_case(plain, hit, case);
-            if odd {
-                assert!(oracle::filter_refines(unfiltered, found));
-            } else {
-                unfiltered = found;
-            }
+            let (baseline, refines) = oracle::pair_searches(unfiltered, found, odd);
+            assert!(refines, "{case} first={unfiltered:?} found={found:?}");
+            unfiltered = baseline;
             assert!(matches,
                 "{after:?} {through:?} {odd} found={found:?} expected={expected:?}");
         }
@@ -767,7 +765,7 @@ mod tests {
         for case in oracle::time_cases() {
             let (after, through) = oracle::time_case(case);
             let time = first(after, through);
-            let next = first(time.or(after), through);
+            let next = first(oracle::resume_after(after, time), through);
             assert!(oracle::time_advances(time, next, through));
         }
         assert_eq!(first(None, i64::MIN), Some(i64::MIN));
@@ -799,13 +797,19 @@ mod tests {
             oracle::save_snapshot(&mut before, snapshot, || (map.clone(), plain.clone()));
             assert!(oracle::map_history(step, before.len()));
             let displaced = map_replace(&mut map, key, step);
+            assert!(oracle::standard_displacement(step, displaced), "{step} {displaced:?}");
+            assert!(oracle::standard_size(step + 1, map.len()), "{step}");
             let (matches, prior) = oracle::record_displacement(&map, &mut plain, key, displaced, step);
             assert!(matches, "{step} prior={prior:?} displaced={displaced:?}");
             agrees_ascending(&map, &plain);
         }
         assert_eq!(before.len(), 6);
-        for (map, plain) in &before {
+        for (end, (map, plain)) in (0u32..).step_by(16).zip(&before) {
             assert!(oracle::map_cardinality(plain, map.len()));
+            assert!(oracle::standard_size(end, map.len()), "{end}");
+            for key in 0..24 {
+                assert!(oracle::standard_snapshot_key(map, end, key), "{end} {key}");
+            }
             agrees_ascending(map, plain);
         }
     }
@@ -836,6 +840,7 @@ mod tests {
             assert!(oracle::set_history(step, before.len()));
             let prior = plain.clone();
             let changed = oracle::apply_set_step(&mut set, step);
+            assert!(oracle::scheduled_change(step, changed), "{step} {changed}");
             assert!(oracle::record_set_step(
                 &mut plain, step, changed, holds(&set, item), holds(&set, 11),
             ), "{step}");
@@ -847,9 +852,11 @@ mod tests {
             }
         }
         assert_eq!(before.len(), 6);
-        for (set, plain) in before {
+        for (end, (set, plain)) in (0u32..).step_by(10).zip(before) {
             assert!(oracle::set_cardinality(&plain, size(&set)));
-            for item in oracle::set_probes() { assert!(oracle::agrees_snapshot(&plain, item, holds(&set, item)), "{item}"); }
+            for item in oracle::set_probes() {
+                assert!(oracle::set_snapshot_item(&plain, end, item, holds(&set, item)), "{end} {item}");
+            }
         }
     }
 
