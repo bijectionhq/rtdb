@@ -616,6 +616,22 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
     assert(replayed == Some(Some(key)));
 }
 
+// recover_prefix protects both kinds of settled position before serve_recovered accepts the replay.
+pub(crate) fn succession(
+    tip: crate::pipeline::Tip, acknowledged: u64, landed: Option<u64>, replayed: crate::replay::Replayed,
+) -> (out: Option<crate::pipeline::Serving>)
+    ensures
+        out.is_some() == (acknowledged <= tip.at()
+            && (landed matches Some(last) ==> last <= tip.at())
+            && replayed.owner() == tip.owner() && replayed.end() == tip.at()),
+        out matches Some(token) ==> token.won() == tip && token.replay() == replayed,
+{
+    match tip.recovers(acknowledged, landed) {
+        Ok(kept) => kept.serving(replayed),
+        Err(_) => None,
+    }
+}
+
 // The successor's durable state only moves forward from the prefix it was captured at. Its pipeline starts at the prefix
 // the serving token captures (`Serving::captures`, called by `successor_pipeline`), and every publication it installs
 // afterwards, a reload included, keeps its durable state only when `durable::forward` admits the move; otherwise the
@@ -623,10 +639,15 @@ pub fn opening(flushed: Option<TransactionKey>, end: Lsn, root: Version, frame: 
 // Folding a control frame and rebasing the representation keep the durable cut. So every durable position the serving
 // successor reads at lies at or above the serving head. `installs` are the durable positions the publications reach.
 pub(crate) fn durable_after_succession(serving: &crate::pipeline::Serving, prefix_head: u64, installs: &Vec<u64>) -> (out: Option<u64>)
-    ensures out matches Some(durable) ==> serving.won().at() <= durable,
+    ensures
+        out matches Some(durable) ==> serving.won().at() <= durable,
+        installs@.len() == 0 && prefix_head == serving.won().at() ==> out == Some(prefix_head),
 {
     if !serving.captures(prefix_head) {
         return None;
+    }
+    if installs.len() == 0 {
+        return Some(prefix_head);
     }
     let mut durable = prefix_head;
     let mut i: usize = 0;
@@ -644,6 +665,40 @@ pub(crate) fn durable_after_succession(serving: &crate::pipeline::Serving, prefi
         i += 1;
     }
     Some(durable)
+}
+
+// For an unexpired key present in the prefetched set, needs_receipt_refresh tests the generation and full timed cut.
+// The durable cut belongs to the serving database. Its time is supplied by the durable state after the installations.
+pub(crate) fn retry_after_succession(
+    tip: crate::pipeline::Tip, acknowledged: u64, landed: Option<u64>, replayed: crate::replay::Replayed,
+    prefix_head: u64, installs: &Vec<u64>, durable_time: Timestamp, same_generation: bool, read: crate::coord::TimedCut,
+) -> (out: Option<u64>)
+    ensures
+        installs@.len() == 0 && prefix_head == tip.at()
+            && acknowledged <= tip.at() && (landed matches Some(last) ==> last <= tip.at())
+            && replayed.owner() == tip.owner() && replayed.end() == tip.at()
+            && same_generation && read.basis.database == tip.owner()
+            && read.basis.version.0 == tip.at() && read.system_time.0 == durable_time.0
+            ==> out == Some(prefix_head),
+        out matches Some(position) ==> {
+            &&& same_generation
+            &&& read.basis.database == tip.owner()
+            &&& read.system_time.0 == durable_time.0
+            &&& position == read.basis.version.0
+            &&& replayed.end() == tip.at()
+            &&& acknowledged <= tip.at() <= position
+            &&& (landed matches Some(last) ==> last <= position)
+        },
+{
+    let serving = succession(tip, acknowledged, landed, replayed)?;
+    let durable = durable_after_succession(&serving, prefix_head, installs)?;
+    let same_cut = serving.database().same(read.basis.database)
+        && read.basis.version.0 == durable && read.system_time.0 == durable_time.0;
+    if crate::decisions_w30_step::shares_basis(same_generation, same_cut) {
+        Some(read.basis.version.0)
+    } else {
+        None
+    }
 }
 
 // A successor's fresh pipeline decides through the row cut of the head that it captured at that head's version. The capture

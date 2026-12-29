@@ -35,6 +35,8 @@ mod pipeline;
 mod inquiry;
 #[path = "../../../rust/crates/writer/src/speculation/durable.rs"]
 mod durable;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs"]
+mod decisions_w30_step;
 #[path = "../../../rust/crates/writer/src/pipeline/replay/evidence_step.rs"]
 mod evidence_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/append/stamped.rs"]

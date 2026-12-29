@@ -26,6 +26,7 @@
     "rust/crates/tx/src/replay.rs",
     "rust/crates/flush-cut/src/lib.rs",
     "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/writer/src/pipeline/writer/decisions.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/fold-persisted/src/head.rs"
   ],
@@ -119,6 +120,9 @@
     "proof::laws::recovered_inquiry": "verification/verus/segment_boundary/laws.rs",
     "proof::durable::forward": "rust/crates/writer/src/speculation/durable.rs",
     "proof::laws::durable_after_succession": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::succession": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::retry_after_succession": "verification/verus/segment_boundary/laws.rs",
+    "proof::decisions_w30_step::shares_basis": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs",
     "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::visit::Visited::opened": "rust/crates/tx/src/replay/visit.rs",
@@ -142,6 +146,56 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "succession_forgets_landed": {
+      "defect": "Recovery checks only the acknowledged end when a later claim landed.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "tip.recovers(acknowledged, landed)", "replace": "tip.recovers(acknowledged, None)"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "succession", "category": "postcondition not satisfied"}]
+    },
+    "succession_forgets_acknowledgement": {
+      "defect": "Recovery accepts a tip below the acknowledged end.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "tip.recovers(acknowledged, landed)", "replace": "tip.recovers(0, landed)"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "succession", "category": "postcondition not satisfied"}]
+    },
+    "succession_never_serves": {
+      "defect": "A matching replay cannot resume a fully protected tip.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "Ok(kept) => kept.serving(replayed),", "replace": "Ok(_) => None,"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "succession", "category": "postcondition not satisfied"}]
+    },
+    "retry_skips_publication_order": {
+      "defect": "A retry reads a position below the serving head without checking durable advancement.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let durable = durable_after_succession(&serving, prefix_head, installs)?;", "replace": "let durable = read.basis.version.0;"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "retry_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "retry_accepts_old_generation": {
+      "defect": "A read of the right cut can survive a generation change.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "shares_basis(same_generation, same_cut)", "replace": "shares_basis(true, same_cut)"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "retry_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "retry_accepts_foreign_database": {
+      "defect": "A retry reuses another database's read at the same position and time.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "serving.database().same(read.basis.database)", "replace": "true"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "retry_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "retry_accepts_old_position": {
+      "defect": "A matching timestamp hides an earlier read position.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "read.basis.version.0 == durable && read.system_time.0 == durable_time.0", "replace": "read.system_time.0 == durable_time.0"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "retry_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "retry_accepts_other_time": {
+      "defect": "A retry ignores the system time of the prefetched cut.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "read.basis.version.0 == durable && read.system_time.0 == durable_time.0", "replace": "read.basis.version.0 == durable"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "retry_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "retry_refuses_current_read": {
+      "defect": "Even the freshly recovered prefix cannot use a matching read.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "        Some(read.basis.version.0)", "replace": "        None"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "retry_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "receipt_basis_ignores_cut": {
+      "defect": "A matching generation suffices for the writer to reuse a read from another cut.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs", "find": "    generation && cut\n}", "replace": "    generation\n}"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs", "function": "shares_basis", "category": "postcondition not satisfied"}]
+    },
     "missing_root_covers_boundary": {
       "defect": "An absent mark covers a required root at the segment boundary.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(None, Some(_)) => false,", "replace": "(None, Some(_)) => true,"}],
@@ -1302,6 +1356,7 @@
         }
       ],
       "expect": [
+        {"file": "verification/verus/segment_boundary/laws.rs", "function": "succession", "category": "postcondition not satisfied"},
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "recovers",
@@ -1455,6 +1510,7 @@
         }
       ],
       "expect": [
+        {"file": "verification/verus/segment_boundary/laws.rs", "function": "succession", "category": "postcondition not satisfied"},
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
@@ -1489,6 +1545,7 @@
         }
       ],
       "expect": [
+        {"file": "verification/verus/segment_boundary/laws.rs", "function": "succession", "category": "postcondition not satisfied"},
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs",
           "function": "serving",
@@ -1574,6 +1631,7 @@
         }
       ],
       "expect": [
+        {"file": "verification/verus/segment_boundary/laws.rs", "function": "durable_after_succession", "category": "postcondition not satisfied"},
         {
           "file": "verification/verus/segment_boundary/laws.rs",
           "function": "durable_after_succession",

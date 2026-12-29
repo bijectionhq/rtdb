@@ -12198,6 +12198,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	group_member	verus	keep	r-w1
 rust/crates/writer/src/pipeline/writer/decisions.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/writer/src/pipeline/writer/decisions.rs	receipt_visibility	verus	keep	r-w1-core	Bitemporal row and receipt selection after deletion, erasure and redaction [M6, M23]	design	active
 rust/crates/writer/src/pipeline/writer/decisions.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
+rust/crates/writer/src/pipeline/writer/decisions.rs	segment_boundary	verus	keep	r-w2-fold	Caller needs_receipt_refresh compares the prefetched generation and durable cut for an unexpired retry key	design	active
 rust/crates/writer/src/pipeline/writer/decisions.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/writer/src/pipeline/writer/decisions.rs	w29_c11_steps	verus	keep	r-w1-core	W29-C11: Pure decisions of commit proofs, checkpoint rotations, move admission and parallel decision waves. (w29_c11_steps)	inferred	active
 rust/crates/writer/src/pipeline/writer/decisions.rs	w30_c07_steps	verus	keep	r-w1-core	W30-C07: Pure decisions for change pages, late reads and writer evidence. (w30_c07_steps)	inferred	active
@@ -12207,6 +12208,7 @@ rust/crates/writer/src/pipeline/writer/decisions.rs	w9_we_steps	verus	keep	r-w1-
 rust/crates/writer/src/pipeline/writer/decisions.rs	writer_burst	verus	keep	r-w1-core	Burst admission, speculative resolution and cut publication (writer_burst)	design	active
 rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	design	active
 rust/crates/writer/src/pipeline/writer/decisions/decisions_w29_step.rs	w29_c11_steps	verus	keep	r-w1-core	W29-C11: Pure decisions of commit proofs, checkpoint rotations, move admission and parallel decision waves. (w29_c11_steps)	design	active
+rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs	segment_boundary	verus	keep	r-w2-fold	shares_basis requires both generation and cut agreement for retry_after_succession	design	active
 rust/crates/writer/src/pipeline/writer/decisions/decisions_w30_step.rs	w30_c07_steps	verus	keep	r-w1-core	W30-C07: Pure decisions for change pages, late reads and writer evidence. (w30_c07_steps)	design	active
 rust/crates/writer/src/pipeline/writer/decisions/decisions_w31_step.rs	w31_c04_steps	verus	keep	r-w1-core	W31-C04: Serial failures, staging room for rebuilt wave payloads and what an erase pass leaves owed. (w31_c04_steps)	design	active
 rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs	w32_c04_steps	verus	keep	r-w1-core	W32-C04: Pure decisions for the site of an embedded database, local log positions and images, claim clocks, ordered pages and replayed changes. (w32_c04_steps)	design	active
@@ -12242,7 +12244,7 @@ rust/crates/writer/src/pipeline/writer/recovery.rs	recovery_lasting	verus	keep	r
 rust/crates/writer/src/pipeline/writer/recovery.rs	restore_spans	verus	keep	r-w1-core	An interrupted restore's evidence is settled before the next restore, so the head hides exactly what the log undid [N-T, A9]	design	active
 rust/crates/writer/src/pipeline/writer/recovery.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract	design	active
 rust/crates/writer/src/pipeline/writer/recovery.rs	seat_recovery	verus	keep	r-w1-core	Failed append classification, recovery advice and local reset at the acknowledged prefix (seat_recovery)	design	active
-rust/crates/writer/src/pipeline/writer/recovery.rs	segment_boundary	verus	keep	r-w2-fold	Caller recover_prefix replays through the cursor::kept token and serves only through the Kept::serving token	design	active
+rust/crates/writer/src/pipeline/writer/recovery.rs	segment_boundary	verus	keep	r-w2-fold	Caller recover_prefix protects acknowledged and landed positions with Tip::recovers before serve_recovered passes the replay to Kept::serving	design	active
 rust/crates/writer/src/pipeline/writer/recovery.rs	system_time	verus	keep	r-w6-tenure	Caller input for system_time Verus contract	design	active
 rust/crates/writer/src/pipeline/writer/recovery.rs	w14_c03_steps	verus	keep	r-w1-core	W14-C03: clear Arrow columns, funded and projected Arrow messages, listing pages, fork cuts and writer recovery (w14_c03_steps)	inferred	active
 rust/crates/writer/src/pipeline/writer/recovery/answers.rs	seat_recovery	verus	retire	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	retired
