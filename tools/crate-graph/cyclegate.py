@@ -1,4 +1,4 @@
-"""Check the writer and erasure crate boundary using production source references.
+"""Check production module cycles across the workspace and the writer and erasure crate boundary.
 
 Paths resolve to their declaring modules, following workspace dependency aliases and
 re-exports. Report cycles that would result from assigning modules to the gated crates.
@@ -7,7 +7,9 @@ import argparse
 import collections
 import json
 import os
+from pathlib import Path
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -15,6 +17,8 @@ import cg
 
 GATED = 'check the writer and erasure boundary (crate-graph.md §7)'
 GATED_MOVES = {'w-writer': ['rtdb-writer'], 'rtdb-erasure': ['rtdb-erasure']}
+MODULE_ALLOW = Path('tools/crate-graph/module-cycles.allow')
+TEST_MODULES = {'tests', 'test_support', 'testing', 'test_fixtures'}
 
 
 PATH = re.compile(rf'(?<![A-Za-z0-9_:])(?:::)?({cg.IDENT}(?:\s*::\s*{cg.IDENT})+)')
@@ -87,8 +91,9 @@ class Model:
                     if tgt and tgt != (n, mod): self.reexports.setdefault((n, mod), {})[name] = tgt
 
     def _skipped(self, f, off):
-        region = f.region_at(off)[0]
-        return region == cg.BUILD or region == cg.TEST
+        region, features = f.region_at(off)
+        # cg treats any(test, feature = "test-support") as a feature region.
+        return region in (cg.BUILD, cg.TEST) or features == ('test-support',)
 
     def _target(self, n, mod, segs, follow=True):
         """(crate, module) that a path from module `mod` of crate `n` names, or None if it leaves the workspace."""
@@ -208,8 +213,63 @@ def crate_graph(refs, moves):
     return g, owner
 
 
-def check_cycles(model):
-    g, owner = crate_graph(model.references(), GATED_MOVES)
+def module_cycles(model, refs):
+    """Project intra-library references onto top-level modules before finding SCCs."""
+    def production(mod):
+        return mod and not mod[0].startswith('<bin:') and TEST_MODULES.isdisjoint(mod)
+
+    graphs = {crate: collections.defaultdict(set) for crate in model.crates}
+    for src, a, dst, b, _ in refs:
+        if src == dst and production(a) and production(b) and a[0] != b[0]:
+            graphs[src][a[0]].add(b[0])
+    return sorted((crate, tuple(comp)) for crate, graph in graphs.items()
+                  for comp in tarjan(graph, graph) if len(comp) > 1)
+
+
+def cycle_line(crate, modules):
+    return f"{crate}: {', '.join(modules)}"
+
+
+def parse_allowlist(text, source):
+    entries = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        crate, _, names = line.partition(': ')
+        modules = tuple(names.split(', '))
+        key = (crate, modules)
+        if (not crate or len(modules) < 2 or sorted(set(modules)) != list(modules)
+                or not all(re.fullmatch(cg.IDENT, name) for name in modules) or key in entries):
+            raise ValueError(f'{source}:{number}: invalid or duplicate module cycle: {line}')
+        entries[key] = number
+    return entries
+
+
+def module_problems(root, cycles):
+    """Require an exact inventory and prevent widening it alongside a source change."""
+    try:
+        allowed = parse_allowlist((root / MODULE_ALLOW).read_text(), MODULE_ALLOW)
+        actual = set(cycles)
+        for crate, modules in sorted(actual - allowed.keys()):
+            yield f'new or expanded production module cycle in {cycle_line(crate, modules)}'
+        for crate, modules in sorted(allowed.keys() - actual):
+            number = allowed[crate, modules]
+            yield f'{MODULE_ALLOW}:{number}: remove stale module cycle {cycle_line(crate, modules)}'
+
+        # Like stale-refs.baseline, compare both uncommitted and committed changes when Git has a baseline.
+        for revision in ('HEAD', 'refs/remotes/origin/main'):
+            source = f'{revision}:{MODULE_ALLOW}'
+            previous = subprocess.run(['git', 'show', source], cwd=root, capture_output=True, text=True)
+            if previous.returncode:
+                continue
+            ceiling = parse_allowlist(previous.stdout, source)
+            for (crate, modules), number in allowed.items():
+                if not any(crate == old and set(modules).issubset(names) for old, names in ceiling):
+                    yield f'{MODULE_ALLOW}:{number}: cycle exceeds {revision} allowance for {cycle_line(crate, modules)}'
+    except (OSError, ValueError) as error:
+        yield str(error)
+
+
+def check_cycles(model, refs):
+    g, owner = crate_graph(refs, GATED_MOVES)
     nodes = set(g) | {b for v in g.values() for b in v}
     comps = [c for c in tarjan(nodes, {a: set(v) for a, v in g.items()}) if len(c) > 1]
     unmatched = sorted(f'{c}::{"::".join(m)}' for c, m in owner if (c, m) not in {(c2, m2[:len(m)]) for c2 in model.mods for m2 in model.mods[c2]})
@@ -231,8 +291,13 @@ def main(argv=None, loaded=None):
     if loaded is None:
         repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         loaded = cg.load(a.meta or cg.workspace_meta(repo))[1:]
-    w = check_cycles(Model(loaded))
+    model = Model(loaded)
+    refs = list(model.references())
+    w = check_cycles(model, refs)
     diagnostics = {}
+    for problem in module_problems(Path(loaded[0]), module_cycles(model, refs)):
+        message = f'cyclegate: {problem}'
+        diagnostics[message] = message
     if a.json:
         for prefix in w['unmatched_prefixes']:
             problem = f"cyclegate: '{GATED}' moves a prefix that names no module: {prefix}"

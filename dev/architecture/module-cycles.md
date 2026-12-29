@@ -1,6 +1,10 @@
 # Module cycles
 
-Production top-level module cycles are tracked against `tools/crate-graph/cyclegate.py` (`cyclegate.Model`).
+`tools/crate-graph/cyclegate.py` checks production top-level module cycles in every workspace library, both directly and through `check.py`.
+`tools/crate-graph/module-cycles.allow` lists each remaining strongly connected component of two or more modules on its own line, sorted by crate and then module names.
+When a component disappears, delete its line in the same commit.
+When it shrinks or splits, list only the remaining components.
+The gate compares the file with the source and rejects any component outside a single prior allowance in `HEAD` or `origin/main` when those baselines exist.
 
 ## Newly top-level acyclic crates
 

@@ -92,6 +92,7 @@ class StaticChecks(unittest.TestCase):
         cls.write("rust/crates/effects/src/lib.rs", "pub fn now() -> std::time::Instant { std::time::Instant::now() }\n")
         cls.write("rust/crates/format/src/errors.rs", 'const SCOPE: &str = "rtdb.format/invalid-artefact-scope";\n')
         cls.write("tools/crate-graph/root-entrypoints.allow", "")
+        cls.write("tools/crate-graph/module-cycles.allow", "")
         # Its vocabulary names what each crate of the repository reads.
         cls.write("tools/crate-graph/error_codes.py", "def main(arguments, loaded):\n    return 0\n")
         cls.write("tools/crate-graph/third_party.json", "{}")
