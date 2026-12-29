@@ -1,20 +1,19 @@
-//! Composition laws for the decisions used by the three production callers.
+//! Composition laws for the decisions used by the two production callers.
 
-use crate::{ended_step, raster_step, stray_keys_step};
+use crate::{ended_step, raster_step};
 use vstd::prelude::*;
 
 verus! {
 
-/// However many keys are handled, at least the last one is kept and no more than the limit.
-proof fn the_kept_keys_stay_bounded(known: bool, held: int, limit: int)
-    requires 1 <= limit, 0 <= held <= limit, known ==> 0 < held,
-    ensures 1 <= stray_keys_step::kept(stray_keys_step::told(known, held, limit), held) <= limit,
+proof fn a_name_fault_precedes_a_unit_fault(named: bool, distinct: bool)
+    requires !named || !distinct,
+    ensures raster_step::fault_of(named, distinct, false) == Some(raster_step::BandFault::Name),
 {
 }
 
-/// A key that is still kept is not told again, also when there is no room.
-proof fn a_kept_key_is_told_once(held: int, limit: int)
-    ensures stray_keys_step::told(true, held, limit) is Repeated,
+proof fn a_digit_can_follow_but_never_start_a_name(c: u8, index: int)
+    requires raster_step::digit(c), index > 0,
+    ensures !raster_step::stands(0, c), raster_step::stands(index, c),
 {
 }
 

@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for pin windows, file key media, deadline reservations, calls to Control, Arrow parts and column scopes.",
+  "summary": "Pin windows, file key media, calls to Control, Arrow parts and column scopes.",
   "caller_sources": [
     "rust/crates/history/src/history_pin.rs",
     "rust/crates/keys-fs/src/lib.rs",
@@ -49,7 +49,7 @@
     "proof::column_bindings_step::settles_wildcard": "rust/crates/sql/src/column_bindings_step.rs",
     "proof::laws::a_left_copy_belongs_to_one_object": "verification/verus/w17_c01_steps/laws.rs",
     "proof::laws::a_beginning_has_its_own_beginnings": "verification/verus/w17_c01_steps/laws.rs",
-    "proof::laws::commitments_that_state_nothing_are_equal": "verification/verus/w17_c01_steps/laws.rs",
+    "proof::laws::a_visible_column_needs_a_matching_qualifier": "verification/verus/w17_c01_steps/laws.rs",
     "proof::laws::places_ignore_the_order_of_ids": "verification/verus/w17_c01_steps/laws.rs",
     "proof::laws::a_later_id_takes_no_place_away": "verification/verus/w17_c01_steps/laws.rs",
     "proof::laws::one_scope_is_innermost": "verification/verus/w17_c01_steps/laws.rs",
@@ -312,67 +312,123 @@
         }
       ]
     },
-    "w17_c01_append_is_stated": {
-      "defect": "Takes a stated commitment for the empty one.",
+    "unqualified_star_skips_column": {
+      "defect": "Requires an explicit qualifier for a visible column.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "qualified != Some(false)",
+          "replace": "qualified == Some(true)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "a_visible_column_needs_a_matching_qualifier",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w17_c01_append_names_group": {
-      "defect": "Reserves an append that says nothing of its records.",
+    "excluded_column_visible": {
+      "defect": "Lets a wildcard return an excluded column.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "!column_bindings_step::starred(false, true",
+          "replace": "column_bindings_step::starred(false, true"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "a_visible_column_needs_a_matching_qualifier",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w17_c01_append_commits_alone": {
-      "defect": "Takes the commitment of the first record for that of its group.",
+    "internal_name_visible": {
+      "defect": "Resolves an internal column by name.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "!column_bindings_step::named(Some(column_bindings_step::HiddenColumn::Internal))",
+          "replace": "column_bindings_step::named(Some(column_bindings_step::HiddenColumn::Internal))"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "an_internal_column_is_found_by_nothing",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w17_c01_append_within_segment": {
-      "defect": "Refuses the first position of a segment.",
+    "explicit_name_hidden": {
+      "defect": "Hides explicitly named columns from name lookup.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "        column_bindings_step::named(Some(column_bindings_step::HiddenColumn::ExplicitOnly))",
+          "replace": "        !column_bindings_step::named(Some(column_bindings_step::HiddenColumn::ExplicitOnly))"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "an_internal_column_is_found_by_nothing",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w17_c01_append_reserving": {
-      "defect": "Takes the place of a reservation that is not settled.",
+    "last_id_loses_place": {
+      "defect": "Excludes the last previously seen union ID.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "ensures seen < parts_step::behind(most, id)",
+          "replace": "ensures seen + 1 < parts_step::behind(most, id)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "a_later_id_takes_no_place_away",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w17_c01_append_cancelling": {
-      "defect": "Takes back the reservation of another append.",
+    "second_id_ignored": {
+      "defect": "Ignores the second union ID when computing the number of places.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "parts_step::behind(parts_step::behind(most, one) as usize, other)",
+          "replace": "parts_step::behind(most, one)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "places_ignore_the_order_of_ids",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w17_c01_append_awaits_commit": {
-      "defect": "Waits for an append that nobody acknowledged.",
+    "hidden_column_in_star": {
+      "defect": "Includes a hidden column in a matching wildcard.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "find": "!column_bindings_step::starred(true, excluded, qualified)",
+          "replace": "!column_bindings_step::starred(false, excluded, qualified)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w17_c01_steps/laws.rs",
+          "function": "an_internal_column_is_found_by_nothing",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w17_c01_control_is_registered": {

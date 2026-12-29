@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the five production callers.
 
-use crate::{append_step, column_bindings_step, file_step, parts_step};
+use crate::{column_bindings_step, file_step, parts_step};
 use vstd::prelude::*;
 
 verus! {
@@ -28,16 +28,11 @@ proof fn a_beginning_has_its_own_beginnings(name: Seq<u8>, prefix: Seq<u8>, leng
     }
 }
 
-/// A commitment that is not stated is the empty one, so every two of them are the same.
-proof fn commitments_that_state_nothing_are_equal(one: Seq<u8>, other: Seq<u8>)
-    requires one.len() == other.len(), !append_step::some_set(one), !append_step::some_set(other),
-    ensures one == other,
+proof fn a_visible_column_needs_a_matching_qualifier(qualified: Option<bool>)
+    ensures
+        column_bindings_step::starred(false, false, qualified) <==> qualified != Some(false),
+        !column_bindings_step::starred(false, true, qualified),
 {
-    assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
-        assert(one[i] == 0);
-        assert(other[i] == 0);
-    }
-    assert(one =~= other);
 }
 
 /// The number of places that the ids of a union need does not depend on their order.

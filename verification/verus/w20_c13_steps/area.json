@@ -1,5 +1,5 @@
 {
-  "summary": "Deadline sweeps, node settings and gRPC framing.",
+  "summary": "Node memory settings, Flight admission and gRPC framing.",
   "caller_sources": [
     "rust/crates/host/src/config/node.rs",
     "rust/crates/grpc/src/request_body.rs"
@@ -38,7 +38,7 @@
     "proof::request_body_step::needs_timer": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::first_bytes": "rust/crates/grpc/src/request_body_step.rs",
     "proof::request_body_step::reset_timer": "rust/crates/grpc/src/request_body_step.rs",
-    "proof::laws::an_unscoped_expiry_search_stops_at_its_first_hit": "verification/verus/w20_c13_steps/laws.rs",
+    "proof::laws::saturation_cannot_fake_a_whole_quantum": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::inherited_memory_still_fits_a_page": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::a_stateless_reader_needs_flight": "verification/verus/w20_c13_steps/laws.rs",
     "proof::laws::an_empty_message_finishes_at_its_prefix": "verification/verus/w20_c13_steps/laws.rs",
@@ -164,58 +164,106 @@
         }
       ]
     },
-    "w20_c13_ended_copies_list_more": {
-      "defect": "Starts another listing at the round bound.",
+    "saturation_resets_timer": {
+      "defect": "Renews the timer even though the full quantum cannot fit.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "find": "!request_body_step::progress",
+          "replace": "request_body_step::progress"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "function": "saturation_cannot_fake_a_whole_quantum",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w20_c13_ended_copies_listing_bytes": {
-      "defect": "Omits the fixed listing reservation.",
+    "overflow_loses_charge": {
+      "defect": "Drops the added bytes when the charge overflows.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "find": "charged(from, quantum) == usize::MAX",
+          "replace": "charged(from, quantum) == from"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "function": "saturation_cannot_fake_a_whole_quantum",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w20_c13_ended_copies_include_expiry": {
-      "defect": "Drops the first expiry of an unscoped search.",
+    "empty_message_incomplete": {
+      "defect": "Requires another byte after the prefix of an empty message.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "find": "as usize, prefix, 0)",
+          "replace": "as usize, prefix, 1)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "function": "an_empty_message_finishes_at_its_prefix",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w20_c13_ended_copies_scrub_needed": {
-      "defect": "Leaves the last slot or the only edited checkpoint unscrubbed.",
+    "completed_call_waits": {
+      "defect": "Keeps the timer running after a completed message.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "find": "!request_body_step::waiting(0, true)",
+          "replace": "request_body_step::waiting(0, true)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "function": "an_empty_message_finishes_at_its_prefix",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w20_c13_ended_copies_visit_expiries": {
-      "defect": "Stops a scoped search at its first hit.",
+    "no_initial_timer": {
+      "defect": "Leaves the first byte without a timer.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "find": "        request_body_step::waiting(0, false)",
+          "replace": "        !request_body_step::waiting(0, false)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "function": "an_empty_message_finishes_at_its_prefix",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w20_c13_ended_copies_reuse_listing": {
-      "defect": "Reuses reachability after retained roots changed.",
+    "stateless_without_flight": {
+      "defect": "Allows a stateless reader when Flight is disabled.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "find": "reader_ready(true, enabled) == enabled",
+          "replace": "reader_ready(false, enabled) == enabled"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w20_c13_steps/laws.rs",
+          "function": "a_stateless_reader_needs_flight",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w20_c13_node_cache_limit": {

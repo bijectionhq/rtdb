@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for telling stray pool keys once, declaring raster bands and ordering what survives an edit.",
+  "summary": "Raster band declarations and the order of surviving slices after an edit.",
   "caller_sources": [
     "rust/crates/geometry/src/raster.rs",
     "rust/crates/index/src/derive/ended.rs"
@@ -21,48 +21,80 @@
     "proof::raster_step::is_unit_length": "rust/crates/geometry/src/raster_step.rs",
     "proof::raster_step::band_fault": "rust/crates/geometry/src/raster_step.rs",
     "proof::ended_step::survivors": "rust/crates/index/src/derive/ended_step.rs",
-    "proof::laws::the_kept_keys_stay_bounded": "verification/verus/w28_c11_steps/laws.rs",
-    "proof::laws::a_kept_key_is_told_once": "verification/verus/w28_c11_steps/laws.rs",
+    "proof::laws::a_name_fault_precedes_a_unit_fault": "verification/verus/w28_c11_steps/laws.rs",
+    "proof::laws::a_digit_can_follow_but_never_start_a_name": "verification/verus/w28_c11_steps/laws.rs",
     "proof::laws::a_name_starts_with_no_digit": "verification/verus/w28_c11_steps/laws.rs",
     "proof::laws::a_prefix_of_a_name_is_a_name": "verification/verus/w28_c11_steps/laws.rs",
     "proof::laws::an_admitted_band_has_no_fault": "verification/verus/w28_c11_steps/laws.rs",
     "proof::laws::the_parts_around_an_edit_ascend": "verification/verus/w28_c11_steps/laws.rs"
   },
   "controls": {
-    "w28_c11_stray_keys_has_room": {
-      "defect": "Keeps one key past the limit.",
+    "unit_fault_first": {
+      "defect": "Reports a bad unit before a duplicate or invalid name.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "find": "Some(raster_step::BandFault::Name)",
+          "replace": "Some(raster_step::BandFault::Unit)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "function": "a_name_fault_precedes_a_unit_fault",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w28_c11_stray_keys_telling": {
-      "defect": "Tells of a kept key again.",
+    "digit_starts_name": {
+      "defect": "Permits a digit as the first byte of a band name.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "find": "!raster_step::stands(0, c)",
+          "replace": "raster_step::stands(0, c)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "function": "a_digit_can_follow_but_never_start_a_name",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w28_c11_stray_keys_forgets": {
-      "defect": "Forgets the kept keys though there is room.",
+    "duplicate_band_admitted": {
+      "defect": "Accepts a repeated band name when its unit is valid.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "find": "(named && distinct && measured)",
+          "replace": "(named && measured)"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "function": "an_admitted_band_has_no_fault",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
-    "w28_c11_stray_keys_tells": {
-      "defect": "An operator hears of a kept key again.",
+    "right_part_lost": {
+      "defect": "Drops the surviving right slice when the edit removes the left slice.",
       "mutate": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "find": "listed(None, Some(right)) == seq![right]",
+          "replace": "listed(None, Some(right)) == seq![]"
+        }
       ],
       "expect": [
-        
+        {
+          "file": "verification/verus/w28_c11_steps/laws.rs",
+          "function": "the_parts_around_an_edit_ascend",
+          "category": "postcondition not satisfied"
+        }
       ]
     },
     "w28_c11_raster_is_letter": {

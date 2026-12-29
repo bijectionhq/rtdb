@@ -1,15 +1,15 @@
 //! Composition of the production decisions at their boundary cases.
 
-use crate::{ended_copies_step, node_step, request_body_step};
+use crate::{node_step, request_body_step};
 use vstd::prelude::*;
 
 verus! {
 
-proof fn an_unscoped_expiry_search_stops_at_its_first_hit()
+proof fn saturation_cannot_fake_a_whole_quantum(from: usize, quantum: usize)
+    requires from + quantum > usize::MAX,
     ensures
-        ended_copies_step::keep_searching(false, false),
-        !ended_copies_step::keep_searching(false, true),
-        ended_copies_step::keep_searching(true, true),
+        request_body_step::charged(from, quantum) == usize::MAX,
+        !request_body_step::progress(request_body_step::charged(from, quantum) as usize, from, quantum),
 {
 }
 
