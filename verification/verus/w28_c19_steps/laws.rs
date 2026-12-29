@@ -1,6 +1,6 @@
-//! What the refusals and names of the callers give together.
+//! What a client learns from protocol admission.
 
-use crate::{front_step, role};
+use crate::front_step;
 use vstd::prelude::*;
 
 verus! {
@@ -21,10 +21,11 @@ proof fn an_admitted_protocol_is_served<T>(own_pool: Option<bool>, served: Optio
 {
 }
 
-/// A name of a deadline is ASCII and holds no separator of a path or an address, and no NUL.
-proof fn a_role_byte_separates_nothing(byte: u8)
-    requires role::role_byte(byte),
-    ensures byte < 0x80, byte != 0, byte != 0x20, byte != 0x2e, byte != 0x2f, byte != 0x3a,
+/// Only a client of this pool can learn that no protocol matched.
+proof fn no_offer_identifies_the_pool<T>(own_pool: Option<bool>, served: Option<T>)
+    ensures
+        front_step::admission(own_pool, served) == Err(front_step::Refusal::NoOffer)
+            <==> (own_pool == Some(true) && served is None),
 {
 }
 

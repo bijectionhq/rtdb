@@ -1,4 +1,4 @@
-//! Change interests, order answers, service groups and terminal submit replies.
+//! Order answers, service groups, terminal submit replies and replication pages.
 
 use crate::log_address_w40_step::{ServicePool, service_name};
 use crate::messages_w40_step::accounted;

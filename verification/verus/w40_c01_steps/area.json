@@ -17,10 +17,22 @@
     "proof::answers_w40_step::retry_writer": "rust/crates/client/src/answers/answers_w40_step.rs"
   },
   "controls": {
-    "w40_c01_event_leading_id": {
-      "defect": "Gives every digest one id.",
-      "mutate": [],
-      "expect": []
+    "unasked_requires_absent_expectations": {
+      "defect": "Claims that an unchecked page rules out even an expected set with no checks.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c01_steps/laws.rs",
+          "find": "ensures expected is None || !checks,",
+          "replace": "ensures expected is None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c01_steps/laws.rs",
+          "function": "an_unchecked_page_was_asked_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w40_c01_answers_versions": {
       "defect": "Takes a page that left out a version that was to be checked.",

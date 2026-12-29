@@ -1,10 +1,9 @@
 {
-  "summary": "Change interests, order answers, service groups and terminal submit replies.",
+  "summary": "Order answers, service groups, terminal submit replies and replication pages.",
   "caller_sources": [
     "rust/crates/client/src/admin/messages.rs",
     "rust/crates/log/src/log_address.rs",
     "rust/crates/adapter-api/src/typed/submit_stream.rs",
-    "rust/crates/reclaim-ledger/src/collection.rs",
     "rust/crates/history/src/replication/observation.rs"
   ],
   "flags": [
@@ -76,25 +75,73 @@
         }
       ]
     },
-    "w40_c05_interest_names_deadline": {
-      "defect": "Takes an address with an empty key.",
-      "mutate": [],
-      "expect": []
+    "service_can_use_keeper_name": {
+      "defect": "Assigns the keeper group name to a service pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "find": "ensures service_name(pool) != \"keepers\"@,",
+          "replace": "ensures service_name(pool) == \"keepers\"@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "function": "a_service_group_is_not_that_of_the_keepers",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w40_c05_interest_begins_place": {
-      "defect": "Refuses a family prefix of the greatest length.",
-      "mutate": [],
-      "expect": []
+    "service_names_collide": {
+      "defect": "Treats the ingress and control group names as identical.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "find": "service_name(ServicePool::Control) != service_name(ServicePool::Ingress)",
+          "replace": "service_name(ServicePool::Control) == service_name(ServicePool::Ingress)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "function": "the_service_groups_have_two_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w40_c05_interest_is_on": {
-      "defect": "Tells an interest of a table of the same name in another schema.",
-      "mutate": [],
-      "expect": []
+    "unwound_head_not_required": {
+      "defect": "Claims mutually exclusive outcomes even when no head was undone.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "find": "accounted(true, true, named) != accounted(true, false, named)",
+          "replace": "accounted(false, true, named) != accounted(false, false, named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "function": "an_undone_head_has_one_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w40_c05_interest_does_nothing": {
-      "defect": "Drops a new registry when no slot changes with it.",
-      "mutate": [],
-      "expect": []
+    "lower_floor_keeps_early_times": {
+      "defect": "Reverses the order of the floors in the monotonicity premise.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "find": "requires low <= high, below(Some(low), at),",
+          "replace": "requires high <= low, below(Some(low), at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "function": "a_higher_floor_leaves_no_time_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w40_c05_messages_is_same": {
       "defect": "Takes a name of another length for the one that was asked for.",
@@ -317,15 +364,39 @@
         }
       ]
     },
-    "w40_c05_interests_takes_nothing": {
-      "defect": "Overlooks an erase that took only samples.",
-      "mutate": [],
-      "expect": []
+    "empty_page_can_skip_first": {
+      "defect": "Claims an empty page must follow another page.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "find": "ensures terminal, ordinal == 0,",
+          "replace": "ensures terminal, ordinal > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "function": "an_empty_page_is_the_only_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w40_c05_interests_is_slot_of": {
-      "defect": "Ends an interest for the slot of another row.",
-      "mutate": [],
-      "expect": []
+    "terminal_page_must_be_full": {
+      "defect": "Requires even the final page to be full.",
+      "mutate": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "find": "requires paged(units, full, false, ordinal),",
+          "replace": "requires paged(units, full, true, ordinal),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w40_c05_steps/laws.rs",
+          "function": "a_page_before_the_last_is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "w40_c05_observation_is_page": {
       "defect": "Takes an empty page after the first.",

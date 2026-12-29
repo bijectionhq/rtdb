@@ -1,5 +1,5 @@
 {
-  "summary": "Production decisions in w28 c19 steps for the listed callers.",
+  "summary": "File successor views and protocol admission at the node.",
   "caller_sources": [
     "rust/crates/catalog/src/successors.rs",
     "rust/crates/cell-ingress/src/front.rs"
@@ -18,7 +18,7 @@
     "proof::front_step::admitted": "rust/crates/cell-ingress/src/front_step.rs",
     "proof::laws::another_pool_learns_no_protocol": "verification/verus/w28_c19_steps/laws.rs",
     "proof::laws::an_admitted_protocol_is_served": "verification/verus/w28_c19_steps/laws.rs",
-    "proof::laws::a_role_byte_separates_nothing": "verification/verus/w28_c19_steps/laws.rs"
+    "proof::laws::no_offer_identifies_the_pool": "verification/verus/w28_c19_steps/laws.rs"
   },
   "controls": {
     "w28_c19_successors_none_apply": {
@@ -89,30 +89,90 @@
         }
       ]
     },
-    "w28_c19_role_is_digit": {
-      "defect": "Refuses the digit nine.",
-      "mutate": [],
-      "expect": []
+    "foreign_offers_change_the_answer": {
+      "defect": "Claims that changing the offer distinguishes two refusals from another pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/w28_c19_steps/laws.rs",
+          "find": "front_step::admission(own_pool, one) == front_step::admission(own_pool, other)",
+          "replace": "front_step::admission(own_pool, one) != front_step::admission(own_pool, other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w28_c19_steps/laws.rs",
+          "function": "another_pool_learns_no_protocol",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w28_c19_role_is_letter": {
-      "defect": "Admits the bracket after Z.",
-      "mutate": [],
-      "expect": []
+    "admission_loses_the_protocol": {
+      "defect": "Claims the admitted protocol is absent after the handshake.",
+      "mutate": [
+        {
+          "file": "verification/verus/w28_c19_steps/laws.rs",
+          "find": "front_step::present(served, front_step::Refusal::Unserved)",
+          "replace": "front_step::present(None::<T>, front_step::Refusal::Unserved)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w28_c19_steps/laws.rs",
+          "function": "an_admitted_protocol_is_served",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w28_c19_role_is_mark": {
-      "defect": "Admits a full stop.",
-      "mutate": [],
-      "expect": []
+    "no_offer_disclosed_to_other_pools": {
+      "defect": "Claims every missing offer is disclosed regardless of the named pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/w28_c19_steps/laws.rs",
+          "find": "<==> (own_pool == Some(true) && served is None)",
+          "replace": "<==> (served is None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w28_c19_steps/laws.rs",
+          "function": "no_offer_identifies_the_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w28_c19_role_is_role_byte": {
-      "defect": "Refuses digits.",
-      "mutate": [],
-      "expect": []
+    "explicit_foreign_pool_accepted": {
+      "defect": "Treats any explicit pool name as a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "find": "        Some(own) => own,",
+          "replace": "        Some(own) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "function": "names_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
-    "w28_c19_role_valid_role": {
-      "defect": "Admits a name of 65 bytes.",
-      "mutate": [],
-      "expect": []
+    "missing_offer_reported_as_unnegotiated": {
+      "defect": "Confuses a missing offer with a completed handshake lacking a protocol.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "find": "required(served, Refusal::NoOffer)",
+          "replace": "required(served, Refusal::Unnegotiated)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-ingress/src/front_step.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
