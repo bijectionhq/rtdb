@@ -276,13 +276,19 @@ class TransactionShellTests(ShellCase):
             ("the admitted trust arm is decoded only after predecessor validation",
              "            admit_trust()?;", ""),
             ('active trim rests on the evidence of the prepared root and on the root that the log holds',
-             'published.trim_evidence(root).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?', 'TrimEvidence::Published { catalog: published.catalog, checkpoint: root }'),
+             'root.trim_evidence(installed.clone()).ok_or_else(|| super::errors::records_kept(TrimRefusal::Unnamed))?', 'TrimEvidence::Parked(installed.clone())'),
             ('active trim rests on the evidence of the prepared root and on the root that the log holds',
-             'if !plan_step::sweep_evidence_matches(same_segment, same_root) {', 'if !plan_step::sweep_evidence_matches(true, same_root) {'),
+             'if self.database.require_prefix()?.newest_root().map(|root| (root.at, root.root)) != published { return Ok(()); }', ''),
             ('active trim rests on the evidence of the prepared root and on the root that the log holds',
-             'through > self.database.drop_limit()?', 'false'),
-            ("a writer without a rolled segment goes on with a give-up that its row still owes",
-             "if owes_retirement(row.is_owed(), covered_predecessor_end(&stand, &db)", "if owes_retirement(false, covered_predecessor_end(&stand, &db)"),
+             'drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0)', 'true'),
+            ('active trim rests on the evidence of the prepared root and on the root that the log holds',
+             'log.admin().trim(&cursor, root.cut().digest)', 'log.admin().trim(&cursor, [0; 32])'),
+            ('active trim rests on the evidence of the prepared root and on the root that the log holds',
+             'seat.adopt_generation();', ''),
+            ("a writer resumes retirement owed below the installed parked root",
+             "owes_retirement(row.is_owed(), Some(through), row.through().0)", "owes_retirement(false, Some(through), row.through().0)"),
+            ("a writer resumes retirement owed below the installed parked root",
+             "drop_scope::parked_end(root.cursor().through().0)", "Some(root.cursor().through().0)"),
             ("publication pairs the catalog registration with the cut from the same image",
              "let root = (self.cut.through.0, self.catalog);", "let root = (self.cut.through.0, self.cut.digest);"),
             ("publication pairs the catalog registration with the cut from the same image",
@@ -5168,6 +5174,15 @@ class TransactionShellTests(ShellCase):
                                          "self.retained_error().map(std::ops::Deref::deref)", ("None",))
         self.check_rejected_replacements("anchored-receipts", law,
                                          "RetainedAnomaly::encode).transpose()", ("RetainedAnomaly::encode).transpose().or(Ok(None))",))
+
+    def test_suspension_limits_both_active_and_parked_trims(self):
+        law = "both active and parked trims honour suspension retention"
+        for original in (
+            "self.database.seat_lifecycle().release_read_records(cursor.through()).await?;",
+            "if !drop_scope::within_limit(cursor.through().0, self.database.drop_limit()?.0) { return Ok(()); }",
+            "if !drop_scope::within_limit(through, self.database.drop_limit()?.0) { return Ok(()); }",
+        ):
+            self.check_rejected_replacements("suspension", law, original, ("",))
 
     def test_family_and_held_copy_request_coordinates(self):
         for law, original, replacement in (

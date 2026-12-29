@@ -127,6 +127,14 @@ class NativeDecisions(ShellCase):
             "writer.next, writer.pipeline.in_flight()).then_some(epoch)",
             ("writer.next, 0).then_some(epoch)", "next(state.head)?, writer.pipeline.in_flight()).then_some(epoch)"))
 
+    def test_settlement_checks_the_live_seat_generation(self):
+        law = "a settled epoch checks the live serving opening and the entire reservation frontier"
+        for original, mutant in (
+            ("seat.generation().epoch().0, state.epoch.0", "state.epoch.0, state.epoch.0"),
+            ("self.database.require_live_seat()?;\n        Ok(crate::acknowledged::settled", "Ok(crate::acknowledged::settled"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (mutant,))
+
     def test_root_publication(self):
         law = "the cut binds both digests even when its publication repeats"
         for before, after in (

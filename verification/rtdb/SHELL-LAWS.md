@@ -454,6 +454,23 @@ A contradictory tip or replay leaves a regression fault and clears the exact mir
 Receipt refresh refuses recovery, refreshes the erasure ledgers, compares the applied epoch with the seat generation and requires a log end matching the applied prefix.
 For a retained receipt the serving path checks current leadership and the other path checks the end at the prefix.
 
+## Writer root publication and retirement
+
+`staged-publication` and `registered-retained-roots` check the writer against the seat authority and the applied prefix against the seat generation.
+They require a live seat and a settled reservation frontier.
+The checkpoint and register use the same replayed head, retained floor and installed root.
+The writer certifies the image against the cursor consumed by the cut and rechecks the prepared tip before placement.
+
+`image-frontier` follows both catalog publication paths through the newest root's version frontier.
+The idle decision no longer reads a segment tail.
+`registered-retained-roots` follows the applied publication and its coverage through the archive to a verified cursor at a packet boundary.
+`retained-trust-predecessor` binds that cursor and the image digest to the trim reply after the writer rechecks the publication.
+The writer adopts the resulting generation and checks the installed root against the published cut.
+
+`suspension` checks the active limit after releasing read records and the parked limit before resuming retirement.
+Both paths pass their evidence to the same retirement operation.
+`restorable-floor` follows that evidence through the parent root reader and requires the resulting basis and archive account for retirement.
+
 ## Parking at the applied head
 
 `durable-writes` follows the settled head through archive, root construction and storage before the writer asks its seat to park.

@@ -949,6 +949,8 @@ class LogShellTests(ShellCase):
             ('a log counts as unreadable only from the confirmed end of the whole of it',
              'let whole = self.whole().map(|end| (end.end, end.until));', 'let whole = self.ending.map(|end| (end.end, now.lower().0));'),
             ('a parked log is given up under the basis of its own seal, and only over accounted history with a collection armed',
+             ".trim_basis(log, evidence, self.database.options.parent_roots.as_ref()).await", ".trim_basis(log, evidence, None).await"),
+            ('a parked log is given up under the basis of its own seal, and only over accounted history with a collection armed',
              "self.trim_basis(log, TrimEvidence::Parked(seal.clone())).await?", "self.trim_basis(log, evidence).await?"),
             ('a parked log is given up under the basis of its own seal, and only over accounted history with a collection armed',
              'records.request_trim(basis, &accounted).await?;', ""),
