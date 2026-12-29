@@ -2524,10 +2524,11 @@ rust/crates/adapter-services/src/protocol/pages.rs	keyed_touches	shell	refuses a
 rust/crates/adapter-services/src/protocol/pages.rs	of	shell	maps the opening of a cut to what its page shows, or refuses it
 rust/crates/adapter-services/src/protocol/pages.rs	oversized_row_page	shell	names the first event of the page in the refusal
 rust/crates/adapter-services/src/protocol/pages.rs	prefix_cursor	shell	Passes the final event, version and group sizes to prefix_end and encodes the resulting cursor.
-rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	projects windows until one gives an answer, and reads again after a restore
+rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	Retries restored windows and checks private continuations with pages_step::scan_advances.
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
+rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Copies the cap, restore position and optional timestamp into RestoredForm for carried::restored_message.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.

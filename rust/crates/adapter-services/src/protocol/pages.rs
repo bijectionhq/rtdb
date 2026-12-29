@@ -87,7 +87,7 @@ pub async fn project_typed_changes<A>(
             ProjectedChanges::Answer(answer) => return Ok(answer),
             ProjectedChanges::Restored => {}
             ProjectedChanges::Continue(end) => {
-                if scanned.is_some_and(|previous| end <= previous) {
+                if !pages_step::scan_advances(end.0, scanned.map(|(at, key)| (at, end.1 > key))) {
                     return Err(Reason::IncompleteHistory(proto::Empty {}));
                 }
                 scanned = Some(end);

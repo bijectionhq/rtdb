@@ -5881,6 +5881,7 @@
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::poll_supported": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::needs_page_signature": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::scan_cursor": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::scan_advances": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::in_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::deliver_touch": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::any_place": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -6639,6 +6640,13 @@
           "find": "        Some((at, key)) => (at, Some(key)),",
           "replace": "        Some((_at, key)) => (after, Some(key)),",
           "defect": "An internal event is resumed at the public commit."
+        },
+        "pages_scan_advances_same_commit": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::scan_advances",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "Some((first, later_key)) => at > first || (at == first && later_key),",
+          "replace": "Some((first, _)) => at >= first,",
+          "defect": "A repeated cursor can restart the same scan and replay events."
         },
         "in_window_drift": {
           "function": "rtdb_adapter_services::protocol::pages::pages_step::in_window",

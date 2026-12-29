@@ -285,6 +285,17 @@ pub(super) fn scan_cursor<K>(after: u64, receipt: Option<K>, scanned: Option<(u6
     }
 }
 
+/// Both a private continuation and a delivered event must advance past the previous scan.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (start matches Some((first, later_key)) ==> at > first || (at == first && later_key)),
+))]
+pub(super) fn scan_advances(at: u64, start: Option<(u64, bool)>) -> bool {
+    match start {
+        None => true,
+        Some((first, later_key)) => at > first || (at == first && later_key),
+    }
+}
+
 /// The lower event is exclusive and the frontier is inclusive.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (
@@ -293,10 +304,7 @@ pub(super) fn scan_cursor<K>(after: u64, receipt: Option<K>, scanned: Option<(u6
     ),
 ))]
 pub(super) fn in_window(at: u64, start: Option<(u64, bool)>, end: u64, covered_key: bool) -> bool {
-    let after_start = match start {
-        None => true,
-        Some((first, later_key)) => at > first || (at == first && later_key),
-    };
+    let after_start = scan_advances(at, start);
     after_start && (at < end || (at == end && covered_key))
 }
 
@@ -398,6 +406,15 @@ mod tests {
         assert_eq!(restore_window(None::<u64>, 1), RestoreWindow::Project);
         assert_eq!(restore_window(Some(marker), 0), RestoreWindow::Publish(marker));
         assert_eq!(restore_window(Some(marker), 1), RestoreWindow::Retry);
+    }
+
+    #[test]
+    fn only_a_later_key_advances_within_the_same_commit() {
+        assert!(scan_advances(0, None));
+        assert!(!scan_advances(4, Some((5, true))));
+        assert!(!scan_advances(5, Some((5, false))));
+        assert!(scan_advances(5, Some((5, true))));
+        assert!(scan_advances(6, Some((5, false))));
     }
 
     #[test]
