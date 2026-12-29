@@ -19613,6 +19613,135 @@
         }
       }
     },
+    "rust/crates/resolve": {
+      "source": "7ebb8708066fcb20320430af1c5d221dfd873ef40910c13ddb28cac7d737d456",
+      "functions": {
+        "rust/crates/resolve/src/lower/dml_step.rs": {
+          "27": "rtdb_resolve::lower::dml::dml_step::content_column",
+          "34": "rtdb_resolve::lower::dml::dml_step::gap_document",
+          "41": "rtdb_resolve::lower::dml::dml_step::gap_order",
+          "48": "rtdb_resolve::lower::dml::dml_step::patch_arguments",
+          "55": "rtdb_resolve::lower::dml::dml_step::unbounded",
+          "62": "rtdb_resolve::lower::dml::dml_step::current_call",
+          "69": "rtdb_resolve::lower::dml::dml_step::current_cast",
+          "76": "rtdb_resolve::lower::dml::dml_step::selected"
+        },
+        "rust/crates/resolve/src/lower/dml_w50_step.rs": {
+          "19": "rtdb_resolve::lower::dml::dml_w50_step::read_iid"
+        },
+        "rust/crates/resolve/src/lower/lower_step.rs": {
+          "25": "rtdb_resolve::lower::lower_step::declared",
+          "33": "rtdb_resolve::lower::lower_step::created_before",
+          "41": "rtdb_resolve::lower::lower_step::is_unnamed",
+          "49": "rtdb_resolve::lower::lower_step::joins_batch",
+          "57": "rtdb_resolve::lower::lower_step::states_cell",
+          "64": "rtdb_resolve::lower::lower_step::literal_bound"
+        },
+        "rust/crates/resolve/src/resolver/mutation_encoding_step.rs": {
+          "24": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::single_document",
+          "32": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::gather_run",
+          "39": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::scalar_field",
+          "46": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::whole_page",
+          "53": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::total_rows",
+          "62": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::copy_charge",
+          "74": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::declaration_charge",
+          "86": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::layout_charge",
+          "98": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::header_charge",
+          "108": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::interleave_source",
+          "115": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::direct_intervals",
+          "122": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_step::same_layout_run"
+        },
+        "rust/crates/resolve/src/resolver/mutation_encoding_w50_step.rs": {
+          "19": "rtdb_resolve::resolver::mutation_encoding::mutation_encoding_w50_step::refuse_id"
+        },
+        "rust/crates/resolve/src/resolver/mutation_plans/mutation_plans_step.rs": {
+          "21": "rtdb_resolve::resolver::mutation_plans::mutation_plans_step::is_keyable",
+          "30": "rtdb_resolve::resolver::mutation_plans::mutation_plans_step::is_shareable",
+          "40": "rtdb_resolve::resolver::mutation_plans::mutation_plans_step::ticked",
+          "48": "rtdb_resolve::resolver::mutation_plans::mutation_plans_step::makes_way",
+          "56": "rtdb_resolve::resolver::mutation_plans::mutation_plans_step::is_older"
+        },
+        "rust/crates/resolve/src/resolver/patch_groups.rs": {
+          "38": "rtdb_resolve::resolver::patch_groups::grouped"
+        },
+        "rust/crates/resolve/src/resolver/transaction_documents_step.rs": {
+          "25": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::scratch_bytes",
+          "35": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::interval_bytes",
+          "42": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::endpoint",
+          "49": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::default_time",
+          "56": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::content_field",
+          "63": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::try_batch",
+          "70": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::extend",
+          "77": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::overlaps",
+          "84": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::has_conflict",
+          "91": "rtdb_resolve::resolver::transaction_documents::transaction_documents_step::forbidden"
+        },
+        "rust/crates/resolve/src/resolver/transaction_reads_step.rs": {
+          "45": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::side_indexes",
+          "55": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::interval_read",
+          "65": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::ordered_table",
+          "75": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::projection",
+          "82": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::valid_bounds",
+          "89": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::point_access",
+          "96": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::interval_flags",
+          "103": "rtdb_resolve::resolver::transaction_reads::transaction_reads_step::scan_result"
+        },
+        "rust/crates/resolve/src/resolver/transaction_sql/sql_argument_table_step.rs": {
+          "37": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::batches_page",
+          "43": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::takes_columns",
+          "52": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::argument_column",
+          "63": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::higher",
+          "72": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::is_row_local",
+          "86": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::parameter_bytes",
+          "92": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::has_one_kind",
+          "98": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::keeps_kind",
+          "108": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::inventory_bytes",
+          "116": "rtdb_resolve::resolver::transaction_sql::sql_argument_table::sql_argument_table_step::is_of_a_row"
+        },
+        "rust/crates/resolve/src/resolver/transaction_sql/transaction_sql_step.rs": {
+          "79": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::extends_snapshot",
+          "92": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::argument_count",
+          "106": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::unmarked_nulls",
+          "113": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::field_named",
+          "132": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::empty_cell",
+          "141": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::stored_cell",
+          "151": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::named_index",
+          "167": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::index_generation",
+          "177": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::patch_bounds",
+          "195": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::id_bytes",
+          "210": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::groups_after",
+          "217": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::field_sets_fit",
+          "225": "rtdb_resolve::resolver::transaction_sql::transaction_sql_step::one_round"
+        },
+        "rust/crates/resolve/src/resolver/transaction_sql_w43_step.rs": {
+          "20": "rtdb_resolve::resolver::transaction_sql::transaction_sql_w43_step::reads_here"
+        },
+        "rust/crates/resolve/src/resolver/transaction_writes_step.rs": {
+          "33": "rtdb_resolve::resolver::transaction_writes::transaction_writes_step::placing",
+          "47": "rtdb_resolve::resolver::transaction_writes::transaction_writes_step::states_place",
+          "59": "rtdb_resolve::resolver::transaction_writes::transaction_writes_step::locality_id"
+        },
+        "rust/crates/resolve/src/resolver/writer_batch_step.rs": {
+          "23": "rtdb_resolve::resolver::writer_batch::writer_batch_step::writer_assigns",
+          "30": "rtdb_resolve::resolver::writer_batch::writer_batch_step::observed_time",
+          "37": "rtdb_resolve::resolver::writer_batch::writer_batch_step::lead_limit",
+          "44": "rtdb_resolve::resolver::writer_batch::writer_batch_step::initial_stage",
+          "54": "rtdb_resolve::resolver::writer_batch::writer_batch_step::require_stage",
+          "64": "rtdb_resolve::resolver::writer_batch::writer_batch_step::attachments",
+          "71": "rtdb_resolve::resolver::writer_batch::writer_batch_step::stage_after",
+          "78": "rtdb_resolve::resolver::writer_batch::writer_batch_step::complete"
+        },
+        "rust/crates/resolve/src/resolver/writer_batch_w50_step.rs": {
+          "22": "rtdb_resolve::resolver::writer_batch::writer_batch_w50_step::located"
+        },
+        "rust/crates/resolve/src/resolver_w29_step.rs": {
+          "15": "rtdb_resolve::resolver::resolver_w29_step::next_position",
+          "26": "rtdb_resolve::resolver::resolver_w29_step::holds_no_instant",
+          "42": "rtdb_resolve::resolver::resolver_w29_step::valid_bounds",
+          "52": "rtdb_resolve::resolver::resolver_w29_step::nearest_span"
+        }
+      }
+    },
     "rust/crates/restore-plan": {
       "source": "954d775cf256143499d0db0d34e01f5b8624f5006df38879ec5ac400bb582807",
       "functions": {
