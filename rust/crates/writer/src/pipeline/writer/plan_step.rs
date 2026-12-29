@@ -8,9 +8,8 @@
 use vstd::prelude::*;
 
 /// How a queued submission relates to an unsettled prefix during maintenance admission.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MaintenanceClass {
     /// Does not require a settled prefix here (writes, shutdown, move, or controls handled elsewhere).
     Immediate,
@@ -21,9 +20,8 @@ pub(super) enum MaintenanceClass {
 }
 
 /// What maintenance admission does with a submission.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MaintenanceDecision {
     Dispatch,
     ReplyNone,
@@ -64,9 +62,8 @@ pub(super) fn publication_wait<E>(settled: Result<(), E>, active: bool) -> Resul
 }
 
 /// Whether a finishing cut may hand off directly to a successor cut or must drain.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CutSchedule {
     Drain,
     IfDue,
@@ -95,9 +92,8 @@ pub(super) fn step_cut_schedule(waiting_empty: bool, requested: CutSchedule) -> 
 }
 
 /// Side-effect flags after a flush cut step finishes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct CutEffects {
     pub(super) record_overlap: bool,
     pub(super) note_space: bool,

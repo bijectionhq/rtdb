@@ -8,9 +8,8 @@ use vstd::prelude::*;
 use rtdb_value::{ending::WriteState, outcome::OutcomeEffect};
 
 /// How a failed attempt left its batch, before the mapped anomaly or the seat's stand is read.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AttemptFailureKind {
     Unsent,
     /// The log holds none of the batch, and the writer recovers before it goes on.
@@ -22,9 +21,8 @@ pub(super) enum AttemptFailureKind {
 }
 
 /// Snapshot of seat and phase flags consulted when classifying a write failure.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LocalResetContext {
     pub has_prefix: bool,
     pub has_seat: bool,
@@ -47,18 +45,16 @@ impl Default for LocalResetContext {
 }
 
 /// Whether the refusal says that the log is short of room.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RefusalKind {
     LogPressure,
     Other,
 }
 
 /// What becomes of the writer after a failed write attempt.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RecoveryDispositionKind {
     LocalReset,
     Recover,

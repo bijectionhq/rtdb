@@ -130,9 +130,8 @@ pub(crate) fn promotes(
 }
 
 /// How an applied group's receipts reach the writer's pipeline.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PublicationKind {
     /// A frame reloads the writer's fold: the pipeline is rebuilt from the installed prefix.
     Reload,

@@ -27,9 +27,8 @@ pub(super) const TOLD_AGAIN_AFTER: u64 = 60_000_000_000;
 pub(super) const SETTLES_AFTER: u64 = 60_000_000_000;
 
 /// The recovery of the writer at `epoch`, which has failed since `since`. All times are of one clock.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Failing {
     pub(super) epoch: u64,
     pub(super) since: u64,
@@ -40,9 +39,8 @@ pub(super) struct Failing {
 }
 
 /// What is known of an attempt to recover.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Attempt {
     /// The writer gave its seat up. The next open is told of by its own incident.
     Over,
@@ -68,9 +66,8 @@ pub enum SpaceAct {
 }
 
 /// What the log still has for these acts to do, and what stands as it did when one of them was refused.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Left {
     /// The newest root covers records that the log still holds.
     pub(super) trims: bool,
@@ -83,9 +80,8 @@ pub(super) struct Left {
 }
 
 /// What the writer keeps after an attempt, and whether an operator is told now.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct After {
     pub(super) failing: Option<Failing>,
     pub(super) tell: bool,

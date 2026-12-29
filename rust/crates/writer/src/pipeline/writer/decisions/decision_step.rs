@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Classification of an erase memory-budget refusal that maps to a server-fault operator incident.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EraseMemoryFault {
     HistoryTooLong,
     PageTooLarge,
@@ -19,9 +18,8 @@ pub enum EraseMemoryFault {
 }
 
 /// Retry disposition inside `Writes::apply_resolution` after one attempt fails.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResolutionRetryAction {
     ShrinkBudget,
     WaitAndRetry,
@@ -145,9 +143,8 @@ pub fn serial_answer_is_recorded(has_new_position: bool, replayed: bool) -> bool
     has_new_position || replayed
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReadAction {
     Ready,
     Defer,
@@ -170,9 +167,8 @@ pub fn read_action(needs_task: bool, pinned: bool) -> ReadAction {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CensusSource {
     Live(i64),
     Ordinary,

@@ -45,9 +45,8 @@ pub struct ParkedHead {
     pub root: Option<NewestImage>,
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParkCheck {
     /// Something of the head lies in no file yet.
     Unflushed,
@@ -112,9 +111,8 @@ pub fn park_check(head: ParkedHead) -> ParkCheck {
 pub fn stays_in_force(policy: Policy) -> bool { policy.same_holds && policy.same_floor && policy.same_pin }
 
 /// Where the frame chain of the next root begins.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChainStart {
     /// At the chain that the newest root names.
     Published,

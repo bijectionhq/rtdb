@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Whether `AfterCutControl::ForkImage` produces a filtered or shared child birth image.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkBirthKind {
     Filtered,
     Shared,
@@ -82,9 +81,8 @@ pub fn fork_birth_kind(has_selection: bool) -> ForkBirthKind {
 }
 
 /// Whether `DueReport` skips reading erases, reads cleanly, or logs a warning before reporting.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AcceptJobDisposition {
     Decided,
     Overtaken,

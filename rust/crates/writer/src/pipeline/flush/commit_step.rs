@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Whether prepared work still belongs to the state it is committed in.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
     /// The cut that the work was prepared for is no longer the pending one, so the work is discarded.
     Stale,
