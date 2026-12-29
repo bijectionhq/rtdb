@@ -26,7 +26,7 @@ async fn write(session: &mut Session, sql: &str) {
 async fn count(session: &mut Session, sql: &str) -> usize {
     let mut cursor = session.query_sql(sql, Vec::new()).await.unwrap();
     let mut rows = 0;
-    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.batch().num_rows(); }
+    while let Some(batch) = cursor.next_batch().await.unwrap() { rows += batch.as_record_batch().num_rows(); }
     rows
 }
 

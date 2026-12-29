@@ -1102,7 +1102,7 @@ mod tests {
         };
         let cancel = CancellationToken::new();
         let reads = Cell::new(0_usize);
-        let mut waiting = Box::pin(request.poll_attachment(ready(progress), Instant::now, &cancel, crate::serving::interrupted, || {
+        let mut waiting = Box::pin(request.poll_attachment(ready(progress), Instant::now, &cancel, crate::delivery::interrupted, || {
             let position = head.borrow().position.0;
             assert_eq!([1, 3].get(reads.get()), Some(&position));
             reads.set(reads.get() + 1);

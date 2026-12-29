@@ -95,7 +95,7 @@ pub fn own_pool(scope: &PoolAddress) -> Result<rtdb_store::register::Pool> {
     if scope.is_control() {
         return Err(Anomaly::from_code(rtdb_cell_registers::errors::CONTROL_CERTIFICATE, "This process needs a data pool certificate, not the control pool's"));
     }
-    data_pool(scope.pool())
+    rtdb_cell_registers::pool_name::data_pool(scope.pool())
 }
 
 /// The cell this process's certificate names, whose grant roots every pool of it admits chains under.
@@ -316,7 +316,7 @@ impl Answer {
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     let sender = match peer.role {
         PoolRole::Member | PoolRole::Control => true,
-        PoolRole::Follower | PoolRole::AnalyticalReader | PoolRole::Ingress | PoolRole::Keeper => false,
+        PoolRole::Follower | PoolRole::AnalyticalReader | PoolRole::Ingress => false,
     };
     may_ask(pool_of(own), pool_of(&peer.scope), peer.scope.same_pool(own), sender, asks(request, peer))
 }
@@ -326,7 +326,6 @@ fn pool_of(address: &PoolAddress) -> PoolOf {
         NodePool::Data(_) => PoolOf::Data,
         NodePool::Control => PoolOf::Control,
         NodePool::Ingress => PoolOf::Ingress,
-        NodePool::Keeper => PoolOf::Keepers,
     }
 }
 
@@ -367,7 +366,7 @@ fn opens(own: &PoolAddress, peer: &Certified, opens: Opens) -> bool {
         PoolRole::Member => Holder::Member,
         PoolRole::Follower | PoolRole::AnalyticalReader => Holder::Reader,
         PoolRole::Ingress => Holder::Ingress,
-        PoolRole::Control | PoolRole::Keeper => Holder::Other,
+        PoolRole::Control => Holder::Other,
     };
     may_open(pool_of(own), pool_of(&peer.scope), own.cell == peer.scope.cell, peer.scope.same_pool(own), holder, opens)
 }

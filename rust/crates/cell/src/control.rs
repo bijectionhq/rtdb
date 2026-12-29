@@ -1221,7 +1221,11 @@ impl ControlPlane {
         let db_name = DatabaseName::parse(&name)?;
         let pool = self.control.route_record(&name).await?.value.pool;
         let (now, key) = self.receipt_key(operator).await?;
-        match self.desk.admit_until(caller, &key, now, LifecycleRequest::ClearQuarantine { name: db_name, pool, db, seal }, budget).await? {
+        let quarantine_digest: [u8; 32] = seal.try_into().map_err(|_| {
+            Anomaly::from_code(rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                "The quarantine incident digest must be 32 bytes")
+        })?;
+        match self.desk.admit_until(caller, &key, now, LifecycleRequest::ClearQuarantine { name: db_name, pool, db, quarantine_digest }, budget).await? {
             LifecycleOutcome::QuarantineCleared { .. } => Ok(Reply::Done),
             other => Err(unexpected_outcome(&other)),
         }

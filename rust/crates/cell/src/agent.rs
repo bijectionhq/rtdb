@@ -641,7 +641,7 @@ impl Agent {
     /// Reports X-7 keeper-witnessed lower bounds to Control even when zero databases, writers, forks,
     /// or installations are held on this pool node.
     async fn run_idle_reclamation(&self, cancellation: CancellationToken) {
-        run_passes(every(self.monotonic.as_ref(), IDLE_RECLAMATION_INTERVAL), stopped_by(&cancellation, &self.exit), || async move {
+        run_passes(every(self.residency.monotonic(), IDLE_RECLAMATION_INTERVAL), stopped_by(&cancellation, &self.exit), || async move {
             if self.presence.is_draining() { return; }
             if let Err(error) = self.report_keeper_floor().await {
                 tracing::debug!(code = %error.code, "Could not report idle keeper floor to Control");

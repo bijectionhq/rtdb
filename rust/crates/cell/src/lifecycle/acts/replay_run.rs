@@ -193,7 +193,7 @@ impl<B, F> ReplayRun<B, F> {
                 _ => out == ends::<B, D, F>(Err(Unheard::Odd)),
             },
     ))]
-    pub fn on(self, told: Told<B, D, F>) -> Turn<B, D, F> {
+    pub fn on<D>(self, told: Told<B, D, F>) -> Turn<B, D, F> {
         match (self.stage, told) {
             (Stage::Birth, Told::Birth(birth)) => {
                 let seen = match birth {

@@ -64,7 +64,7 @@ use crate::seat::{Seat, SeatKind};
 use self::grant_step::{Granted, Stood, judge_grant};
 use crate::databases::WriterDatabases;
 use crate::residency::occupancy;
-use crate::decide::{self, Loss, Place};
+use crate::decide::{self, Place};
 use crate::observed::{LogPlace, Observed};
 use crate::tenure::{self, Decision, Named, Permit, SealOver, SealedTenure, Serving};
 use rtdb_fold_persisted::obligations::{Disposition, DueReporter, EndDisposition};
@@ -457,7 +457,7 @@ impl Seats {
         let Some(record) = self.records.read_standing(&self.cell, db).await? else { return Ok(None) };
         let Some(state) = self.own.log.state(id).await.map_err(rtdb_log::StorageRefusal::anomaly)? else { return Ok(None) };
         let Some(subject) = HotWriter::bound(&self.own.scope.db(db.0), &record.value, &state) else { return Ok(None) };
-        let deadline = DispatchBudget::standard(self.databases.opener().settings().monotonic.clone());
+        let deadline = DispatchBudget::standard(&self.databases.opener().settings().monotonic);
         let NamedWriter::Absent(absence) =
             Membership::exact_writer_standing(&self.records, &self.cell, self.pool(), subject, wall, &deadline).await
         else {

@@ -258,7 +258,7 @@ async fn with_lost_cut(answer: EndAnswer, db: Db, inventory: Option<&DatabaseOpe
             lost_cut: lost_cut.map(|cut| StatedLostCut {
                 successor: cut.successor,
                 end_version: cut.end_version,
-                sealed_at_end: cut.sealed_at_end,
+                sealed_at_end: false,
                 pin_ids: cut.pins_lost.pin_ids,
                 complete: cut.pins_lost.complete,
             }),

@@ -114,14 +114,14 @@ impl Seats {
         }
         decide::check_loss_evidence(evidence)?;
         let lost_log = self.own.log.as_ref();
-        let durable = self.durable(lost).await?.ok_or_else(|| mismatched(lost))?;
         let installed = lost_log.durable_root(DatabaseId::from(lost.0)).await
             .map_err(StorageRefusal::anomaly)?.ok_or_else(|| mismatched(lost))?;
+        let durable = self.databases.opener().parent_roots().image_of_root(lost.0, &installed).await?.ok_or_else(|| mismatched(lost))?;
         if installed.cursor().through().0 != durable.through.0 || !installed.matches(&durable.root) {
             return Err(mismatched(lost));
         }
         let witnessed = lost_log.time_window().await?;
-        let cold = match durable.basis.own_checkpoint() {
+        let cold = match durable.basis.own() {
             Some(_) => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(Arc::clone(&self.own.log), &installed, successor.0, witnessed.upper(), terms).await?
             }

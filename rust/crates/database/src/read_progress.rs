@@ -7,7 +7,8 @@ use bijection_effects::{Monotonic, Tick};
 use rtdb_fold_persisted::HeadState;
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, require_within};
-use rtdb_log::{AppliedWatch, RtdbLog, StorageRefusal};
+use rtdb_log::{RtdbLog, StorageRefusal};
+use rtdb_writer::AppliedWatch;
 use rtdb_value::error::{public, Anomaly, ConflictKind, Kind, NotFoundKind, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_query::sections::read::{PageLoss, PageTold, page_told};
@@ -270,10 +271,7 @@ pub(crate) async fn check_erased_since(
     }
     let ledger = basis.ledger_deadline(masks)?;
     let Some(deadline) = own_deadline.into_iter().chain(ledger).min() else { return database.require_region() };
-    let witnessed = match keeper_time {
-        Some(time) => time.time_window().await,
-        None => Err(Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")),
-    };
+    let witnessed = keeper_time.time_window().await;
     match witnessed {
         Ok(now) => {
             require_within(deadline, rtdb_domain::lapse::WitnessedUpper::from_widened(now.upper()))?;

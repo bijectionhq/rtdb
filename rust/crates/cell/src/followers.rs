@@ -250,8 +250,7 @@ pub(crate) async fn checked_reader(scope: StandingScope, opener: &DatabaseOpener
         None => scope.live().await?,
     };
     observed.standing.require_unquarantined(scope.db)?;
-    let buffers = opener.buffers();
-    let seat = opener.reader_at_head(scope.log.clone(), observed.clone(), buffers.object_store().as_ref()).await?;
+    let seat = opener.latest_reader(scope.db.0).await?;
     Ok(CheckedReader { seat, scope: Arc::new(scope), observed })
 }
 

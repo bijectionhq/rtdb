@@ -39,7 +39,7 @@ impl Seats {
             Some(ColdRoot::Fork(_)) => applied.inherited_birth_version.ok_or_else(|| {
                 Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "The fork birth has no inherited version")
             })?,
-            Some(ColdRoot::Root(_)) | None => applied.version,
+            Some(ColdRoot::Root(_) | ColdRoot::Empty { .. } | ColdRoot::Imported(_)) | None => applied.version,
         };
         Ok(RestoreFrontier { version, last_commit: applied.cut.basis.version(), writer_epoch: WriterEpoch(observed.writer_epoch()) })
     }

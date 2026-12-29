@@ -152,7 +152,7 @@ impl SealedDatabase {
     /// What opens the cut at version `position`: its frame, or this database's birth record in the history it began with.
     /// `None` when neither the archive nor the log holds the frame.
     pub async fn cut_opening(&self, position: u64) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
-        self.view.handle().read_parked_cut_opening(position, &self.log.log).await
+        self.view.handle().read_cut_opening(position).await
     }
 }
 

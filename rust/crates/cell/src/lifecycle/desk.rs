@@ -655,7 +655,7 @@ impl LifecycleRead {
     /// The database the read is of; `None` for a pool-wide read.
     pub fn db(&self) -> Option<&Db> {
         match self {
-            Self::Head { db } | Self::Basis { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. } | Self::ForkPoint { db }
+            Self::Head { db } | Self::RestorePoints { db } | Self::RestoreTime { db, .. } | Self::ForkPoint { db }
             | Self::ReplayTerminal { db } | Self::ReplayRestore { db, .. } | Self::Suspension { db } | Self::LostErases { db }
                 => Some(db),
             Self::ForkBirth { child } => Some(child),

@@ -1,10 +1,10 @@
 //! Ownership and reconciliation of the due queue ranges assigned to this process.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 
-use crate::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
+use super::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
 use super::*;
 use crate::maintenance::due_queue::{DueRegisters, DueRepairCursor, StrayKey};
 

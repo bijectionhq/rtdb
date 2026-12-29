@@ -166,7 +166,7 @@ impl HeldDesk<'_> {
         let (node, db) = (self.node, Db(self.db_id.uuid()));
         let Some(EnteredSeat { seat, writer_epoch, .. }) = &self.entered else { return Err(not_held()) };
         let Some(observed) = node.seats.observe(db).await? else { return Ok(AskingNews::checked_head(None)) };
-        let seats_serves = node.seats.serves(db, &observed, seat, *writer_epoch).await?.is_some();
+        let seats_serves = node.seats.serves(&observed, seat).is_some();
         let (same_seat, epoch_matches) = node.holding_seat_match(self.db_id, seat, *writer_epoch);
         let serves = residency_step::held_seat_serves(seats_serves, occupancy(seat).holds(*writer_epoch), same_seat, epoch_matches);
         Ok(AskingNews::checked_head(Some(serves)))
@@ -259,7 +259,7 @@ impl NodeServing {
         seat: &Arc<Seat>,
         epoch: u64,
     ) -> bool {
-        let serving_active = Serving::read(occupancy(seat).epoch(), self.seats.names_active(observed, seat, epoch)).is_some();
+        let serving_active = self.seats.names_tenure(observed, seat).is_some() && occupancy(seat).holds(epoch);
         residency_step::active_writer_scope_matches(
             scope.r#ref.database_id == Db(db_id.uuid()),
             &scope.pool == self.seats.pool(),
@@ -914,7 +914,7 @@ impl NodeServing {
             .map(|seated| (Arc::clone(&seated.seat), seated.writer_epoch()))
             .ok_or_else(not_held)?;
         let observed = self.seats.observe(db).await?.ok_or_else(not_held)?;
-        let serves = self.seats.serves(db, &observed, &serving, writer_epoch).await?;
+        let serves = self.seats.serves(&observed, &serving);
         let still_held = self.residency.get(db).and_then(|tenancy| tenancy.held())
             .is_some_and(|seated| {
                 Arc::ptr_eq(&seated.seat, &serving)

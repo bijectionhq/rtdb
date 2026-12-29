@@ -209,18 +209,18 @@ fn detail(asked: Asked, refused: &Anomaly, minutes: Option<u64>) -> String {
 impl Seats {
     /// Tells an operator of an open of `db` that was `refused`, if no try on this node ends that by itself.
     pub(in crate::lifecycle) fn report_refused_open(&self, db: Db, refused: &Anomaly) {
-        self.tell(self.refused_opens.opening(db, refused, self.own.monotonic().now()));
+        self.tell(self.refused_opens.opening(db, refused, self.databases.opener().settings().monotonic.now()));
     }
 
     /// Tells an operator when a gap, a damaged head or another build or policy refuses to declare `db` lost or to end it.
     pub(in crate::lifecycle) fn report_refused_loss(&self, db: Db, refused: &Anomaly) {
-        self.tell(self.refused_opens.declaring(db, refused, self.own.monotonic().now()));
+        self.tell(self.refused_opens.declaring(db, refused, self.databases.opener().settings().monotonic.now()));
     }
 
     /// Tells an operator of a fork of `parent` that no repeat of the request makes. The child has no head, so no open of it
     /// is refused and told.
     pub(super) fn report_refused_fork(&self, parent: Db, refused: &Anomaly) {
-        self.tell(self.refused_opens.forking(parent, refused, self.own.monotonic().now()));
+        self.tell(self.refused_opens.forking(parent, refused, self.databases.opener().settings().monotonic.now()));
     }
 
     fn tell(&self, incident: Option<Incident>) {

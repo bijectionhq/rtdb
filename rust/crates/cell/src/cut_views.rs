@@ -182,17 +182,16 @@ impl CutViews {
             rtdb_cell_registers::errors::ANALYTICAL_VIEWS_FULL,
             "The node holds its bound of open cut views",
         ))?;
-        let log = self.log.clone();
         let (seat, scope): (WriterHandle, Option<Arc<dyn ViewScope>>) = match selector {
             HeadSelector::Latest => self.live_seat(db_id, None).await?,
             HeadSelector::Observed(observed) => self.live_seat(db_id, cut_views_step::observed(observed)).await?,
-            HeadSelector::Recorded(observed) => {
-                let seat = self.opener.recorded_reader_at_head(log, observed).await?;
+            HeadSelector::Recorded(_) => {
+                let seat = self.opener.recorded_reader(db_id.uuid()).await?;
                 self.claim(&seat, db_id).await?;
                 (seat, None)
             }
-            HeadSelector::Sealed(hold) => (self.opener.sealed_reader_at_head(log, hold.into_observed()).await?, None),
-            HeadSelector::Ended(observed) => (self.opener.ended_member_reader(log, observed).await?, None),
+            HeadSelector::Sealed(_) => (self.opener.sealed_reader(db_id.uuid()).await?, None),
+            HeadSelector::Ended(_) => (self.opener.ended_member_reader(db_id.uuid()).await?, None),
         };
         let handle = DatabaseHandle::view(Arc::new(seat), scope).await?;
         let admission = handle.admit_replica_read(&handle.applied_head().await?, None).await?;

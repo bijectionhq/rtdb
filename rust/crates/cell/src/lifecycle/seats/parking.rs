@@ -198,7 +198,7 @@ impl Seats {
     pub(super) async fn parked_record(&self, observed: &Observed, through: Lsn) -> Result<EndRecord> {
         let db = observed.db;
         let frame = self.frame_at(db, through).await?;
-        let frame_digest = frame.as_ref().map(rtdb_tx::record_codec::frame_digest).transpose()?;
+        let frame_digest = frame.as_ref().map(|frame| -> Result<[u8; 32]> { Ok(rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body)?.opening.header.digest()) }).transpose()?;
         if let Some(end) = observed.parked_end() {
             return Ok(EndRecord { version: end.version, time_micros: end.time_micros, frame_digest });
         }
@@ -332,7 +332,7 @@ impl Seats {
 
     async fn end_frame(&self, db: Db, end: ParkedEnd) -> Result<EndRecord> {
         let frame = self.frame_at(db, Lsn(end.through)).await?;
-        let frame_digest = frame.as_ref().map(rtdb_tx::record_codec::frame_digest).transpose()?;
+        let frame_digest = frame.as_ref().map(|frame| -> Result<[u8; 32]> { Ok(rtdb_frame_evidence::stored_frame::StoredFrame::decode(&frame.body)?.opening.header.digest()) }).transpose()?;
         Ok(EndRecord { version: end.version, time_micros: end.time_micros, frame_digest })
     }
 

@@ -237,7 +237,7 @@ impl Seats {
                 return Err(incomplete());
             };
             rows.iter().map(|(row, origin)| match origin {
-                AdapterOrigin::Committed { database: None, position } if row.id == id => Ok((row.valid.from, *position)),
+                AdapterOrigin::Committed { database: None, position } if row.key.suffix == id => Ok((row.valid.from, *position)),
                 _ => Err(incomplete()),
             }).collect()
         })

@@ -52,7 +52,7 @@ struct EndedPublisher(Arc<dyn WriterDatabases>);
 
 impl rtdb_erasure::OwedErases for EndedPublisher {
     fn publish<'a>(&'a self, _: &'a Arc<dyn RtdbLog>, ended: EndedDatabase) -> futures::future::BoxFuture<'a, Result<()>> {
-        Box::pin(self.0.opener().finish_ended_erasure(ended.db()))
+        Box::pin(self.0.opener().finish_ended_erasure(ended.database()))
     }
 }
 

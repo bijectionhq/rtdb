@@ -138,6 +138,7 @@ mod tests {
             assert_eq!(sqlstate(&leaf), sqlstate(&Kind::NotFound(NotFoundKind::NotFound).code()));
             assert!(is_uncaught(&leaf));
         }
+        for leaf in [public::OUT_OF_SCOPE.code(), public::ID_TAKEN.code(), public::NOT_OWNER.code()] {
             assert_eq!(sqlstate(&leaf), SqlState("42501"));
         }
         for leaf in [

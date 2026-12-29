@@ -169,7 +169,7 @@ impl Seats {
         use rtdb_log::StorageRefusal;
         let db = bearing.db;
         let digest = rtdb_log::root_digest(&image.root);
-        if !matches!(image.basis, RootBasis::Empty) {
+        if !matches!(image.basis, rtdb_fold_persisted::durable_roots::RootBasis::Empty) {
             bearing.succession.ok_or_else(|| StorageRefusal::IntegrityFault.anomaly())?;
             let registered = self.registered_fork_image(db, &image).await?;
             self.fold_fork_birth(&registered).await?;

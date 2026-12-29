@@ -34,7 +34,7 @@ pub(super) fn transient_end(idle: bool, transient: bool, restored: bool) -> Tran
 
 /// Whether the receipt of a packet that ends at `end` is that of a log that is parked at `through`. Position zero has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (through > 0 && end == through)))]
-pub(super) fn is_of_end(end: u64, through: u64) -> bool {
+pub(in crate::lifecycle::seats) fn is_of_end(end: u64, through: u64) -> bool {
     through > 0 && end == through
 }
 

@@ -63,7 +63,7 @@ impl Observed {
         let Some(record) = records.read_standing(cell, db).await? else { return Ok(None) };
         let standing = record.value.standing()?;
         let state = log.log.state(DatabaseId::from(db.0)).await.map_err(StorageRefusal::anomaly)?;
-        let home = record.value.home().map(|pool| *pool == log.scope.pool);
+        let home = record.value.home().map(|pool| pool.as_str() == log.scope.pool.name.as_str());
         let observed = Self { db, record, standing, log: LogPlace::of(state, home) };
         observed.standing.require_at(db.0, observed.reached())?;
         Ok(Some(observed))

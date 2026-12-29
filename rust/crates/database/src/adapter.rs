@@ -180,13 +180,6 @@ impl DatabaseHandle {
         self.writes.read_cut_opening(position).await
     }
 
-    /// [`Self::read_cut_opening`] on a view of a parked or ended database, whose last records `log` can still hold.
-    pub async fn read_parked_cut_opening(
-        &self, position: u64, log: &Arc<dyn RtdbLog>,
-    ) -> Result<Option<rtdb_writer::cut_evidence::CutOpening>> {
-        self.writes.read_parked_cut_opening(position, log).await
-    }
-
     pub async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         match &self.reader {
             Some(reader) => reader.check(writer_epoch, pool).await,

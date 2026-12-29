@@ -42,8 +42,6 @@ pub mod succession;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod wake_step;
 
-pub(crate) use seats::{keep_parked_fence, keep_parked_seal, sealed_at_park};
-
 /// When the timer of a birth that Control reserves fires first: the dispatch and one whole attempt fit before it.
 pub(crate) const RESERVED_BIRTH_BOUND: Duration = seats::BIRTH_BOUND.saturating_mul(2);
 

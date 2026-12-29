@@ -203,7 +203,7 @@ impl LifecycleActs {
             }
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
-        self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), born.writer_epoch, born.version, Lsn(born.lsn)), &exact).await?;
+        self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), false, born.writer_epoch, born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
     }
@@ -349,7 +349,7 @@ impl LifecycleActs {
             Err(error) => return Err(error),
         }
         let exact = self.heads.derive(db, self.standing_disposition(db)).await?;
-        self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), view.writer_epoch, view.version, view.position), &exact).await?;
+        self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), false, view.writer_epoch, view.version, view.position), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(true)
     }
