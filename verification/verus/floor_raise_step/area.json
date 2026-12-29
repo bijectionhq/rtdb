@@ -11,7 +11,7 @@
     "proof::raise_step::pin_report": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::laws::a_pin_only_witnesses_its_own_strict_clamp": "verification/verus/floor_raise_step/laws.rs",
     "proof::laws::a_retry_requires_a_distinct_present_cut": "verification/verus/floor_raise_step/laws.rs",
-    "proof::raise_step::roll_past_cut": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "proof::raise_step::cuts_again": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::clamps_further": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::raise_end": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
     "proof::raise_step::needs_record": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -93,7 +93,7 @@
       ]
     },
     "matching_floor_reopens_a_cut": {
-      "defect": "An unreadable root triggers rollover even when the unpublished cut already folded the same raise.",
+      "defect": "An unreadable root triggers another cut even when the unpublished cut already folded the same raise.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
@@ -104,7 +104,7 @@
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
-          "function": "roll_past_cut",
+          "function": "cuts_again",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,5 +1,5 @@
 {
-  "summary": "What a page from the retained log may say. A record that only witnesses a time speaks for a version only where the folded head has that time, a root covers the record and no restore undid the version, and nothing is told as absent after a refused read.",
+  "summary": "What a page from the retained log may say. A record that only witnesses a time speaks for a version only where the folded head has that time, a root covers the record and no restore undid the version, and a partial page cannot advance time alone.",
   "flags": [
     "--edition",
     "2024",
@@ -12,9 +12,7 @@
     "rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs"
   ],
   "required_functions": {
-    "proof::home_step::archive_page": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
-    "proof::laws::keeper_refusal_needs_a_batch": "verification/verus/home_step/laws.rs",
-    "proof::home_step::archive_speaks": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
+    "proof::laws::a_partial_page_never_advances_time_alone": "verification/verus/home_step/laws.rs",
     "proof::home_step::time_folded": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
     "proof::home_step::shows_time_alone": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
     "proof::home_step::judges_itself": "rust/crates/writer/src/pipeline/cut_evidence/home_step.rs",
@@ -22,6 +20,23 @@
     "proof::laws::an_undone_time_is_never_shown": "verification/verus/home_step/laws.rs"
   },
   "controls": {
+    "partial_page_treated_as_complete": {
+      "defect": "Give a partial page the right to advance time.",
+      "mutate": [
+        {
+          "file": "verification/verus/home_step/laws.rs",
+          "find": "let partial = shows_time_alone(true,",
+          "replace": "let partial = shows_time_alone(false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/home_step/laws.rs",
+          "function": "a_partial_page_never_advances_time_alone",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_time_ahead_of_the_head_is_shown": {
       "defect": "A time that the head has not taken in counts.",
       "mutate": [

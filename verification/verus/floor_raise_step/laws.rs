@@ -1,6 +1,6 @@
 // What a raise of the history floor keeps (`spec/history.allium` `RaiseFloor`, `rtdb_writer` `raise_floor`).
 use crate::raise_step::{clamps_further, collection_owed, limits_raise, lowest, needs_record, raise_end, unfinished, within_head};
-use crate::raise_step::{PinReport, pin_report, roll_past_cut};
+use crate::raise_step::{PinReport, pin_report, cuts_again};
 use vstd::prelude::*;
 
 verus! {
@@ -13,9 +13,9 @@ fn a_pin_only_witnesses_its_own_strict_clamp(held: u64, requested: u64, clamp: u
 }
 
 fn a_retry_requires_a_distinct_present_cut(raised: Option<u64>) {
-    let missing = roll_past_cut(None, raised);
-    let same = roll_past_cut(Some(raised), raised);
-    let empty = roll_past_cut(Some(None), raised);
+    let missing = cuts_again(None, raised);
+    let same = cuts_again(Some(raised), raised);
+    let empty = cuts_again(Some(None), raised);
     assert(!missing && !same);
     assert(empty <==> raised is Some);
 }

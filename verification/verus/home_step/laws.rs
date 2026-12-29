@@ -1,15 +1,15 @@
 //! Which record can never give a page its time.
 
-use crate::home_step::{Candidate, Pick, archive_page, picks};
+use crate::home_step::{Candidate, Pick, picks, shows_time_alone};
 use vstd::prelude::*;
 
 verus! {
 
-fn keeper_refusal_needs_a_batch<T, E>(error: E, page: Vec<T>) {
-    let answer = archive_page(Some(error), page);
-    assert(answer is Err <==> page@.len() == 0);
-    assert(answer is Err ==> answer == Err(error));
-    assert(answer is Ok ==> answer == Ok(page));
+fn a_partial_page_never_advances_time_alone(after: u64, limit: u64, top: u64) {
+    let partial = shows_time_alone(true, after, limit, top);
+    let complete = shows_time_alone(false, after, limit, top);
+    assert(!partial);
+    assert(complete <==> limit <= after < top);
 }
 
 /// A record of a version that a restore undid, or of one past the page, never gives the page's time.

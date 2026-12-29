@@ -61,8 +61,7 @@
     "proof::derive_step::ordered_slices": "rust/crates/index/src/derive_step.rs",
     "proof::runtime_step::may_capture": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::same_database": "rust/crates/writer/src/runtime_step.rs",
-    "proof::runtime_step::boundary_limit": "rust/crates/writer/src/runtime_step.rs",
-    "proof::laws::a_seal_binds_both_readers": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::a_followed_reader_requires_its_database": "verification/verus/w19_c16_steps/laws.rs",
     "proof::runtime_step::in_database": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::select_reader": "rust/crates/writer/src/runtime_step.rs",
     "proof::runtime_step::retained_window": "rust/crates/writer/src/runtime_step.rs",
@@ -72,6 +71,23 @@
     "proof::physical_step::mark_name_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "prefer_the_base_to_the_followed_reader": {
+      "defect": "Select the base reader even after binding the followed services.",
+      "mutate": [
+        {
+          "file": "verification/verus/w19_c16_steps/laws.rs",
+          "find": "runtime_step::select_reader(bound, base)",
+          "replace": "runtime_step::select_reader(None, base)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w19_c16_steps/laws.rs",
+          "function": "a_followed_reader_requires_its_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "window_projection_keeps_a_computed_key": {
       "defect": "A key added by an extension bypasses its expression.",
       "mutate": [
