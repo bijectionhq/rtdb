@@ -439,6 +439,15 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Key readiness and writer handoff
+
+The `membership` shell follows the pool log's key readiness check on both nodes.
+The source checks its keys before and after asking the ranked successor, and the answer must repeat the database, standing revision, successor and nonce.
+The successor checks its own eligibility and the asking writer at that revision before reporting readiness.
+The handoff checks the requested epoch against both the held seat and the observed writer before withdrawal.
+The source releases the seat after withdrawal and returns the observed revision and writer only on success.
+An uncertain withdrawal reports unknown prior use.
+
 ## Fork version coordinates
 
 The `birth-root-coordinates` shell follows the writer's fork request through answer custody to the committed prefix that supplies its version line.

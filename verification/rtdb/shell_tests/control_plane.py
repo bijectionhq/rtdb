@@ -5191,11 +5191,21 @@ class ControlPlaneShellTests(ShellCase):
              "is_some_and(|seat| seat.stand().fence_seen())", "is_some_and(|_| false)"),
             ("a move keeps its writer unless its fence was sent or seen",
              "if !kept { self.database.writes().withdraw_writer(); }", "self.database.writes().withdraw_writer();"),
-            ("a move releases the seat only when its fence is confirmed or unknown",
-             "Ok(rtdb_writer::FencedForMove::NotFenced(error)) => return Err(error),", ""),
             ("handoff requires the authenticated source writer in the same pool",
              "Asks::Handoff { by_writer: peer_w50_step::source_writer(&peer.key, last_writer) },",
              "Asks::Handoff { by_writer: true },"),
+        ):
+            self.check_rejected_replacements("membership", law, original, (replacement,))
+
+    def test_handoff_withdraws_only_the_expected_tenure(self):
+        law = "a move releases the matching tenure after withdrawal and hands it over only on success"
+        for original, replacement in (
+            ("target.expected().unwrap_or(seated.writer_epoch())", "seated.writer_epoch()"),
+            ("seated.writer_epoch() == epoch", "true"),
+            ("self.names_tenure(&observed, &seated.seat).is_some_and(|serving| serving.holds(epoch))", "true"),
+            ("Handed { version: observed.version(), last_writer: self.me }", "Handed { version: epoch, last_writer: self.me }"),
+            ("let stopped = seated.seat.withdraw().await;", "let stopped = Ok(());"),
+            ("stopped.map_err(Anomaly::with_prior_use_unknown)?;", ""),
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
@@ -5204,26 +5214,38 @@ class ControlPlaneShellTests(ShellCase):
             ("a database moves for want of a key only on the proof of the node it goes to",
              "(KeyAct::Move, Ok(proof)) => {", "(_, Ok(proof)) => {"),
             ("a database moves for want of a key only on the proof of the node it goes to",
-             "let unread_us = match self.own_keys_work(db_id, seat, budget).await {\n            Ok(()) => None,",
-             "let unread_us = match self.own_keys_work(db_id, seat, budget).await {\n            Ok(()) => Some(since(failing_since)),"),
+             "let unread_us = match self.own_keys_work(budget).await {\n            Ok(()) => None,",
+             "let unread_us = match self.own_keys_work(budget).await {\n            Ok(()) => Some(since(failing_since)),"),
             ("a database moves for want of a key only on the proof of the node it goes to",
-             "MoveFenceTarget::UnreadTenure { writer_epoch, segment }", "MoveFenceTarget::AnyHeld"),
+             "MoveFenceTarget::ExpectedTenure { writer_epoch }", "MoveFenceTarget::AnyHeld"),
             ("a node that leaves moves a database without its key only on a proof between two failed tests of its own",
              "(KeyAct::Move, Ok(proof)) => self.hand_over_proved", "(_, Ok(proof)) => self.hand_over_proved"),
             ("a node that leaves moves a database without its key only on a proof between two failed tests of its own",
-             "let unread_us = self.own_keys_work(db_id, seat, budget).await.err().map(|_| since_began());",
+             "let unread_us = self.own_keys_work(budget).await.err().map(|_| since_began());",
              "let unread_us = Some(since_began());"),
             ("a node that leaves moves a database without its key only on a proof between two failed tests of its own",
-             "        if self.own_keys_work(db_id, seat, budget).await.is_ok() { return Ok(false); }\n", ""),
+             "        if self.own_keys_work(budget).await.is_ok() { return Ok(false); }\n", ""),
             ("a node tests its own keys as it asks its successor to",
-             "OWN_KEYS_WITHIN, log.probe_keys(seat.segment));",
-             "OWN_KEYS_WITHIN, async { log.head().await.map(drop).map_err(rtdb_log::log_error) });"),
+             "OWN_KEYS_WITHIN, self.residency.keys_ready());",
+             "OWN_KEYS_WITHIN, async { Ok(()) });"),
+            ("a key proof repeats the whole question that this node drew",
+             "writer.epoch() == seat.writer_epoch", "true"),
+            ("a key proof repeats the whole question that this node drew",
+             "version: observed.version(),", "version: 0,"),
+            ("a key proof repeats the whole question that this node drew",
+             "successor: successor.writer(),", "successor: [0; 32],"),
             ("a key proof repeats the whole question that this node drew",
              "Answer::KeysProved(answered) if answered == question =>", "Answer::KeysProved(_) =>"),
             ("a node proves its keys only to the writer of the head that the question names",
-             "Head::Open { writer, .. } if *writer == asker);", "Head::Open { .. });"),
+             "asked.successor == self.seats.me()", "true"),
             ("a node proves its keys only to the writer of the head that the question names",
-             "self.log().database(asked.db.0).probe_keys(segment).await", "Ok(())"),
+             "probe_matches(observed.version(), asked.version,", "probe_matches(asked.version, asked.version,"),
+            ("a node proves its keys only to the writer of the head that the question names",
+             "writer.key == asker", "true"),
+            ("a node proves its keys only to the writer of the head that the question names",
+             "self.keys_ready().await", "Ok(())"),
+            ("a node proves its keys only to the writer of the head that the question names",
+             "self.log().log.readiness().await.keys.map_err(StorageRefusal::anomaly)", "Ok(())"),
         ):
             self.check_rejected_replacements("membership", law, original, (replacement,))
 
