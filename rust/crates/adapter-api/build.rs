@@ -30,10 +30,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("cargo:rerun-if-changed={}", root.join(name).display());
         }
     }
-    // The adapter and wire size tables are read together. Wire owns the well-known
-    // types imported by its session schema and the basis shared with database administration.
+    // The adapter and wire size tables are read together. Wire owns the duration and
+    // timestamp types imported by its session schema and the basis shared with database administration.
     let mut adapter = files.clone();
-    adapter.file.retain(|file| file.package() != "google.protobuf" && file.name() != "v1/basis.proto");
+    adapter.file.retain(|file| !matches!(file.name(), "google/protobuf/duration.proto" | "google/protobuf/timestamp.proto" | "v1/basis.proto"));
     rtdb_wire_build::write(&adapter, &out, |package| {
         WIRE_PACKAGES.iter().find_map(|(name, module)| (*name == package).then(|| module.to_string()))
             .unwrap_or_else(|| format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")))

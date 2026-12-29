@@ -337,7 +337,7 @@ mod tests {
         let handle = AnswerHandle::from_body(1, b"intact");
         let key = holds.key(handle).unwrap();
         leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"torn")).await.unwrap();
-        assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(holds.get(handle).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
         assert!(holds.hold(&mut holds.reserve(holds.admit().await.unwrap(), [handle].into()).await.unwrap(), handle, b"intact".to_vec()).await.is_err());
         assert!(holds.purge_matching(&store, &wrong, |_, _| panic!("judged torn bytes")).await.is_err());
         assert!(store.head_fresh(&key).await.is_ok());
@@ -384,7 +384,7 @@ mod tests {
         let handle = AnswerHandle::from_body(7, b"plain");
         let key = holds.key(handle).unwrap();
         leaf.create(&stored_key(&key).unwrap(), bytes::Bytes::from_static(b"plain")).await.unwrap();
-        assert!(holds.get(handle).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(holds.get(handle).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
         holds.purge_matching(&store, &retirement, |_, _| panic!("judged a body that does not open")).await.unwrap();
         assert!(matches!(store.head_fresh(&key).await, Err(Error::MissingObject(_))));
     }
@@ -524,14 +524,14 @@ mod tests {
         assert_eq!(reopened.get(before).await.unwrap().as_ref(), b"range-a");
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 2).await.unwrap();
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 1).await.unwrap();
-        assert!(reopened.get(before).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
-        assert!(reopened.reserve(reopened.admit().await.unwrap(), [before].into()).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(reopened.get(before).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
+        assert!(reopened.reserve(reopened.admit().await.unwrap(), [before].into()).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
         assert!(objects.head_fresh(&before_key).await.is_ok());
         assert_eq!(reopened.collect_retired(&retirement).await.unwrap(), 1);
         assert!(matches!(objects.head_fresh(&before_key).await, Err(Error::MissingObject(_))));
         assert_eq!(reopened.get(retained).await.unwrap().as_ref(), b"range-b");
         reopened.purge_matching(&objects, &retirement, |_, _| Ok(true)).await.unwrap();
-        assert!(reopened.get(retained).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(reopened.get(retained).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
         assert_eq!(other.get(before).await.unwrap().as_ref(), b"range-a");
     }
 
@@ -546,8 +546,8 @@ mod tests {
         assert!(home.confirm(&batch).await.is_err());
         CollectionRecords::new(&store).raise_held_answer_floor(db, 5).await.unwrap();
         home.hold(&mut batch, old, b"same rows".to_vec()).await.unwrap();
-        assert!(home.confirm(&batch).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
-        assert!(home.get(old).await.unwrap_err().is(&AnswerReadToken::invalid().kind));
+        assert!(home.confirm(&batch).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
+        assert!(home.get(old).await.unwrap_err().code.is(&AnswerReadToken::invalid().code));
         assert_eq!(home.get(live).await.unwrap().as_ref(), b"same rows");
     }
 
@@ -657,7 +657,7 @@ mod tests {
         CollectionRecords::new(&objects).raise_held_answer_floor(db, 5).await.unwrap();
         let reserve = async |position| holds.reserve(holds.admit().await.unwrap(), [AnswerHandle::from_body(position, b"rows")].into()).await;
         let refused = reserve(4).await.unwrap_err();
-        assert!(refused.is(&AnswerReadToken::invalid().kind));
+        assert!(refused.code.is(&AnswerReadToken::invalid().code));
         assert!(refused.message.as_ref().is_some_and(|said| said.contains("newer cut")), "{refused:?}");
         assert!(reserve(5).await.is_ok());
     }

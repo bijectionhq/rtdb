@@ -60,7 +60,7 @@ impl Schema for ForkMaterialized {
 impl Birth {
     /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch and
     /// the 32-byte statement and audience digest).
-    pub const MIN_CANONICAL_BYTES: usize = 24 + 2 * 34;
+    pub const MIN_CANONICAL_BYTES: usize = 22 + 2 * 34;
 
     /// A loss can carry a 32-byte imported root.
     /// Its Protobuf tags fit in one byte, as do its length prefixes except that of the whole fork, which takes two.

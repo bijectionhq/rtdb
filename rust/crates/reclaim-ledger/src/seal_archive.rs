@@ -432,7 +432,7 @@ impl<'a> Archive<'a> {
 
     async fn page(&self, range: PackRange, key: &ObjectKey, at: Lsn, through: Lsn, max: usize) -> Result<Option<Vec<CommittedPacket>>> {
         match self.read_page(range, key, at, through, max).await {
-            Err(error) if error.is(&rtdb_blob::error::MISSING_OBJECT.kind) => Ok(None),
+            Err(error) if error.code.is(&rtdb_blob::error::MISSING_OBJECT) => Ok(None),
             result => result.map(Some),
         }
     }
