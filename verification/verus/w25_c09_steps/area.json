@@ -16,6 +16,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::before_the_cutoff_the_certificate_lives": "verification/verus/w25_c09_steps/laws.rs",
+    "proof::laws::the_bound_is_exact": "verification/verus/w25_c09_steps/laws.rs",
+    "proof::laws::a_round_ends_within_the_lease": "verification/verus/w25_c09_steps/laws.rs",
+    "proof::laws::a_refusal_is_never_a_kept_claim": "verification/verus/w25_c09_steps/laws.rs",
+    "proof::laws::a_second_exchange_undoes_the_first": "verification/verus/w25_c09_steps/laws.rs",
+    "proof::laws::an_exchange_keeps_the_grammar": "verification/verus/w25_c09_steps/laws.rs",
+    "proof::laws::a_placed_row_lies_in_its_place": "verification/verus/w25_c09_steps/laws.rs",
     "proof::certificate_end_step::expiry": "rust/crates/effects/src/certificate_end_step.rs",
     "proof::certificate_end_step::earlier": "rust/crates/effects/src/certificate_end_step.rs",
     "proof::served_claims_step::wait_seconds": "rust/crates/cell/src/peer/served_claims_step.rs",
@@ -40,6 +47,41 @@
     "proof::entity_history_step::ended_early": "rust/crates/catalog/src/derived/entity_history_step.rs"
   },
   "controls": {
+    "w25_c09_inclusive_cutoff": {
+      "defect": "A host accepts the cutoff reading itself, when the certificate may already have expired.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "&& reading < cutoff", "replace": "&& reading <= cutoff"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "before_the_cutoff_the_certificate_lives", "category": "postcondition not satisfied"}]
+    },
+    "w25_c09_missing_tick": {
+      "defect": "The last usable reading reaches expiry with only the allowed lag.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "reading + behind + 1 == end", "replace": "reading + behind == end"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "the_bound_is_exact", "category": "postcondition not satisfied"}]
+    },
+    "w25_c09_uncapped_round": {
+      "defect": "The reader waits for every ranked node even when fewer candidates are eligible.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "served_claims_step::fewer(ranked, candidates) *", "replace": "ranked *"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "a_round_ends_within_the_lease", "category": "postcondition not satisfied"}]
+    },
+    "w25_c09_refusal_as_success": {
+      "defect": "A refusal is decoded as a successful claim.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "served_claims_step::Reply::Refused(error)", "replace": "served_claims_step::Reply::<E>::Kept"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "a_refusal_is_never_a_kept_claim", "category": "postcondition not satisfied"}]
+    },
+    "w25_c09_skip_first_exchange": {
+      "defect": "A single exchange is treated as restoring the original asymmetric operation.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "operation_step::transposition(operation_step::converse_of(operation))", "replace": "operation_step::transposition(operation)"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "a_second_exchange_undoes_the_first", "category": "postcondition not satisfied"}]
+    },
+    "w25_c09_topology_only": {
+      "defect": "Every exchanged operation uses topology preparation, including distance measurements.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "operation_step::preparation_for(other) == operation_step::preparation_for(operation)", "replace": "operation_step::preparation_for(other) == operation_step::Preparation::Topology"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "an_exchange_keeps_the_grammar", "category": "postcondition not satisfied"}]
+    },
+    "w25_c09_route_placed_as_home": {
+      "defect": "A placed row is routed as if its table had no placement.",
+      "mutate": [{"file": "verification/verus/w25_c09_steps/laws.rs", "find": "cell_step::row_cell(Place::At(prefix),", "replace": "cell_step::row_cell(Place::Home,"}],
+      "expect": [{"file": "verification/verus/w25_c09_steps/laws.rs", "function": "a_placed_row_lies_in_its_place", "category": "postcondition not satisfied"}]
+    },
     "w24_c16_effects_expiry": {
       "defect": "Expires every certificate at the minimum clock reading.",
       "mutate": [

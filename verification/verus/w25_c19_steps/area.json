@@ -13,6 +13,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::uncertainty_survives_the_next_refusal": "verification/verus/w25_c19_steps/laws.rs",
+    "proof::laws::a_new_erase_needs_its_own_complete_closure": "verification/verus/w25_c19_steps/laws.rs",
+    "proof::laws::a_replay_never_waits": "verification/verus/w25_c19_steps/laws.rs",
     "proof::act_sends_step::fresh": "rust/crates/cell/src/control/act_sends_step.rs",
     "proof::act_sends_step::delivery": "rust/crates/cell/src/control/act_sends_step.rs",
     "proof::act_sends_step::after": "rust/crates/cell/src/control/act_sends_step.rs",
@@ -45,6 +48,21 @@
     "proof::stages_step::confirmed_group": "rust/crates/writer/src/pipeline/writer/stages_step.rs"
   },
   "controls": {
+    "w25_c19_forget_prior": {
+      "defect": "A later refusal discards uncertainty inherited from a previous send.",
+      "mutate": [{"file": "verification/verus/w25_c19_steps/laws.rs", "find": "act_sends_step::outstanding(act_sends_step::outstanding(prior, unknown), false)", "replace": "act_sends_step::outstanding(unknown, false)"}],
+      "expect": [{"file": "verification/verus/w25_c19_steps/laws.rs", "function": "uncertainty_survives_the_next_refusal", "category": "postcondition not satisfied"}]
+    },
+    "w25_c19_partial_closure": {
+      "defect": "A matching erase is admitted even when its closure is incomplete.",
+      "mutate": [{"file": "verification/verus/w25_c19_steps/laws.rs", "find": "import_step::identifies(source, position) && complete", "replace": "import_step::identifies(source, position)"}],
+      "expect": [{"file": "verification/verus/w25_c19_steps/laws.rs", "function": "a_new_erase_needs_its_own_complete_closure", "category": "postcondition not satisfied"}]
+    },
+    "w25_c19_recheck_replay": {
+      "defect": "A replay consults the prefix as though it were a new write.",
+      "mutate": [{"file": "verification/verus/w25_c19_steps/laws.rs", "find": "stages_step::consult(replayed)", "replace": "stages_step::consult(false)"}],
+      "expect": [{"file": "verification/verus/w25_c19_steps/laws.rs", "function": "a_replay_never_waits", "category": "postcondition not satisfied"}]
+    },
     "w25_c19_act_sends_fresh": {
       "defect": "Starts with an unaccounted send.",
       "mutate": [

@@ -1,6 +1,6 @@
-//! Composition laws for certificate ends, served claims, spatial operators, unheld segments and row cells.
+//! Composition laws for certificate ends, served claims, spatial operators and row cells.
 
-use crate::{big_endian, cell_step, certificate_end_step, operation_step, routing::Cell, served_claims_step};
+use crate::{big_endian, cell_step, certificate_end_step, id::Place, operation_step, routing::Cell, served_claims_step};
 use vstd::prelude::*;
 
 verus! {
