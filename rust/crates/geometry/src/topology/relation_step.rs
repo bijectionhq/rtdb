@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// Pure discriminator of `Kind` variants for topological dimension calculation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeomKindTag {
     Point,
     Line,
@@ -21,9 +20,8 @@ pub enum GeomKindTag {
 }
 
 /// Strategy selected by `full_cells` from bounding-box separation and operand dimensions.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FullCellsMode {
     Apart,
     BothPoints,
@@ -33,9 +31,8 @@ pub enum FullCellsMode {
 }
 
 /// Endpoint classification for a cut index along a trajectory interval.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CutEndpointKind {
     Start,
     End,

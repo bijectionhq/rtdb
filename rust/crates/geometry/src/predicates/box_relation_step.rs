@@ -9,9 +9,8 @@ use std::cmp::Ordering;
 use vstd::prelude::*;
 
 /// How an edge runs, from whether its ends are one position or poles.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ends {
     /// Both ends are one position.
     Same,

@@ -15,9 +15,8 @@ use crate::float::{ieee, in_order, less, margin, more, number};
 use vstd::prelude::*;
 
 /// Where a position lies relative to a region.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Classification {
     /// Every place that the position can have is in the region.
     Inside,
