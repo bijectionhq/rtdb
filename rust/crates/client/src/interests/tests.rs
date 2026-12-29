@@ -420,15 +420,30 @@ async fn one_wake_names_every_selection_that_one_page_touches() {
 
 #[tokio::test(start_paused = true)]
 async fn a_window_gathers_the_changes_after_the_first() {
+    use tokio::time::{Instant, sleep_until};
+
     let setup = Setup::new();
     let mut subscription = setup.hub.subscribe(["notes", "tasks"].map(selection), Version(3));
     assert!(subscription.wake().now_or_never().is_none());
     let ids = setup.registered();
     for &id in &ids { setup.say(registered(id, 3)); }
+
+    let window = Duration::from_millis(50);
+    let start = Instant::now();
     setup.say(page(5, &[ids[0]]));
+    let mut gathering = Box::pin(subscription.wake_within(window));
+    assert!(poll!(&mut gathering).is_pending());
+
+    sleep_until(start + window / 2).await;
     setup.say(page(6, &[ids[1]]));
+    assert!(poll!(&mut gathering).is_pending());
+
+    sleep_until(start + window).await;
+    setup.say(page(7, &ids));
     let touched = Touched { at: cut(6), selections: BTreeSet::from([0, 1]) };
-    assert_eq!(subscription.wake_within(Duration::from_millis(50)).await, Ok(Wake::Touched(touched)));
+    assert_eq!(gathering.now_or_never(), Some(Ok(Wake::Touched(touched))));
+    let next = Touched { at: cut(7), selections: BTreeSet::from([0, 1]) };
+    assert_eq!(subscription.wake().now_or_never(), Some(Ok(Wake::Touched(next))));
 }
 
 #[tokio::test(start_paused = true)]
