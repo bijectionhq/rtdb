@@ -287,6 +287,11 @@ fn depth_zero_refuses_and_positive_decreases(depth: usize)
 
 /// Splitting a message at a sibling boundary preserves both saturation and every refusal.
 fn sibling_grouping(a: crate::fields_rule::Walked, b: crate::fields_rule::Walked, c: crate::fields_rule::Walked) {
+    let empty = crate::fields_rule::Walked::default();
+    let prefix = crate::fields_rule::merge_walks(empty, a);
+    let suffix = crate::fields_rule::merge_walks(a, empty);
+    assert(prefix.memory == a.memory && prefix.too_many == a.too_many);
+    assert(suffix.memory == a.memory && suffix.too_many == a.too_many);
     let ab = crate::fields_rule::merge_walks(a, b);
     let bc = crate::fields_rule::merge_walks(b, c);
     let left = crate::fields_rule::merge_walks(ab, c);

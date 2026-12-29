@@ -26,6 +26,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::fields_rule::FieldMemory::default": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::Walked::default": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::field_kind_of": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::listed_bytes": "rust/crates/wire/src/fields_rule.rs",
     "proof::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
@@ -85,6 +87,26 @@
     "proof::laws::written_timeout_never_outlasts": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
+    "default_field_charges_each": {
+      "defect": "The default field charges one byte per occurrence.",
+      "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "Self { each: 0, per_byte: 0 }", "replace": "Self { each: 1, per_byte: 0 }"}],
+      "expect": [{"file": "rust/crates/wire/src/fields_rule.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "default_field_charges_bytes": {
+      "defect": "The default field charges for every consumed byte.",
+      "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "Self { each: 0, per_byte: 0 }", "replace": "Self { each: 0, per_byte: 1 }"}],
+      "expect": [{"file": "rust/crates/wire/src/fields_rule.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "empty_walk_charges_memory": {
+      "defect": "An empty message adds one byte to the allocation bound.",
+      "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "Self { memory: 0, too_many: false }", "replace": "Self { memory: 1, too_many: false }"}],
+      "expect": [{"file": "rust/crates/wire/src/fields_rule.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "empty_walk_exceeds_limit": {
+      "defect": "An empty message reports an exceeded entry limit.",
+      "mutate": [{"file": "rust/crates/wire/src/fields_rule.rs", "find": "Self { memory: 0, too_many: false }", "replace": "Self { memory: 0, too_many: true }"}],
+      "expect": [{"file": "rust/crates/wire/src/fields_rule.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "source_as_sequence": {
       "defect": "The Cell source identifier replaces its sequence.",
       "mutate": [

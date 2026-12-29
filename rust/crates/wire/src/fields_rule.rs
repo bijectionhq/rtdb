@@ -37,12 +37,18 @@ pub enum WireFieldKind {
 
 /// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FieldMemory {
     pub each: usize,
     /// For each byte of a body that is no message: the copy of a string, or the numbers of a packed list.
     pub per_byte: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for FieldMemory {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.each == 0, out.per_byte == 0))]
+    fn default() -> Self { Self { each: 0, per_byte: 0 } }
 }
 
 #[cfg(verus_keep_ghost)]
@@ -204,13 +210,19 @@ pub fn charge_bytes(memory: usize, per_byte: usize, consumed: usize) -> usize {
 
 /// What the walk through a message found.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Walked {
     /// At least what Prost allocates for the message, beside its own size and its bytes.
     pub memory: usize,
     /// Whether a field in it has more entries than its rule permits.
     pub too_many: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Walked {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.memory == 0, !out.too_many))]
+    fn default() -> Self { Self { memory: 0, too_many: false } }
 }
 
 /// A field and a completed child contribute to the same running bound.

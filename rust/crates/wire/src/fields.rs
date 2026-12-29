@@ -254,6 +254,19 @@ mod tests {
     use crate::{error::v1::Error, idle_owner::v1::{MarkReply, MarkRequest}};
 
     #[test]
+    fn an_empty_message_adds_no_charge_or_limit_violation() {
+        let schema = OWN.schema::<MarkRequest>().unwrap();
+        let empty = OWN.walk(schema, &[], false).unwrap();
+        assert_eq!(empty, Walked { memory: 0, too_many: false });
+        let prior = Walked { memory: 7, too_many: true };
+        assert_eq!(fields_rule::merge_walks(prior, empty), prior);
+        assert_eq!(fields_rule::merge_walks(empty, prior), prior);
+        let field = FieldMemory::default();
+        assert_eq!(fields_rule::charge_each(prior.memory, field.each), prior.memory);
+        assert_eq!(fields_rule::charge_bytes(prior.memory, field.per_byte, usize::MAX), prior.memory);
+    }
+
+    #[test]
     fn a_later_sibling_cannot_clear_a_limit_or_wrap_memory() {
         let mut entries = BTreeMap::new();
         assert!(!record_limit(&mut entries, 1, Some(1)));

@@ -166815,6 +166815,8 @@
         "rtdb_wire::error_codec::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
         "rtdb_wire::error_codec::table::restore_field": "rust/crates/wire/src/error_codec/table.rs",
+        "rtdb_wire::fields_rule::FieldMemory::default": "rust/crates/wire/src/fields_rule.rs",
+        "rtdb_wire::fields_rule::Walked::default": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::admission_input": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::charge_bytes": "rust/crates/wire/src/fields_rule.rs",
         "rtdb_wire::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
@@ -167000,6 +167002,30 @@
           "file": "rust/crates/wire/src/admission_rule.rs",
           "find": "Ok(Delivery::Row { database, position, time_micros, event_key, interest })",
           "replace": "Ok(Delivery::Row { database: [0; 16], position, time_micros, event_key, interest })"
+        },
+        "default_field_charges_each": {
+          "function": "rtdb_wire::fields_rule::FieldMemory::default",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Self { each: 0, per_byte: 0 }",
+          "replace": "Self { each: 1, per_byte: 0 }"
+        },
+        "default_field_charges_bytes": {
+          "function": "rtdb_wire::fields_rule::FieldMemory::default",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Self { each: 0, per_byte: 0 }",
+          "replace": "Self { each: 0, per_byte: 1 }"
+        },
+        "empty_walk_charges_memory": {
+          "function": "rtdb_wire::fields_rule::Walked::default",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Self { memory: 0, too_many: false }",
+          "replace": "Self { memory: 1, too_many: false }"
+        },
+        "empty_walk_exceeds_limit": {
+          "function": "rtdb_wire::fields_rule::Walked::default",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "Self { memory: 0, too_many: false }",
+          "replace": "Self { memory: 0, too_many: true }"
         },
         "sibling_resets_limit": {
           "function": "rtdb_wire::fields_rule::merge_walks",
