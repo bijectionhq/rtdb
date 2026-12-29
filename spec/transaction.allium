@@ -405,6 +405,9 @@ entity Transaction {
 -- CREATE TABLE refuses PRIMARY KEY on a column other than _id, and NOT NULL on any column, because no write would be held to it.
 -- A SQL delete or erase of a column-placed row names the row's locality value, also when a later statement of the transaction puts the row at the same place.
 -- The C ABI uses the shared session statement and write ports.
+-- Before borrowing an input byte span, Arrow input header or output slot, the C ABI refuses a range whose end address would wrap.
+-- A wrapping diagnostic slot receives no handle and leaves the operation status unchanged.
+-- Directory open refuses a wrapping keystore table before reading its size or taking its context.
 -- The caller may leave output storage uninitialized except for the release pointer of an Arrow output.
 -- The library refuses to overwrite an Arrow output whose release pointer is not null.
 -- It refuses SQL begin, commit and rollback at statement admission and exposes those actions separately on the session.

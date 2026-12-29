@@ -1,8 +1,9 @@
 //! Shared implementation of `include/rtdb_embedded.h`, `include/rtdb_sql.h` and `include/rtdb.h`.
 //!
 //! # Safety
-//! This is the contract of every function of the table, and each trusts nothing else about its caller. Until the call
-//! returns, an input pointer is null or readable for the length beside it, and an output pointer is null or a
+//! The table rejects wrapping top-level argument ranges before accessing them and ignores wrapping diagnostic slots.
+//! For addressable arguments the caller supplies the following guarantees.
+//! Until the call returns, an input pointer is null or readable for the length beside it, and an output pointer is null or a
 //! writable, aligned slot of its type that no other argument overlaps.
 //! Only the release field of an Arrow output must be initialized.
 //! Arrow inputs, including the structures transferred by a retained bind, are initialized C Data Interface values.
@@ -464,6 +465,7 @@ mod boundary {
         pub(super) fn output(self) -> Result<Output<'call, T>> {
             let pointer = self.value;
             if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
+            check_extent(pointer.cast_const(), 1, "Output exceeds addressable memory")?;
             // SAFETY: argument guarantees exclusive storage and any Arrow release field.
             // Consuming the argument lends the slot once. MaybeUninit accepts unwritten bytes.
             #[allow(unsafe_code)]
@@ -481,6 +483,7 @@ mod boundary {
         fn arrow_input(self) -> Result<&'call T> where T: ArrowHeader {
             let pointer = self.value;
             if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
+            check_extent(pointer, 1, "Arrow input exceeds addressable memory")?;
             // SAFETY: argument guarantees an immutable initialized input when aligned and non-null.
             #[allow(unsafe_code)]
             let input = unsafe { pointer.as_ref() };
@@ -520,9 +523,10 @@ mod boundary {
             if span.length == 0 {
                 return Ok(&[]);
             }
-            if span.data.is_null() || span.length > isize::MAX as usize {
+            if span.data.is_null() {
                 return Err(invalid("Input pointer or length is invalid"));
             }
+            check_extent(span.data, span.length, "Input pointer or length is invalid")?;
             // SAFETY: argument keeps the original allocation live and immutable. The span is non-null and bounded.
             #[allow(unsafe_code)]
             let bytes = unsafe { std::slice::from_raw_parts(span.data, span.length) };
@@ -530,10 +534,11 @@ mod boundary {
         }
     }
 
-    /// Runs one slot. An `error` that is null or not aligned only loses the reason: the status is the same.
+    /// Runs one slot. A null, misaligned or wrapping diagnostic loses only the reason.
     ///
     /// # Safety
     /// Pass the entire ordered ABI argument list once, unchanged, with the diagnostic separate.
+    /// For each top-level argument these obligations apply when its layout and end address fit.
     /// A non-null aligned diagnostic must be exclusive and disjoint from all other arguments.
     /// In write_rows and either bind signature, the array and schema are a
     /// matching initialized pair. When both are live the schema describes the

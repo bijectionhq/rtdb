@@ -514,12 +514,35 @@ fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusa
 }
 
 #[test]
-fn misaligned_diagnostic_storage_stays_untouched_and_preserves_status() {
+fn wrapping_abi_ranges_are_refused_before_borrowing_caller_storage() {
+    let mut error = 0;
+    let mut out = u64::MAX;
+    let name = RtdbSlice { data: std::ptr::without_provenance(usize::MAX), length: 1 };
+    // SAFETY: the name wraps and the two writable words are distinct.
+    let status = unsafe { (abi().database_open_ephemeral)(name, 1024, &mut out, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    assert_eq!(out, 0);
+
+    let input = std::ptr::without_provenance::<FFI_ArrowSchema>(usize::MAX - (align_of::<FFI_ArrowSchema>() - 1));
+    let mut schema = FFI_ArrowSchema::empty();
+    // SAFETY: the aligned input wraps and the output has an initialized release field.
+    let status = unsafe { (abi().statement_schema_with_parameters)(0, 0, input, &mut schema, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    assert!(schema.release().is_none());
+
+    let output = std::ptr::without_provenance_mut::<u64>(usize::MAX - (align_of::<u64>() - 1));
+    // SAFETY: the aligned output wraps and the diagnostic is writable.
+    let status = unsafe { (abi().retain)(0, output, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+}
+
+#[test]
+fn unusable_diagnostic_storage_stays_untouched_and_preserves_status() {
     let mut storage = [u64::MAX; 2];
     let misaligned = storage.as_mut_ptr().cast::<u8>().wrapping_add(1).cast::<u64>();
     assert!(!misaligned.is_aligned());
     let refuse = |error| {
-        // SAFETY: call ignores null and misaligned diagnostic pointers.
+        // SAFETY: call ignores null, misaligned and wrapping diagnostic pointers.
         // The aligned case lends a separate writable word.
         unsafe { call::<RtdbAbi, _>(0_u64, error, |_, _| Err(invalid("Refused input").into())) }
     };
@@ -528,6 +551,8 @@ fn misaligned_diagnostic_storage_stays_untouched_and_preserves_status() {
     assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
     assert_eq!(refuse(std::ptr::null_mut()), status);
     assert_eq!(refuse(misaligned), status);
+    let wrapping = std::ptr::without_provenance_mut::<u64>(usize::MAX - (align_of::<u64>() - 1));
+    assert_eq!(refuse(wrapping), status);
     assert_eq!(storage, [u64::MAX; 2]);
 }
 

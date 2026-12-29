@@ -101,6 +101,9 @@ impl<'call> Bridge<'call> {
         if keys.is_null() || !keys.is_aligned() {
             return Err(invalid("The keystore is null or not aligned"));
         }
+        if keys.addr().checked_add(size_of::<RtdbKeystore>()).is_none() {
+            return Err(invalid("The keystore exceeds addressable memory"));
+        }
         // SAFETY: The call boundary binds the original pointer once. The host lends the
         // size word and, on a match, the whole initialized table for this copy.
         // Its callbacks and context stay valid through the single release.
@@ -218,7 +221,7 @@ mod tests {
     /// Supply the same size word, table and callback lifetime as database_open.
     unsafe fn with_keys<R>(keys: *const RtdbKeystore, work: impl for<'a> FnOnce(Answer<Bridge<'a>>) -> R) -> R {
         let mut result = None;
-        // SAFETY: each test lends its size word and any matching table, and
+        // SAFETY: each addressable input lends its size word and any matching table, and
         // keeps Seen live through release. No diagnostic slot is requested.
         let status = unsafe {
             let config = RtdbSlice { data: std::ptr::null(), length: 0 };
@@ -287,6 +290,14 @@ mod tests {
         assert_eq!(open(&callbacks(&seen), &mut out), crate::fault::Status::Refused as i32);
         assert_eq!(out, 0);
         assert_eq!(seen.released.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn wrapping_keystore_is_refused_before_reading_its_size() {
+        let keys = std::ptr::without_provenance::<RtdbKeystore>(usize::MAX - (align_of::<RtdbKeystore>() - 1));
+        // SAFETY: the aligned table extent wraps, so adoption cannot access the size word.
+        let fault = unsafe { with_keys(keys, |result| result.err().unwrap()) };
+        assert_eq!(fault.anomaly.code, errors::INVALID_KEYSTORE);
     }
 
     #[test]

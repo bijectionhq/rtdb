@@ -39,7 +39,11 @@ struct ArrowArray {
 typedef uint64_t RtdbHandle;               /* 0 invalid, 1 emergency error */
 typedef struct { const uint8_t *data; size_t length; } RtdbSlice;
 
-/* Output storage may be uninitialized except for ArrowArray.release and
+/* Before accessing a byte span, Arrow input header or output slot, the
+ * library rejects a range whose end address would wrap.
+ * A wrapping diagnostic slot is ignored without changing the status.
+ * The caller must still supply live storage for each addressable range.
+ * Output storage may be uninitialized except for ArrowArray.release and
  * ArrowSchema.release, which the caller must set to NULL for an empty slot.
  * Arrow inputs offered for transfer must be fully initialized. */
 
@@ -68,7 +72,7 @@ typedef struct { RtdbSlice id; uint32_t algorithm; } RtdbKey;
  *
  * The library copies the struct. It calls `release` once, after the last callback,
  * and before `database_open` returns, whatever that returns. A struct that is null,
- * is misaligned, has another size or has no `release` is refused as
+ * is misaligned, wraps the address space, has another size or has no `release` is refused as
  * `invalid_keystore` and not taken, and neither is one that comes with a
  * `reentrant_call`: those the caller still owns. Only `destroy` may be null. The
  * callbacks come on the thread that opens. They must not call the library: on that
