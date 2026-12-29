@@ -345,6 +345,14 @@ pub(super) fn array_header(array: &FFI_ArrowArray) -> &ArrayHeader {
     unsafe { &*std::ptr::from_ref(array).cast::<ArrayHeader>() }
 }
 
+fn borrowed_header(array: &FFI_ArrowArray) -> ArrayHeader {
+    ArrayHeader {
+        release: None,
+        private_data: std::ptr::null_mut(),
+        ..*array_header(array)
+    }
+}
+
 #[allow(unsafe_code)]
 pub(super) fn schema_header(schema: &FFI_ArrowSchema) -> &SchemaHeader {
     // SAFETY: both repr(C) types implement ArrowSchema. No ownership passes to this view.
@@ -667,10 +675,11 @@ pub(crate) unsafe fn import_rows(array: &FFI_ArrowArray, schema: &FFI_ArrowSchem
     // SAFETY: the producer lends the same live, immutable tree through reservation and conversion.
     let schema = unsafe { ForeignSchema::borrow(schema) };
     let charge = charge_schema(schema, memory)?;
-    // SAFETY: the reference is valid for a read, and without its `release` the copy never frees what the caller owns.
-    let mut borrowed = unsafe { std::ptr::from_ref(array).read() };
-    // SAFETY: only the producer releases the original. The copy must never invoke that callback.
-    unsafe { borrowed.set_release(None); }
+    let header = borrowed_header(array);
+    // SAFETY: both repr(C) types have the ArrowArray layout. The initialized
+    // header has no release callback or private owner. The caller keeps all
+    // referenced storage live until the imported rows and their views drop.
+    let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
     // SAFETY: the caller's contract, and the schema is not released.
     unsafe { checked_rows(borrowed, schema, charge) }
 }
@@ -1100,6 +1109,22 @@ fn c_schema_export_rejects_reserved_decimal_annotations_on_non_decimal_fields() 
     let schema = Schema::new(vec![Field::new_list("values", child, false)]);
     assert_eq!(export_schema(&schema, &memory).unwrap_err().code.name, "rtdb/decimal-metadata");
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[cfg(test)]
+#[test]
+fn borrowed_header_shares_storage_without_copying_release_ownership() {
+    let values = arrow_array::Int64Array::from(vec![Some(1), None, Some(3)]);
+    let array = FFI_ArrowArray::new(&values.to_data());
+    let original = array_header(&array);
+    let borrowed = borrowed_header(&array);
+    assert!(original.release.is_some());
+    assert!(!original.private_data.is_null());
+    assert!(borrowed.release.is_none());
+    assert!(borrowed.private_data.is_null());
+    assert_eq!((borrowed.length, borrowed.null_count, borrowed.offset), (3, 1, 0));
+    assert_eq!(borrowed.n_buffers, original.n_buffers);
+    assert_eq!(borrowed.buffers, original.buffers);
 }
 
 #[cfg(test)]
