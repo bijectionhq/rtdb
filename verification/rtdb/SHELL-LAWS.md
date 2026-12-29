@@ -830,6 +830,16 @@ Only a log roll sends the batch through sealing and admission again.
 An uncertain landing or a failure to publish a landed batch goes to recovery with an unknown outcome.
 Recovery settles the newest local marker using the order in the replayed prefix.
 
+`hold-private-rewind` follows a final refusal from the restore statement to the database standing.
+The cell records the retry under the database turn only when it holds the observed tenure or the writer is parked.
+A conflicting write leaves the retry open.
+The standing preserves a committed restore when marking a different retry and clears a matching mark when projecting a commit.
+
+Replay settles the standing before reading the receipt for the requested database and retry.
+The committed packet supplies the evidence that the old private head used to supply.
+When the receipt is missing, a matching restore in the folded prefix or the standing keeps the outcome unknown.
+Only after both checks can the writer return `RESTORE_GIVEN_UP` for the matching retry.
+
 The private head and its wake timer are gone.
 Before appending, the writer arms row expiry and index activation for the masked cut.
 `registered-retained-roots` follows the registered publication into the restore sections and requires settlement and root registration before success.
