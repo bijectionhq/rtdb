@@ -74574,6 +74574,195 @@
           "find": "drawn: self.drawn || other.drawn",
           "replace": "drawn: other.drawn",
           "defect": "Forgets that an earlier edge draws the piece."
+        },
+        "geometry_inner_encloses_outer": {
+          "function": "rtdb_geometry::boxes::around_through",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "ensures around(outer, inner),",
+          "replace": "ensures around(inner, outer),",
+          "defect": "Reverses containment across two nested boxes."
+        },
+        "geometry_latitude_bounds_longitude": {
+          "function": "rtdb_geometry::boxes::in_the_wider_box",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "ensures wide@[0].ieee_le(x), x.ieee_le(wide@[2]),",
+          "replace": "ensures wide@[0].ieee_le(x), x.ieee_le(wide@[3]),",
+          "defect": "Uses the northern side as the upper longitude bound."
+        },
+        "geometry_intersection_implies_enclosure": {
+          "function": "rtdb_geometry::boxes::the_outer_box_meets",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "ensures meet(outer, other),",
+          "replace": "ensures around(outer, other),",
+          "defect": "Requires the outer box to enclose a box that only touches the inner one."
+        },
+        "geometry_shared_point_orders_west_edges": {
+          "function": "rtdb_geometry::boxes::the_shared_place",
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "ensures meet(a, b),",
+          "replace": "ensures meet(a, b), a@[0].ieee_le(b@[0]),",
+          "defect": "Infers an order on the western edges from a shared point."
+        },
+        "geometry_child_jumps_queue": {
+          "function": "rtdb_geometry::cells::cover::children_are_last",
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "ensures ahead(waiting, child),",
+          "replace": "ensures ahead(child, waiting),",
+          "defect": "Splits a new child before a cell already waiting."
+        },
+        "geometry_last_queued_twice": {
+          "function": "rtdb_geometry::cells::cover::joined_last",
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "ensures in_turn(cells.push(last)),",
+          "replace": "ensures in_turn(cells.push(last).push(last)),",
+          "defect": "Treats a repeated final cell as strictly ordered."
+        },
+        "geometry_adjacent_leaf_covered": {
+          "function": "rtdb_geometry::cells::cover::more_cover",
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "ensures covered(after, leaf),",
+          "replace": "ensures covered(after, leaf ^ 2u64),",
+          "defect": "Transfers coverage to a neighbouring leaf when the cover grows."
+        },
+        "geometry_shift_quarters_index": {
+          "function": "rtdb_geometry::cells::curve::halved",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "ensures i >> add(k, 1) == (i >> k) / 2,",
+          "replace": "ensures i >> add(k, 1) == (i >> k) / 4,",
+          "defect": "Divides the index by four for a one-bit shift."
+        },
+        "geometry_decoded_axes_swapped": {
+          "function": "rtdb_geometry::cells::curve::there_and_back",
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, i, j),",
+          "replace": "square(face, level, walked(face, level, i, j).1) == (walked(face, level, i, j).0, j, i),",
+          "defect": "Swaps the coordinates recovered from a curve position."
+        },
+        "geometry_seam_in_prefix": {
+          "function": "rtdb_geometry::cells::id::agrees",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures over(raw, other) == ((raw ^ other) < add(low(raw), low(raw)) && other & sub(add(low(raw), low(raw)), 1) != 0),",
+          "replace": "ensures over(raw, other) == ((raw ^ other) < add(low(raw), low(raw))),",
+          "defect": "Counts the lower seam as part of the cell because its prefix matches."
+        },
+        "geometry_child_keeps_parent_level": {
+          "function": "rtdb_geometry::cells::id::child_is_cell",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures cell(child), low(child) == step, over(raw, child),",
+          "replace": "ensures cell(child), low(child) == low(raw), over(raw, child),",
+          "defect": "Gives a child the level bit of its parent."
+        },
+        "geometry_descendant_is_direct_child": {
+          "function": "rtdb_geometry::cells::id::held_through",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures over(coarse, id),",
+          "replace": "ensures quarter_of(coarse, id),",
+          "defect": "Requires every contained id to be an immediate child."
+        },
+        "geometry_child_centre_is_seam": {
+          "function": "rtdb_geometry::cells::id::leaf_is_no_seam",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures leaf != raw - 2 * step,",
+          "replace": "ensures leaf != raw - step,",
+          "defect": "Excludes a child centre that can itself be a leaf."
+        },
+        "geometry_lowest_bit_cleared": {
+          "function": "rtdb_geometry::cells::id::lowest",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "raw & low(raw) == low(raw), raw & sub(low(raw), 1) == 0,",
+          "replace": "raw & low(raw) == 0, raw & sub(low(raw), 1) == 0,",
+          "defect": "Treats the lowest set bit as absent from the cell id."
+        },
+        "geometry_fine_contains_coarse": {
+          "function": "rtdb_geometry::cells::id::nested",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures over(coarse, fine),",
+          "replace": "ensures over(fine, coarse),",
+          "defect": "Makes the finer cell contain its ancestor."
+        },
+        "geometry_skips_adjacent_level": {
+          "function": "rtdb_geometry::cells::id::next_level",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures low(fine) << 2 <= low(coarse),",
+          "replace": "ensures low(fine) << 2 < low(coarse),",
+          "defect": "Excludes the immediate parent from the coarser levels."
+        },
+        "geometry_common_id_is_centre": {
+          "function": "rtdb_geometry::cells::id::one_of_a_level",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures left == right,",
+          "replace": "ensures left == common,",
+          "defect": "Identifies the cell centre with any id shared at that level."
+        },
+        "geometry_binary_cell_step": {
+          "function": "rtdb_geometry::cells::id::quarter",
+          "file": "rust/crates/geometry/src/cells/id.rs",
+          "find": "ensures low(raw) == 4 * step,",
+          "replace": "ensures low(raw) == 2 * step,",
+          "defect": "Halves the level bit on a four-way subdivision."
+        },
+        "geometry_transitive_order_reversed": {
+          "function": "rtdb_geometry::float::in_order",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "ensures x.ieee_le(z),",
+          "replace": "ensures z.ieee_le(x),",
+          "defect": "Reverses the endpoints of an increasing chain."
+        },
+        "geometry_comparable_means_equal": {
+          "function": "rtdb_geometry::float::one_is_at_most",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "ensures x.ieee_le(y) || y.ieee_le(x),",
+          "replace": "ensures x.ieee_le(y) && y.ieee_le(x),",
+          "defect": "Requires both comparison directions for distinct numbers."
+        },
+        "geometry_ordered_means_strict": {
+          "function": "rtdb_geometry::float::ordered_are_numbers",
+          "file": "rust/crates/geometry/src/float.rs",
+          "find": "ensures number(x), number(y),",
+          "replace": "ensures number(x), number(y), !y.ieee_le(x),",
+          "defect": "Rules out equality in a non-strict comparison."
+        },
+        "geometry_last_ascent_forbidden": {
+          "function": "rtdb_geometry::spatial_key::another_ancestor",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "ensures used < 27, 1u64 << ((2 * (used + 1)) as u64) <= next,",
+          "replace": "ensures used < 26, 1u64 << ((2 * (used + 1)) as u64) <= next,",
+          "defect": "Forbids the final ascent from level one to a face."
+        },
+        "geometry_duplicate_range_disjoint": {
+          "function": "rtdb_geometry::spatial_key::appended",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "ensures apart(ranges.push(range)),",
+          "replace": "ensures apart(ranges.push(range).push(range)),",
+          "defect": "Treats two copies of a nonempty range as disjoint."
+        },
+        "geometry_shared_id_fixes_parent": {
+          "function": "rtdb_geometry::spatial_key::common_cells_meet",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "ensures meets(left, right),",
+          "replace": "ensures over(left, right),",
+          "defect": "Assumes the left cell is always the enclosing one when two cells share an id."
+        },
+        "geometry_open_upper_endpoint": {
+          "function": "rtdb_geometry::spatial_key::pushed",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key <= range.end),",
+          "replace": "ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key < range.end),",
+          "defect": "Drops the last key of a newly pushed range."
+        },
+        "geometry_extension_shifts_key": {
+          "function": "rtdb_geometry::spatial_key::still_sought",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "ensures sought(after, key),",
+          "replace": "ensures sought(after, key + 1),",
+          "defect": "Transfers membership to the next key when extending a range list."
+        },
+        "geometry_prefix_omits_new_range": {
+          "function": "rtdb_geometry::spatial_key::taken",
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "ensures sought(ranges.take(n + 1), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),",
+          "replace": "ensures sought(ranges.take(n), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),",
+          "defect": "Counts keys from range n before the prefix includes it."
         }
       }
     },
