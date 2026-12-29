@@ -14,6 +14,57 @@
     "proof::laws::a_puncture_without_its_keyring_never_settles": "verification/verus/reader_lease/laws.rs"
   },
   "controls": {
+    "missing_agreement_treated_as_expiry": {
+      "defect": "The expiry check assumes that a pass already recorded the earliest possible lease end.",
+      "mutate": [
+        {
+          "file": "verification/verus/reader_lease/laws.rs",
+          "find": "if expired(keyrings, punctured, until, lower) {\n        let settled",
+          "replace": "if expired(keyrings, punctured, Some(i64::MIN), lower) {\n        let settled"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reader_lease/laws.rs",
+          "function": "no_lease_ends_before_both_regions_agree",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "forget_the_recorded_end": {
+      "defect": "A later check loses the recorded lease end and reopens an expired lease.",
+      "mutate": [
+        {
+          "file": "verification/verus/reader_lease/laws.rs",
+          "find": "let ended = expired(keyrings, punctured, until, later);",
+          "replace": "let ended = expired(keyrings, punctured, None, later);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reader_lease/laws.rs",
+          "function": "an_ended_lease_stays_ended",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "discard_orphaned_punctures": {
+      "defect": "The expiry check drops the puncture count when no keyring is recorded.",
+      "mutate": [
+        {
+          "file": "verification/verus/reader_lease/laws.rs",
+          "find": "let ended = expired(0, punctured, until, lower);",
+          "replace": "let ended = expired(0, 0, until, lower);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reader_lease/laws.rs",
+          "function": "a_puncture_without_its_keyring_never_settles",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_lost_keyring_counts_as_settled": {
       "defect": "A puncture whose keyring is not recorded counts as in step.",
       "mutate": [

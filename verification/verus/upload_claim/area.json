@@ -23,6 +23,108 @@
     "proof::laws::a_closed_swap_stays_closed": "verification/verus/upload_claim/laws.rs"
   },
   "controls": {
+    "ignore_owner_on_transfer": {
+      "defect": "A published reader takes custody even when the object belongs to another database.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "find": "reader_takes(birth, pinned, owner, reader, published)",
+          "replace": "reader_takes(birth, pinned, reader, reader, published)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "function": "a_custodian_blocks_name_release",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "promote_a_provisional_reader": {
+      "defect": "A live provisional reader counts as published when taking custody.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "find": "reader_takes(false, false, owner, reader, false)",
+          "replace": "reader_takes(false, false, owner, reader, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "function": "a_provisional_reader_only_holds",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "compare_the_observed_epoch_to_itself": {
+      "defect": "The publication check loses the register epoch and accepts a newer publication.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "find": "still_published(observed, registered, published)",
+          "replace": "still_published(observed, observed, published)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "function": "a_new_epoch_requires_a_new_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "use_genesis_as_the_reflection": {
+      "defect": "The claim check accepts content older than the retained roots require.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "find": "let clean = proves(holder, reflected_at, erase, audit_failed);",
+          "replace": "let clean = proves(holder, 0, erase, audit_failed);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "function": "a_claim_without_a_later_version_holds_the_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "use_the_earlier_issuer_position": {
+      "defect": "The later erase is judged at the earlier issuer position while the earlier erase uses the later position.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "find": "if proves(holder, later, second, false) {\n        let clean = proves(holder, earlier, first, false);",
+          "replace": "if proves(holder, later, first, false) {\n        let clean = proves(holder, earlier, second, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "function": "an_earlier_erase_is_cleared_with_a_later_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reopen_closed_swaps": {
+      "defect": "The next review forgets the generation through which swaps were closed.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "find": "let closed = swaps_closed(expires, Some(further));",
+          "replace": "let closed = swaps_closed(expires, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_claim/laws.rs",
+          "function": "a_closed_swap_stays_closed",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "another_owner_takes_the_claim": {
       "defect": "A foreign root with the same coordinates can take custody without a pin or birth.",
       "mutate": [

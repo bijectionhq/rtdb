@@ -17,6 +17,57 @@
     "proof::an_instant_is_less_than_a_period_away": "verification/verus/erase_deadline/proof.rs"
   },
   "controls": {
+    "ignore_the_paging_margin": {
+      "defect": "The scheduler lets the next regular review run past the start of paging.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_deadline/proof.rs",
+          "find": "let review = production::next_review(regular, from);",
+          "replace": "let review = production::next_review(regular, i64::MAX);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_deadline/proof.rs",
+          "function": "a_review_served_in_the_margin_pages",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "assume_work_already_driven": {
+      "defect": "The scheduler skips the first work stop even before a member has driven the erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_deadline/proof.rs",
+          "find": "production::next_stop(driven, start, from)",
+          "replace": "production::next_stop(true, start, from)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_deadline/proof.rs",
+          "function": "a_review_stops_at_the_work_and_then_at_the_page",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "defer_a_due_instant": {
+      "defect": "A member already at its instant waits a full period.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_deadline/proof.rs",
+          "find": "let wait = production::until_instant(after, phase, period);",
+          "replace": "let delay = production::until_instant(after, phase, period);\n    let wait = if delay == 0 { period } else { delay };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_deadline/proof.rs",
+          "function": "an_instant_is_less_than_a_period_away",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "stay_silent_without_a_witness": {
       "mutate": [
         {

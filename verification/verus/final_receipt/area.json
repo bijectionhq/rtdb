@@ -9,6 +9,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::retained::Retained::reflected_at": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::upload_claim::taken_from": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+    "proof::publish_step::erase_since_plan": "rust/crates/fold-core/src/publish_step.rs",
+    "proof::publish_step::erase_witness_covers_input": "rust/crates/fold-core/src/publish_step.rs",
     "proof::upload_claim::proves": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
     "proof::retained::Retained::of": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::roots::NoOlderUploads::of": "rust/crates/erase-ledger/src/settled/roots.rs",
@@ -24,6 +28,210 @@
     "proof::laws::a_file_that_a_claim_clears_is_clean": "verification/verus/final_receipt/laws.rs"
   },
   "controls": {
+    "compact_from_unrooted_files": {
+      "defect": "A compaction can take erased rows from files outside the reviewed roots.",
+      "mutate": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "find": "dirty ==> exists|m: nat| #[trigger] (w.rooted)(m) && (w.dirty)(m),",
+          "replace": "dirty ==> exists|m: nat| #[trigger] (w.dirty)(m),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_file_from_other_files_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "register_an_unreviewed_file": {
+      "defect": "A root can register a file that never stood open for review.",
+      "mutate": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "find": "        sound(w),\n        (w.open)(n),",
+          "replace": "        sound(w),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_root_after_the_review_is_clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publish_a_regressing_floor": {
+      "defect": "Publication can lower the next cut below the version that resolved the erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "find": "        w.floor <= version,\n        forall|n: nat| #[trigger] left(n)",
+          "replace": "        forall|n: nat| #[trigger] left(n)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "a_published_root_and_an_audit_keep_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "registration_erases_the_evidence": {
+      "defect": "Registering an upload silently clears its dirty flag even before review.",
+      "mutate": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "find": "rooted: put(w.rooted, n, true), ..w",
+          "replace": "rooted: put(w.rooted, n, true), dirty: put(w.dirty, n, false), ..w"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/final_receipt/laws.rs",
+          "function": "an_open_upload_can_be_rooted_without_a_review",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_an_active_fork": {
+      "defect": "The review finishes while a fork can still upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if writing || open { return None; }",
+          "replace": "if open { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_bounds_for_an_unreflected_root": {
+      "defect": "A root with no reflection leaves the bounds of earlier roots in force.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "let Some(from) = root.clean_from else { return None };",
+          "replace": "let Some(from) = root.clean_from else { return Some(kept) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "return_genesis_for_every_reflection": {
+      "defect": "The retained roots report genesis as the clean version for every upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "fn reflected_at(&self) -> u64 { self.reflected_at }",
+          "replace": "fn reflected_at(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "function": "reflected_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_uncommitted_log_claim": {
+      "defect": "An uncommitted log claim names version zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "Holder::Log { projected } => if projected > 0 { Some(projected) } else { None },\n        Holder::Job",
+          "replace": "Holder::Log { projected } => Some(projected),\n        Holder::Job"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "taken_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_a_foreign_job": {
+      "defect": "A later job from another issuer clears the upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "find": "return !audit_failed && same && position > erase;",
+          "replace": "return !audit_failed && position > erase;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/upload_claim.rs",
+          "function": "proves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reject_an_exact_witness": {
+      "defect": "A plan that already absorbed the latest erase is treated as stale.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "&& match absorbed {\n            Some(covered) => covered < erase,",
+          "replace": "&& match absorbed {\n            Some(covered) => covered <= erase,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "function": "erase_since_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_any_witness": {
+      "defect": "An older input passes even if its witness names another erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    erase <= admitted || witness == Some(erase)",
+          "replace": "fn erase_witness_covers_input(admitted: u64, erase: u64, witness: Option<u64>) -> bool {\n    erase <= admitted || witness.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "function": "erase_witness_covers_input",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_tainted_inputs_as_masked": {
+      "defect": "Publication accepts an input whose witness does not cover the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "find": "return EraseStanding::Taints(next);",
+          "replace": "return EraseStanding::Masked;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/publish_step.rs",
+          "function": "erase_standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_review_passes_over_an_unmasked_upload": {
       "defect": "Content that was taken before the erase counts as clean, so the receipt is out while a root can still name the file.",
       "mutate": [

@@ -7,11 +7,46 @@
     "rust/crates/erase-ledger/src/masking_mark.rs"
   ],
   "required_functions": {
+    "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::mark::raised": "rust/crates/erase-ledger/src/mark_step.rs",
     "proof::an_acknowledged_erase_stays_marked": "verification/verus/erase_fences/proof.rs",
     "proof::a_closed_mark_accepts_exactly_covered_erases": "verification/verus/erase_fences/proof.rs"
   },
   "controls": {
+    "lose_the_acknowledged_mark": {
+      "defect": "The next publisher starts from the old mark and can undo the acknowledged raise.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_fences/proof.rs",
+          "find": "mark::raised(marked, closed_later, other)",
+          "replace": "mark::raised(standing, closed_later, other)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_fences/proof.rs",
+          "function": "an_acknowledged_erase_stays_marked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "require_strict_mark_coverage": {
+      "defect": "A mark at the requested position fails to cover a retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "(Some(have), Some(need)) => need <= have,",
+          "replace": "(Some(have), Some(need)) => need < have,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "raise_a_closed_mark": {
       "mutate": [
         {

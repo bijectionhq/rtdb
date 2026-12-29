@@ -20,6 +20,108 @@
     "proof::no_erase_waits_for_itself": "verification/verus/frame_bound/proof.rs"
   },
   "controls": {
+    "bound_at_the_image_version": {
+      "defect": "The review substitutes an image version for the log position covered by the root.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "find": "BoundingRoot::judge(through, time, erased, version, ordered);\n    if root.is_some()",
+          "replace": "BoundingRoot::judge(version, time, erased, version, ordered);\n    if root.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "function": "a_reflecting_root_bounds_every_covered_frame",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "default_missing_resolution_to_genesis": {
+      "defect": "An unresolved member appears to have resolved the erase at genesis.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "find": "BoundingRoot::judge(through, time, erased, version, None)",
+          "replace": "BoundingRoot::judge(through, time, erased, version, Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "function": "an_unresolved_member_has_no_bounding_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "treat_a_unit_mask_as_complete": {
+      "defect": "The review classifies a unit erase as one that needs no local resolution.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "find": "production::ordered(false, position, Some(masked), true, None)",
+          "replace": "production::ordered(false, position, Some(masked), false, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "function": "a_member_that_only_masks_has_no_bounding_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "borrow_the_issuer_position": {
+      "defect": "A fork orders the erase by its issuer's position before the fork learned the mask.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "find": "production::ordered(false, position, Some(masked), by_unit, resolution)",
+          "replace": "production::ordered(true, position, Some(masked), by_unit, resolution)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "function": "a_root_from_before_the_member_knew_proves_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "date_a_model_at_the_mask": {
+      "defect": "The review dates an earlier model at the mask and can omit the wait for it.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "find": "EraseTurn { mask: taken, distance: 0, position: taken }",
+          "replace": "EraseTurn { mask: masked, distance: 0, position: taken }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "function": "a_model_taken_before_the_mask_is_waited_for",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "reverse_the_transitive_wait": {
+      "defect": "The review checks the indirect dependency in the opposite direction.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "find": "let across = production::takes_before(first, third);",
+          "replace": "let across = production::takes_before(third, first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_bound/proof.rs",
+          "function": "no_erase_waits_for_itself",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "count_a_root_from_before_the_member_knew": {
       "mutate": [{
         "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",

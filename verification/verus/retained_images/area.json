@@ -8,6 +8,8 @@
     "rust/crates/erasure/src/passes/erasure/images.rs"
   ],
   "required_functions": {
+    "proof::production::Retained::reflected_at": "rust/crates/erasure/src/passes/erasure/retained.rs",
+    "proof::production::Retained::oldest": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::production::member_hold": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::production::needs_writer": "rust/crates/erasure/src/passes/erasure/retained.rs",
     "proof::registration_cannot_release_an_unresolved_newest_root": "verification/verus/retained_images/proof.rs",
@@ -20,6 +22,74 @@
     "proof::a_member_with_no_root_accepts_no_retirement": "verification/verus/retained_images/proof.rs"
   },
   "controls": {
+    "forget_newest_when_registered": {
+      "defect": "A registration hides the newest root from the writer check.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "find": "production::member_hold(true, registered)",
+          "replace": "production::member_hold(!registered, registered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "function": "registration_cannot_release_an_unresolved_newest_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "use_retirement_bound_for_uploads": {
+      "defect": "An upload is judged by log position instead of the reflection version.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "find": "if projected >= kept.reflected_at()",
+          "replace": "if projected >= kept.bound()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "function": "an_accepted_upload_follows_every_reflection",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "include_retirement_at_the_root": {
+      "defect": "Retirement at the oldest retained position counts as later than that root.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "find": "if kept.follows(at)",
+          "replace": "if kept.bound() <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "function": "an_accepted_retirement_follows_a_clean_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "treat_absence_as_permission": {
+      "defect": "A member without an owned root accepts retirement without evidence.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "find": "let accepted = kept.follows(at);",
+          "replace": "let accepted = kept.oldest().is_none() || kept.follows(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_images/proof.rs",
+          "function": "a_member_with_no_root_accepts_no_retirement",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "unresolved_root_clears_writer": {
       "defect": "A missing turn reading clears the writer requirement.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/retained.rs", "find": "match turn { Some(held) => held, None => true }", "replace": "match turn { Some(held) => held, None => false }"}],
