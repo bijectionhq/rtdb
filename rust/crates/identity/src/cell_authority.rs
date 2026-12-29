@@ -158,7 +158,7 @@ mod tests {
     const KEEPER: KeeperId = KeeperId(7);
 
     fn ca() -> Arc<LocalAuthority> {
-        LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap()
+        LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap()
     }
 
     fn pem(cas: &[&LocalAuthority]) -> Vec<u8> {

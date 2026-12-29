@@ -49,6 +49,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-identity = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 rcgen = "=0.14.10"
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "time"] }

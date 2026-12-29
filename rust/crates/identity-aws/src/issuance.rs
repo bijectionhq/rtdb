@@ -245,7 +245,7 @@ mod tests {
         let role = "rtdb.cell-a.operator.alice";
         let arn = caller(role).replace(TASK, "session");
         let subject = issuer.attest(&arn).await.unwrap();
-        assert_eq!(subject.uris(&rtdb_identity::UrnSubjectCodec::logkeeper()), ["urn:rtdb:operator:cell-a/alice"]);
+        assert_eq!(subject.uris(&rtdb_identity::UrnSubjectCodec::rtdb()), ["urn:rtdb:operator:cell-a/alice"]);
         assert!(subject.process().is_none());
         assert!(issuer.attest(&caller_in("222233334444", role)).await.is_err());
         assert!(issuer.attest(&caller("rtdb.cell-b.operator.alice")).await.is_err());
@@ -312,16 +312,16 @@ mod tests {
         ] {
             let subject = issued_task(&issuance, &caller(role)).await.unwrap();
             assert_eq!(subject.role, issued, "{role}");
-            let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &subject);
+            let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &subject);
             assert!(uris.iter().all(|uri| !uri.starts_with("urn:rtdb:role:")), "{role}");
         }
         let follower = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.follower")).await.unwrap();
         assert_eq!((follower.role, &follower.scope), (PoolRole::Follower, &PoolAddress::new("cell-a", "pool-1").unwrap()));
-        let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &follower);
+        let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &follower);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
         let reader = issued_task(&issuance, &caller("rtdb.cell-a.pool-1.analytical")).await.unwrap();
         assert_eq!((reader.role, &reader.scope), (PoolRole::AnalyticalReader, &PoolAddress::new("cell-a", "pool-1").unwrap()));
-        let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::logkeeper(), &reader);
+        let uris = rtdb_identity_records::SubjectCodec::encode(&rtdb_identity::UrnSubjectCodec::rtdb(), &reader);
         assert!(uris.contains(&"urn:rtdb:role:analytical-reader".to_owned()));
         assert!(issued_task(&issuance, &caller("rtdb.cell-a.control.analytical")).await.is_err());
     }
@@ -404,7 +404,8 @@ mod tests {
         let issuer = Issuance::new(attestation);
         let key = rcgen::KeyPair::generate().unwrap();
         let plain = csr(&key, &[]);
-        let zoned = csr(&key, &["urn:logkeeper:zone:euw1-az1"]);
+        let zone = rtdb_identity::test_support::zone_uri("euw1-az1").unwrap();
+        let zoned = csr(&key, &[&zone]);
         let instance = "arn:aws:sts::111122223333:assumed-role/cell-a-keeper/i-0123456789abcdef0";
         let task = caller("rtdb.cell-a.orders.node");
         let mut corrupted = plain.clone();

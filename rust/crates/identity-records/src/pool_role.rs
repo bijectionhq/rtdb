@@ -25,7 +25,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum PoolRole {
-    /// The one role that may write customer data. Its certificate says so (`urn:logkeeper:role:writer`).
+    /// The one role that may write customer data. Its certificate states writer access.
     Member,
     Follower,
     AnalyticalReader,

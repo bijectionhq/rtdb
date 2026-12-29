@@ -1134,7 +1134,7 @@ pub(in crate::lifecycle) async fn founder_control() -> rtdb_identity::NodeIdenti
     use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_identity_records::{NodeSubject, PoolAddress};
     let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
-    let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+    let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
     let subject = NodeSubject::member(rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
     NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &ca.caller(subject), ca.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
 }

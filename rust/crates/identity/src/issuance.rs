@@ -121,7 +121,7 @@ mod tests {
     #[tokio::test]
     async fn a_requested_zone_prevents_the_issuer_signing_a_valid_request() {
         let ca = LocalAuthority::new(
-            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), T_CERT, UrnSubjectCodec::logkeeper(),
+            rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), T_CERT, UrnSubjectCodec::rtdb(),
         ).unwrap();
         let issuer = Issuance::new(AttestOperator);
         let identity = OperatorSubject::new("cell-a", "alice").unwrap();

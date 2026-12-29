@@ -85,7 +85,7 @@ mod simulation {
         pub(super) fn new(effects: &Effects) -> Result<Self> {
             static ROOT: LazyLock<Result<Arc<LocalAuthority>>> = LazyLock::new(|| {
                 LocalAuthority::serving_with_seed(
-                    FixedWall::at_micros(0), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(),
+                    FixedWall::at_micros(0), CERTIFICATE_LIFETIME, UrnSubjectCodec::rtdb(),
                     ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?, &[0xCA; 32],
                 )
             });
@@ -211,7 +211,7 @@ impl MemoryMedia {
     pub fn new(effects: Effects) -> Result<Self> {
         // Every node of pool `p` presents its own identity to clients as `p.memory.localhost`.
         let authority = LocalAuthority::serving(effects.entropy().as_ref(),
-            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::logkeeper(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
+            Arc::clone(effects.wall()), CERTIFICATE_LIFETIME, UrnSubjectCodec::rtdb(), ClientDomain::new(format!("{MEMORY_CELL}.localhost"))?,
         )?;
         Self::open(effects, Authority::Local(authority))
     }

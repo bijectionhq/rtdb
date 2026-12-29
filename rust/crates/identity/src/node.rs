@@ -380,7 +380,7 @@ mod policy_tests {
 
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let subject = NodeSubject::member(
             NodeId::new(uuid::Uuid::from_u128(1)).unwrap(),
             PoolAddress::new("cell-a", "one").unwrap(),

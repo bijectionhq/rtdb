@@ -987,7 +987,7 @@ mod audited_page {
         let page = page().await;
         let authority = LocalAuthority::new(
             rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), std::time::Duration::from_secs(3600),
-            UrnSubjectCodec::logkeeper(),
+            UrnSubjectCodec::rtdb(),
         ).unwrap();
         let root = rtdb_net::tls::pem::encode("CERTIFICATE", authority.root()).into_bytes();
         let stranger = CellAuthority::from_pem(&root, &root).unwrap();

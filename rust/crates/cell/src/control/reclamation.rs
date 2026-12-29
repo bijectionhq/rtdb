@@ -580,7 +580,7 @@ mod tests {
             let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
                 Arc::clone(&wall),
                 Duration::from_secs(180),
-                UrnSubjectCodec::logkeeper(),
+                UrnSubjectCodec::rtdb(),
             )
             .unwrap();
             let control_node = rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap();

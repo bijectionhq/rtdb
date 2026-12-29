@@ -3660,6 +3660,8 @@ dependencies = [
  "rtdb-effects",
  "rtdb-history",
  "rtdb-host",
+ "rtdb-identity",
+ "rtdb-identity-records",
  "rtdb-index",
  "rtdb-net",
  "rtdb-read",

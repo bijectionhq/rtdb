@@ -200,7 +200,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let aws = Aws::bind(&settings, network, memory).await.map_err(|error| error.to_string())?;
     let region = aws.region().map_err(|error| error.to_string())?.to_owned();
     let config = |service| aws.sdk_config(service, &region).map_err(|error| error.to_string());
-    let codec = Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper());
+    let codec = Arc::new(rtdb_identity::UrnSubjectCodec::rtdb());
     let clients = configure_client_domain()?;
     let reader = rtdb_s3::registers::RegisterReader::new(
         aws_sdk_s3::Client::new(&config(AwsService::S3 { bucket: &bucket })?), bucket.clone(), account.as_str().to_owned(), clock.clone(),

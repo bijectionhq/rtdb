@@ -63,6 +63,8 @@ mod renewal;
 mod renewal_step;
 #[cfg(feature = "records")]
 mod urn;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 #[cfg(feature = "issuance")]
 mod trust;
 pub mod errors;

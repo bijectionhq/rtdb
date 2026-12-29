@@ -326,7 +326,7 @@ mod tests {
         let endpoint = rtdb_outbound::InfrastructureEndpoint::new(&url, Some(anchors)).unwrap();
         let http = HttpClient::new(Infrastructure::new(network, vec![endpoint], None).unwrap(),
             rtdb_budget::memory::MemoryBudget::new(1 << 20));
-        let trust = Trust::new(&[ca.der().clone()], Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper())).unwrap();
+        let trust = Trust::new(&[ca.der().clone()], Arc::new(rtdb_identity::UrnSubjectCodec::rtdb())).unwrap();
         let creds = SharedCredentialsProvider::new(Credentials::new("access", "secret", Some("session".into()), None, "test"));
         let port = FunctionUrlPort::new(&url, "us-east-1", creds, trust, rtdb_effects::system::wall(), http).unwrap();
         let server = async {
@@ -392,7 +392,7 @@ mod tests {
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
 
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let member = NodeSubject::member(node, scope.clone());
         let follower = NodeSubject::follower(node, scope.clone()).unwrap();
         for (subject, clients, dns) in [
@@ -403,8 +403,9 @@ mod tests {
             let names = alternative_names(&codec, clients, &domain, &bindings, &task).await.unwrap();
             assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), dns.into_iter().collect::<Vec<_>>());
             let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
-            assert!(uris.clone().any(|uri| uri == "urn:logkeeper:scope:storage-main"));
-            assert_eq!(codec.decode(&mut uris).unwrap(), subject.with_domain(domain.clone()).unwrap());
+            let bound = subject.with_domain(domain.clone()).unwrap();
+            assert_eq!(uris.clone().collect::<Vec<_>>(), codec.encode(&bound));
+            assert_eq!(codec.decode(&mut uris).unwrap(), bound);
         }
 
         for pool in [rtdb_identity_records::CONTROL_POOL, rtdb_identity_records::INGRESS_POOL] {
@@ -413,14 +414,14 @@ mod tests {
             let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &task).await.unwrap();
             let mut uris = names.iter().filter_map(GeneralName::uniform_resource_identifier);
             assert_eq!(uris.clone().count(), 3);
-            assert!(uris.clone().all(|uri| !uri.starts_with("urn:logkeeper:role:") && !uri.starts_with("urn:logkeeper:scope:")));
+            assert_eq!(uris.clone().collect::<Vec<_>>(), codec.encode(&subject));
             assert_eq!(codec.decode(&mut uris).unwrap(), subject);
         }
     }
 
     #[tokio::test]
     async fn issuance_rechecks_the_domain_and_refuses_missing_foreign_or_unavailable_bindings() {
-        let codec = rtdb_identity::UrnSubjectCodec::logkeeper();
+        let codec = rtdb_identity::UrnSubjectCodec::rtdb();
         let node = rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         let subject = IssuableSubject::task(NodeSubject::member(node, PoolAddress::new("cell", "orders").unwrap())).unwrap();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
@@ -438,7 +439,7 @@ mod tests {
 
     #[tokio::test]
     async fn reserved_pool_names_need_no_binding_and_carry_no_storage_domain() {
-        let codec = rtdb_identity::UrnSubjectCodec::logkeeper();
+        let codec = rtdb_identity::UrnSubjectCodec::rtdb();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
         let clients = ClientDomain::new("cell.example.com").unwrap();

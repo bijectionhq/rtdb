@@ -169,14 +169,14 @@ mod tests {
     #[tokio::test]
     async fn operator_admission_is_disjoint_from_process_admission() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let scope = PoolAddress::control("cell").unwrap();
         let process = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap(), scope);
         let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(process.clone()), authority.trust(), now).await.unwrap();
         let subject = OperatorSubject::new("cell", "alice").unwrap();
         let operator = authority.operator(rtdb_effects::system::entropy().as_ref(), subject.clone()).unwrap();
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let mut mixed = codec.encode(&process);
         mixed.push(subject.uri());
         assert!(codec.decode(&mut mixed.iter().map(String::as_str)).is_err());
@@ -215,7 +215,7 @@ mod tests {
         let effects = driver.effects();
         driver.block_on(async {
             let wall = effects.wall().clone();
-            let authority = LocalAuthority::new(effects.entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let authority = LocalAuthority::new(effects.entropy().as_ref(), wall.clone(), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
             let now = wall.now().to_system_time().unwrap();
             let scope = PoolAddress::control("cell").unwrap();
             let process = NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(2)).unwrap(), scope);

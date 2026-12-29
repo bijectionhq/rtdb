@@ -13,6 +13,8 @@ use rcgen::{
     KeyPair, KeyUsagePurpose, PKCS_ED25519, SanType,
 };
 use rtdb_adapter_api::{RtdbClient, v1::{QueryRequest, query_request}};
+use rtdb_identity::{UrnSubjectCodec, test_support::keeper_uris};
+use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
 use tokio::{
     process::{Child, Command},
     time::{Instant, sleep, timeout},
@@ -28,8 +30,6 @@ use crate::{PgwireTls, ServiceEndpoints};
 const CELL: &str = "local-recovery";
 const POOL: &str = "local";
 const ZONE: &str = "local1-az1";
-/// The role of a certificate that no pool owns: a keeper serves every pool of its cluster.
-const KEEPERS: &str = "keepers";
 const HOSTNAME: &str = "local.recovery.test";
 const DATABASE: &str = "rtdb";
 const USER: &str = "rtdb";
@@ -74,7 +74,7 @@ impl RecoveryFixture {
         std::fs::write(&ca_path, &trust_pem)?;
 
         let keeper_id = Uuid::new_v4();
-        let keeper_identity = write_identity(root, "keeper", keeper_id, KEEPERS, &issuer)?;
+        let keeper_identity = write_identity(root, "keeper", keeper_id, Process::Keeper, &issuer)?;
         let keeper_config = root.join("keeper.json");
         std::fs::write(
             &keeper_config,
@@ -127,14 +127,14 @@ impl RecoveryFixture {
                 root,
                 &format!("node-{index}"),
                 Uuid::new_v4(),
-                POOL,
+                Process::Member,
                 &issuer,
             )?;
             let control = write_identity(
                 root,
                 &format!("control-{index}"),
                 Uuid::new_v4(),
-                "control",
+                Process::Control,
                 &issuer,
             )?;
             std::fs::write(
@@ -234,40 +234,31 @@ struct IdentityFiles {
     pem_key: PathBuf,
 }
 
+enum Process { Keeper, Member, Control }
+
 fn write_identity(
     root: &Path,
     role: &str,
     id: Uuid,
-    pool: &str,
+    process: Process,
     issuer: &Issuer<'_, KeyPair>,
 ) -> FixtureResult<IdentityFiles> {
-    let mut params = CertificateParams::new(if pool == POOL {
-        vec![HOSTNAME.into()]
-    } else {
-        Vec::new()
-    })?;
-    let mut names = vec![("node", id.to_string()), ("cluster", CELL.into())];
-    // A keeper serves the whole cluster, so its certificate states no group.
-    if pool != KEEPERS { names.push(("group", pool.into())); }
-    for (kind, name) in names {
-        params
-            .subject_alt_names
-            .push(SanType::URI(Ia5String::try_from(format!(
-                "urn:logkeeper:{kind}:{name}"
-            ))?));
-    }
-    // A data-pool node states its access (B29): this fixture's node writes.
-    let scope: &[(&str, &str)] = match pool {
-        POOL => &[("scope", POOL), ("role", "writer")],
-        KEEPERS => &[("role", "keeper"), ("zone", ZONE)],
-        _ => &[],
+    let codec = UrnSubjectCodec::rtdb();
+    let (hosts, uris) = match process {
+        Process::Keeper => (Vec::new(), keeper_uris(id, CELL, ZONE)?),
+        Process::Member => {
+            let member = NodeSubject::member(id.try_into()?, PoolAddress::new(CELL, POOL)?)
+                .with_domain(POOL.to_owned().try_into()?)?;
+            (vec![HOSTNAME.to_owned()], codec.encode(&member))
+        }
+        Process::Control => {
+            let control = NodeSubject::member(id.try_into()?, PoolAddress::control(CELL)?);
+            (Vec::new(), codec.encode(&control))
+        }
     };
-    for (kind, name) in scope {
-        params
-            .subject_alt_names
-            .push(SanType::URI(Ia5String::try_from(format!(
-                "urn:logkeeper:{kind}:{name}"
-            ))?));
+    let mut params = CertificateParams::new(hosts)?;
+    for uri in uris {
+        params.subject_alt_names.push(SanType::URI(Ia5String::try_from(uri)?));
     }
     params
         .distinguished_name

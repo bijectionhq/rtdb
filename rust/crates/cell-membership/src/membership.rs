@@ -2346,7 +2346,7 @@ mod tests {
     }
 
     fn client(wall: &Arc<dyn WallClock>) -> MembershipClient {
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity_records::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity_records::PoolAddress::new("cell", "observer").unwrap()), authority.trust(), wall).unwrap()
     }
 

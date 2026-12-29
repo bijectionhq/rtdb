@@ -1070,7 +1070,7 @@ mod tests {
     async fn only_gossip_negotiates_without_a_client_certificate() {
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
-            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper(),
+            wall.clone(), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
         ).unwrap();
         let cell = PoolAddress::new("cell-a", "pool-a").unwrap();
         let identity = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
@@ -1149,7 +1149,7 @@ mod tests {
 
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
-            wall.clone(), Duration::from_secs(180), rtdb_identity::UrnSubjectCodec::logkeeper(),
+            wall.clone(), Duration::from_secs(180), rtdb_identity::UrnSubjectCodec::rtdb(),
         ).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let obtain = async |number, pool| {
@@ -1224,7 +1224,7 @@ mod tests {
     async fn one_peer_leaves_connections_for_another() {
         let wall = rtdb_effects::system::wall();
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
-            wall.clone(), Duration::from_secs(600), rtdb_identity::UrnSubjectCodec::logkeeper(),
+            wall.clone(), Duration::from_secs(600), rtdb_identity::UrnSubjectCodec::rtdb(),
         ).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();
@@ -1259,7 +1259,7 @@ mod tests {
         let wall = rtdb_effects::system::wall();
         let ttl = Duration::from_secs(60);
         let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
-            wall.clone(), ttl, rtdb_identity::UrnSubjectCodec::logkeeper(),
+            wall.clone(), ttl, rtdb_identity::UrnSubjectCodec::rtdb(),
         ).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let now = wall.now().to_system_time().unwrap();

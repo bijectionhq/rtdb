@@ -82,7 +82,7 @@ struct TrustRevision {
 impl TrustRevision {
     fn trust(&self) -> Result<Trust> {
         let roots: Vec<_> = self.roots.iter().map(|der| CertificateDer::from(der.as_slice())).collect();
-        Trust::new(&roots, Arc::new(UrnSubjectCodec::logkeeper()))
+        Trust::new(&roots, Arc::new(UrnSubjectCodec::rtdb()))
             .map_err(|_| integrity("Invalid founder trust anchors"))
     }
 
@@ -692,7 +692,7 @@ mod tests {
     use rtdb_blob::{StorageRoot, consulted::Consulted, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
     use rtdb_identity::local::LocalAuthority;
-    use rtdb_identity_records::{NodeSubject, PoolAddress, SubjectCodec};
+    use rtdb_identity_records::{NodeSubject, PoolAddress};
     use rtdb_store::register::RegisterStore;
     use rtdb_value::{error::{OutcomeEffect, Retry}};
     use rtdb_domain::{names::NodeId};
@@ -704,7 +704,7 @@ mod tests {
     async fn control_identity(effects: &DeterministicEffects) -> NodeIdentity {
         let ports = effects.effects();
         let wall = ports.wall();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
         NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
     }
@@ -717,20 +717,13 @@ mod tests {
             let wall = ports.wall();
             let node = NodeId::new(Uuid::from_u128(1)).unwrap();
             let subject = NodeSubject::member(node, PoolAddress::control("c1").unwrap());
-            let names = UrnSubjectCodec::logkeeper().encode(&subject);
-            for name in [
-                format!("urn:logkeeper:node:{}", node.as_uuid().hyphenated()),
-                "urn:logkeeper:cluster:c1".to_owned(),
-                "urn:logkeeper:group:control".to_owned(),
-            ] {
-                assert!(names.contains(&name), "{name} is missing from {names:?}");
-            }
             let issuer = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(),
-                Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper(),
+                Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb(),
             ).unwrap();
             let control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(),
-                &issuer.caller(subject), issuer.trust(), wall.now().to_system_time().unwrap(),
+                &issuer.caller(subject.clone()), issuer.trust(), wall.now().to_system_time().unwrap(),
             ).await.unwrap();
+            assert_eq!(control.certified().subject(), subject);
             let records = ControlRecords::on(RegisterStore::in_memory());
             let cell = Cell::new("c1");
             let founder = Db(Uuid::from_u128(2));
@@ -746,10 +739,10 @@ mod tests {
         effects.block_on(async {
             let ports = effects.effects();
             let wall = ports.wall();
-            let old = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
-            let new = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+            let old = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
+            let new = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
             let roots = [old.root().clone(), new.root().clone()];
-            let configured = Trust::new(&roots, Arc::new(UrnSubjectCodec::logkeeper())).unwrap();
+            let configured = Trust::new(&roots, Arc::new(UrnSubjectCodec::rtdb())).unwrap();
             let subject = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("c1").unwrap());
             let now = wall.now().to_system_time().unwrap();
             let old_control = NodeIdentity::obtain(rtdb_effects::system::entropy().as_ref(), &old.caller(subject.clone()), configured.clone(), now).await.unwrap();

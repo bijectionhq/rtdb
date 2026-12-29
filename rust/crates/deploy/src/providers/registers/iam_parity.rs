@@ -94,7 +94,7 @@ async fn capture(name_key: &str) -> Vec<SignedRequest> {
     let timeout = Duration::from_secs(10);
     let effects = rtdb_effects::system::effects();
     let authority = LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
-        Arc::clone(effects.wall()), timeout * 60, UrnSubjectCodec::logkeeper(),
+        Arc::clone(effects.wall()), timeout * 60, UrnSubjectCodec::rtdb(),
         ClientDomain::new("example.test").unwrap(),
     ).unwrap();
     let subject = NodeSubject::member(

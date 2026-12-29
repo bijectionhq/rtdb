@@ -13,6 +13,7 @@ verify = true
 records = ["dep:rtdb-identity-records", "dep:x509-parser", "dep:rtdb-effects", "dep:rtdb-crypto", "dep:bijection-effects", "dep:uuid"]
 issuance = ["records", "dep:rcgen", "dep:async-trait", "dep:tokio", "dep:tokio-util", "dep:tracing", "dep:time", "dep:zeroize", "dep:rtdb-budget"]
 sim = ["issuance"]
+test-support = ["records"]
 verus = [
     "logkeeper-contract/verus",
     "logkeeper-pki/verus",
@@ -52,7 +53,7 @@ zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 logkeeper-net.workspace = true
-rtdb-identity = { path = ".", features = ["issuance"] }
+rtdb-identity = { path = ".", features = ["issuance", "test-support"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 tokio = { workspace = true, features = ["io-util", "macros", "rt", "time"] }
 

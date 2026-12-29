@@ -15,6 +15,8 @@ md-5 = "0.11"
 rcgen = "=0.14.10"
 rtdb-adapter-api = { workspace = true, features = ["grpc"] }
 rtdb-effects = { workspace = true, features = ["host"] }
+rtdb-identity = { workspace = true, features = ["test-support"] }
+rtdb-identity-records.workspace = true
 rtdb-net = { workspace = true, features = ["tls"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustix = { version = "1", features = ["process"] }

@@ -116,7 +116,7 @@ fn own_buckets(roles: &[(&str, &str)]) -> Result<()> {
 /// The anchors of each retired CA, with its retirement.
 pub(crate) fn retired_anchors(retired: &[RetiredCa]) -> Result<Vec<(Trust, RetiredAt)>> {
     retired.iter().map(|ca| {
-        let anchors = Trust::from_pem(ca.ca_pem.as_bytes(), Arc::new(UrnSubjectCodec::logkeeper()))
+        let anchors = Trust::from_pem(ca.ca_pem.as_bytes(), Arc::new(UrnSubjectCodec::rtdb()))
             .map_err(|refusal| invalid(format!("caPem of a retired CA: {}", refusal.message.unwrap_or_default())))?;
         Ok((anchors, ca.retired_at))
     }).collect()

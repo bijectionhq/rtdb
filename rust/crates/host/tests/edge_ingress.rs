@@ -64,7 +64,7 @@ impl Cluster {
         let wall = rtdb_effects::system::wall();
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), ..Default::default() };
         let routes = MembershipRouter::new(self.registers.directory().clone(), self.cell.clone(), options.route_ttl, None, Arc::clone(&wall));
-        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         let client = rtdb_cell_membership::membership::MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), rtdb_identity_records::NodeSubject::member(rtdb_domain::names::NodeId::new(uuid::Uuid::from_u128(98)).unwrap(), rtdb_identity_records::PoolAddress::new(self.cell.as_str(), "observer").unwrap()), authority.trust(), &wall).unwrap();
         routes.membership().refresh_node(
             self.registers.directory(), &client, &Pool::new("pool-a"), &NodeId::new("pool-a-node"), wall.as_ref(),

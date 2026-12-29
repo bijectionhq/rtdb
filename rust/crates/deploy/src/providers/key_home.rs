@@ -188,7 +188,7 @@ mod key_home_bucket_tests {
     async fn logkeeper_key_wrap_uses_the_injected_pinned_transport() {
         let timeout = Duration::from_secs(5);
         let authority = LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
-            rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper(),
+            rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb(),
             ClientDomain::new("example.test").unwrap(),
         ).unwrap();
         let subject = NodeSubject::member(

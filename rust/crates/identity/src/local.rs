@@ -315,7 +315,7 @@ mod tests {
     async fn verified_domain_survives_renewal_and_cannot_change() {
         let wall = rtdb_effects::manual::FixedWall::at_micros(2_000_000_000_000_000);
         let now = wall.now().to_system_time().unwrap();
-        let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall, Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall, Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let subject = subject(PoolAddress::new("cell", "orders").unwrap());
         let domain = |s: &str| rtdb_domain::names::DomainName::try_from(s.to_owned()).unwrap();
         let bound = ca.caller(subject.clone().with_domain(domain("blue")).unwrap());
@@ -333,7 +333,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_follower_identity_is_certified_as_a_follower_and_keeps_its_role_across_renewal() {
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap();
         let pool = PoolAddress::new("cell-a", "pool-a").unwrap();
         let member = subject(pool.clone());
         let follower = NodeSubject::follower(member.node, pool).unwrap();
@@ -355,7 +355,7 @@ mod tests {
         LocalAuthority::serving(rtdb_effects::system::entropy().as_ref(),
             rtdb_effects::system::wall(),
             lifetime,
-            UrnSubjectCodec::logkeeper(),
+            UrnSubjectCodec::rtdb(),
             ClientDomain::new("cell.localhost").unwrap(),
         )
         .unwrap()

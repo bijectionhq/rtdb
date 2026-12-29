@@ -129,7 +129,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_worker_builds_only_for_a_writer_that_its_pool_holds_as_live() {
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), rtdb_effects::system::wall(), Duration::from_secs(3600), UrnSubjectCodec::rtdb()).unwrap();
         let (worker, writer, stranger) =
             (identity(&authority, "cell").await, identity(&authority, "cell").await, identity(&authority, "other").await);
         let network: Arc<dyn Network> = Arc::new(MemoryNetwork::new(rtdb_effects::system::monotonic()));

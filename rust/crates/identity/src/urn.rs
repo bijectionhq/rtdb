@@ -1,5 +1,6 @@
 //! The process subject carried by Logkeeper certificate URIs.
 
+use logkeeper_pki::SAN_PREFIX;
 use rtdb_domain::names::{DomainName, NodeId};
 use rtdb_identity_records::{
     CertificatePlacement, NodeSubject, PoolAddress, PoolRole, SubjectCodec,
@@ -15,7 +16,6 @@ use urn_step::{PeerFault, PlacementFault};
 /// Only RTDB processes are peers of the cell CA.
 pub struct UrnSubjectCodec(());
 
-const SAN_PREFIX: &str = "urn:logkeeper:";
 const ROLE_PREFIX: &str = "urn:rtdb:role:";
 
 fn put<'a>(slot: &mut Option<&'a str>, value: &'a str) -> Result<()> {
@@ -77,7 +77,8 @@ fn canonical_node(name: &str) -> Result<NodeId> {
 }
 
 impl UrnSubjectCodec {
-    pub const fn logkeeper() -> Self {
+    /// The certificate URI codec for RTDB cell processes.
+    pub const fn rtdb() -> Self {
         Self(())
     }
 }
@@ -179,7 +180,7 @@ mod tests {
 
     #[test]
     fn a_data_pool_certificate_without_a_storage_domain_names_nobody() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let member = unbound("orders");
         let follower = NodeSubject::follower(member.node, member.scope.clone()).unwrap();
         let reader = NodeSubject::analytical_reader(member.node, member.scope.clone()).unwrap();
@@ -194,7 +195,7 @@ mod tests {
 
     #[test]
     fn only_a_follower_certificate_names_its_role_and_only_as_follower() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let member = subject("pool-a");
         assert!(codec.encode(&member).iter().all(|uri| !uri.starts_with("urn:rtdb:role:")));
         let follower = in_blue(NodeSubject::follower(member.node, member.scope.clone()).unwrap());
@@ -222,7 +223,7 @@ mod tests {
 
     #[test]
     fn an_analytical_reader_certificate_names_its_own_role_once_and_only_in_a_data_pool() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let member = subject("pool-a");
         let reader = in_blue(NodeSubject::analytical_reader(member.node, member.scope.clone()).unwrap());
         let uris = codec.encode(&reader);
@@ -245,10 +246,16 @@ mod tests {
 
     #[test]
     fn the_codec_names_node_cell_and_pool_in_the_logkeeper_namespace() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let subject = subject("pool-a");
         let uris = codec.encode(&subject);
-        assert!(uris.iter().all(|uri| uri.starts_with("urn:logkeeper:")));
+        assert_eq!(uris, [
+            "urn:logkeeper:node:00000000-0000-0000-0000-000000000001",
+            "urn:logkeeper:cluster:cell-a",
+            "urn:logkeeper:group:pool-a",
+            "urn:logkeeper:role:writer",
+            "urn:logkeeper:scope:blue",
+        ]);
         assert_eq!(codec.decode(&mut uris.iter().map(String::as_str)).unwrap(), subject);
         let another: Vec<_> = uris.iter().map(|uri| uri.replace("urn:logkeeper:", "urn:other:")).collect();
         assert!(codec.decode(&mut another.iter().map(String::as_str)).is_err());
@@ -263,7 +270,7 @@ mod tests {
         let member = subject("orders");
         let domain = DomainName::try_from("blue".to_owned()).unwrap();
         let data = NodeSubject::follower(member.node, member.scope).unwrap().with_domain(domain.clone()).unwrap();
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let uris = codec.encode(&data);
         assert!(uris.contains(&"urn:rtdb:role:follower".to_owned()));
         assert!(uris.contains(&"urn:logkeeper:scope:blue".to_owned()));
@@ -274,7 +281,7 @@ mod tests {
 
     #[test]
     fn the_logkeeper_namespace_refuses_invalid_or_misplaced_placement_sans() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         for (pool, extra) in [
             ("orders", &["urn:logkeeper:zone:euw1-az1"][..]),
             ("orders", &["urn:logkeeper:scope:two"][..]),
@@ -291,7 +298,7 @@ mod tests {
 
     #[test]
     fn a_logkeeper_data_certificate_states_writer_access_only_for_a_member() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let member = subject("orders");
         let uris = codec.encode(&member);
         assert_eq!(uris.iter().filter(|uri| *uri == "urn:logkeeper:role:writer").count(), 1);
@@ -315,7 +322,7 @@ mod tests {
 
     #[test]
     fn a_keeper_role_cannot_substitute_for_a_cell_role() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         for pool in ["orders", CONTROL_POOL, INGRESS_POOL] {
             let names = codec.encode(&subject(pool));
             let mut as_keeper = names.iter().map(String::as_str)
@@ -329,7 +336,7 @@ mod tests {
 
     #[test]
     fn every_cell_process_requires_its_group() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         for pool in ["orders", CONTROL_POOL, INGRESS_POOL] {
             let names = codec.encode(&subject(pool));
             let mut missing = names.iter().map(String::as_str).filter(|uri| !uri.starts_with("urn:logkeeper:group:"));
@@ -340,14 +347,15 @@ mod tests {
 
     #[test]
     fn a_keeper_cannot_be_a_cell_peer() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let stated = |names: Vec<String>| codec.decode(&mut names.iter().map(String::as_str));
-        let keeper = vec![
-            "urn:logkeeper:node:00000000-0000-0000-0000-000000000001".into(),
-            "urn:logkeeper:cluster:cell-a".into(),
-            "urn:logkeeper:role:keeper".into(),
-            "urn:logkeeper:zone:euw1-az1".into(),
-        ];
+        let keeper = crate::test_support::keeper_uris(Uuid::from_u128(1), "cell-a", "euw1-az1").unwrap();
+        assert_eq!(keeper, [
+            "urn:logkeeper:node:00000000-0000-0000-0000-000000000001",
+            "urn:logkeeper:cluster:cell-a",
+            "urn:logkeeper:role:keeper",
+            "urn:logkeeper:zone:euw1-az1",
+        ]);
         assert!(stated(keeper).is_err());
         let member = codec.encode(&subject("orders"));
         let as_keeper = member.iter().map(|uri| uri.replace("role:writer", "role:keeper")).collect();
@@ -356,7 +364,7 @@ mod tests {
 
     #[test]
     fn missing_peer_names_are_refused_before_a_writer_key() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let mut names = codec.encode(&subject("orders"));
         names.push(format!("urn:logkeeper:writer-key:{}", "0a".repeat(32)));
         for prefix in ["urn:logkeeper:node:", "urn:logkeeper:cluster:", "urn:logkeeper:group:"] {
@@ -369,7 +377,7 @@ mod tests {
 
     #[test]
     fn a_near_match_for_the_logkeeper_namespace_is_still_checked() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let names = codec.encode(&subject("orders"));
         for extra in ["", "urn:logkeeper", "urn:logkeeperx:role:writer", "URN:logkeeper:role:writer"] {
             assert!(codec.decode(&mut names.iter().map(String::as_str).chain([extra])).is_err(), "{extra}");
@@ -378,7 +386,7 @@ mod tests {
 
     #[test]
     fn a_certificate_that_signs_for_another_key_names_no_peer() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         let mut uris = codec.encode(&subject("orders"));
         uris.push(format!("urn:logkeeper:writer-key:{}", "0a".repeat(32)));
         assert!(codec.decode(&mut uris.iter().map(String::as_str)).is_err());
@@ -386,7 +394,7 @@ mod tests {
 
     #[test]
     fn logkeeper_derives_a_caller_from_no_control_or_ingress_certificate() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         for pool in [CONTROL_POOL, INGRESS_POOL] {
             let uris = codec.encode(&subject(pool));
             assert!(uris.contains(&format!("urn:logkeeper:group:{pool}")));
@@ -397,7 +405,7 @@ mod tests {
 
     #[test]
     fn the_longest_names_of_rtdb_are_names_of_logkeeper() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         for name in ["-".to_owned(), "a".repeat(63), "9".repeat(63)] {
             let scope = PoolAddress::new(name.clone(), name.clone()).unwrap();
             let member = NodeSubject::member(NodeId::new(Uuid::from_u128(1)).unwrap(), scope)
@@ -410,7 +418,7 @@ mod tests {
 
     #[test]
     fn a_reserved_pool_has_one_kind_of_process_and_it_is_never_a_member() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         for (pool, role) in [(CONTROL_POOL, PoolRole::Control), (INGRESS_POOL, PoolRole::Ingress)] {
             let process = subject(pool);
             assert_eq!(process.role, role);
@@ -438,7 +446,7 @@ mod tests {
 
     #[test]
     fn there_is_no_cell_wide_pool() {
-        let codec = UrnSubjectCodec::logkeeper();
+        let codec = UrnSubjectCodec::rtdb();
         assert!(PoolAddress::new("cell-a", "*").is_err());
         let mut uris = codec.encode(&subject("pool-a"));
         uris[2] = "urn:logkeeper:group:*".into();

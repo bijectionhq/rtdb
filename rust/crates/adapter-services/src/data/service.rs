@@ -2061,7 +2061,7 @@ mod tests {
         use rtdb_net::{Acceptance, NetAddress, NetStream};
 
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(120), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(120), UrnSubjectCodec::rtdb()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let pool = PoolAddress::new("cell", "pool").unwrap();
         let node = |n| authority.caller(NodeSubject::member(NodeId::new(uuid::Uuid::from_u128(n)).unwrap(), pool.clone()));

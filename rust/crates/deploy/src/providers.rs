@@ -310,7 +310,7 @@ fn issuance_port(
 }
 
 fn read_trust(trust: &Path) -> Result<Trust> {
-    Trust::from_pem(&read(trust)?, Arc::new(rtdb_identity::UrnSubjectCodec::logkeeper()))
+    Trust::from_pem(&read(trust)?, Arc::new(rtdb_identity::UrnSubjectCodec::rtdb()))
 }
 
 /// An identity issued by the cell's function URL: the request is signed with the process's bound AWS credentials and

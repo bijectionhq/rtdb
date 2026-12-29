@@ -237,7 +237,7 @@ async fn partner_control() -> rtdb_identity::NodeIdentity {
     use rtdb_identity::{NodeIdentity, UrnSubjectCodec, local::LocalAuthority};
     use rtdb_identity_records::{NodeSubject, PoolAddress};
     let wall = rtdb_effects::system::wall();
-    let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), std::time::Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+    let ca = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), wall.clone(), std::time::Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
     let subject = NodeSubject::member(
         rtdb_domain::names::NodeId::new(Uuid::from_u128(1)).unwrap(), PoolAddress::control("partner").unwrap(),
     );

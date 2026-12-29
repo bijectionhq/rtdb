@@ -348,7 +348,7 @@ mod tests {
     #[tokio::test]
     async fn one_member_that_keeps_its_connections_leaves_some_for_another() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
@@ -392,7 +392,7 @@ mod tests {
     #[tokio::test]
     async fn cache_dial_refuses_a_replaced_process_and_a_mismatched_writer_key() {
         let wall = rtdb_effects::system::wall();
-        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::logkeeper()).unwrap();
+        let authority = LocalAuthority::new(rtdb_effects::system::entropy().as_ref(), Arc::clone(&wall), Duration::from_secs(60), UrnSubjectCodec::rtdb()).unwrap();
         let now = wall.now().to_system_time().unwrap();
         let scope = PoolAddress::new("cell", "pool").unwrap();
         let id = |n| NodeId::new(uuid::Uuid::from_u128(n)).unwrap();
