@@ -427,6 +427,9 @@ mod tests {
     #[test]
     fn a_database_that_never_split_maps_each_log_position_to_the_same_version() {
         let stream = FrameCoordinates::default();
+        assert_eq!(FrameStream::default(), FrameStream::Home);
+        assert_eq!(stream.stream, FrameStream::Home);
+        assert_eq!(stream.ordinal, 0);
         assert_eq!(stream.offset, 0);
         for at in [0, 1, 7, u64::MAX] {
             assert_eq!(stream.version(Lsn(at)).unwrap(), Version(at));

@@ -16,6 +16,7 @@
   "required_functions": {
     "proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+    "proof::commit_proof_step::CommitRequirement::default": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::CommitRequirement::for_reply": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::budget": "rust/crates/frame-evidence/src/commit_proof_step.rs",
     "proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -35,6 +36,11 @@
     "proof::commit_proof_step::is_append": "rust/crates/frame-evidence/src/commit_proof_step.rs"
   },
   "controls": {
+    "default_reply_requires_quorum": {
+      "defect": "A replay requires a keeper quorum even when the caller did not request one.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/commit_proof_step.rs", "find": "fn default() -> Self { Self::for_reply(false) }", "replace": "fn default() -> Self { Self::for_reply(true) }"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/commit_proof_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "vote_path_foreign_segment": {
       "defect": "A foreign segment supplies votes for the frame.",
       "mutate": [

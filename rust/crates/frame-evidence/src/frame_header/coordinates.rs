@@ -16,11 +16,10 @@ use vstd::prelude::*;
 
 /// The stream a frame belongs to (SHARD-v1 §1, V9).
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FrameStream {
     /// Home's stream, whose authority is the writer epoch its entry carries: the only stream at N = 1.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Home,
     /// Another shard's stream, with the `(shard, epoch, home epoch)` its grant named.
     Shard { shard: std::num::NonZeroU32, epoch: u64, home_epoch: u64 },
@@ -36,7 +35,7 @@ pub enum FrameStream {
 /// frames to its one log in arrival order, and versions increase only along each stream (V1), so a frame granted early
 /// and appended late lands above its version and its offset is negative.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FrameCoordinates {
     pub stream: FrameStream,
@@ -122,6 +121,21 @@ impl FrameCoordinates {
 }
 
 } // verus!
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the default stream.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for FrameStream {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Home))]
+    fn default() -> Self { Self::Home }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for FrameCoordinates {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.stream is Home, out.offset == 0, out.ordinal == 0,
+    ))]
+    fn default() -> Self { Self::aligned(0) }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameStream {

@@ -72881,6 +72881,7 @@
         "rtdb_frame_evidence::commit_proof::commit_proof_step::links_fit": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::matches_frame": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::packet_parts": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+        "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::default": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::for_reply": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::successor_form": "rust/crates/frame-evidence/src/commit_proof_step.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::writer_refusal": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -72906,6 +72907,7 @@
         "rtdb_frame_evidence::frame_header::commitment::segment_starts_with": "rust/crates/frame-evidence/src/frame_header/commitment.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameAddress::birth": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::address": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::default": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::aligned_at": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::check_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
@@ -72915,6 +72917,7 @@
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::require_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::version": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+        "rtdb_frame_evidence::frame_header::coordinates::FrameStream::default": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::coordinates::streams_have_their_numbers": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
         "rtdb_frame_evidence::frame_header::decision_kind::DecisionKind::stands_at": "rust/crates/frame-evidence/src/frame_header/decision_kind.rs",
@@ -73405,6 +73408,27 @@
           "find": "Self::Decision(DecisionKind::Witness) => 6,",
           "replace": "Self::Decision(DecisionKind::Witness) => 7,",
           "defect": "Labels a local witness as a publication."
+        },
+        "default_stream_is_control": {
+          "function": "rtdb_frame_evidence::frame_header::coordinates::FrameStream::default",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+          "find": "fn default() -> Self { Self::Home }",
+          "replace": "fn default() -> Self { Self::Control }",
+          "defect": "An ordinary frame defaults to the placement-control stream."
+        },
+        "default_frame_skips_a_version": {
+          "function": "rtdb_frame_evidence::frame_header::coordinates::FrameCoordinates::default",
+          "file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+          "find": "fn default() -> Self { Self::aligned(0) }",
+          "replace": "fn default() -> Self { Self::aligned(1) }",
+          "defect": "An unsplit frame defaults to the version after its log position."
+        },
+        "default_reply_requires_quorum": {
+          "function": "rtdb_frame_evidence::commit_proof::commit_proof_step::CommitRequirement::default",
+          "file": "rust/crates/frame-evidence/src/commit_proof_step.rs",
+          "find": "fn default() -> Self { Self::for_reply(false) }",
+          "replace": "fn default() -> Self { Self::for_reply(true) }",
+          "defect": "A replay requires a keeper quorum even when the caller did not request one."
         },
         "default_row_omits_version": {
           "function": "rtdb_frame_evidence::audit::row::CanonicalRowEncoder::default",

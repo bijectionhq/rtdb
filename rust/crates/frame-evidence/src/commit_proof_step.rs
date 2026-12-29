@@ -11,11 +11,10 @@ use vstd::prelude::*;
 
 /// The proof a caller requires for this attempt. Never part of the durable decision or retry identity.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CommitRequirement {
     /// A certified writer or keeper quorum for a new decision. A replay may return a signed opening alone.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Standard,
     /// Only a verified keeper quorum suffices, even on replay.
     KeeperQuorum,
@@ -149,6 +148,12 @@ pub(crate) fn matches_frame(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for CommitRequirement {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Standard))]
+    fn default() -> Self { Self::for_reply(false) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CommitRequirement {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == for_reply_spec(require_keeper_quorum, Self::KeeperQuorum, Self::Standard),
@@ -221,6 +226,12 @@ pub(super) fn packet_parts(bytes: &[u8], seal_bytes: usize) -> Option<(&[u8], &[
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keeper_quorum_requires_an_explicit_request() {
+        assert_eq!(CommitRequirement::default(), CommitRequirement::Standard);
+        assert_eq!(CommitRequirement::for_reply(true), CommitRequirement::KeeperQuorum);
+    }
 
     #[test]
     fn only_a_different_batch_in_the_same_segment_needs_a_link() {

@@ -19,7 +19,9 @@
   ],
   "required_functions": {
     "proof::coordinates::streams_have_their_numbers": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameStream::default": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameStream::ordinal": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::default": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameCoordinates::aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameCoordinates::aligned_at": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
     "proof::coordinates::FrameCoordinates::require_aligned": "rust/crates/frame-evidence/src/frame_header/coordinates.rs",
@@ -96,6 +98,16 @@
     "proof::line_place::FrameCoordinates::place": "rust/crates/frame-evidence/src/frame_header/line_place.rs"
   },
   "controls": {
+    "default_stream_is_control": {
+      "defect": "An ordinary frame defaults to the placement-control stream.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs", "find": "fn default() -> Self { Self::Home }", "replace": "fn default() -> Self { Self::Control }"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "default_frame_skips_a_version": {
+      "defect": "An unsplit frame defaults to the version after its log position.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs", "find": "fn default() -> Self { Self::aligned(0) }", "replace": "fn default() -> Self { Self::aligned(1) }"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/coordinates.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "frame_evidence_distinct_streams_share_an_ordinal": {
       "defect": "Assigns the first stream's ordinal to the second even when they are Home and Control.",
       "mutate": [
