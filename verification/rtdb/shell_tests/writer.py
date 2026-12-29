@@ -2085,7 +2085,7 @@ class WriterShellTests(ShellCase):
     def test_group_admission_and_ticket_follow_the_send(self):
         law = "a group commits its charge with its cursor and observes only an admitted send"
         for original, replacement in (
-            ("if batch.generation != generation {", "if false {"),
+            ("if send_step::needs_reseal(batch.generation.epoch().0, generation.epoch().0, batch.generation.bytes() == generation.bytes()) {", "if false {"),
             ("Box::pin(self.seal_again(batch, generation)).await", "Ok(batch)"),
             ("let sent = match self.seat.admits().await {", "let sent = match Ok(()) {"),
             ("TicketAction::Publish(held) => drop(held)", "TicketAction::Publish(held) => held.unsent()"),

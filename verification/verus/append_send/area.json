@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::send_step::needs_reseal": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
     "proof::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
@@ -107,6 +108,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
           "function": "send_timing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_reuses_seal_after_roll": {
+      "defect": "Reuses a seal after a generation roll within the same writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "sealed_epoch != held_epoch || !same_id",
+          "replace": "sealed_epoch != held_epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "function": "needs_reseal",
           "category": "postcondition not satisfied"
         }
       ]

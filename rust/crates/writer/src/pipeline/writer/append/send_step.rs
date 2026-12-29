@@ -45,6 +45,14 @@ pub(super) fn claim_holds(upper: i64, passed: u64, end: i64) -> bool {
     (upper as i128) + (passed as i128) < end as i128
 }
 
+/// A seal is reusable only under the same writer epoch and the same generation identifier.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    !out <==> sealed_epoch == held_epoch && same_id,
+))]
+pub(super) fn needs_reseal(sealed_epoch: u64, held_epoch: u64, same_id: bool) -> bool {
+    sealed_epoch != held_epoch || !same_id
+}
+
 /// Only a group handed to the log may raise the sent extent on ticket release.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TicketAction<T> {
@@ -70,6 +78,14 @@ pub(super) fn ticket_step<T, F, E>(ticket: Option<T>, sent: &Result<F, E>) -> Ti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn either_generation_component_can_invalidate_a_seal() {
+        assert!(!needs_reseal(7, 7, true));
+        assert!(needs_reseal(7, 7, false));
+        assert!(needs_reseal(7, 8, true));
+        assert!(needs_reseal(7, 8, false));
+    }
 
     #[test]
     fn only_a_handoff_publishes_the_held_ticket() {

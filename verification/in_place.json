@@ -172782,6 +172782,7 @@
         "rtdb_writer::pipeline::writer::append::append_w33_step::is_single": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::append_w33_step::reads_trust": "rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::claim_holds": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+        "rtdb_writer::pipeline::writer::append::send_step::needs_reseal": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::send_timing": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::ticket_step": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
         "rtdb_writer::pipeline::writer::append::send_step::timely": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
@@ -177405,6 +177406,13 @@
           "find": "Some(if rolled { resent } else { true })",
           "replace": "Some(!rolled)",
           "defect": "Restores an already spent refusal retry when a later batch rolls."
+        },
+        "writer_reuses_seal_after_roll": {
+          "function": "rtdb_writer::pipeline::writer::append::send_step::needs_reseal",
+          "file": "rust/crates/writer/src/pipeline/writer/append/send_step.rs",
+          "find": "sealed_epoch != held_epoch || !same_id",
+          "replace": "sealed_epoch != held_epoch",
+          "defect": "Reuses a seal after a generation roll within the same writer epoch."
         },
         "writer_publishes_refused_ticket": {
           "function": "rtdb_writer::pipeline::writer::append::send_step::ticket_step",

@@ -546,7 +546,7 @@ impl Authority {
 
     async fn send_inner(&self, mut batch: Prepared) -> Sending {
         let generation = self.seat.generation();
-        if batch.generation != generation {
+        if send_step::needs_reseal(batch.generation.epoch().0, generation.epoch().0, batch.generation.bytes() == generation.bytes()) {
             batch = match Box::pin(self.seal_again(batch, generation)).await {
                 Ok(batch) => batch,
                 Err(error) => return Sending::Refused(error, None),

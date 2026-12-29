@@ -133,7 +133,7 @@ class NativeDecisions(ShellCase):
             (serving, "lease.through.0).opens(opened.0)", "lease.through.0).opens(lease.through.0)"),
             (serving, "self.database.start_writer(writer_epoch, serving, restore_time_fence, first).await?;", ""),
             (serial, "self.seat.adopt_generation();", ""),
-            (serial, "if batch.generation != generation {", "if false {"),
+            (serial, "if send_step::needs_reseal(batch.generation.epoch().0, generation.epoch().0, batch.generation.bytes() == generation.bytes()) {", "if false {"),
             (burst, "retry_step(&ends, rolled, *resent, stage.is_stopped())", "Some(false)"),
             (burst, "if rolled && let Some(seat) = database.db_log.seat()", "if let Some(seat) = database.db_log.seat()"),
             (burst, "unclaimed.push_front((waiters, *batch));", "unclaimed.push_back((waiters, *batch));"),

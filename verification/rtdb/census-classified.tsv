@@ -38047,7 +38047,8 @@ rust/crates/writer/src/pipeline/writer/append.rs	seal_again	shell	Reseals the pr
 rust/crates/writer/src/pipeline/writer/append.rs	seal_under	shell	Uses encoding to route each epoch-stamped write to singleton genesis sealing or continuing capture and group encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	seal_writes	shell	Visits every write in order, gathers continuing captures for encode_group or returns the singleton encoding admitted by encoding.
 rust/crates/writer/src/pipeline/writer/append.rs	sealed_tail	shell	orchestrates frame encoding and checks the sealed positions and final digest
-rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Reseals stale groups and acquires a fresh gate ticket before the final seat check. Passes the handoff result to finish_ticket before observation.
+rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Boxes and awaits send_inner for the prepared batch.
+rust/crates/writer/src/pipeline/writer/append.rs	send_inner	shell	Reseals when needs_reseal requires it, obtains a fresh ticket, checks seat admission and finishes the ticket before observing the handoff.
 rust/crates/writer/src/pipeline/writer/append.rs	still_owned	shell	Obtains fresh settlement evidence, applies publish_order::owned and checks that the seat is still live.
 rust/crates/writer/src/pipeline/writer/append.rs	try_promotion	shell	Forwards the live pipeline to apply_staged_group only when publish_order::promotes admits the prefix and witness evidence.
 rust/crates/writer/src/pipeline/writer/append.rs	withdraw_on_failure	shell	Withdraws the removed occupant once on failure while preserving the original refusal.

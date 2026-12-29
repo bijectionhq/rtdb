@@ -1152,7 +1152,7 @@ class LogShellTests(ShellCase):
             ("only a rolled serial append retries its returned batch under the adopted generation",
              "batch = *rolled;", "return Err(failed.into_error());"),
             ("a generation change reseals the same writes and checks the fence before sending",
-             "if batch.generation != generation {", "if false {"),
+             "if send_step::needs_reseal(batch.generation.epoch().0, generation.epoch().0, batch.generation.bytes() == generation.bytes()) {", "if false {"),
             ("a generation change reseals the same writes and checks the fence before sending",
              "let sent = match self.seat.admits().await {", "let sent = match Ok(()) {"),
             ("a generation change reseals the same writes and checks the fence before sending",
