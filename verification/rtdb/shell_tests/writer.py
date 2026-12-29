@@ -1186,16 +1186,16 @@ class WriterShellTests(ShellCase):
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
              "if self.quarantine.is_some() {\n            return Err(StandingRefusal::Quarantined);", "if false {\n            return Err(StandingRefusal::Quarantined);"),
             ("a resume is refused while quarantined, after a non-erase record, or at a stale head, and retires the suspended epochs",
-             "cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_epoch,",
-             "cut.parked(), held, expected_head.parked(), selects, retire_through, retire_through, selected.successor_epoch,"),
+             "cut.parked(), held, expected_head.parked(), selects, retire_through, identity.writer_epoch, selected.successor_from,",
+             "cut.parked(), held, expected_head.parked(), selects, retire_through, retire_through, selected.successor_from,"),
             ("a restore ends a suspension and retires the epoch that wrote the replaced head",
              "standing_w50_step::retire_replaced(*retired_through, replaced_epoch)", "*retired_through"),
             ("a resume completes only with a writer epoch above the retired ones",
-             "Err(StandingRefusal::EpochRetired { retired_through, attempted: self.successor_epoch })", "Ok(retired_through)"),
+             "Err(StandingRefusal::EpochRetired { retired_through, attempted: self.successor_from })", "Ok(retired_through)"),
             ("a quarantine is kept by every event but its clearance",
              "quarantine: self.quarantine, retired_move: self.retired_move,", "quarantine: None, retired_move: self.retired_move,"),
             ("a quarantine is kept by every event but its clearance",
-             "retired_through: selected.successor_epoch, resumed: None,", "retired_through: 0, resumed: None,"),
+             "retired_through: *retired_through, resumed: None }", "retired_through: 0, resumed: None }"),
             ("a quarantine is kept by every event but its clearance",
              "Marking::RecordQuarantine(mark) => {\n                self.quarantine = Some(next_step::first_mark(self.quarantine, mark));", "Marking::RecordQuarantine(mark) => {\n                self.quarantine = Some(mark);"),
             ("a quarantine is kept by every event but its clearance",
@@ -3857,8 +3857,8 @@ class WriterShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "standing", "a resume completes only with a writer epoch above the retired ones",
-            "next_step::completion(successor_epoch, selected.successor_epoch,",
-            ("next_step::completion(successor_epoch, successor_epoch,",),
+            "if !next_step::completes(successor_epoch, selected.successor_from)",
+            ("if !next_step::completes(successor_epoch, *retired_through)", "if false"),
         )
 
     def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
