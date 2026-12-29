@@ -4,14 +4,11 @@ use std::sync::Arc;
 
 use bijection_effects::Tick;
 pub use rtdb_budget::traffic_lane::{
-    LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, TrafficLane,
+    DEFAULT_MAX_CONCURRENT_SCANS, LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, TrafficLane,
 };
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::scan_budget_step;
-
-/// Default total concurrent scan budget per host when no tighter limit is configured.
-pub const DEFAULT_MAX_CONCURRENT_SCANS: usize = 64;
 
 /// Refuses a request whose deadline has come, before it draws on any budget.
 pub(crate) fn check_deadline(deadline: Option<Tick>, now: Tick) -> Result<()> {

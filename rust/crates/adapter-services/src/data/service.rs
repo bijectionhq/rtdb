@@ -55,7 +55,7 @@ use rtdb_auth::Right;
 use rtdb_wire::grpc::TRAFFIC_LANE_HEADER;
 use rtdb_budget::{
     memory::MemoryReservation,
-    traffic_lane::{LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},
+    traffic_lane::{DEFAULT_MAX_CONCURRENT_SCANS, LaneConcurrencyGate, LaneConcurrencyLimits, LanePermit, TrafficLane},
 };
 use rtdb_history::attachment::read_bound::ReadConsistency;
 use rtdb_domain::relay::relay_witness::RelayWitness;
@@ -80,7 +80,6 @@ use rtdb_identity::network_caps::{CellChannel, RelaySession};
 use rtdb_database::delivery::adapter::AdapterReadDelivery;
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use bijection_effects::{Monotonic, RelayAnchor, Tick, WallClock};
-use rtdb_query::scan_admission::DEFAULT_MAX_CONCURRENT_SCANS;
 use rtdb_query::sections::read::ReadReport;
 use {rtdb_storage_encoding::coord::{Cut, DatabaseId}, rtdb_value::{ending::{Stop, WriteState}, error::Anomaly}, rtdb_domain::scope::{ScopeFilter}};
 use rtdb_wire::pool_relay::OWNER_RELAY_FEATURE;

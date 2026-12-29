@@ -1,29 +1,35 @@
+pub use rtdb_budget::traffic_lane::DEFAULT_MAX_CONCURRENT_SCANS;
+
+#[cfg(feature = "persisted")]
 #[path = "scan_admission_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scan_admission_step;
 
-use std::collections::BTreeSet;
-#[cfg(test)]
-use std::sync::Arc;
-
+#[cfg(feature = "persisted")]
 pub use crate::scan_budget::{
-    DEFAULT_MAX_CONCURRENT_SCANS, LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot,
-    LanePermit, ScanAdmissionBudget, TrafficLane,
+    LaneConcurrencyGate, LaneConcurrencyLimits, LaneConcurrencySnapshot, LanePermit, ScanAdmissionBudget, TrafficLane,
 };
-use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_plan::{Scan, access::TableKeys};
-use rtdb_storage_encoding::id::Iid;
-use rtdb_value::error::{Anomaly, Result};
-
-use crate::{CatalogSnapshot, QueryContext, scan_budget::check_deadline};
+#[cfg(feature = "persisted")]
+use {
+    std::collections::BTreeSet,
+    rtdb_fold_persisted::snapshot::Snapshot,
+    rtdb_plan::{Scan, access::TableKeys},
+    rtdb_storage_encoding::id::Iid,
+    rtdb_value::error::{Anomaly, Result},
+    crate::{CatalogSnapshot, QueryContext, scan_budget::check_deadline},
+};
 
 /// The IIDs the scan's `_id` predicate selects, under the key of the database the catalog captured for it.
+#[cfg(feature = "persisted")]
 pub(crate) struct ScanParameters<'a>(pub(crate) rtdb_eval::Parameters<'a>);
 
+#[cfg(feature = "persisted")]
 mod identity;
 
+#[cfg(feature = "persisted")]
 pub(crate) struct ScanAdmission;
 
+#[cfg(feature = "persisted")]
 impl ScanAdmission {
     pub(crate) fn admit_scan(context: &QueryContext) -> Result<Option<LanePermit>> {
         let now = context.monotonic_now();
@@ -82,9 +88,10 @@ impl ScanAdmission {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "persisted"))]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
     use std::time::{Duration, Instant as StdInstant};
 
     use bijection_effects::Tick;

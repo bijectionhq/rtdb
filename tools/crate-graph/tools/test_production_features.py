@@ -163,6 +163,21 @@ class ProductionFeatures(unittest.TestCase):
             "rtdb-client-api has nonempty default features",
         ])
 
+    def test_adapter_and_server_settings_reject_transitive_query_execution(self):
+        packages = clean()
+        packages["rtdb-host-config"] = (
+            [dep("rtdb-adapter-services", optional=True), dep("rtdb-plan", optional=True)],
+            {"servers": ["dep:rtdb-adapter-services"], "role-sql": ["dep:rtdb-plan"]},
+        )
+        packages["rtdb-adapter-services"] = ([dep("rtdb-query")], {})
+        packages["rtdb-query"] = ([dep("rtdb-plan", optional=True)], {"persisted": ["dep:rtdb-plan"]})
+        self.assertEqual(production_features.problems(meta(**packages)), [])
+        packages["rtdb-adapter-services"][0][0]["features"].append("persisted")
+        self.assertCountEqual(production_features.problems(meta(**packages)), [
+            "rtdb-adapter-services links rtdb-plan by default",
+            "rtdb-host-config/servers links rtdb-plan",
+        ])
+
     def test_only_evaluators_request_execution_and_protocols(self):
         packages = clean()
         packages["rtdb-sql"] = ([dep("rtdb-lang"), dep("arrow-schema", kind="dev")], {})

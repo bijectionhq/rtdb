@@ -19,6 +19,9 @@ pub use lanes::{LaneConcurrencyLimits, LaneConcurrencySnapshot, TrafficLane};
 
 use rtdb_domain::traffic_lane::{BACKGROUND, BULK, INTERACTIVE};
 
+/// Default total concurrent scan budget per host when no tighter limit is configured.
+pub const DEFAULT_MAX_CONCURRENT_SCANS: usize = 64;
+
 impl TrafficLane {
     pub const fn as_str(self) -> &'static str {
         match self {

@@ -91,7 +91,7 @@ rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-observe.workspace = true
 rtdb-trust.workspace = true
 rtdb-tx-contract.workspace = true
-rtdb-query = { workspace = true, features = ["persisted"] }
+rtdb-query.workspace = true
 rtdb-read.workspace = true
 rtdb-storage-encoding = { workspace = true, features = ["arrow"] }
 rtdb-value.workspace = true

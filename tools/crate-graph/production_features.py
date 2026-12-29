@@ -83,7 +83,7 @@ DEFAULT_EXCLUSIONS = {
     } for root in ("rtdb-deploy", "rtdb-host-config")},
     "rtdb-host": set(),
 }
-for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-tx", "rtdb-writer", "rtdb-embedded", "rtdb-ffi-core", "rtdb-ffi", "rtdb-ffi-sql"):
+for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-adapter-services", "rtdb-tx", "rtdb-writer", "rtdb-embedded", "rtdb-ffi-core", "rtdb-ffi", "rtdb-ffi-sql"):
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(RELATIONAL_ENGINE | {"regex"})
 for root in TLS_OPT_IN:
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(TLS)
@@ -204,6 +204,10 @@ def problems(meta):
                     found.append(f"{root} enables rtdb-arrow-ipc/{codec} by default")
         if root == "rtdb-host" and (root, "rtdb-crypto") in links.active:
             found.append("rtdb-host directly links rtdb-crypto by default")
+    if "rtdb-host-config" in packages:
+        servers = closure(packages, "rtdb-host-config", root_features=("servers",))
+        for package in sorted(servers.reached & RELATIONAL_ENGINE):
+            found.append(f"rtdb-host-config/servers links {package}")
     for package in sorted(packages):
         if packages.get(package, {}).get("features", {}).get("default"):
             found.append(f"{package} has nonempty default features")

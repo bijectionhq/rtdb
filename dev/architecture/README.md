@@ -157,6 +157,7 @@ Its `digest` module streams a serialized value into SHA-256 without holding its 
 The planner and the binder of SQL take them from there, so neither links a storage format.
 It depends on `rtdb-value` alone.
 `rtdb-budget` owns memory admission, allocation lifetimes and allocation-shaped containers.
+Its `traffic_lane` module owns the default scan concurrency limit shared by query execution and adapter admission.
 Its `admission` module owns the port through which the operators of a read charge their memory.
 `rtdb-arrow-ipc` is RTDB's reader and writer of Arrow IPC: Apache's `arrow-ipc` 58.4.1 with the changes that its [RTDB-PATCHES.adoc](../../rust/crates/arrow-ipc/RTDB-PATCHES.adoc) lists.
 It allocates what it decodes through its caller's `BufferAllocator`, and a corrupt message is an error in it and not a panic.
@@ -752,6 +753,7 @@ It uses `rtdb-grpc-transport`, `rtdb-identity` and `rtdb-net` to open authentica
 `rtdb-adapter-api` uses the passive certificate verifier of `rtdb-recovery-proof` for Cell recovery evidence, so a client links no key custody and no storage.
 `rtdb-adapter-services` uses adapter messages, auth capability bounds, trust, cell and database contracts, standing placement, log evidence, and the transaction contract.
 It asks `rtdb-cell` for the members, the envelope and the change feed of a pool and for the databases whose deadlines a capability may list, and takes the change-feed name of a place from the serving head, so it links no key derivation, membership view or due queue.
+The adapter services and `rtdb-host-config/servers` use the query contracts without the persisted executor or relational engine.
 The adapter services use catalog, storage, lifecycle and writer implementations in tests.
 The servers use auth for admission and the relevant session, database serving or cell ports for requests.
 Flight SQL reports the server version from `rtdb-lang`.

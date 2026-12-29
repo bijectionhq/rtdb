@@ -12,6 +12,7 @@ pub mod erase;
 pub mod interest;
 pub mod judge;
 pub use rtdb_budget::row_bytes;
+pub use rtdb_budget::traffic_lane::DEFAULT_MAX_CONCURRENT_SCANS;
 pub mod submit;
 pub mod witness_expiry;
 use rtdb_domain::liveness;
@@ -90,7 +91,6 @@ pub mod temporal_join;
 mod sort;
 #[cfg(feature = "persisted")]
 mod scan;
-#[cfg(feature = "persisted")]
 pub mod scan_admission;
 #[cfg(feature = "persisted")]
 mod scan_budget;
