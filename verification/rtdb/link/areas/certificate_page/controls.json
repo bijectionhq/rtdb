@@ -1,0 +1,198 @@
+[
+  {
+    "name": "exclude_cursor",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "{ position >= after }",
+    "replace": "{ position > after }",
+    "theorem": "link_above"
+  },
+  {
+    "name": "allow_second_evidence",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "{ !first && !second && !third }",
+    "replace": "{ !first && !third }",
+    "theorem": "link_bare"
+  },
+  {
+    "name": "sealed_origin",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "{ position == 0 && !frame && !sealed }",
+    "replace": "{ position == 0 && !frame }",
+    "theorem": "link_origin"
+  },
+  {
+    "name": "birth_prefix",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "position > 0 && position == through && stated",
+    "replace": "position > 0 && position <= through && stated",
+    "theorem": "link_at_birth"
+  },
+  {
+    "name": "ignore_endpoint_time",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "(position == through ==> stated == signed)",
+    "replace": "(position == through ==> position == through)",
+    "theorem": "link_within_birth"
+  },
+  {
+    "name": "empty_registry_gap",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "first > after + 1 {",
+    "replace": "first >= after + 1 {",
+    "theorem": "link_registry_base_spec"
+  },
+  {
+    "name": "birth_with_certificate",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "    if certificate {\n        None\n    } else {\n        match sealed",
+    "replace": "    if !certificate {\n        None\n    } else {\n        match sealed",
+    "theorem": "link_birth_inputs_spec"
+  },
+  {
+    "name": "accept_unopened_import",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "if opened { Some(Some(root)) } else { None }",
+    "replace": "if opened { Some(Some(root)) } else { Some(None) }",
+    "theorem": "link_birth_root"
+  },
+  {
+    "name": "admit_origin",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (position > 0)",
+    "replace": "out == (position >= 0)",
+    "theorem": "link_real_position"
+  },
+  {
+    "name": "empty_genesis",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (exact && genesis > 0",
+    "replace": "out == (exact && genesis >= 0",
+    "theorem": "link_seal_inlined"
+  },
+  {
+    "name": "long_digest",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (length == 32)",
+    "replace": "out == (length >= 32)",
+    "theorem": "link_digest_sized"
+  },
+  {
+    "name": "omit_signed_time",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "==> stated == Some(time)),",
+    "replace": "==> stated == Some(time) || stated is None),",
+    "theorem": "link_signed_time_stands"
+  },
+  {
+    "name": "early_end_complete",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (complete <==> ends_at",
+    "replace": "out == (complete ==> ends_at",
+    "theorem": "link_completes_window"
+  },
+  {
+    "name": "later_version",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (stated == requested)",
+    "replace": "out == (stated >= requested)",
+    "theorem": "link_version_agrees"
+  },
+  {
+    "name": "opening_with_selection",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (!window && !selection)",
+    "replace": "out == (!window)",
+    "theorem": "link_owner_opening_bare"
+  },
+  {
+    "name": "one_table_is_all",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (tables == 0)",
+    "replace": "out == (tables <= 1)",
+    "theorem": "link_covers_database"
+  },
+  {
+    "name": "inherited_own_page",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "above(position, after) && !owner && !inherited)",
+    "replace": "above(position, after) && !owner)",
+    "theorem": "link_change_page_admitted"
+  },
+  {
+    "name": "inherited_at_origin",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "above(position, after) && position != 0)",
+    "replace": "above(position, after) && position >= 0)",
+    "theorem": "link_inherited_page_admitted"
+  },
+  {
+    "name": "owned_inherited_evidence",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (bare(sealed, frame, certificate) && !owner)",
+    "replace": "out == bare(sealed, frame, certificate)",
+    "theorem": "link_inherited_evidence_bare"
+  },
+  {
+    "name": "beyond_complete",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "above(position, after) && position <= complete)",
+    "replace": "above(position, after))",
+    "theorem": "link_owner_page_bounds"
+  },
+  {
+    "name": "earlier_event_end",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "(end == Some(32usize) && later)",
+    "replace": "(end == Some(32usize))",
+    "theorem": "link_event_window_admitted"
+  },
+  {
+    "name": "another_owner",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (same_owner && bare",
+    "replace": "out == (bare",
+    "theorem": "link_owner_evidence_bare"
+  },
+  {
+    "name": "skip_event_check",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "} else if after == position {",
+    "replace": "} else if after < position {",
+    "theorem": "link_owner_route_spec"
+  },
+  {
+    "name": "many_answers",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == if count == 1 {",
+    "replace": "out == if count >= 1 {",
+    "theorem": "link_scan_item"
+  },
+  {
+    "name": "rows_and_section",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "out == (complete != section)",
+    "replace": "out == (complete || section)",
+    "theorem": "link_scan_shape"
+  },
+  {
+    "name": "ranked_scan",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "if !keyset && !ranked && !metadata {",
+    "replace": "if !keyset && !metadata {",
+    "theorem": "link_scan_next"
+  },
+  {
+    "name": "history_of_another_time",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "epoch == stated_epoch && time == stated_time {",
+    "replace": "epoch == stated_epoch {",
+    "theorem": "link_owner_history"
+  },
+  {
+    "name": "swap_tokens",
+    "file": "rust/crates/adapter-api/src/certificate_step.rs",
+    "find": "Some((Some(token), Some(next)))",
+    "replace": "Some((Some(next), Some(token)))",
+    "theorem": "link_scan_tokens_spec"
+  }
+]

@@ -163,6 +163,7 @@ import RTDB.Repr.CowBalanced
 import RTDB.Read.Answer
 import RTDB.Read.WireEvidence
 import RTDB.Read.AdapterPage
+import RTDB.Read.CertificatePage
 import RTDB.Read.WireReply
 import RTDB.Read.SelectionBinding
 import RTDB.Read.FrozenReceipt
