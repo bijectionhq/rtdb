@@ -2646,7 +2646,7 @@ fn an_anchor_can_be_checked_even_at_the_last_position() {
 
 #[cfg(test)]
 #[test]
-fn a_local_installation_trims_only_the_applied_prefix() {
+fn a_local_root_trims_only_the_applied_prefix() {
     assert_eq!(replay_step::observed_floor(true, 4, 4, Some(5), 2), Some(5));
     assert_eq!(replay_step::observed_floor(false, 4, 4, Some(5), 2), None);
     assert_eq!(replay_step::observed_floor(true, 4, 3, Some(5), 2), None);
@@ -3144,8 +3144,7 @@ mod schema_admission_tests {
         let db = Uuid::from_u128(42);
         let duration = std::time::Duration::from_secs(60);
         let inventory = catalogs.schemas()?;
-        let client = super::log_tests::memory_log();
-        let log = client.backend();
+        let log = rtdb_log::test_support::memory_log();
         let codec = RecordCodec::aligned(db).in_cell("cell");
         let view = LogView { log: &log, codec: &codec };
         let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9))?;
@@ -3320,8 +3319,7 @@ mod schema_admission_tests {
         let row = TerminalPrincipalRevocation::new("cell".into(), [1; 32], Uuid::from_u128(9)).unwrap();
         let edit = TrustRevocations::new(vec![row.clone()]).unwrap().unwrap();
         let sections = crate::transact::trust_only_entry(&edit).unwrap();
-        let client = super::log_tests::memory_log();
-        let log = client.backend();
+        let log = rtdb_log::test_support::memory_log();
         let in_cell = |cell| RecordCodec::aligned(database).in_cell(cell);
         let wrong_cell = state.apply_log(&log, &in_cell("other"), Lsn(3), beacon(sections.clone()), 0)
             .await.unwrap_err();
@@ -3632,7 +3630,7 @@ mod stream_index_tests {
             through, last_masking, depth: 0, owed: Vec::new(),
         };
         let parent_root = ColdRoot::Root(published.clone()).encode().unwrap();
-        let installed = super::log_tests::trimmed_log(parent, through, rtdb_log::root_digest(&parent_root)).await;
+        let installed = rtdb_log::test_support::trimmed_root(parent, through, rtdb_log::root_digest(&parent_root)).await;
         publication::put_unstaged_root(store, parent, 1, &published).await.unwrap();
         rtdb_reclaim_ledger::collection::CollectionRecords::new(store)
             .wake_checkpoint(parent, WriterEpoch(1), (root_lsn.0, root.digest), &installed).await.unwrap().unwrap();

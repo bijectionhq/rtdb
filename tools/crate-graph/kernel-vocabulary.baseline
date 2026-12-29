@@ -7,4 +7,4 @@ rtdb-tx custody 4
 rtdb-tx installation 1
 rtdb-unit-store custody 56
 rtdb-writer custody 35
-rtdb-writer installation 20
+rtdb-writer installation 16

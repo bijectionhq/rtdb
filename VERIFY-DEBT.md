@@ -13810,3 +13810,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Reconcile the release evidence in `rust/release/evidence.py` before qualification.
     `verification/rtdb/dependencies/own_cut/area.json` lacks `contract_dependencies`.
     The pinned upstream export omits `logkeeper-witness-passed`, `logkeeper-witness-before`, `logkeeper-judge-witness`, `logkeeper-arm-deadline`, `logkeeper-rate-max-elapsed-us`, `logkeeper-checked-key-lease-wait-us` and `logkeeper-settle-tagged-mutation`.
+
+- [ ] Pass 28A scoped log fixtures and feature boundaries (unverified, 2026-12-29)
+  - [ ] Run the locked tests for `rtdb-tx` replay and follower, `rtdb-fold-persisted` durable roots and `rtdb-reclaim-ledger` seal archive against `rtdb-log/test-support`.
+  - [ ] Check the locked embedded and FFI builds without key home, hosted successor readers with key home, and the adapter witness and simulation test targets.
+  - [ ] Check the resolved feature graph against the manifest-only gates and confirm the manually updated lockfile.

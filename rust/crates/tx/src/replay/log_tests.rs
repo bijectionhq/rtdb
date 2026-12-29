@@ -1,10 +1,9 @@
-//! Replay over a real local log: from birth, along its records, and from the root that a trim installed.
+//! Replay over an in-memory log: from birth, along its records, and from the root that a trim installed.
 
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootBasis, RootCut, RootRef, publication, put_birth_root};
 use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, BirthTerms, restore::{ExactRestoreCut, RestoreCutProof, RestoredCutSeal}};
-use rtdb_local_log::{Client, DiskFaults, LogDisk, Medium, Opening, own_installation};
 use rtdb_log::{AppendBatch, AppendOutcome, Writer};
-use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut};
+use rtdb_storage_encoding::coord::{Cut, TimedCut};
 
 use super::*;
 use crate::{
@@ -15,27 +14,6 @@ use crate::{
 };
 
 const WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
-
-pub(super) fn memory_log() -> Client {
-    Client::open(
-        &Medium::Memory(Arc::new(LogDisk::new(0, DiskFaults::NONE)), None), bijection_effects::Key32::new([7; 32]),
-        own_installation(&[1; 16]).unwrap(), rtdb_effects::system::effects(), Opening::Create,
-    ).unwrap()
-}
-
-/// The root that a log of `database` goes on from once its records through `through` are trimmed to `digest`.
-pub(super) async fn trimmed_log(database: Uuid, through: Lsn, digest: [u8; 32]) -> DurableRoot {
-    let client = memory_log();
-    let log = client.backend();
-    let id = DatabaseId::from_uuid(database);
-    log.birth(id, [1; 32]).await.unwrap();
-    let writer = log.open_writer(id).await.unwrap();
-    let epoch = writer.generation().epoch();
-    let frames: Vec<_> = (1..=through.0)
-        .map(|version| Frame { cut: Cut::new(id.0, version), epoch, body: bytes::Bytes::from_static(b"record") }).collect();
-    let append = commit(&writer, Lsn(1), &frames).await;
-    log.admin().trim(append.cursor(), digest).await.unwrap()
-}
 
 async fn commit(writer: &Writer, at: Lsn, frames: &[Frame]) -> VerifiedAppend {
     match writer.append_payloads(AppendBatch::new(at, frames).unwrap()).await {
@@ -55,20 +33,19 @@ struct Born {
     catalogs: ReplayCatalogs,
     writer: Writer,
     next: Lsn,
-    _client: Client,
 }
 
 impl Born {
     async fn new() -> Self {
         let database = Uuid::from_u128(42);
-        let (catalogs, client) = (test_catalogs(), memory_log());
-        let log: Arc<dyn RtdbLog> = Arc::new(client.backend());
+        let catalogs = test_catalogs();
+        let log: Arc<dyn RtdbLog> = Arc::new(rtdb_log::test_support::memory_log());
         let codec = Arc::new(RecordCodec::aligned(database).with_record_protection(Arc::new(PlainRecords::default())));
         let birth = ColdImage::empty(WINDOW, terms()).unwrap();
         put_birth_root(catalogs.store.as_ref(), database, &birth, None).await.unwrap();
         log.birth(codec.database_id(), birth.digest()).await.unwrap();
         let writer = log.open_writer(codec.database_id()).await.unwrap();
-        Self { log, codec, catalogs, writer, next: Lsn(1), _client: client }
+        Self { log, codec, catalogs, writer, next: Lsn(1) }
     }
 
     fn follower(&self) -> Follower {

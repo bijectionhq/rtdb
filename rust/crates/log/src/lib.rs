@@ -24,6 +24,8 @@ mod refusal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_step;
 mod stream;
+#[cfg(feature = "test-support")]
+pub mod test_support;
 mod writer;
 
 pub use admin::{Admin, Operator, OperatorError, SourceId, StoreAdmin, StoreId, destruction_message};

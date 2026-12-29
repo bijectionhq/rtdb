@@ -2545,9 +2545,7 @@ pub(crate) mod tests {
         use std::time::Duration;
 
         use bytes::Bytes;
-        use rtdb_local_log::{Client, Medium, Opening, own_installation};
-        use rtdb_log::{Admin, AppendBatch, AppendOutcome, Frame, RtdbLog as _};
-        use rtdb_storage_encoding::coord::{Cut, DatabaseId};
+        use rtdb_log::test_support::trimmed_root;
         use rtdb_unit_store::memory::MemoryUnits;
         use uuid::Uuid;
 
@@ -2565,27 +2563,7 @@ pub(crate) mod tests {
 
         /// The root that a log of `db` goes on from once it is trimmed to `root`.
         async fn installed(db: Uuid, root: &RootRef) -> DurableRoot {
-            installed_at(db, root.through, certified_image(db, root.clone()).digest()).await
-        }
-
-        async fn installed_at(db: Uuid, through: Lsn, digest: [u8; 32]) -> DurableRoot {
-            let client = Client::open(
-                &Medium::Memory(Arc::new(rtdb_local_log::LogDisk::new(0, rtdb_local_log::DiskFaults::NONE)), None), bijection_effects::Key32::new([7; 32]), own_installation(db.as_bytes()).unwrap(),
-                rtdb_effects::system::effects(), Opening::Create,
-            ).unwrap();
-            client.execute(move |log| async move {
-                let database = DatabaseId::from_uuid(db);
-                log.birth(database, [1; 32]).await.unwrap();
-                let writer = log.open_writer(database).await.unwrap();
-                let epoch = writer.generation().epoch();
-                let frames: Vec<_> = (1..=through.0)
-                    .map(|version| Frame { cut: Cut::new(*db.as_bytes(), version), epoch, body: Bytes::from_static(b"record") }).collect();
-                let AppendOutcome::Committed(append) = writer.append_payloads(AppendBatch::new(Lsn(1), &frames).unwrap()).await else {
-                    panic!("the records of a new log commit")
-                };
-                let admin: Admin = log.admin();
-                admin.trim(append.cursor(), digest).await.unwrap()
-            }).unwrap()
+            trimmed_root(db, root.through, certified_image(db, root.clone()).digest()).await
         }
 
         /// A database whose store holds a root of its own at `through`.
@@ -2744,8 +2722,8 @@ pub(crate) mod tests {
             assert!(staged.publication(registered).is_none());
             let mut history = RootHistory::default();
             for bad in [
-                installed_at(db, Lsn(8), checkpoint.digest()).await,
-                installed_at(Uuid::from_u128(2), Lsn(7), checkpoint.digest()).await,
+                trimmed_root(db, Lsn(8), checkpoint.digest()).await,
+                trimmed_root(Uuid::from_u128(2), Lsn(7), checkpoint.digest()).await,
             ] {
                 assert_eq!(records.cover_boundary(db, WriterEpoch(1), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
                 assert_eq!(records.wake_checkpoint(db, WriterEpoch(2), registered, &bad).await.unwrap_err().code, ROOT_REGISTRY);
@@ -3230,7 +3208,7 @@ pub(crate) mod tests {
                 register_woken_root(store, db, WriterEpoch(2), &checkpoint).await.unwrap();
                 assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
             }
-            let absent = installed_at(db, Lsn(7), [1; 32]).await;
+            let absent = trimmed_root(db, Lsn(7), [1; 32]).await;
             assert!(register_woken_root(store, db, WriterEpoch(2), &absent).await.is_err(), "an installed root whose object is gone registers nothing");
             assert_eq!(point_of(store, db).await, Some((7, [8; 32])));
         }

@@ -63,17 +63,22 @@ class Architecture(unittest.TestCase):
         library['features'] = {'transport': ['journal?/stream']}
         self.assertTrue(ideal.port_feature_problems({'rtdb-cell-custody': library}))
 
-    def test_replay_and_root_fixtures_use_the_simulated_local_log_only_in_tests(self):
-        dep = dict(name='rtdb-local-log', kind='dev', features=['sim'])
+    def test_replay_and_root_fixtures_use_the_log_port(self):
         for src in ('rtdb-fold-persisted', 'rtdb-reclaim-ledger', 'rtdb-tx'):
-            packages = {src: dict(dependencies=[dep]), 'rtdb-local-log': package()}
-            self.assertEqual(ideal.inversions(packages), set())
-            self.assertEqual(ideal.port_feature_problems(packages), [])
-            self.assertFalse(ideal.permits(src, 'rtdb-local-log', 'normal'))
-            self.assertFalse(ideal.permits(src, 'rtdb-local-log', 'build'))
-        self.assertFalse(ideal.permits('rtdb-query', 'rtdb-local-log', 'dev'))
-        dep['features'] = []
-        self.assertTrue(ideal.port_feature_problems({'rtdb-tx': dict(dependencies=[dep])}))
+            for kind in ('normal', 'dev', 'build'):
+                self.assertFalse(ideal.permits(src, 'rtdb-local-log', kind))
+            self.assertTrue(ideal.permits(src, 'rtdb-log', 'dev'))
+
+    def test_memory_keepers_belong_only_to_log_test_support(self):
+        dep = dict(name='logkeeper-testkit', kind=None, optional=True)
+        features = {'test-support': ['dep:logkeeper-testkit']}
+        packages = {'rtdb-log': dict(dependencies=[dep], features=features)}
+        self.assertEqual(ideal.port_feature_problems(packages), [])
+        dep['optional'] = False
+        self.assertTrue(ideal.port_feature_problems(packages))
+        dep['optional'] = True
+        features['stream'] = ['dep:logkeeper-testkit']
+        self.assertTrue(ideal.port_feature_problems(packages))
 
     def test_collection_reads_standings_without_enabling_retention_storage(self):
         dep = dict(name='rtdb-writer-retention', kind=None, rename='retention', features=['standing'])
@@ -768,7 +773,7 @@ class Architecture(unittest.TestCase):
                         'logkeeper': {'rtdb-log', 'rtdb-local-log', 'rtdb-engine-memory', 'rtdb-cell', 'rtdb-host'},
                         'logkeeper-local': {'rtdb-local-log', 'rtdb-engine-memory'},
                         'logkeeper-contract': {'rtdb-cell', 'rtdb-host'},
-                        'logkeeper-testkit': {'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance', 'rtdb-cell', 'rtdb-host'},
+                        'logkeeper-testkit': {'rtdb-log', 'rtdb-testkit', 'rtdb-sim', 'rtdb-acceptance', 'rtdb-cell', 'rtdb-host'},
                     }.get(dst, set()) if kind != 'build' else set()
                     if kind != 'build':
                         permitted |= {src for src in packages if (kind, src, dst) in declared

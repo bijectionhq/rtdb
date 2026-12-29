@@ -64,8 +64,7 @@ zeroize.workspace = true
 zstd.workspace = true
 
 [dev-dependencies]
-bijection-effects.workspace = true
-rtdb-local-log = { workspace = true, features = ["sim"] }
+rtdb-log = { workspace = true, features = ["test-support"] }
 rtdb-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
 rtdb-effects = { workspace = true, features = ["host"] }

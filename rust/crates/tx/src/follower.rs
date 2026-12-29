@@ -185,15 +185,8 @@ pub(crate) mod tests {
     }
 
     fn unread(database: Uuid) -> Follower {
-        let medium = rtdb_local_log::Medium::Memory(
-            Arc::new(rtdb_local_log::LogDisk::new(0, rtdb_local_log::DiskFaults::NONE)), None,
-        );
-        let client = rtdb_local_log::Client::open(
-            &medium, bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[1; 16]).unwrap(),
-            rtdb_effects::system::effects(), rtdb_local_log::Opening::Create,
-        ).unwrap();
         let codec = Arc::new(RecordCodec::aligned(database));
-        Follower::new(Arc::new(client.backend()), codec, test_catalogs(), Duration::from_secs(60))
+        Follower::new(Arc::new(rtdb_log::test_support::memory_log()), codec, test_catalogs(), Duration::from_secs(60))
     }
 
     pub(crate) fn test_catalogs() -> crate::replay::ReplayCatalogs {
@@ -216,8 +209,8 @@ pub(crate) mod tests {
         }
     }
 
-    #[test]
-    fn new_follower_starts_empty_and_latches_regression() {
+    #[tokio::test]
+    async fn new_follower_starts_empty_and_latches_regression() {
         let db = Uuid::from_u128(42);
         let mut follower = unread(db);
         assert_eq!(follower.position(), Lsn(0));

@@ -493,18 +493,7 @@ fn last_committed<'h>(headers: impl DoubleEndedIterator<Item = &'h FrameHeader>)
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use super::*;
-
-    /// No test here opens a pack, so the log is never asked.
-    fn unasked_log() -> impl RtdbLog {
-        let medium = rtdb_local_log::Medium::Memory(Arc::new(rtdb_local_log::LogDisk::new(0, rtdb_local_log::DiskFaults::NONE)), None);
-        rtdb_local_log::Client::open(
-            &medium, bijection_effects::Key32::new([7; 32]), rtdb_local_log::own_installation(&[1; 16]).unwrap(),
-            rtdb_effects::system::effects(), rtdb_local_log::Opening::Create,
-        ).unwrap().backend()
-    }
 
     #[test]
     fn exact_reads_keep_both_pack_edges_and_skip_gaps() {
@@ -600,10 +589,10 @@ mod tests {
         }
     }
 
-    #[test]
-    fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
+    #[tokio::test]
+    async fn retiring_an_unindexed_pack_upload_uses_the_canonical_name_and_inclusive_floor() {
         let store = rtdb_unit_store::memory::units();
-        let log = unasked_log();
+        let log = rtdb_log::test_support::memory_log();
         let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
         let pack = archive.key(PackRange { first: Lsn(3), last: Lsn(5) }).unwrap();
         assert!(!archive.expired_upload(&pack, Lsn(5)));
@@ -615,7 +604,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_pack_publications_survive_retirement_and_retry() {
         let store = rtdb_unit_store::memory::units();
-        let log = unasked_log();
+        let log = rtdb_log::test_support::memory_log();
         let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
         let first = Entry { range: PackRange { first: Lsn(4), last: Lsn(7) }, birth: true, bytes: 1 };
         let second = Entry { range: PackRange { first: Lsn(8), last: Lsn(9) }, birth: false, bytes: 1 };
@@ -649,7 +638,7 @@ mod tests {
     #[tokio::test]
     async fn an_upload_below_the_floor_that_no_manifest_names_is_kept() {
         let store = rtdb_unit_store::memory::units();
-        let log = unasked_log();
+        let log = rtdb_log::test_support::memory_log();
         let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
         assert_eq!(archive.evidence_bound(Lsn(0), None).await.unwrap(), EvidenceBound { before: Lsn(0), until: None });
         // The indexed pack's object is gone already, so it holds nothing back. The upload after it may be in flight.
@@ -668,7 +657,7 @@ mod tests {
     #[tokio::test]
     async fn collection_stops_at_a_gap_until_its_pack_arrives() {
         let store = rtdb_unit_store::memory::units();
-        let log = unasked_log();
+        let log = rtdb_log::test_support::memory_log();
         let archive = Archive::new(&store, "domain", Uuid::nil(), &log);
         let pack = |first, last| Entry { range: PackRange { first: Lsn(first), last: Lsn(last) }, birth: false, bytes: 1 };
         archive.index(pack(1, 4)).await.unwrap();

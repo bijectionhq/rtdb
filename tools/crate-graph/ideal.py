@@ -366,7 +366,7 @@ EMBEDDED_ARTIFACTS = ('rtdb-embedded', 'rtdb-ffi', 'rtdb-ffi-ephemeral', 'rtdb-f
 
 # Only these ports remain when Band 2 is complete.
 LOGKEEPER_PORTS = {
-    'rtdb-log': {'logkeeper'},
+    'rtdb-log': {'logkeeper', 'logkeeper-testkit'},
     'rtdb-local-log': {'logkeeper', 'logkeeper-local'},
     'rtdb-engine-memory': {'logkeeper', 'logkeeper-local'},
     # Both take these only behind a feature that no production build enables: `test-support` of the cell and `memory` of the
@@ -457,7 +457,7 @@ def permits(src_crate, dst_crate, kind):
     if dst in {'ffi', 'ffi-ephemeral', 'ffi-sql'}:
         return False  # A C library is a leaf, for tests as well.
     if dst == 'local-log':
-        return kind == 'dev' and src in {'fold-persisted', 'reclaim-ledger', 'tx'}
+        return False  # Only embedded opens this log, including in tests.
     if dst == 'embedded':
         return (src in {'ffi-core', 'sim'} and kind == 'normal'
                 or src in {'host', 'sim'} and kind == 'dev')
@@ -535,11 +535,14 @@ def port_feature_problems(packages):
             dst = dep['name']
             standing = (src, dst) == ('rtdb-erasure', 'rtdb-writer-retention')
             if dep['kind'] == 'dev':
-                if dst == 'rtdb-local-log' and set(dep.get('features', ())) != {'sim'}:
-                    problems.append(f'{src} must use rtdb-local-log/sim for its test log')
                 if standing and set(dep.get('features', ())) != {'test-support'}:
                     problems.append('rtdb-erasure tests may request only rtdb-writer-retention/test-support')
                 continue
+            if src == 'rtdb-log' and dst == 'logkeeper-testkit':
+                feature = 'dep:' + (dep.get('rename') or dst)
+                owners = {key for key, items in package.get('features', {}).items() if feature in items}
+                if not dep.get('optional') or owners != {'test-support'}:
+                    problems.append('rtdb-log must keep logkeeper-testkit behind test-support')
             if dst != 'rtdb-log' and not standing:
                 continue
             alias = dep.get('rename') or dep['name']

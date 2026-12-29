@@ -387,8 +387,8 @@ Filesystem and cloud providers are [Provider leaves](#13-provider-leaves), named
 
   It takes the evidence that a cell's region still answers from `rtdb-domain`, so nothing that checks a release links the log.
 - `rtdb-store -> rtdb-blob` for the byte-store contract and conditional-write outcomes.
-- Only `rtdb-embedded` opens `rtdb-local-log` in production.
-  The replay and root tests in `rtdb-tx`, `rtdb-fold-persisted` and `rtdb-reclaim-ledger` use `rtdb-local-log/sim` over an in-memory disk.
+- Only `rtdb-embedded` opens `rtdb-local-log`.
+  The replay and root tests in `rtdb-tx`, `rtdb-fold-persisted` and `rtdb-reclaim-ledger` use `rtdb-log/test-support` to commit and trim against in-memory keepers.
 - `rtdb-keys -> rtdb-blob` for key-home error and object-key types.
 - `rtdb-keys-fs`, `rtdb-read-tiers`, `rtdb-store-fs` and `rtdb-ffi-core` use `rtdb-blob::durable` for file publication barriers.
   On Apple targets `rtdb-blob` uses `rustix` for the explicit `fsync` policy.
@@ -1036,7 +1036,7 @@ Remove its entry when an edge disappears.
 No build script may depend on the engine, and a dev edge grants no production access.
 
 Band 2 leaves only the designated `LOGKEEPER_PORTS` for normal and dev dependencies.
-`rtdb-log` uses `logkeeper`.
+`rtdb-log` uses `logkeeper` and takes `logkeeper-testkit` only behind `test-support`.
 `rtdb-local-log` and `rtdb-engine-memory` use `logkeeper` and `logkeeper-local`, because each opens a log in its own process.
 `rtdb-cell` and `rtdb-host` use `logkeeper`, `logkeeper-contract` and `logkeeper-testkit` as optional dependencies: the cell only behind `test-support`, and the host only behind `memory`.
 No production build enables either feature, and `production_features.py` refuses one that links `logkeeper-testkit`.
