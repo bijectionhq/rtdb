@@ -1336,7 +1336,7 @@ The table says what is registered. A run record says what passed.
 | [`page_bytes`](../verus/page_bytes/area.json) | 10 | 14 | `rust/crates/read/src/read/page_bytes.rs` |
 | [`page_chain`](../verus/page_chain/area.json) | 28 | 27 | `rust/crates/adapter-feeds/src/feeds/noted_erases.rs`, `rust/crates/adapter-feeds/src/feeds/opening.rs`, `rust/crates/adapter-feeds/src/feeds/page_span.rs` |
 | [`page_choice`](../verus/page_choice/area.json) | 17 | 24 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
-| [`page_codes`](../verus/page_codes/area.json) | 59 | 23 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |
+| [`page_codes`](../verus/page_codes/area.json) | 62 | 64 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |
 | [`page_cut`](../verus/page_cut/area.json) | 13 | 8 | `rust/crates/format/src/trie/page_cut.rs` |
 | [`page_facts`](../verus/page_facts/area.json) | 20 | 16 | `rust/crates/format/src/page_facts.rs` |
 | [`page_fetch`](../verus/page_fetch/area.json) | 14 | 22 | `rust/crates/fold-persisted/src/persisted/page_fetch.rs` |

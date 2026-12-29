@@ -12,6 +12,9 @@
   ],
   "required_functions": {
     "proof::page_codes::width_of": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::a_difference_leads_there": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::a_step_is_the_difference": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::one_row_follows": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::code_rows": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::rows_of": "rust/crates/format/src/series_pack/page_codes.rs",
     "proof::page_codes::above": "rust/crates/format/src/series_pack/page_codes.rs",
@@ -72,6 +75,211 @@
     "proof::laws::a_refused_body_stores_no_pages": "verification/verus/page_codes/laws.rs"
   },
   "controls": {
+    "compare_gap_parity": {
+      "defect": "Identify rows using only the parity of their wrapped gaps.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "find": "requires wrapped(a - before) == wrapped(b - before),", "replace": "requires wrapped(a - before) % 2 == wrapped(b - before) % 2,"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "function": "one_row_follows", "category": "postcondition not satisfied"}]
+    },
+    "subtract_the_origin": {
+      "defect": "Subtract the origin when reconstructing the destination.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "find": "ensures wrapped(from + wrapped(to - from)) == to,\n{}", "replace": "ensures wrapped(from + wrapped(to - from)) == to,\n{ assert(wrapped(wrapped(to - from) - from) == to); }"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "function": "a_difference_leads_there", "category": "assertion failed"}]
+    },
+    "reverse_the_recovered_step": {
+      "defect": "Recover the step in the opposite direction.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "find": "ensures wrapped(wrapped(from + step) - from) == step,\n{}", "replace": "ensures wrapped(wrapped(from + step) - from) == step,\n{ assert(wrapped(from - wrapped(from + step)) == step); }"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "function": "a_step_is_the_difference", "category": "assertion failed"}]
+    },
+    "repeat_the_previous_gap": {
+      "defect": "Treat a nonzero change of step as a constant step.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "find": "assert(gap(a, k + 2) == gap(b, k + 2));", "replace": "assert(gap(a, k + 2) == gap(b, k + 1));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "function": "a_page_has_one_reading", "category": "assertion failed"}]
+    },
+    "count_a_separator_bit": {
+      "defect": "Charge an extra separator bit per code.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "code_bits_length(codes.drop_last(), width);", "replace": "code_bits_length(codes.drop_last(), width);\n        assert(code_bits(codes, width).len() == n * (width + 1));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "code_bits_length", "category": "assertion failed"}]
+    },
+    "reserve_the_final_bit": {
+      "defect": "Exclude the last bit of the last code from the usable positions.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "ensures 0 <= i * width + k < count * width,", "replace": "ensures 0 <= i * width + k < count * width - 1,"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "repeat_the_low_bit": {
+      "defect": "Read every bit of the last code from bit zero.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "assert(bits_of(codes.last(), width)[k] == one(codes[i], k));", "replace": "assert(bits_of(codes.last(), width)[k] == one(codes[i], 0));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "code_bit", "category": "assertion failed"}]
+    },
+    "use_seven_bit_bytes": {
+      "defect": "Advance seven bits between consecutive bytes.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "let at = 8 * j + k;", "replace": "let at = 7 * j + k;"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "same_bytes", "category": "assertion failed"}]
+    },
+    "return_relative_padding_bit": {
+      "defect": "Report the set bit relative to the shifted tail instead of the original byte.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "        k as int\n    } else {", "replace": "        at as int\n    } else {"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "tail_of_a_byte", "category": "postcondition not satisfied"}]
+    },
+    "start_codes_at_bit_one": {
+      "defect": "Offset every code by one bit in the packed stream.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "assert(bit(a, i * width + k) == one(codes[i], k) && bit(b, i * width + k) == one(codes[i], k));", "replace": "assert(bit(a, i * width + k + 1) == one(codes[i], k) && bit(b, i * width + k) == one(codes[i], k));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "one_form_of_codes", "category": "assertion failed"}]
+    },
+    "discard_one_bit_of_precision": {
+      "defect": "Require recovered codes to fit in one bit less than their width.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "assert(narrow(a[i], width) && narrow(b[i], width));", "replace": "assert(width == 0 || narrow(a[i], width - 1));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "one_reading_of_codes", "category": "assertion failed"}]
+    },
+    "fit_one_in_zero_bits": {
+      "defect": "Treat one as representable at every width, including zero.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "if w < 64 { assert(0u64 >> w == 0)", "replace": "if w < 64 { assert(1u64 >> w == 0)"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "zero_is_narrow", "category": "`bit_vector` assertion not satisfied"}]
+    },
+    "read_single_byte_length": {
+      "defect": "Use a single byte for the page length.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(bytes16(data.len() as u16).len() == 2);", "replace": "assert(bytes16(data.len() as u16).len() == 1);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "page_parts", "category": "assertion failed"}]
+    },
+    "shrink_decimal_base": {
+      "defect": "Read the decimal base as a four-byte field.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(base.len() == 8 && head(frame).len() == 4);", "replace": "assert(base.len() == 4 && head(frame).len() == 4);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "decimal_parts", "category": "assertion failed"}]
+    },
+    "pack_the_entire_frame": {
+      "defect": "Count unused rows as packed codes in a partial frame.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(packs(data, frame.codes@.take(count), frame.width as int));", "replace": "assert(packs(data, frame.codes@, frame.width as int));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "a_stored_frame_is_in_parts", "category": "assertion failed"}]
+    },
+    "omit_entry_positions": {
+      "defect": "Charge only the value bits for each exception.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "field::joined_length(entries(listed), 10);", "replace": "field::joined_length(entries(listed), 10);\n    assert(laid_out(listed).len() == 8 * listed.len());"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "laid_out_length", "category": "assertion failed"}]
+    },
+    "skip_half_the_position": {
+      "defect": "Start reading the value in the second byte of its row index.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(r =~= x.skip(2) && s =~= y.skip(2));", "replace": "assert(r =~= x.skip(1) && s =~= y.skip(1));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "same_entries", "category": "assertion failed"}]
+    },
+    "prepend_exception": {
+      "defect": "Place the next exception before all preceding entries.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(entries(listed.push(next)) =~= entries(listed).push(apart_bytes(next)));", "replace": "assert(laid_out(listed.push(next)) == apart_bytes(next) + laid_out(listed));\n    assert(entries(listed.push(next)) =~= entries(listed).push(apart_bytes(next)));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "one_more_entry", "category": "assertion failed"}]
+    },
+    "swap_decimal_exponents": {
+      "defect": "Read the second exponent in the first header slot.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(head(a)[0] == a.e && head(a)[1] == a.f && head(a)[2] == a.width);", "replace": "assert(head(a)[0] == a.f && head(a)[1] == a.e && head(a)[2] == a.width);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "one_reading", "category": "assertion failed"}]
+    },
+    "count_one_byte_per_code": {
+      "defect": "Assume the packed payload occupies one byte per row.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "assert(p.len() == count && q.len() == count && x.len() == y.len());", "replace": "assert(p.len() == count && q.len() == count && x.len() == count);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "same_body", "category": "assertion failed"}]
+    },
+    "drop_frame_header": {
+      "defect": "Identify the stored frame with its code bytes alone.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "find": "one_form_of_codes(x, y, frame.codes@.take(count), frame.width as int);", "replace": "one_form_of_codes(x, y, frame.codes@.take(count), frame.width as int);\n    assert(a == x);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/float_frame.rs", "function": "one_form", "category": "assertion failed"}]
+    },
+    "truncate_stream_count": {
+      "defect": "Allocate four bytes for the eight-byte count.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/stream.rs", "find": "assert(number.len() == 8);", "replace": "assert(number.len() == 4);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/stream.rs", "function": "envelope_parts", "category": "assertion failed"}]
+    },
+    "require_full_raw_pages": {
+      "defect": "Require every raw page to have 128 rows, including a partial final page.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/stream.rs", "find": "assert(proper_page(pages[i].0, pages[i].1, rows_in(count, i)));", "replace": "assert(proper_page(pages[i].0, pages[i].1, 128));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/stream.rs", "function": "proper_pages_are_short", "category": "assertion failed"}]
+    },
+    "replace_the_first_page": {
+      "defect": "Put the appended page in the first position of a nonempty stream.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/stream.rs", "find": "assert(more[0] == pages[0]);", "replace": "assert(more[0] == next);"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/stream.rs", "function": "one_more_page", "category": "assertion failed"}]
+    },
+    "consume_tail_without_pages": {
+      "defect": "Consume trailing bytes even when no page is present.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/stream.rs", "find": "assert(Seq::<u8>::empty() + tail =~= tail);", "replace": "assert(Seq::<u8>::empty() + tail =~= Seq::<u8>::empty());"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/stream.rs", "function": "a_tail_follows", "category": "assertion failed"}]
+    },
+    "skip_an_extra_page": {
+      "defect": "Advance by the full prefix again after dropping its first page.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/stream.rs", "find": "assert(q.skip(n - 1) =~= b.skip(n));", "replace": "assert(q.skip(n) =~= b.skip(n));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/stream.rs", "function": "one_reading_of_pages", "category": "assertion failed"}]
+    },
+    "forget_the_first_timestamp": {
+      "defect": "Decode every timestamp page relative to zero.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "let read = rows_of(rows[0], delta, &codes, rows.len());", "replace": "let read = rows_of(0, delta, &codes, rows.len());"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_page_reads_back", "category": "precondition not satisfied"}]
+    },
+    "treat_absence_as_zero": {
+      "defect": "Treat an unlisted row as an explicit zero exception.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "assert(a =~= b);", "replace": "assert(a =~= b);\n    if a.len() > 0 && !names(listed, 0) { assert(a[0] == Some(0u64)); }"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_list_has_one_reading", "category": "assertion failed"}]
+    },
+    "decode_no_exception_rows": {
+      "defect": "Read the exceptions against an empty row range.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "let read = apart_of(listed.as_slice(), count);", "replace": "let read = apart_of(listed.as_slice(), 0);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "the_rows_stored_apart_read_back", "category": "assertion failed"}]
+    },
+    "raise_from_the_maximum": {
+      "defect": "Raise a decimal offset from the upper endpoint.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "let read = raised(low, code);", "replace": "let read = raised(high, code);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_frame_reads_back", "category": "assertion failed"}]
+    },
+    "append_the_tail_twice": {
+      "defect": "Duplicate the suffix after the packed codes.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "let ghost data = bytes@;\n    field::put(&mut bytes, tail);", "replace": "let ghost data = bytes@;\n    field::put(&mut bytes, tail);\n    field::put(&mut bytes, tail);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "packed_codes_read_back", "category": "assertion failed"}]
+    },
+    "omit_the_unread_suffix": {
+      "defect": "Claim repacking the codes also reproduces the unread suffix.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "assert(input@ == bytes@ + rest@);", "replace": "assert(input@ == bytes@);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "codes_have_one_stored_form", "category": "assertion failed"}]
+    },
+    "refuse_against_full_width": {
+      "defect": "Use a full-width probe to rule out narrower packed codes.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "if unpack(&mut rest, count, width).is_err() {", "replace": "if unpack(&mut rest, count, 64).is_err() {"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_refused_input_stores_no_codes", "category": "assertion failed"}]
+    },
+    "force_raw_tag": {
+      "defect": "Write every float page with the raw tag.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "write_page(&mut bytes, encoding, data);", "replace": "write_page(&mut bytes, Encoding::Raw, data);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_float_page_reads_back", "category": "assertion failed"}]
+    },
+    "rewrite_with_candidate_tag": {
+      "defect": "Rebuild a page using the candidate encoding instead of the decoded tag.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "write_page(&mut bytes, read, stored);", "replace": "write_page(&mut bytes, encoding, stored);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_float_page_has_one_stored_form", "category": "assertion failed"}]
+    },
+    "exchange_decimal_scales": {
+      "defect": "Read the second exponent as the first after a decimal round trip.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "assert(again.base == frame.base && again.codes@ == frame.codes@ && again.listed@ == frame.listed@);", "replace": "assert(again.e == frame.f && again.codes@ == frame.codes@ && again.listed@ == frame.listed@);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_decimal_frame_reads_back", "category": "assertion failed"}]
+    },
+    "rewrite_decimal_as_full": {
+      "defect": "Repack a partial frame at the maximum row count.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "let bytes = write_decimal(&frame, count);", "replace": "let bytes = write_decimal(&frame, 128);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_decimal_frame_has_one_stored_form", "category": "precondition not satisfied"}]
+    },
+    "refuse_against_empty_frame": {
+      "defect": "Use a refusal at count zero to rule out a frame at the supplied count.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "if read_decimal(page, count).is_err() {", "replace": "if read_decimal(page, 0).is_err() {"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_refused_page_stores_no_decimal_frame", "category": "assertion failed"}]
+    },
+    "write_page_count_as_rows": {
+      "defect": "Write the number of pages in the row count field.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "let mut bytes = begin(magic, count as u64);", "replace": "let mut bytes = begin(magic, pages.len() as u64);"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_float_stream_reads_back", "category": "assertion failed"}]
+    },
+    "rebuild_without_check": {
+      "defect": "Reconstruct the envelope without its check bytes.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "        field::put(&mut again, parts.check);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_stream_has_one_stored_form", "category": "assertion failed"}]
+    },
+    "refuse_against_zero_rows": {
+      "defect": "Use refusal for an empty stream to exclude a nonempty stream.",
+      "mutate": [{"file": "verification/verus/page_codes/laws.rs", "find": "if read_pages(input, count).is_err() { assert(input@ != bytes@); }", "replace": "if read_pages(input, 0).is_err() { assert(input@ != bytes@); }"}],
+      "expect": [{"file": "verification/verus/page_codes/laws.rs", "function": "a_refused_body_stores_no_pages", "category": "assertion failed"}]
+    },
     "a_width_is_one_short": {
       "defect": "The highest bit of the largest code is not stored.",
       "mutate": [
