@@ -154867,6 +154867,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::rank_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::singleton_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_head_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::member_rank_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drained_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edited_set_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::written_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::entered_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::drain_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::drain_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::drain_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162631,6 +162643,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_rank_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::rank_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn rank_residue(size: usize, rank: usize, hit: bool, rest: usize) -> bool {\n    hit == (rank < size) && after_nth(size, rank, rest)\n}",
+          "replace": "pub(super) fn rank_residue(size: usize, rank: usize, hit: bool, rest: usize) -> bool {\n    hit == (rank <= size) && after_nth(size, rank, rest)\n}",
+          "defect": "Reports a hit one past the last entry."
+        },
+        "keyed_oracle_singleton_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn singleton_residue(key: u32, size: usize, lower: usize, hit: SlotHit, at: SlotHit, rest: usize) -> bool {\n    lower <= size && rank_residue(size, lower, at.is_some(), rest) && match at {\n        Some((k, _)) if k == key => hit == at,\n        Some((k, _)) => k > key && hit.is_none(),\n        None => hit.is_none(),\n    }\n}",
+          "replace": "pub(super) fn singleton_residue(key: u32, size: usize, lower: usize, hit: SlotHit, at: SlotHit, rest: usize) -> bool {\n    lower <= size && rank_residue(size, lower, at.is_some(), rest) && match at {\n        Some((k, _)) if k < key => hit == at,\n        Some((k, _)) => k > key && hit.is_none(),\n        None => hit.is_none(),\n    }\n}",
+          "defect": "Treats the exact lower bound as a miss."
+        },
+        "keyed_oracle_threshold_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_residue(total: usize, below: usize, target: i32, hit: Option<i32>, rest: usize) -> bool {\n    below <= total && rank_residue(total, below, hit.is_some(), rest)\n        && match hit { Some(k) => target <= k, None => true }\n}",
+          "replace": "pub(super) fn threshold_residue(total: usize, below: usize, target: i32, hit: Option<i32>, rest: usize) -> bool {\n    below <= total && rank_residue(total, below, hit.is_some(), rest)\n        && match hit { Some(k) => target >= k, None => true }\n}",
+          "defect": "Accepts a key below the threshold."
+        },
+        "keyed_oracle_page_head_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_head_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_head_residue(\n    first: SlotHit, observed: SlotHit, count: usize, through: Option<u32>, rest: usize,\n) -> bool {\n    let end = match through { Some(k) => k, None => u32::MAX };\n    eligible_head(first, observed, count, end) && rank_residue(count, 0, observed.is_some(), rest)\n}",
+          "replace": "pub(super) fn page_head_residue(\n    first: SlotHit, observed: SlotHit, count: usize, through: Option<u32>, rest: usize,\n) -> bool {\n    let end = match through { Some(k) => u32::MAX, None => u32::MAX };\n    eligible_head(first, observed, count, end) && rank_residue(count, 0, observed.is_some(), rest)\n}",
+          "defect": "Drops the inclusive upper cut."
+        },
+        "keyed_oracle_member_rank_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::member_rank_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn member_rank_residue(\n    size: usize, rank: usize, row: SlotHit, local: Option<u32>, shared: Option<u32>, rest: usize,\n) -> bool {\n    transfer_rank(row, local, shared) && rank_residue(size, rank, shared.is_some(), rest)\n}",
+          "replace": "pub(super) fn member_rank_residue(\n    size: usize, rank: usize, row: SlotHit, local: Option<u32>, shared: Option<u32>, rest: usize,\n) -> bool {\n    transfer_rank(row, local, local) && rank_residue(size, rank, shared.is_some(), rest)\n}",
+          "defect": "Ignores a stale shared membership index."
+        },
+        "keyed_oracle_drained_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drained_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drained_residue(cut: u32, size: usize, first: Option<u32>, member: Option<u32>, rest: usize) -> bool {\n    rank_residue(size, 0, member.is_some(), rest) && first == member\n        && match member { Some(k) => cut < k, None => true }\n}",
+          "replace": "pub(super) fn drained_residue(cut: u32, size: usize, first: Option<u32>, member: Option<u32>, rest: usize) -> bool {\n    rank_residue(size, 0, member.is_some(), rest) && first == member\n        && match member { Some(k) => cut <= k, None => true }\n}",
+          "defect": "Retains the drained key at the front."
+        },
+        "keyed_oracle_fork_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_residue(key: u32, size: usize, lower: usize, written: SlotHit, rest: usize, other: usize) -> bool {\n    written == Some((key, 0)) && rank_residue(size, lower, true, rest) && other == rest\n}",
+          "replace": "pub(super) fn fork_residue(key: u32, size: usize, lower: usize, written: SlotHit, rest: usize, other: usize) -> bool {\n    written == Some((key, 0)) && rank_residue(size, lower, true, rest) && other <= rest\n}",
+          "defect": "Allows the removal fork to lose a successor."
+        },
+        "keyed_oracle_edited_set_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edited_set_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edited_set_residue(\n    key: u32, removing: bool, size: usize, below: usize, at: Option<u32>, rest: usize,\n) -> bool {\n    below <= size && rank_residue(size, below, at.is_some(), rest) && match at {\n        Some(k) => if removing { k > key } else { k == key },\n        None => removing,\n    }\n}",
+          "replace": "pub(super) fn edited_set_residue(\n    key: u32, removing: bool, size: usize, below: usize, at: Option<u32>, rest: usize,\n) -> bool {\n    below <= size && rank_residue(size, below, at.is_some(), rest) && match at {\n        Some(k) => if removing { k >= key } else { k == key },\n        None => removing,\n    }\n}",
+          "defect": "Accepts the removed item at its former rank."
+        },
+        "keyed_oracle_written_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::written_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn written_residue(\n    key: u32, value: u32, size: usize, lower: usize, native: SlotHit, shared: SlotHit, rest: usize,\n) -> bool {\n    endpoint_rank_row(key, value, native, shared) && rank_residue(size, lower, true, rest)\n}",
+          "replace": "pub(super) fn written_residue(\n    key: u32, value: u32, size: usize, lower: usize, native: SlotHit, shared: SlotHit, rest: usize,\n) -> bool {\n    endpoint_rank_row(key, value, native, native) && rank_residue(size, lower, true, rest)\n}",
+          "defect": "Ignores the payload in the shared map."
+        },
+        "keyed_oracle_detached_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_residue(key: u32, rank: usize, size: usize, successor: SlotHit, at: SlotHit, rest: usize) -> bool {\n    rank <= size && rank_residue(size, rank, at.is_some(), rest) && detached_payload(key, successor, at)\n}",
+          "replace": "pub(super) fn detached_residue(key: u32, rank: usize, size: usize, successor: SlotHit, at: SlotHit, rest: usize) -> bool {\n    rank >= size && rank_residue(size, rank, at.is_some(), rest) && detached_payload(key, successor, at)\n}",
+          "defect": "Accepts a gap past the detached map."
+        },
+        "keyed_oracle_instant_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_residue(hits: usize, next: Option<i64>, at: Option<i64>, rest: usize) -> bool {\n    next == at && rank_residue(hits, 1, at.is_some(), rest)\n}",
+          "replace": "pub(super) fn instant_residue(hits: usize, next: Option<i64>, at: Option<i64>, rest: usize) -> bool {\n    next == at && rank_residue(hits, 0, at.is_some(), rest)\n}",
+          "defect": "Counts the second timestamp as the first."
+        },
+        "keyed_oracle_entered_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::entered_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn entered_residue(\n    item: u32, size: usize, below: usize, above: usize, native: Option<u32>, shared: Option<u32>, rest: usize,\n) -> bool {\n    entered_rank_item(item, native, shared) && rank_residue(size, below, true, rest) && above == rest\n}",
+          "replace": "pub(super) fn entered_residue(\n    item: u32, size: usize, below: usize, above: usize, native: Option<u32>, shared: Option<u32>, rest: usize,\n) -> bool {\n    entered_rank_item(item, native, shared) && rank_residue(size, below, true, rest) && above <= rest\n}",
+          "defect": "Allows extra members above the inserted item."
         },
         "keyed_oracle_drain_row": {
           "function": "rtdb_storage_encoding::keyed::oracle::drain_row",

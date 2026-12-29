@@ -9261,3 +9261,126 @@ pub(super) fn drain_base(rows: Slots) -> Slots {
      if rows.1.is_some() { Some(11) } else { None },
      if rows.2.is_some() { Some(12) } else { None })
 }
+
+// A successful nth consumes its skipped prefix and the hit. A miss exhausts the cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank < size { hit && rank + 1 + rest == size } else { !hit && rest == 0 }),
+))]
+pub(super) fn rank_residue(size: usize, rank: usize, hit: bool, rest: usize) -> bool {
+    hit == (rank < size) && after_nth(size, rank, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lower < size {
+        at is Some && lower + 1 + rest == size &&
+            (if hit is Some { hit == at && hit->Some_0.0 == key } else { at->Some_0.0 > key })
+    } else { lower == size && hit is None && at is None && rest == 0 }),
+))]
+pub(super) fn singleton_residue(key: u32, size: usize, lower: usize, hit: SlotHit, at: SlotHit, rest: usize) -> bool {
+    lower <= size && rank_residue(size, lower, at.is_some(), rest) && match at {
+        Some((k, _)) if k == key => hit == at,
+        Some((k, _)) => k > key && hit.is_none(),
+        None => hit.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below <= total && (match hit {
+        Some(k) => k >= target && below + 1 + rest == total,
+        None => below == total && rest == 0,
+    })),
+))]
+pub(super) fn threshold_residue(total: usize, below: usize, target: i32, hit: Option<i32>, rest: usize) -> bool {
+    below <= total && rank_residue(total, below, hit.is_some(), rest)
+        && match hit { Some(k) => target <= k, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == observed && (first is Some ==> (through is Some ==> first->Some_0.0 <= through->Some_0))
+        && count == rest + (if first is Some { 1int } else { 0int }) && (first is None ==> rest == 0)),
+))]
+pub(super) fn page_head_residue(
+    first: SlotHit, observed: SlotHit, count: usize, through: Option<u32>, rest: usize,
+) -> bool {
+    let end = match through { Some(k) => k, None => u32::MAX };
+    eligible_head(first, observed, count, end) && rank_residue(count, 0, observed.is_some(), rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local == shared && local == (match row { Some((k, _)) => Some(k), None => None })
+        && (if rank < size { row is Some && rank + 1 + rest == size } else { row is None && rest == 0 })),
+))]
+pub(super) fn member_rank_residue(
+    size: usize, rank: usize, row: SlotHit, local: Option<u32>, shared: Option<u32>, rest: usize,
+) -> bool {
+    transfer_rank(row, local, shared) && rank_residue(size, rank, shared.is_some(), rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == member && (match first {
+        Some(k) => k > cut && rest + 1 == size,
+        None => size == 0 && rest == 0,
+    })),
+))]
+pub(super) fn drained_residue(cut: u32, size: usize, first: Option<u32>, member: Option<u32>, rest: usize) -> bool {
+    rank_residue(size, 0, member.is_some(), rest) && first == member
+        && match member { Some(k) => cut < k, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == Some((key, 0u32)) && lower + 1 + rest == size && rest == other),
+))]
+pub(super) fn fork_residue(key: u32, size: usize, lower: usize, written: SlotHit, rest: usize, other: usize) -> bool {
+    written == Some((key, 0)) && rank_residue(size, lower, true, rest) && other == rest
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below <= size && (if removing {
+        (if below == size { at is None && rest == 0 }
+         else { at is Some && at->Some_0 > key && below + 1 + rest == size })
+    } else { at == Some(key) && below + 1 + rest == size })),
+))]
+pub(super) fn edited_set_residue(
+    key: u32, removing: bool, size: usize, below: usize, at: Option<u32>, rest: usize,
+) -> bool {
+    below <= size && rank_residue(size, below, at.is_some(), rest) && match at {
+        Some(k) => if removing { k > key } else { k == key },
+        None => removing,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (native == Some((key, value)) && shared == native && lower + 1 + rest == size),
+))]
+pub(super) fn written_residue(
+    key: u32, value: u32, size: usize, lower: usize, native: SlotHit, shared: SlotHit, rest: usize,
+) -> bool {
+    endpoint_rank_row(key, value, native, shared) && rank_residue(size, lower, true, rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (at == successor && (match at {
+        Some((k, _)) => k > key && rank + 1 + rest == size,
+        None => rank == size && rest == 0,
+    })),
+))]
+pub(super) fn detached_residue(key: u32, rank: usize, size: usize, successor: SlotHit, at: SlotHit, rest: usize) -> bool {
+    rank <= size && rank_residue(size, rank, at.is_some(), rest) && detached_payload(key, successor, at)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (next == at && (if hits > 1 { next is Some && rest + 2 == hits }
+        else { next is None && rest == 0 })),
+))]
+pub(super) fn instant_residue(hits: usize, next: Option<i64>, at: Option<i64>, rest: usize) -> bool {
+    next == at && rank_residue(hits, 1, at.is_some(), rest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (native == Some(item) && shared == native && rest == above && below + 1 + above == size),
+))]
+pub(super) fn entered_residue(
+    item: u32, size: usize, below: usize, above: usize, native: Option<u32>, shared: Option<u32>, rest: usize,
+) -> bool {
+    entered_rank_item(item, native, shared) && rank_residue(size, below, true, rest) && above == rest
+}
