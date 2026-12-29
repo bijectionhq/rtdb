@@ -157939,7 +157939,8 @@
         "rtdb_writer::home_log::home_log_step::ends_writer": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::home_log::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs",
         "rtdb_writer::pipeline::kept_packets::kept_packets_step::needs_index": "rust/crates/writer/src/pipeline/kept_packets_step.rs",
-        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs"
+        "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_header": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+        "rtdb_writer::pipeline::writer::submission::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -162537,6 +162538,13 @@
           "find": "if extension { Header::Unsupported }",
           "replace": "if extension && !genesis { Header::Unsupported }",
           "defect": "Skips an unsupported extension on a genesis frame."
+        },
+        "burst_step_has_room": {
+          "function": "rtdb_writer::pipeline::writer::submission::burst_step::has_room",
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "bytes < budget && batches < slots",
+          "replace": "bytes <= budget && batches < slots",
+          "defect": "Dispatches another group at the byte ceiling."
         }
       }
     },

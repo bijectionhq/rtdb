@@ -56,7 +56,23 @@ pub(super) open spec fn goes_again(ends: Seq<Ended>, resent: bool, stopped: bool
     none_held(ends) && !resent && !stopped
 }
 
+// lean-link: burst_step = RTDB.Writer.BurstStep.retryAllowed
+pub(super) open spec fn retry_allowed(ends: Seq<Ended>, rolled: bool, resent: bool, stopped: bool) -> bool {
+    none_held(ends) && !stopped && (rolled || !resent)
+}
+
+// lean-link: burst_step = RTDB.Writer.BurstStep.windowOpen
+pub(super) open spec fn window_open(batches: usize, bytes: u64, slots: usize, budget: u64) -> bool {
+    batches < slots && bytes < budget
+}
+
 } // verus!
+
+/// A group can cross the byte limit only if both counters were below their bounds before dispatch.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_open(batches, bytes, slots, budget)))]
+pub(super) fn has_room(batches: usize, bytes: u64, slots: usize, budget: u64) -> bool {
+    bytes < budget && batches < slots
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SendGate {
@@ -126,7 +142,7 @@ pub(super) fn sends_again(ends: &[Ended], resent: bool, stopped: bool) -> bool {
 /// Return the retry budget after a permitted resend. A roll preserves the previous
 /// budget, even if an earlier definite refusal already spent it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if none_held(ends@) && !stopped && (rolled || !resent) {
+    out == if retry_allowed(ends@, rolled, resent, stopped) {
         Some(resent || !rolled)
     } else { None },
 ))]

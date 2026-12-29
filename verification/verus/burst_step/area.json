@@ -36,7 +36,9 @@
     "proof::burst_stage::BurstStage::take_stopped": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::burst_stage::BurstStage::drain_pending_waiters": "rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs",
     "proof::laws::a_burst_with_nothing_in_flight_can_go_on": "verification/verus/burst_step/laws.rs",
-    "proof::laws::a_landing_keeps_the_stage_right": "verification/verus/burst_step/laws.rs"
+    "proof::laws::a_landing_keeps_the_stage_right": "verification/verus/burst_step/laws.rs",
+    "proof::burst_step::retry_step": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "proof::burst_step::has_room": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs"
   },
   "controls": {
     "a_refused_claim_goes_after_one_landing": {
@@ -516,6 +518,40 @@
         {
           "file": "verification/verus/burst_step/laws.rs",
           "function": "a_landing_keeps_the_stage_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_roll_restores_spent_retry": {
+      "defect": "Restores an already spent refusal retry when a later batch rolls.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "Some(if rolled { resent } else { true })",
+          "replace": "Some(!rolled)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "retry_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "burst_step_has_room": {
+      "defect": "Dispatches another group at the byte ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "find": "bytes < budget && batches < slots",
+          "replace": "bytes <= budget && batches < slots"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+          "function": "has_room",
           "category": "postcondition not satisfied"
         }
       ]

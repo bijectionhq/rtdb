@@ -19,5 +19,19 @@
     "find": "none_held(ends) && !resent && !stopped",
     "replace": "none_held(ends) && !stopped",
     "theorem": "link_goes_again"
+  },
+  {
+    "name": "roll_ignores_uncertainty",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "find": "none_held(ends) && !stopped && (rolled || !resent)",
+    "replace": "!stopped && (rolled || !resent)",
+    "theorem": "link_retry_allowed"
+  },
+  {
+    "name": "batch_at_byte_ceiling",
+    "file": "rust/crates/writer/src/pipeline/writer/submission/burst_step.rs",
+    "find": "batches < slots && bytes < budget",
+    "replace": "batches < slots && bytes <= budget",
+    "theorem": "link_window_open"
   }
 ]

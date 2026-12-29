@@ -39,12 +39,10 @@ structure State where
   applied : Nat
   deriving Repr, DecidableEq
 
-/-- What the burst knows when it asks to send: the seat's gate, the bound on groups in flight, and whether the newest group
-holds the next one back. -/
+/-- What the burst knows when it asks to send: the seat's gate and the bound on groups in flight. -/
 structure Burst where
   gate : Option BurstStep.SendGate := some .opened
   depth : Nat := 0
-  held : Bool := false
   deriving Repr, DecidableEq
 
 inductive Event where
@@ -194,7 +192,7 @@ def step (s : State) (event : Event) : State × List Effect :=
   | _, .applied p => ({ s with applied := max s.applied p }, [])
   | .writable epoch cover flight, .submit basis more burst =>
     if basis = sentEnd flight s.applied ∧ basis + more < 2 ^ 64 - 1 ∧
-        BurstStep.maySend burst.gate flight.length burst.depth burst.held = true
+        BurstStep.maySend burst.gate flight.length burst.depth = true
     then ({ s with phase := .writable epoch cover (flight ++ [basis + more + 1]) }, appends epoch basis (more + 1))
     else (s, [])
   | .writable e cover flight, .failed ends =>
@@ -310,7 +308,7 @@ theorem recovered_phase (s : State) (own epoch head asked : Nat) (linearizable :
 theorem submit_sends {s : State} {epoch cover basis more : Nat} {flight : List Nat} {burst : Burst}
     (phase : s.phase = .writable epoch cover flight) (behind : sentEnd flight s.applied = basis)
     (room : basis + more < 2 ^ 64 - 1)
-    (opened : BurstStep.maySend burst.gate flight.length burst.depth burst.held = true) :
+    (opened : BurstStep.maySend burst.gate flight.length burst.depth = true) :
     step s (.submit basis more burst) =
       ({ s with phase := .writable epoch cover (flight ++ [basis + more + 1]) }, appends epoch basis (more + 1)) := by
   simp only [step, phase]
@@ -320,7 +318,7 @@ theorem submit_sends {s : State} {epoch cover basis more : Nat} {flight : List N
 theorem sent_behind {s : State} {basis more epoch pos : Nat} {burst : Burst}
     (sent : Effect.append epoch pos ∈ (step s (.submit basis more burst)).2) :
     ∃ cover flight, s.phase = .writable epoch cover flight ∧ basis = sentEnd flight s.applied ∧
-      basis + more < 2 ^ 64 - 1 ∧ BurstStep.maySend burst.gate flight.length burst.depth burst.held = true ∧
+      basis + more < 2 ^ 64 - 1 ∧ BurstStep.maySend burst.gate flight.length burst.depth = true ∧
       basis < pos ∧ pos ≤ basis + more + 1 := by
   cases phase : s.phase with
   | writable own cover flight =>

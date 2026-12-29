@@ -41,11 +41,11 @@ theorem two_groups_in_flight :
 
 private def twoSent : State := ⟨.writable 1 4 [5, 6], 1, 4⟩
 
-/-- Neither a full pipeline, a busy seat nor a held group lets the next one go. -/
+/-- A full pipeline or a draining gate holds back the next group. -/
 theorem gate_holds_the_next_group :
     (step twoSent (.submit 6 0 { depth := 2 })).2 = [] ∧
-      (step twoSent (.submit 6 0 { gate := some .busy })).2 = [] ∧
-      (step twoSent (.submit 6 0 { held := true })).2 = [] ∧
+      (step twoSent (.submit 6 0 { gate := some .drain })).2 = [] ∧
+      (step twoSent (.submit 6 0 { gate := none })).2 = [.append 1 7] ∧
       (step twoSent (.submit 6 0 { depth := 3 })).2 = [.append 1 7] := by decide
 
 /-- A sent group is not acknowledged before it is applied. -/

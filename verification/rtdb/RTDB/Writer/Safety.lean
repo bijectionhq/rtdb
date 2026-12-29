@@ -69,7 +69,7 @@ theorem append_behind_sent (s : State) (event : Event) (epoch pos : Nat)
     (appended : Effect.append epoch pos ∈ (step s event).2) :
     ∃ cover flight more burst, s.phase = .writable epoch cover flight ∧
       event = .submit (sentEnd flight s.applied) more burst ∧
-      BurstStep.maySend burst.gate flight.length burst.depth burst.held = true ∧
+      BurstStep.maySend burst.gate flight.length burst.depth = true ∧
       sentEnd flight s.applied < pos ∧ pos ≤ sentEnd flight s.applied + more + 1 := by
   cases event with
   | submit basis more burst =>
