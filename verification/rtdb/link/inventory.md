@@ -347,7 +347,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`apply_push`](areas/apply_push/Equivalences.lean) | `link_selection_moves` |
 | [`archive_owner`](areas/archive_owner/Equivalences.lean) | `link_owns_archive`, `link_owns_counter`, `link_installed_revision` |
 | [`arrow_validity`](areas/arrow_validity/Equivalences.lean) | `link_same_arity`, `link_source_row`, `link_covers_column`, `link_complete_keys`, `link_takes_absent`, `link_readable_field`, `link_plain_row`, `link_padding_count_spec`, `link_parent_has_nulls`, `link_selected_run`, `link_needs_validity`, `link_share_offsets`, `link_inspect_tail`, `link_all_valid`, `link_exact_tail`, `link_in_inventory`, `link_omitted`, `link_decoded_exact` |
-| [`asked_dues`](areas/asked_dues/Equivalences.lean) | `link_relative_spec`, `link_same_founder_spec`, `link_remote_request_spec`, `link_pool_holds_spec` (a named home or route precedes the terminal fallback), `link_ended`, `link_self_end_spec`, `link_relative_permitted_spec`, `link_gone`, `link_may_review` |
+| [`asked_dues`](areas/asked_dues/Equivalences.lean) | `link_relative_spec`, `link_same_founder_spec`, `link_remote_request_spec`, `link_ended`, `link_pool_holds_spec`, `link_self_end_spec`, `link_relative_permitted_spec`, `link_gone`, `link_may_review` |
 | [`audience_step`](areas/audience_step/Equivalences.lean) | `link_admitted` |
 | [`basis_held`](areas/basis_held/Equivalences.lean) | `link_is_before_spec`, `link_retired_floor_spec`, `link_is_held_spec` |
 | [`batch_clock`](areas/batch_clock/Equivalences.lean) | `link_later`, `link_read_order`, `link_trailing`, `link_asked_spec`, `link_confirms_spec`, `link_covers_time` |
@@ -547,7 +547,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`search_member`](areas/search_member/Equivalences.lean) | `link_begins_by` |
 | [`search_windows`](areas/search_windows/Equivalences.lean) | `link_scans_document` |
 | [`seat_machine`](areas/seat_machine/Equivalences.lean) | `link_seat_step`, `link_ack_step` |
-| [`seat_ownership`](areas/seat_ownership/Equivalences.lean) | `link_head_stage` (terminal standing precedes the parked log in `cell/src/observed/observation_step.rs`), `link_covers`, `link_stand`, `link_end_route`, `link_ends_unplaced`, `link_loss_can_land`, `link_loss_call`, `link_loss_wait_fits`, `link_loss_budget_fits`, `link_key_act`, `link_move_refusal`, `link_admits`, `link_serves`, `link_authorizes`, `link_succeeds` |
+| [`seat_ownership`](areas/seat_ownership/Equivalences.lean) | `link_covers`, `link_stand`, `link_end_route`, `link_ends_unplaced`, `link_loss_can_land`, `link_loss_call`, `link_loss_wait_fits`, `link_loss_budget_fits`, `link_key_act`, `link_move_refusal`, `link_head_stage`, `link_admits`, `link_serves`, `link_authorizes`, `link_succeeds` |
 | [`section_activation`](areas/section_activation/Equivalences.lean) | `link_covered_spec`, `link_serves_spec`, `link_takes_over_spec`, `link_takes_model_spec`, `link_outlives_rows_spec`, `link_trains_again_spec` |
 | [`section_blocks`](areas/section_blocks/Equivalences.lean) | `link_weight`, `link_total` |
 | [`section_carry`](areas/section_carry/Equivalences.lean) | `link_carries_spec`, `link_keeps_entry_spec` |
