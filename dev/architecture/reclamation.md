@@ -482,7 +482,7 @@ A pending upload keeps its claim until a covered catalog or independent admitted
 A physical certification can prove a generation range without proving publication.
 
 `RootHistory::projection` seeks in a vector ordered by physical cut.
-The certified checkpoint keeps the last publication and the newest visible winner plus the bases computed by `WriterRoots::opened` from both floors and the surviving predecessor ends.
+The certified checkpoint keeps the last publication and the newest visible winner plus the bases computed by `WriterRoots::opened` from the log floor and the installed root.
 A sparse selection seeks each required earlier position, excluding controls beyond the frozen cut.
 Dense requests use the full filter.
 For H winners, P publications, K requested cuts and S skipped later controls, sparse selection takes O(log(P+1) + (K+1) log(H+1) + S) work.

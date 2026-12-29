@@ -481,7 +481,7 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
-        "the archive requests offsets for the exact sealed interval": "let offsets = reader\\.read\\(header\\.opening_offsets\\(first, last\\)\\?\\)\\.await\\?;\\s+let ranges = header\\.opening_ranges\\(first, last, &offsets\\)\\?;"
+        "the archive reads the exact bytes of the packets that a page wants": "let\\s+\\(Some\\(first\\),\\s+Some\\(last\\)\\)\\s+=\\s+\\(wanted\\.first\\(\\),\\s+wanted\\.last\\(\\)\\)\\s+else\\s+\\{\\s+return\\s+Ok\\(Vec::new\\(\\)\\);\\s+\\};\\s+let\\s+start\\s+=\\s+first\\.bytes\\.start;\\s+let\\s+bytes\\s+=\\s+reader\\.read\\(start\\.\\.last\\.bytes\\.end\\)\\.await\\?;"
       }
     },
     {
@@ -489,7 +489,15 @@
         "rust/crates/reclaim-ledger/src/seal_archive.rs"
       ],
       "require": {
-        "the archive measures its sealed extent against the selected unit": "(?s)pub async fn keep\\(.*?let prefix = bytes\\.get\\(\\.\\.seal_pack::HEADER_BYTES as usize\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s+let header = seal_pack::Header::decode\\(prefix, bytes\\.len\\(\\) as u64, range\\.first, range\\.last\\)\\?;.*?let reader = self\\.store\\.unit_reader\\(key\\)\\.await\\?;\\s+let prefix = reader\\.read\\(0\\.\\.seal_pack::HEADER_BYTES\\)\\.await\\?;\\s+let header = seal_pack::Header::decode\\(&prefix, reader\\.plaintext_length\\(\\), range\\.first, range\\.last\\)\\?;\\s+let \\(table, genesis_len\\) = header\\.prefix\\(\\);\\s+let base = reader\\.read\\(table\\)\\.await\\?;"
+        "the archive measures a pack against the selected unit": "let\\s+bytes\\s+=\\s+reader\\.read\\(0\\.\\.reader\\.plaintext_length\\(\\)\\)\\.await\\?;\\s+let\\s+kept\\s+=\\s+pack::decode\\(&bytes,\\s+range\\)\\?;[\\s\\S]*?let\\s+reader\\s+=\\s+self\\.store\\.unit_reader\\(key\\)\\.await\\?;\\s+let\\s+prefix\\s+=\\s+reader\\.read\\(0\\.\\.pack::HEADER_BYTES\\s+as\\s+u64\\)\\.await\\?;\\s+let\\s+header\\s+=\\s+pack::Header::decode\\(&prefix,\\s+reader\\.plaintext_length\\(\\),\\s+range\\)\\?;\\s+let\\s+slots\\s+=\\s+header\\.slots\\(&reader\\.read\\(header\\.index\\(\\)\\)\\.await\\?,\\s+range\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/reclaim-ledger/src/seal_archive/pack.rs"
+      ],
+      "require": {
+        "a pack that is held whole is measured by its own length": "let\\s+header\\s+=\\s+Header::decode\\(bytes\\.get\\(\\.\\.HEADER_BYTES\\)\\.ok_or_else\\(malformed\\)\\?,\\s+bytes\\.len\\(\\)\\s+as\\s+u64,\\s+range\\)\\?;"
       }
     },
     {

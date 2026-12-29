@@ -92,7 +92,7 @@
         "rust/crates/reclaim-ledger/src/receipt_seals.rs"
       ],
       "require": {
-        "a restore version is read only behind its tag": "let pointer = format_tag::body\\(RESTORE_VERSION, &pointer\\)\\.ok_or_else\\(rtdb_log::seal_pack::malformed\\)\\?;"
+        "a restore version is read only behind its tag": "let\\s+pointer\\s+=\\s+format_tag::body\\(RESTORE_VERSION,\\s+&pointer\\)\\.ok_or_else\\(malformed\\)\\?;"
       }
     },
     {

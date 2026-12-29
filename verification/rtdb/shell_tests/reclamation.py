@@ -1021,7 +1021,13 @@ class ReclamationShellTests(ShellCase):
              "match own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some()) {", "match BirthCopy::No {"),
             ("a birth is found by its position, so one that follows an empty segment is kept", "let owes = own_birth::copy(segment.genesis.base.0, log.scoped_heads().is_some());", "let owes = BirthCopy::No;"),
             ("a pack of a batch signed again resolves to the verified pack kept first",
-             "if !seal_pack::same_batches(&kept, offered, range.first, range.last)? {", "if false {"),
+             "if !kept.iter().flat_map(CommittedPacket::frames).eq(offered.iter().flat_map(CommittedPacket::frames)) {", "if false {"),
+            ("a pack of a batch signed again resolves to the verified pack kept first",
+             "for packet in &kept { self.verified(packet)?; }", ""),
+            ("birth replay reads the packet that starts the birth pack and requires its genesis header",
+             "self.cut_in(pack.range, &self.key(pack.range)?, pack.range.first)", "self.cut_in(pack.range, &self.key(pack.range)?, pack.range.last)"),
+            ("birth replay reads the packet that starts the birth pack and requires its genesis header",
+             "is_some_and(|header| header.is_genesis()) { return Err(malformed()); }", "is_some() { return Err(malformed()); }"),
         ):
             self.check_rejected_replacements("reverse-birth", law, original, (replacement,))
 
