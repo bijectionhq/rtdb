@@ -158,10 +158,11 @@ mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
 mod erasure { pub type LedgerMark = crate::Payload<22>; }
 mod speculation { pub type HeadDecision = crate::Payload<23>; }
-// The pack rule and the evidence that due packs were kept are checked verbatim.
+// Evidence quotas and the packet boundaries used by the archive.
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]
 mod packs;
-use packs::{FullEvidence, PackSpan, RolledEvidence, obligations, packs_due};
+#[path = "../../../rust/crates/writer/src/pipeline/kept_packets_step.rs"]
+mod kept_packets_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"]
 mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]
@@ -845,14 +846,16 @@ fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> ap
     }
 }
 
-/// A commit owes the packs that the shared rule names, both the rolled ones and its own full ones.
-fn a_commit_owes_both_kinds_of_pack(
-    authorized: publish_order::AuthorizedNow, before: Lsn, segment: u128, base: Lsn,
-) -> (owed: (bool, bool))
-    ensures owed == obligations(before.0, authorized.group().end().0, base.0),
+/// Through a requested cut, every unarchived commit stays in the queue even after its frames leave memory.
+fn unarchived_commits_stay_owed(held: bool, last: u64, archived: u64, through: u64) -> (owed: bool)
+    ensures owed == (archived < last <= through),
 {
-    let due = authorized.due(before, segment, base);
-    (due.rolled(), due.full())
+    let retained = kept_packets_step::retain_commit(held, last, archived);
+    let owed = kept_packets_step::owed_through(last, archived, through);
+    assert(owed ==> retained);
+    let advanced = kept_packets_step::archive_frontier(archived, through);
+    assert(owed ==> last <= advanced);
+    owed
 }
 
 /// A reply names the cut of its own record, and where the decision's evidence states a cut, it is that one. A decision that
@@ -1214,21 +1217,17 @@ fn residency_release(seat: occupancy::SeatOccupancy, epoch: u64) {
     assert(!(holds && releases));
 }
 
-/// The shared pack rule over concrete commits: the first record of a fresh segment owes the fenced packs and no full
-/// pack, a commit inside one pack owes nothing, the commit that fills a pack owes it, and the next one does not again.
+/// A short pack accepts the next contiguous commit. Either resource limit, a gap or the end closes it.
 fn pack_rule() {
-    assert(obligations(10, 11, 10) == (true, false)) by (compute);
-    assert(obligations(11, 200, 10) == (false, false)) by (compute);
-    assert(obligations(265, 266, 10) == (false, true)) by (compute);
-    assert(obligations(266, 300, 10) == (false, false)) by (compute);
-    let fresh = packs_due(10, 11, 10);
-    assert(fresh.0 && !fresh.1);
-    let inside = packs_due(11, 200, 10);
-    assert(!inside.0 && !inside.1);
-    let fills = packs_due(265, 266, 10);
-    assert(!fills.0 && fills.1);
-    let next = packs_due(266, 300, 10);
-    assert(!next.0 && !next.1);
+    let fits = kept_packets_step::close_pack(10, Some(11), 255, (16 << 20) - 1);
+    let records = kept_packets_step::close_pack(10, Some(11), 256, 1);
+    let bytes = kept_packets_step::close_pack(10, Some(11), 1, 16 << 20);
+    let gap = kept_packets_step::close_pack(10, Some(12), 1, 1);
+    let end = kept_packets_step::close_pack(10, None, 1, 1);
+    assert(!fits && records && bytes && gap && end);
+    let defer = kept_packets_step::needs_full_pack(false, 2, 2);
+    let flush = kept_packets_step::needs_full_pack(true, 2, 2);
+    assert(defer && !flush);
 }
 
 fn one_record<W>(write: W, stored: &[u8], identity: [u8; 32], commit: [u8; 32]) {
