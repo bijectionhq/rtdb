@@ -250,10 +250,8 @@ impl<'a> Tensor<'a> {
     }
     /// The location and size of the tensor's data
     #[inline]
-    #[allow(unsafe_code)]
     pub fn data(&self) -> &'a Buffer {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe { self._tab.get::<Buffer>(Tensor::VT_DATA, None).unwrap() }
+        Buffer::from_slot(&self._tab, Tensor::VT_DATA)
     }
 }
 

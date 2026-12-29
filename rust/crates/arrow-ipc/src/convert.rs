@@ -1197,6 +1197,7 @@ mod tests {
         let message = crate::root_as_message(builder.finished_data()).unwrap();
         assert!(message.header_as_sparse_tensor().is_none());
         let tensor = message.header_as_tensor().unwrap();
+        assert_eq!(tensor.data(), &data);
         assert!(tensor.type_as_int().is_none());
         assert_eq!(tensor.type_as_fixed_size_binary().unwrap().byteWidth(), 4);
     }
@@ -1235,11 +1236,51 @@ mod tests {
         let message = crate::root_as_message(builder.finished_data()).unwrap();
         assert!(message.header_as_tensor().is_none());
         let tensor = message.header_as_sparse_tensor().unwrap();
+        assert_eq!(tensor.data(), &data);
         assert!(tensor.type_as_bool().is_none());
         assert_eq!(tensor.type_as_int().unwrap().bitWidth(), 16);
         assert!(tensor.sparseIndex_as_sparse_matrix_index_csx().is_none());
         let coo = tensor.sparseIndex_as_sparse_tensor_index_coo().unwrap();
         assert_eq!(coo.indicesType().bitWidth(), 64);
+        assert_eq!(coo.indicesBuffer(), &indices);
+    }
+
+    #[test]
+    fn compressed_matrix_borrows_distinct_pointer_index_and_value_buffers() {
+        let pointers = crate::Buffer::new(0, 12);
+        let indices = crate::Buffer::new(16, 4);
+        let data = crate::Buffer::new(24, 4);
+        let mut builder = FlatBufferBuilder::new();
+        let dim = crate::TensorDim::create(&mut builder, &crate::TensorDimArgs { size: 2, name: None });
+        let shape = builder.create_vector(&[dim, dim]);
+        let int = crate::Int::create(&mut builder, &crate::IntArgs { bitWidth: 32, is_signed: true });
+        let csx = crate::SparseMatrixIndexCSX::create(&mut builder, &crate::SparseMatrixIndexCSXArgs {
+            indptrType: Some(int),
+            indptrBuffer: Some(&pointers),
+            indicesType: Some(int),
+            indicesBuffer: Some(&indices),
+            ..Default::default()
+        });
+        let tensor = crate::SparseTensor::create(&mut builder, &crate::SparseTensorArgs {
+            type_type: crate::Type::Int,
+            type_: Some(int.as_union_value()),
+            shape: Some(shape),
+            non_zero_length: 1,
+            sparseIndex_type: crate::SparseTensorIndex::SparseMatrixIndexCSX,
+            sparseIndex: Some(csx.as_union_value()),
+            data: Some(&data),
+        });
+        builder.finish(tensor, None);
+
+        let bytes = builder.finished_data();
+        let tensor = crate::root_as_sparse_tensor(bytes).unwrap();
+        let csx = tensor.sparseIndex_as_sparse_matrix_index_csx().unwrap();
+        assert_eq!(csx.indptrBuffer(), &pointers);
+        assert_eq!(csx.indicesBuffer(), &indices);
+        assert_eq!(tensor.data(), &data);
+        for buffer in [csx.indptrBuffer(), csx.indicesBuffer(), tensor.data()] {
+            assert!(bytes.as_ptr_range().contains(&buffer.0.as_ptr()));
+        }
     }
 
     #[test]

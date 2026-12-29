@@ -44,5 +44,6 @@ Union verifiers read a `u8` discriminant and wrap it in the schema tag before se
 Only `Feature` needs enum `Follow` and `Push` implementations because it occurs in vectors.
 Fixed structs and `Feature` use safe little-endian byte conversions and bounded slice copies.
 Only the fixed struct types implement `Follow` for their layouts, returning references into the verified bytes.
+Inline tensor buffers and vector elements share a checked 16-byte slice conversion to a borrowed `Buffer`.
 The reader checks column counts, types and row counts against the projected schema.
 The crate denies unsafe code except in individual FlatBuffers trait methods, verified table accessors and the verified message accessor in `convert`.

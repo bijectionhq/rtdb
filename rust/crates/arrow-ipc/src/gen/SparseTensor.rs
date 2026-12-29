@@ -283,14 +283,8 @@ impl<'a> SparseTensorIndexCOO<'a> {
     }
     /// The location and size of the indices matrix's data
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indicesBuffer(&self) -> &'a Buffer {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Buffer>(SparseTensorIndexCOO::VT_INDICESBUFFER, None)
-                .unwrap()
-        }
+        Buffer::from_slot(&self._tab, SparseTensorIndexCOO::VT_INDICESBUFFER)
     }
     /// This flag is true if and only if the indices matrix is sorted in
     /// row-major order, and does not have duplicated entries.
@@ -487,14 +481,8 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     ///   indptr(X) = [0, 2, 3, 5, 5, 8, 10].
     /// ```
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indptrBuffer(&self) -> &'a Buffer {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Buffer>(SparseMatrixIndexCSX::VT_INDPTRBUFFER, None)
-                .unwrap()
-        }
+        Buffer::from_slot(&self._tab, SparseMatrixIndexCSX::VT_INDPTRBUFFER)
     }
     /// The type of values in indicesBuffer
     #[inline]
@@ -520,14 +508,8 @@ impl<'a> SparseMatrixIndexCSX<'a> {
     /// ```
     /// Note that the indices are sorted in lexicographical order for each row.
     #[inline]
-    #[allow(unsafe_code)]
     pub fn indicesBuffer(&self) -> &'a Buffer {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Buffer>(SparseMatrixIndexCSX::VT_INDICESBUFFER, None)
-                .unwrap()
-        }
+        Buffer::from_slot(&self._tab, SparseMatrixIndexCSX::VT_INDICESBUFFER)
     }
 }
 
@@ -1088,14 +1070,8 @@ impl<'a> SparseTensor<'a> {
     }
     /// The location and size of the tensor's data
     #[inline]
-    #[allow(unsafe_code)]
     pub fn data(&self) -> &'a Buffer {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<Buffer>(SparseTensor::VT_DATA, None)
-                .unwrap()
-        }
+        Buffer::from_slot(&self._tab, SparseTensor::VT_DATA)
     }
 
     #[inline]
