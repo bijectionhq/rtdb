@@ -63,6 +63,40 @@
         }
       ]
     },
+    "empty_columns_refuse_encoding": {
+      "defect": "The byte encoder refuses a key with no columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+          "find": "fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {",
+          "replace": "fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {\n    if values.len() == 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+          "function": "key_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ungrouped_key_is_refused": {
+      "defect": "The key constructor refuses the one group of a query without grouping columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+          "find": "    let bytes = key_bytes(values.as_slice())?;",
+          "replace": "    if values.len() == 0 { return None; }\n    let bytes = key_bytes(values.as_slice())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/tuple_expr/group_key.rs",
+          "function": "group_key_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_key_has_no_bytes": {
       "defect": "Every key has the same bytes.",
       "mutate": [

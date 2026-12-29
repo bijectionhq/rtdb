@@ -34537,6 +34537,7 @@ rust/crates/read/src/query/staged.rs	new	shell	Checks edits_fit, folds charge_by
 rust/crates/read/src/query/staged.rs	split_rows	shell	Deserializes the map and returns a serde error on the first key refused by place::split_key.
 rust/crates/read/src/query/tuple_expr.rs	in_key_order	shell	typed scalar conversion and ordering adapter
 rust/crates/read/src/query/tuple_expr/group_key.rs	deserialize	shell	reads the values and gives them to group_key; words the refusal
+rust/crates/read/src/query/tuple_expr/group_key.rs	group_key	shell	Passes the input unchanged to group_key_with with Value::canonical as the presentation function.
 rust/crates/read/src/query/tuple_expr/group_key.rs	serialize	shell	writes the held values, from which the bytes follow
 rust/crates/read/src/query/vector.rs	requires_exact	shell	compares the recall with one
 rust/crates/read/src/query/vector.rs	resolve	shell	falls back from the request to the declared recall

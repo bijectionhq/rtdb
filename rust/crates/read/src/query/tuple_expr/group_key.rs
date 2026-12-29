@@ -92,7 +92,9 @@ pub fn distinct_bytes(value: &Value) -> Option<Vec<u8>> {
 /// The bytes of each value, one after another.
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(out =>
     requires all_sound(values@),
-    ensures out matches Some(bytes) ==> names(bytes@, values@),
+    ensures
+        values.len() == 0 ==> (out matches Some(bytes) && bytes.len() == 0),
+        out matches Some(bytes) ==> names(bytes@, values@),
 ))]
 fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
     let mut bytes: Vec<u8> = Vec::new();
@@ -104,6 +106,7 @@ fn key_bytes(values: &[Value]) -> Option<Vec<u8>> {
     #[cfg_attr(all(verus_keep_ghost, typed_area), verus_spec(
         invariant
             at <= values.len(),
+            at == 0 ==> bytes.len() == 0,
             all_sound(values@),
             parts.len() == at,
             forall|i: int| 0 <= i < parts.len() ==> said_of(#[trigger] parts[i], values@[i]),
@@ -142,10 +145,12 @@ pub fn group_key(values: Vec<Value>) -> Option<GroupKey> { group_key_with(values
     requires
         all_sound(values@),
         forall|v: Value| #[trigger] present.requires((v,)),
-    ensures out matches Some(key) ==> (
-        names(key.name(), values@) && key.thing().len() == values.len()
-        && (forall|i: int| 0 <= i < values.len() ==> #[trigger] present.ensures((values@[i],), key.thing()@[i]))
-    ),
+    ensures
+        values.len() == 0 ==> (out matches Some(key) && key.name().len() == 0),
+        out matches Some(key) ==> (
+            names(key.name(), values@) && key.thing().len() == values.len()
+            && (forall|i: int| 0 <= i < values.len() ==> #[trigger] present.ensures((values@[i],), key.thing()@[i]))
+        ),
 ))]
 pub(crate) fn group_key_with<F: Fn(Value) -> Value>(values: Vec<Value>, present: F) -> Option<GroupKey> {
     let bytes = key_bytes(values.as_slice())?;
