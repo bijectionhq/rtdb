@@ -8,6 +8,7 @@
     "silent"
   ],
   "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots/basis.rs",
     "rust/crates/fold-persisted/src/durable_roots.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
     "rust/crates/fold-persisted/src/durable_roots/publication.rs",
@@ -15,6 +16,9 @@
     "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
   ],
   "required_functions": {
+    "proof::root_identity::publication_order": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::trim_checkpoint": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::basis_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::publication_checks": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::parked_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -35,6 +39,57 @@
     "proof::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs"
   },
   "controls": {
+    "fold_publication_order": {
+      "defect": "The oldest published root is probed first.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "u64::MAX - through",
+          "replace": "through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "publication_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_trim_checkpoint": {
+      "defect": "A trim accepts an unrelated checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {\n    if same_cut { Some(installed) } else { None }\n}",
+          "replace": "pub(super) fn trim_checkpoint<T>(same_cut: bool, installed: T) -> Option<T> {\n    Some(installed)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "trim_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_basis_position": {
+      "defect": "A birth takes a nonzero local position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "match own { Some(position) => position, None => 0 }",
+          "replace": "match own { Some(position) => position, None => 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "basis_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_seal_displaces_the_publication": {
       "defect": "The exact sealed object is selected without checking that it matches the publication.",
       "mutate": [

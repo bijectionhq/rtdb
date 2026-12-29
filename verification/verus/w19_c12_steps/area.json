@@ -15,6 +15,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::fetch_step::pause_duration": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::readback_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+    "proof::fetch_step::named_checkpoint": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::decoded_schema_step::next_depth": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::union_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
     "proof::decoded_schema_step::list_may_be_empty": "rust/crates/ipc/src/decoded_schema_step.rs",
@@ -62,6 +65,57 @@
     "proof::laws::absent_fields_allow_null_without_a_missing_value_error": "verification/verus/w19_c12_steps/laws.rs"
   },
   "controls": {
+    "fold_pause_duration": {
+      "defect": "A requested pause is shortened to the minimum.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "match pause {\n        Pause::Stop => None,\n        Pause::Minimum => Some(minimum),\n        Pause::Requested => Some(requested),\n    }",
+          "replace": "match pause {\n        Pause::Stop => None,\n        Pause::Minimum => Some(minimum),\n        Pause::Requested => Some(minimum),\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "pause_duration",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_readback_matches": {
+      "defect": "The right owner authorizes bytes from a different position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "actual == requested && owned",
+          "replace": "actual == requested || owned"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "readback_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_named_checkpoint": {
+      "defect": "A foreign log evades the owner check with an empty digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "if database != owner { Err(()) } else if zero_digest { Ok(None) } else { Ok(Some(cut)) }",
+          "replace": "if zero_digest { Ok(None) } else if database != owner { Err(()) } else { Ok(Some(cut)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "named_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "wire_name_reversed": {
       "defect": "A different descriptor name passes the comparison.",
       "mutate": [

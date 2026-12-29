@@ -13664,7 +13664,6 @@ rust/crates/fold-persisted/src/catalog/successors.rs	encode	shell	Serializes the
 rust/crates/fold-persisted/src/catalog/successors.rs	follow	shell	Executes the fresh reread selected by should_reread_fresh and wraps an unchanged file when absent.
 rust/crates/fold-persisted/src/catalog/successors.rs	follow_data	shell	Installs the selected page view when attach_overlay authorizes it and records the issuing erases.
 rust/crates/fold-persisted/src/catalog/successors.rs	follow_with	shell	Reads metadata patches using successor_chain_exceeded and overlay_after before delegating page resolution.
-rust/crates/fold-persisted/src/catalog/successors.rs	followed_successors	shell	Packages a lineage scope for the given stores and database.
 rust/crates/fold-persisted/src/catalog/successors.rs	follows	shell	Serializes the database and supplied lineage in their existing order.
 rust/crates/fold-persisted/src/catalog/successors.rs	leased	shell	Probes the provider on a puncture and lets puncture_error select the failure.
 rust/crates/fold-persisted/src/catalog/successors.rs	lineage	shell	Caches the chain resolved by loss_links and through_losses for this database and its ancestors.
@@ -13784,6 +13783,7 @@ rust/crates/fold-persisted/src/durable_roots.rs	decode_non_fork_bare	shell	thin 
 rust/crates/fold-persisted/src/durable_roots.rs	decode_owing_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	decoded_window	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	depth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	digest	shell	Passes the stored reference bytes to the log root_digest function.
 rust/crates/fold-persisted/src/durable_roots.rs	durable_point	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	empty	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	empty_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13817,6 +13817,7 @@ rust/crates/fold-persisted/src/durable_roots.rs	named_root	shell	thin orchestrat
 rust/crates/fold-persisted/src/durable_roots.rs	names	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	names_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_cold	shell	gives back what `newest_readable` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	newest_cut	shell	Lists root keys and requests the own-root selector from select_image before copying the cut.
 rust/crates/fold-persisted/src/durable_roots.rs	newest_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_object_through	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_image	shell	reads the newest owned root and hands it to owned_since
@@ -13834,6 +13835,8 @@ rust/crates/fold-persisted/src/durable_roots.rs	opened	shell	gives back what `de
 rust/crates/fold-persisted/src/durable_roots.rs	opened_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	opens_listed	shell	Projects unambiguous registered roots into Standing and asks RootSearch whether to read them.
 rust/crates/fold-persisted/src/durable_roots.rs	owed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	own	shell	Encodes the reference and gives its log digest, database and through position to ColdImage::of.
+rust/crates/fold-persisted/src/durable_roots.rs	own_cut	shell	Converts the beside verdict on the position and digest comparison to the cut, absence or malformed object refusal.
 rust/crates/fold-persisted/src/durable_roots.rs	owned_roots	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	owned_since	shell	selects the object of the newest owned root, and reads the records again where it is missing
 rust/crates/fold-persisted/src/durable_roots.rs	parked_check_err	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
@@ -13899,6 +13902,7 @@ rust/crates/fold-persisted/src/durable_roots/basis.rs	own	shell	Projects only th
 rust/crates/fold-persisted/src/durable_roots/basis.rs	parent	shell	Projects only the fork parent payload of the basis.
 rust/crates/fold-persisted/src/durable_roots/basis.rs	through	shell	Converts the own cut position through basis_position to a log coordinate.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes the tag_of a basis and its checkpoint
+rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	cut	shell	Decodes UUID, big-endian position and digest from the cut payload whose size stated_by checks.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	cached	shell	builds an empty parent cache with bounded permits
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	failed_read_delay	shell	Logs the failure and returns the original anomaly when read_delay refuses another attempt.
@@ -13918,6 +13922,8 @@ rust/crates/fold-persisted/src/durable_roots/publication.rs	put_cold	shell	proje
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_object	shell	claims the object, reads the register for can_put and issues the write only on admission
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_root	shell	uses same_root for staged and certified identities and packages the claim after put_object returns
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_unstaged_root	shell	passes the opened fixture through CertifiedRoot::of and put_root
+rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	acknowledged	shell	Collects digest equality and decode round-trip evidence for uncertified and translates its two refusal variants.
+rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	fixture	shell	Delegates log-free test construction to acknowledged.
 rust/crates/fold-persisted/src/durable_roots/publication/certified.rs	of	shell	checks consumed.admits and passes digest, masking positions and image readback to uncertified
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	are	shell	compares the projected names with the stored evidence through names_agree
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	find	shell	joins bounded object lookups before reading the installed manifest
@@ -13928,8 +13934,8 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	s
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint after owned_by.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest	shell	Reads the register in publication_order and returns the first object accepted by carried.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried.
-rust/crates/fold-persisted/src/durable_roots/publication/published.rs	still_published	shell	Returns the held cut after published_image rechecks the digest in the register.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	trim_evidence	shell	Wraps the checkpoint selected by trim_checkpoint with its catalog.
+rust/crates/fold-persisted/src/durable_roots/retained.rs	at_cut	shell	Passes database and position to ends_at before narrowing the selection to the object digest.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	check_fork_floor	shell	refuses the cut that `floor_above` names a floor for; both functions of the name
 rust/crates/fold-persisted/src/durable_roots/retained.rs	current	shell	selects among cases and passes refusals on; nothing here is proved
@@ -13941,6 +13947,7 @@ rust/crates/fold-persisted/src/durable_roots/retained.rs	narrow	shell	passes val
 rust/crates/fold-persisted/src/durable_roots/retained.rs	newest_published	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	of_unfinished_birth	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	on_edge	shell	selects among cases and passes refusals on; nothing here is proved
+rust/crates/fold-persisted/src/durable_roots/retained.rs	open_basis	shell	Opens the retained image at the requested cut and supplies the recorded_time result and image to History::open_basis.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	parked	shell	selects among cases and passes refusals on; nothing here is proved
 rust/crates/fold-persisted/src/durable_roots/retained.rs	path_at	shell	takes its decision from the verified `path_admitted`, and moves values around it
 rust/crates/fold-persisted/src/durable_roots/retained.rs	pin_fork	shell	selects among cases and passes refusals on; nothing here is proved
