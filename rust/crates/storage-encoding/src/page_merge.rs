@@ -26,9 +26,8 @@ pub struct Part<K, R> {
 }
 
 /// Why a page can't follow the position after which it was read. The listing that gave it is damaged.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stands {
     /// It stops at or before that position, so its reader would ask the same again.
     Stop,

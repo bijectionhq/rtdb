@@ -19,9 +19,8 @@ pub use crate::submessage::{bytes as bytes_spec, parse as parse_bytes};
 use vstd::prelude::*;
 
 /// Why bytes are not the message.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FieldError {
     /// The field with this key is not at its place.
     Absent(u8),

@@ -54,9 +54,8 @@ impl TryFrom<PeriodParts> for Period {
 
 /// The relations of two periods that a predicate names, beside `CONTAINS` and `OVERLAPS`. XTDB defines them, and
 /// `STRICTLY OVERLAPS` is its name for lying strictly inside.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Relation {
     Equals, StrictlyContains, StrictlyOverlaps, Precedes, StrictlyPrecedes, ImmediatelyPrecedes, Succeeds,
     StrictlySucceeds, ImmediatelySucceeds, Lags, StrictlyLags, ImmediatelyLags, Leads, StrictlyLeads,

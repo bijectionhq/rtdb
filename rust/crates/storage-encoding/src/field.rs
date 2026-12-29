@@ -306,9 +306,8 @@ pub fn put_u64(out: &mut Vec<u8>, n: u64) {
 }
 
 /// Why a start and a length are no range of the bytes.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Misfit {
     /// Their sum is no `usize`.
     Overflow,

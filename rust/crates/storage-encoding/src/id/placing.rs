@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// What a table's placement class takes a row's place from.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: row_placing
 pub enum PlacedBy {
     /// Nothing: the row keeps its iid at `Home`.
@@ -37,9 +36,8 @@ pub enum Locality<I> {
 }
 
 /// What a write of a row notes for the decision.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: row_placing
 pub enum Keyed {
     /// Nothing: a home row's iid follows from its `_id`.

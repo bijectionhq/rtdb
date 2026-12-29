@@ -128,9 +128,8 @@ pub fn scalar_slice_all_null(is_union: bool, null_count: usize, length: usize) -
 }
 
 /// Observed logical element kind for a packed scalar float column (`F32` / `F64`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackedElementKind {
     Empty,
     AllNull,
@@ -195,9 +194,8 @@ pub fn both_packed_numeric(left_packed: bool, right_packed: bool) -> bool {
 }
 
 /// Storage packing mode selected by `From<Vec<Value>> for ListValue`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListPackKind {
     AllF32,
     AllF64,

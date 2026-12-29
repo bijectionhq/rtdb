@@ -29,9 +29,8 @@ pub enum Held {
 }
 
 /// A value only a SQL row's key holds. No typed column has one.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WideField {
     Int128(i128),
     Decimal(u8, u8, i128),

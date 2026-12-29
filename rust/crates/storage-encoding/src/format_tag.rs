@@ -19,9 +19,8 @@ pub open spec fn terminated(tag: Seq<u8>) -> bool {
 
 } // verus!
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TagIssue { Empty, EarlyNul, MissingNul }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
