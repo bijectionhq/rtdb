@@ -5210,6 +5210,482 @@
           "find": "if overlays || split || (rows && !places)",
           "replace": "if split || (rows && !places)",
           "defect": "Admits a scan that can miss candidates in an overlay."
+        },
+        "a_forced_cache_miss_still_admits": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::definitions_cache_admitted",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    memoizable && !buggify_miss\n}",
+          "replace": "    memoizable || !buggify_miss\n}",
+          "defect": "Admits the memo for a read that may not use it, or whose miss is forced."
+        },
+        "a_full_memo_takes_one_more": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::definitions_memo_has_room",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    map_len < max_entries || contains_key\n}",
+          "replace": "    map_len <= max_entries || contains_key\n}",
+          "defect": "Adds a cut to a memo that already holds as many as it may."
+        },
+        "one_match_makes_a_label_stable": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::zone_map_label_stable",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    col_matches && vis_matches && !def_changed\n}",
+          "replace": "    (col_matches || vis_matches) && !def_changed\n}",
+          "defect": "Prunes by a label whose column or visibility is another."
+        },
+        "a_read_without_valid_time_prunes_by_it": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::zone_map_valid_range_active",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    has_valid_time && !is_select_all\n}",
+          "replace": "    has_valid_time || !is_select_all\n}",
+          "defect": "Prunes by valid time where the table has none or the query asks for all of it."
+        },
+        "an_uncapped_window_is_cut": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::place_window_complete",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "        None => true,\n    }\n}",
+          "replace": "        None => false,\n    }\n}",
+          "defect": "Takes a window without a cap for a truncated one."
+        },
+        "leases_without_a_resident_are_enough": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::memo_leases_admitted",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    tries_empty || (has_resident && !leases_empty)\n}",
+          "replace": "    tries_empty || has_resident || !leases_empty\n}",
+          "defect": "Memoizes definitions that have no lease, or no resident to hold them."
+        },
+        "an_estimate_exceeds_the_rows": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::clamp_hll_estimate",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    } else if estimate > upper {\n        upper\n",
+          "replace": "    } else if estimate > upper {\n        estimate\n",
+          "defect": "Reports more distinct values than the table has rows."
+        },
+        "one_live_row_is_not_counted": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::column_distinct_counts_available",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    has_flushed || live > 0 || has_definitions\n}",
+          "replace": "    has_flushed || live > 1 || has_definitions\n}",
+          "defect": "Finds no counts where exactly one row is live."
+        },
+        "either_flag_discards_the_sketches": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::column_distinct_sketches_usable",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    !(sketches_dropped && hlls_empty)\n}",
+          "replace": "    !(sketches_dropped || hlls_empty)\n}",
+          "defect": "Discards sketches that were dropped but are not empty."
+        },
+        "the_last_slice_is_refused": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::consume_slice_budget",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    if remaining > 0 {\n",
+          "replace": "    if remaining > 1 {\n",
+          "defect": "Reports the budget as exhausted with one slice left."
+        },
+        "the_first_position_is_staged": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::wire_origin_is_staged",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    origin_pos == 0\n}",
+          "replace": "    origin_pos <= 1\n}",
+          "defect": "Takes a row that the first position committed for a staged one."
+        },
+        "a_mask_longer_than_the_output_is_ignored": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::columnar_filter_needed",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    set_bits != output_end\n}",
+          "replace": "    set_bits < output_end\n}",
+          "defect": "Leaves out the filter where the mask selects more than the output holds."
+        },
+        "a_part_of_one_row_is_dropped": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read_step::columnar_batch_part_kept",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read_step.rs",
+          "find": "    parts_empty || num_rows > 0\n}",
+          "replace": "    parts_empty || num_rows > 1\n}",
+          "defect": "Drops a later part that holds exactly one row."
+        },
+        "either_end_covers_an_instant": {
+          "function": "rtdb_adapter_feeds::feeds::batch_order::superseded",
+          "file": "rust/crates/adapter-feeds/src/feeds/batch_order.rs",
+          "find": "if span.from <= at && at < span.to {",
+          "replace": "if span.from <= at || at < span.to {",
+          "defect": "Takes an instant outside a later write for one that it covers."
+        },
+        "a_change_of_part_of_time_is_clear": {
+          "function": "rtdb_adapter_feeds::feeds::clear_history::is_clear",
+          "file": "rust/crates/adapter-feeds/src/feeds/clear_history.rs",
+          "find": "    if !(own && change.whole && told && last) {",
+          "replace": "    if !(own && told && last) {",
+          "defect": "Tells a change that holds for a part of valid time as a transition."
+        },
+        "an_entry_of_the_same_commit_is_older": {
+          "function": "rtdb_adapter_feeds::feeds::clear_history::is_clear",
+          "file": "rust/crates/adapter-feeds/src/feeds/clear_history.rs",
+          "find": "    let older = match prior.at { Some(older) => older < at,",
+          "replace": "    let older = match prior.at { Some(older) => older <= at,",
+          "defect": "Takes another event of the same commit for the state before it."
+        },
+        "an_inherited_erase_is_forgotten": {
+          "function": "rtdb_adapter_feeds::feeds::noted_erases::NotedErase::with",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
+          "find": "EraseLine::Own => other.line };",
+          "replace": "EraseLine::Own => EraseLine::Own };",
+          "defect": "Reads labels for a version of which one erase was inherited and names none."
+        },
+        "a_first_erase_is_always_repaired": {
+          "function": "rtdb_adapter_feeds::feeds::noted_erases::note",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
+          "find": "(*held).with(erase), None => erase };",
+          "replace": "(*held).with(erase), None => NotedErase { repair: true, line: erase.line } };",
+          "defect": "Notes the first erase at a version as one that left images."
+        },
+        "no_set_of_histories_names_all": {
+          "function": "rtdb_adapter_feeds::feeds::noted_erases::all_named",
+          "file": "rust/crates/adapter-feeds/src/feeds/noted_erases.rs",
+          "find": "    true\n}",
+          "replace": "    false\n}",
+          "defect": "Says that a row is missing where the histories name each of them."
+        },
+        "a_cursor_at_the_floor_is_unread": {
+          "function": "rtdb_adapter_feeds::feeds::opening::Cursor::opening",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "if after < self.floor || unnamed {",
+          "replace": "if after <= self.floor || unnamed {",
+          "defect": "Refuses a cursor whose later history is whole."
+        },
+        "a_page_without_a_restore_ends_here": {
+          "function": "rtdb_adapter_feeds::feeds::opening::Cursor::opening",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "            None => false,\n        };\n        if after",
+          "replace": "            None => true,\n        };\n        if after",
+          "defect": "Ends a page at the commit of its cursor although nothing was restored."
+        },
+        "no_other_version_means_zero": {
+          "function": "rtdb_adapter_feeds::feeds::opening::later",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "Some(other) if other > one => other, _ => one }",
+          "replace": "Some(other) if other > one => other, _ => 0 }",
+          "defect": "Loses the version that stood where the other is not later."
+        },
+        "the_floor_of_home_is_passed_over": {
+          "function": "rtdb_adapter_feeds::feeds::opening::floor_of",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "    later(later(later(later(least, series), Some(owner)), Some(home)), named)\n",
+          "replace": "    { let _ = home; later(later(later(least, series), Some(owner)), named) }\n",
+          "defect": "Opens a page below the version from which the history of home is whole."
+        },
+        "a_page_after_a_commit_shows_nothing": {
+          "function": "rtdb_adapter_feeds::feeds::opening::shows",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "{ start.after <= end } else { start.after < end };",
+          "replace": "{ start.after <= end } else { false };",
+          "defect": "Finds nothing to show after a cursor at the end of its commit."
+        },
+        "the_head_is_not_passed": {
+          "function": "rtdb_adapter_feeds::feeds::opening::last_passed",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "        None => head,\n",
+          "replace": "        None => if head == 0 { 0 } else { head - 1 },\n",
+          "defect": "Leaves the head out where the time floor has passed the whole line."
+        },
+        "a_drop_is_told_as_an_erase": {
+          "function": "rtdb_adapter_feeds::feeds::page_end::first_stop",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
+          "find": "            if erase < drop {",
+          "replace": "            if erase <= drop {",
+          "defect": "Tells a drop at the position of an erase as that erase."
+        },
+        "a_whole_page_promises_more": {
+          "function": "rtdb_adapter_feeds::feeds::page_end::page_end",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
+          "find": "        None => PageEnd::Answers { more: full },",
+          "replace": "        None => PageEnd::Answers { more: full || empty },",
+          "defect": "Says that more follows an empty page of a feed that nothing stops."
+        },
+        "a_dropped_table_is_told_as_expired": {
+          "function": "rtdb_adapter_feeds::feeds::page_end::page_end",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
+          "find": "=> if stop.dropped { PageEnd::Dropped } else { PageEnd::Expired },",
+          "replace": "=> if stop.dropped { PageEnd::Expired } else { PageEnd::Dropped },",
+          "defect": "Names a dropped table for an erase and hides the drop."
+        },
+        "a_whole_commit_is_owed_again": {
+          "function": "rtdb_adapter_feeds::feeds::page_span::due",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+          "find": "        None => None,\n    };\n    owed(",
+          "replace": "        None => Some(true),\n    };\n    owed(",
+          "defect": "Owes the events of a commit that the cursor has passed."
+        },
+        "later_versions_are_reached": {
+          "function": "rtdb_adapter_feeds::feeds::page_span::reached",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+          "find": "return at.0 < version.0; }",
+          "replace": "return at.0 > version.0; }",
+          "defect": "Holds the events after the end of the page and not those before it."
+        },
+        "a_page_ends_one_commit_short": {
+          "function": "rtdb_adapter_feeds::feeds::page_span::end_of",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+          "find": "WriterChangeCursor::commit(Version(through))",
+          "replace": "WriterChangeCursor::commit(Version(if through == 0 { 0 } else { through - 1 }))",
+          "defect": "Ends a whole page before the last commit that it read."
+        },
+        "the_event_left_out_is_the_last": {
+          "function": "rtdb_adapter_feeds::feeds::page_span::last_of_page",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_span.rs",
+          "find": "                Some(_) => Some(event),",
+          "replace": "                Some(left_out) => Some(left_out),",
+          "defect": "Ends the page at the first event that it leaves out, which no page then gives."
+        },
+        "a_receipt_at_zero_is_no_place": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::of",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "{ Self { after, inside: receipt.is_some() } }",
+          "replace": "{ Self { after, inside: after != 0 && receipt.is_some() } }",
+          "defect": "Forgets the receipt of a cursor inside the commit at zero."
+        },
+        "a_finished_commit_is_read_again": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::first",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "{ self.after } else { self.after + 1 }",
+          "replace": "{ self.after } else { self.after }",
+          "defect": "Starts at the commit that the cursor has already passed."
+        },
+        "a_receipt_at_zero_has_seen_nothing": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::is_empty",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "{ self.after == 0 && !self.inside }",
+          "replace": "{ self.after == 0 || !self.inside }",
+          "defect": "Takes each cursor at the end of a commit for one that has seen nothing."
+        },
+        "a_later_cap_finishes_the_page": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::finishes",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "Some(cap) => self.inside && cap == self.after,",
+          "replace": "Some(cap) => self.inside && cap >= self.after,",
+          "defect": "Lets a restore that went back to a later commit end the page."
+        },
+        "a_drop_at_the_end_is_held": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::holds_until",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "if first < drop && drop <= end {",
+          "replace": "if first < drop && drop < end {",
+          "defect": "Holds versions of two tables where the drop is the last commit of the page."
+        },
+        "a_page_ends_before_its_cursor": {
+          "function": "rtdb_adapter_feeds::feeds::page_start::PageStart::reach",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_start.rs",
+          "find": "        if end < self.after { self.after } else { end }\n",
+          "replace": "        end\n",
+          "defect": "Ends a page before its cursor where the head is behind."
+        },
+        "an_absent_end_closes_the_range": {
+          "function": "rtdb_adapter_feeds::feeds::range_change::requested",
+          "file": "rust/crates/adapter-feeds/src/feeds/range_change.rs",
+          "find": "Some(end) if end.len() > 0 => Some(end), _ => None };",
+          "replace": "Some(end) if end.len() > 0 => Some(end), _ => Some(low) };",
+          "defect": "Leaves nothing in a range that has no end."
+        },
+        "an_erase_in_another_lane_ends_the_range": {
+          "function": "rtdb_adapter_feeds::feeds::range_change::RowErase::ends_range",
+          "file": "rust/crates/adapter-feeds/src/feeds/range_change.rs",
+          "find": "{ !self.named && self.in_page && self.in_lane }",
+          "replace": "{ !self.named && (self.in_page || self.in_lane) }",
+          "defect": "Ends the range at an erase of another page or another lane."
+        },
+        "a_hidden_range_is_put_again": {
+          "function": "rtdb_adapter_feeds::feeds::range_change::puts_range_again",
+          "file": "rust/crates/adapter-feeds/src/feeds/range_change.rs",
+          "find": "-> bool { visible && !one_row }",
+          "replace": "-> bool { visible || !one_row }",
+          "defect": "Puts rows again for a reader who may not see them."
+        },
+        "a_standing_put_is_not_told": {
+          "function": "rtdb_adapter_feeds::feeds::range_change::tells_series",
+          "file": "rust/crates/adapter-feeds/src/feeds/range_change.rs",
+          "find": "SeriesEdit::Put { erased: false } => true,",
+          "replace": "SeriesEdit::Put { erased: false } => stands,",
+          "defect": "Passes over a put that no erase took."
+        },
+        "only_a_hidden_redaction_is_taken": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::is_taken",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "{ self.hidden || matches!(self.stored, Stored::Redacted) }",
+          "replace": "{ self.hidden && matches!(self.stored, Stored::Redacted) }",
+          "defect": "Takes a hidden put for one that a page may show."
+        },
+        "a_hidden_removal_is_disclosed": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::told",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "Stored::Delete if self.hidden && self.commit.discloses =>",
+          "replace": "Stored::Delete if self.hidden =>",
+          "defect": "Tells a reader of some rows that a removal was erased."
+        },
+        "an_undisclosed_erasure_asks_nothing": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::asks_ended",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "!self.is_taken() || !self.commit.discloses,",
+          "replace": "!self.is_taken(),",
+          "defect": "Passes over the images that a hidden write ended for a reader of some rows."
+        },
+        "a_taken_write_shows_its_admission": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::telling",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "let admitted = visible && !taken && !erased;",
+          "replace": "let admitted = visible && !(taken && erased);",
+          "defect": "Gives the stored admission of a hidden write that is told as a removal."
+        },
+        "an_unsettled_change_is_a_transition": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::telling",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "&& !ended.masked && self.commit.is_settled(),",
+          "replace": "&& !ended.masked,",
+          "defect": "Tells a transition although a later erase can have taken what it replaced."
+        },
+        "a_later_erase_changes_nothing": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::later",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "Some(stood) if at < stood => Some(stood), _ => Some(at) }",
+          "replace": "Some(stood) if at < stood => Some(stood), _ => stood }",
+          "defect": "Keeps the older erase, or none, when a newer one is found."
+        },
+        "an_erase_after_the_page_is_not_the_newest": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowErases::with",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "Self { newest: later(self.newest, at), reached:",
+          "replace": "Self { newest: if at <= through { later(self.newest, at) } else { self.newest }, reached:",
+          "defect": "Forgets the newest erase of the row where it lies after the page."
+        },
+        "a_stored_erase_is_never_repaired": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::LedgerErase::is_told",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "{ self.repair || !self.stored }",
+          "replace": "{ !self.stored }",
+          "defect": "Passes over a ledger erase that left images because the history holds one too."
+        },
+        "images_go_to_a_reader_not_told": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::LedgerErase::puts_again",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "{ self.repair && visible }",
+          "replace": "{ self.repair || visible }",
+          "defect": "Puts images again for a reader who is not told of the erase, or that need no repair."
+        },
+        "the_last_time_lies_outside": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::within_time",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "(after < at || (resumes && after == at)) && at <= through\n",
+          "replace": "(after < at || (resumes && after == at)) && at < through\n",
+          "defect": "Leaves out a version at the last time of the window."
+        },
+        "an_erase_at_the_commit_hides_its_image": {
+          "function": "rtdb_adapter_feeds::feeds::row_commit::RowCommit::replaced_hidden",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
+          "find": "Some(erase) => self.at < erase, None => !redacted }",
+          "replace": "Some(erase) => self.at <= erase, None => !redacted }",
+          "defect": "Says of a commit that it replaced what an erase at its own version hides."
+        },
+        "an_erase_at_the_commit_is_settled": {
+          "function": "rtdb_adapter_feeds::feeds::row_commit::RowCommit::is_settled",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
+          "find": "Some(erase) => erase < self.at, None => true }",
+          "replace": "Some(erase) => erase <= self.at, None => true }",
+          "defect": "Takes an erase at the version of the commit for one before it."
+        },
+        "a_masked_image_is_not_stated": {
+          "function": "rtdb_adapter_feeds::feeds::row_commit::RowCommit::origin",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
+          "find": "if self.discloses && (masked || self.is_settled()) {",
+          "replace": "if self.discloses && self.is_settled() {",
+          "defect": "Withholds that a put replaced a masked image when a later erase stands."
+        },
+        "the_newest_event_of_a_page_is_lost": {
+          "function": "rtdb_adapter_feeds::feeds::window_events::oldest_first",
+          "file": "rust/crates/adapter-feeds/src/feeds/window_events.rs",
+          "find": "    }\n    order\n}",
+          "replace": "    }\n    order.pop();\n    order\n}",
+          "defect": "Leaves out the newest event of the page."
+        },
+        "an_own_erase_is_inherited": {
+          "function": "rtdb_adapter_feeds::ordered_reads::erase_line::EraseLine::of_issuer",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
+          "find": "            Self::Own\n        } else {",
+          "replace": "            Self::Inherited\n        } else {",
+          "defect": "Takes an erase that this history recorded for one of another."
+        },
+        "a_record_after_the_fork_is_inherited": {
+          "function": "rtdb_adapter_feeds::ordered_reads::erase_line::EraseLine::of_position",
+          "file": "rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs",
+          "find": "            _ => Self::Own,",
+          "replace": "            _ => Self::Inherited,",
+          "defect": "Takes a record after the fork, or of a line that was never forked, for one of the parent."
+        },
+        "a_walk_that_wakes_nothing_wakes": {
+          "function": "rtdb_adapter_feeds::read_progress::wake_step::any_wakes",
+          "file": "rust/crates/adapter-feeds/src/read_progress/wake_step.rs",
+          "find": "    }\n    false\n}",
+          "replace": "    }\n    true\n}",
+          "defect": "Wakes the feed although each touch was asked and none wakes it."
+        },
+        "nothing_new_wakes_the_feed": {
+          "function": "rtdb_adapter_feeds::read_progress::wake_step::woken",
+          "file": "rust/crates/adapter-feeds/src/read_progress/wake_step.rs",
+          "find": "        Look::Nothing => false,",
+          "replace": "        Look::Nothing => true,",
+          "defect": "Wakes a feed that has no version above its cursor."
+        },
+        "a_second_registration_begins_again": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::count",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "    Some(if held == 0 { Edge::Began }",
+          "replace": "    Some(if held <= 1 { Edge::Began }",
+          "defect": "Says that a posting began when its second registration arrives."
+        },
+        "an_ended_name_stays_filed": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::follow",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "        Edge::Ended => strike(names, &(*by)(&name), &name),",
+          "replace": "        Edge::Ended => {}",
+          "defect": "Keeps the wake of a name that nobody watches any more."
+        },
+        "a_wholly_watched_table_is_idle": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::idle",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "{ p.whole == 0 && p.names.is_empty() && p.digests.is_empty() }",
+          "replace": "{ p.names.is_empty() && p.digests.is_empty() }",
+          "defect": "Drops the entry of a table that a feed watches as a whole."
+        },
+        "one_watcher_of_the_table_sleeps": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::wakes",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "    if p.whole != 0 { return Wake::Yes; }",
+          "replace": "    if p.whole > 1 { return Wake::Yes; }",
+          "defect": "Asks for names where exactly one feed watches the whole table."
+        },
+        "a_filed_address_does_not_wake": {
+          "function": "rtdb_adapter_feeds::read_progress::watch_step::named",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watch_step.rs",
+          "find": "{ names.contains_key(place) }",
+          "replace": "{ !names.contains_key(place) }",
+          "defect": "Wakes at each address but those of the watched names."
+        },
+        "a_registration_is_not_counted": {
+          "function": "rtdb_adapter_feeds::read_progress::watched::WatchChange::counted",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "find": "if count < usize::MAX { Some(count + 1) }",
+          "replace": "if count < usize::MAX { Some(count) }",
+          "defect": "Keeps the count when a posting is registered once more."
+        },
+        "the_floor_itself_is_uncertain": {
+          "function": "rtdb_adapter_feeds::read_progress::watched::Gaps::uncertain",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "find": "        self.erased || self.restored || after < self.floor || !self.signed\n    }\n\n    #[cfg_attr(",
+          "replace": "        self.erased || self.restored || after <= self.floor || !self.signed\n    }\n\n    #[cfg_attr(",
+          "defect": "Judges a cursor at the floor from the rows although its later history is whole."
+        },
+        "an_empty_window_is_looked_at": {
+          "function": "rtdb_adapter_feeds::read_progress::watched::Gaps::look",
+          "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
+          "find": "if through <= after { return Look::Nothing; }",
+          "replace": "if through < after { return Look::Nothing; }",
+          "defect": "Looks for changes where the cursor stands at the last version."
         }
       }
     },
