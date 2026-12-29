@@ -160396,8 +160396,8 @@
         "keyed_oracle_write_and_read": {
           "function": "rtdb_storage_encoding::keyed::oracle::write_and_read",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "    map.set(key, value);",
-          "replace": "    map.set(key, key);",
+          "find": "    map.set(key, value);\n    read_value(map, key)",
+          "replace": "    map.set(key, key);\n    read_value(map, key)",
           "defect": "Stores the key instead of the supplied value."
         },
         "keyed_oracle_take_and_read": {

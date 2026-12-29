@@ -2398,8 +2398,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-          "find": "    map.set(key, value);",
-          "replace": "    map.set(key, key);"
+          "find": "    map.set(key, value);\n    read_value(map, key)",
+          "replace": "    map.set(key, key);\n    read_value(map, key)"
         }
       ],
       "expect": [
