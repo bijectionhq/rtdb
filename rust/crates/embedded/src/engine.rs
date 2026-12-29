@@ -382,6 +382,13 @@ impl Engine {
 }
 
 impl Engine {
+    pub(crate) fn erase_pending(&self, id: &[u8; 16]) -> Result<bool> {
+        let Some(cut) = self.erases.get(id) else {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity"));
+        };
+        Ok(cut.basis.position() > self.checkpoint_floor.0)
+    }
+
     fn message(&self, position: u64, public: Digest, body: &[u8]) -> Vec<u8> {
         [rtdb_crypto::signed::SigningDomain::LocalFrame.as_bytes(), &self.id().0, &public, &position.to_be_bytes(), body].concat()
     }
