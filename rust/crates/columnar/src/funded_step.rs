@@ -64,6 +64,24 @@ pub fn allocation_is_empty(byte_len: usize, charged_bytes: usize) -> bool {
     byte_len == 0 || charged_bytes == 0
 }
 
+/// A nonempty frozen view retains the full capacity charge, including unused bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (byte_len != 0 && capacity * width != 0),
+    out matches Some(charge) ==> charge == if capacity * width <= usize::MAX {
+        capacity * width
+    } else {
+        usize::MAX as int
+    },
+))]
+pub fn freeze_charge(byte_len: usize, capacity: usize, width: usize) -> Option<usize> {
+    let charge = allocation_bytes(capacity, width);
+    if allocation_is_empty(byte_len, charge) {
+        None
+    } else {
+        Some(charge)
+    }
+}
+
 /// Whether `byte_len` stays within the initialized bytes of an aligned block vector.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (byte_len <= allocated_bytes),

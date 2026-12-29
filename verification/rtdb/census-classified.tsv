@@ -8301,7 +8301,7 @@ rust/crates/columnar/src/funded.rs	admit_relayout	shell	thin funded Arrow alloca
 rust/crates/columnar/src/funded.rs	admit_transport	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	adopt_buffer	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	adopted_reservation	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
-rust/crates/columnar/src/funded.rs	as_ref	shell	borrows the exact Arrow buffer slice held by FundedSlice for the bytes owner adapter
+rust/crates/columnar/src/funded.rs	as_ref	shell	borrows the retained Arrow slice or the requested byte prefix of the frozen vector for the bytes owner adapter
 rust/crates/columnar/src/funded.rs	assemble_run_array	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	bufferless	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	builder_overflow	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
@@ -8318,6 +8318,7 @@ rust/crates/columnar/src/funded.rs	empty	shell	thin funded Arrow allocation/colu
 rust/crates/columnar/src/funded.rs	empty_owners	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	finish_relayout_column	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	fmt	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
+rust/crates/columnar/src/funded.rs	freeze	shell	delegates owner selection and capacity accounting to funded_step::freeze_charge, then wraps the frozen vector and custody in an Arrow buffer
 rust/crates/columnar/src/funded.rs	from_aligned_blocks	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	from_columns	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks
 rust/crates/columnar/src/funded.rs	from_funded_copies	shell	thin funded Arrow allocation/column/batch wrapper delegating pure empty, backing, relayout, and schema-width decisions to funded_step/charge_step/picks

@@ -122,10 +122,9 @@ impl FundedAllocation {
         custody: Option<Arc<dyn FundedCustody>>,
         bytes: fn(&[T]) -> &[u8],
     ) -> (Buffer, Option<Arc<Self>>) {
-        let charged_bytes = funded_step::allocation_bytes(values.capacity(), size_of::<T>());
-        if funded_step::allocation_is_empty(byte_len, charged_bytes) {
+        let Some(charged_bytes) = funded_step::freeze_charge(byte_len, values.capacity(), size_of::<T>()) else {
             return (Buffer::from(MutableBuffer::new(0)), None);
-        }
+        };
 
         // The typed handle lends bytes to Arrow. The public owner keeps the same
         // allocation alive independently and retains custody for every Arrow slice.

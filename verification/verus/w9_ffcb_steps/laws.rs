@@ -179,6 +179,12 @@ fn timeseries_state_machine_invariants_hold(n: u64, a: u64, b: u64, x: usize, y:
 
 /// Funded allocation/column/batch ownership, relayout classification, and column mutation bounds.
 fn funded_state_machine_invariants_hold(a: usize, b: usize, idx: usize, cols: usize, rows: usize) {
+    let empty = funded_step::freeze_charge(0, a, b);
+    assert(empty is None);
+    let prefix = funded_step::freeze_charge(1, 2, 64);
+    assert(prefix == Some(128usize));
+    let saturated = funded_step::freeze_charge(1, usize::MAX, 2);
+    assert(saturated == Some(usize::MAX));
     let aie0 = funded_step::allocation_is_empty(0, a);
     assert(aie0);
     let aie1 = funded_step::allocation_is_empty(a, 0);

@@ -25,6 +25,7 @@
     "proof::funded_step::transport_has_backing": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::aligned_block_bytes_valid": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::aligned_prefix_len": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::freeze_charge": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::allocation_is_empty": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::buffer_has_backing": "rust/crates/columnar/src/funded_step.rs",
     "proof::funded_step::insert_column_valid": "rust/crates/columnar/src/funded_step.rs",
@@ -410,6 +411,23 @@
         {
           "file": "rust/crates/columnar/src/funded_step.rs",
           "function": "aligned_prefix_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w9_funded_freeze_charge": {
+      "defect": "Charges only the visible prefix instead of the full frozen capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "        Some(charge)\n    }",
+          "replace": "        Some(byte_len)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "function": "freeze_charge",
           "category": "postcondition not satisfied"
         }
       ]
