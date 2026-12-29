@@ -218,7 +218,7 @@ impl CellLogs {
         let inherited = match object_at(self.store.as_ref(), parent, Lsn(at), RootNamed::Catalog(root)).await {
             Ok(inherited) => inherited,
             Err(error) if error.category() == rtdb_value::error::AnomalyCategory::NotFound
-                && rtdb_unit_store::lineage::lineage(self.store.as_ref(), parent).await?.closed =>
+                && rtdb_unit_store::lineage::lineage(self.store.as_ref(), parent).await?.opens_no_edge() =>
             {
                 return Err(rtdb_value::error::Anomaly::from_code(
                     rtdb_unit_store::errors::LINEAGE_UNLINKED,

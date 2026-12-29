@@ -2085,7 +2085,7 @@ async fn an_erase_that_names_more_than_its_units_withholds_its_receipt_from_ever
         let erase = submission(&cell, &writer, 2, guards, ops);
         let bound_erase = GuardedWrite::adapter_admitted(PRINCIPAL, erase.clone(), DecisionScope::unrestricted())
             .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [2; 32], request: [2; 32] }));
-        let first = writer.apply_serial_transaction(&bound_erase, crate::pipeline::TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
+        let first = writer.apply_serial_transaction(&bound_erase, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
             .await.unwrap().into_receipt();
         assert!(matches!(&first.adapter, Some(Evidence::Applied { .. })), "{first:?}");
         let head = writer.head().cut();
@@ -2770,7 +2770,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
         let request = submission(&cell, &writer, retry, vec![], vec![put_value(&[retry], b"first line")]);
         let bound = GuardedWrite::adapter_admitted(PRINCIPAL, request.clone(), DecisionScope::unrestricted())
             .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [retry; 32], request: [retry; 32] }));
-        receipts.push(writer.apply_serial_transaction(&bound, crate::pipeline::TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
+        receipts.push(writer.apply_serial_transaction(&bound, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
             .await.unwrap().into_receipt());
         requests.push(request);
     }
@@ -2780,7 +2780,7 @@ async fn an_undone_key_stays_used_through_nested_restores_and_compaction() {
     let between = submission(&cell, &writer, 5, vec![], vec![put_value(&[5], b"second line")]);
     let bound_between = GuardedWrite::adapter_admitted(PRINCIPAL, between.clone(), DecisionScope::unrestricted())
         .with_decision(Some(rtdb_submit::submit::decision::Binding { salt: [5; 32], request: [5; 32] }));
-    receipts.push(writer.apply_serial_transaction(&bound_between, crate::pipeline::TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
+    receipts.push(writer.apply_serial_transaction(&bound_between, TransactionOrder::Bound { epoch }, rtdb_tx_contract::premises::FreshPremises::NONE)
         .await.unwrap().into_receipt());
     requests.push(between);
     // To the first write: the second, and the one between the two restores, are undone as well.
