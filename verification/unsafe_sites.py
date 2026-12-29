@@ -18,7 +18,8 @@ and refuses
 - a crate root that does not refuse unsafe code. It says `forbid`, or `deny`
   when a file of its package has a row. A root that is itself a foreign table
   may say `allow`, and then each file without a row says `forbid`,
-- an `allow(unsafe_code)` in a file without a row, and a row whose file has none.
+- an `allow`, `expect` or `warn` for `unsafe_code` in a file without a row,
+  and a row whose file has no explicit allowance.
 
 Verus writes `assume_specification` and `spec const` out as unsafe code. A crate
 with one of them says so under `not(verus_keep_ghost)`, which is every build
@@ -58,15 +59,20 @@ UNSAFE = re.compile(
     r"|(?P<export>\(\s*(?:no_mangle|export_name|link_section)\b))"
     r"|#!?\[\s*(?P<bare>no_mangle|export_name|link_section)\b|\bunsafe\b")
 UNSHIPPED_ITEM = re.compile(r"#\[cfg\((?:(?:test|verus_keep_ghost)|all\(\s*(?:test|verus_keep_ghost)\b[^\]]*)\)\]\s*(?:#\[[^\]]*\]\s*)*")
-UNSHIPPED_FILE = re.compile(r"(?m)^#!\[cfg\((?:test|verus_keep_ghost)\)\]")
+INNER = re.compile(r"\s*(#!\[)")
+BRACKET = re.compile(r"\[|\]")
+UNSHIPPED_FILE = re.compile(r"#!\[cfg\((?:test|verus_keep_ghost)\)\]")
 GHOST = re.compile(r"\bassume_specification\b|\bspec(?:\s*\(\w+\))?\s+(?:const|static)\b")
 SHIPPED_ONLY = r"cfg_attr\(\s*not\(\s*(?:verus_keep_ghost|all\(\s*verus_keep_ghost\s*,[^()]*\))\s*\)\s*,"
-FORBID = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bforbid\(\s*unsafe_code\b")
+LINT = r"#!\[\s*(?:" + SHIPPED_ONLY + r"\s*)?"
+FORBID = re.compile(LINT + r"forbid\(\s*unsafe_code\b")
 SHIPPED = re.compile(r"#!\[\s*" + SHIPPED_ONLY + r"\s*(?:forbid|deny)\(\s*unsafe_code\b")
-# A crate may deny on the one target that has its unsafe code and forbid on the others.
-DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny\(\s*unsafe_code\b")
+DENY = re.compile(LINT + r"deny\(\s*unsafe_code\b")
+# Even a target-specific deny requires explicit allowances where it applies.
+ANY_DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny\(\s*unsafe_code\b")
 OPEN = re.compile(r"#!\[\s*allow\(\s*unsafe_code\b")
 ALLOW = re.compile(r"\ballow\([^)]*\bunsafe_code\b")
+DOWNGRADE = re.compile(r"\b(?:allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
 SAFETY = re.compile(r"\bSAFETY\b[^:\n]{0,40}:")
 STATED = re.compile(SAFETY.pattern + r"|#\s*Safety\b")
 SHARED = re.compile(r"(?m)^//! # Safety\b")
@@ -103,9 +109,24 @@ def closing(blanked, start):
     return len(blanked)
 
 
+def file_attributes(blanked):
+    """Only leading inner attributes govern the file. A module can have its own."""
+    at = 0
+    while found := INNER.match(blanked, at):
+        depth = 1
+        for edge in BRACKET.finditer(blanked, found.end()):
+            depth += 1 if edge[0] == "[" else -1
+            if depth == 0:
+                at = edge.end()
+                yield blanked[found.start(1):at]
+                break
+        else:
+            return
+
+
 def shipped(blanked):
     """The blanked source without the items that only a test build or Verus has."""
-    if UNSHIPPED_FILE.search(blanked):
+    if any(UNSHIPPED_FILE.fullmatch(attr) for attr in file_attributes(blanked)):
         return re.sub(r"[^\n]", " ", blanked)
     at = 0
     while found := UNSHIPPED_ITEM.search(blanked, at):
@@ -234,29 +255,34 @@ def refusals(texts, packages, rows, assumptions):
         owner = next((base for base in bases if base == "." or path.startswith(base + "/")), None)
         members.setdefault(owner, []).append(path)
     for path, text in sorted(texts.items()):
-        if "unsafe_code" in text and path not in rows and ALLOW.search(shipped(code(text))):
-            out.append(f"{path}: allows unsafe code and has no row in {REGISTER.name}")
+        if "unsafe_code" in text and path not in rows and DOWNGRADE.search(shipped(code(text))):
+            out.append(f"{path}: lowers the unsafe_code lint and has no row in {REGISTER.name}")
     for directory, roots in packages:
         inside = members.get(directory, [])
         unsafe = [path for path in inside if path in rows]
         ghost = any(GHOST.search(texts[path]) and GHOST.search(code(texts[path])) for path in inside)
+        requires_allow = False
         for root in roots:
-            blanked = code(texts[root])
-            forbids, denies = FORBID.search(blanked), DENY.search(blanked)
-            if not forbids and not denies and root in rows and OPEN.search(blanked):
+            attrs = tuple(file_attributes(code(texts[root])))
+            forbids = any(map(FORBID.match, attrs))
+            denies = any(map(DENY.match, attrs))
+            shipped_only = any(map(SHIPPED.match, attrs))
+            has_deny = any(map(ANY_DENY.match, attrs))
+            requires_allow |= has_deny
+            if not forbids and not denies and root in rows and any(map(OPEN.match, attrs)):
                 out += [f"{path}: does not refuse unsafe code, and its crate root allows it. Say #![forbid(unsafe_code)]"
-                        for path in inside if path not in rows and not FORBID.search(code(texts[path]))]
+                        for path in inside if path not in rows and not any(map(FORBID.match, file_attributes(code(texts[path]))))]
             elif not forbids and not denies:
                 out.append(f"{root}: does not refuse unsafe code. Say #![forbid(unsafe_code)]")
-            elif denies and not unsafe and not (forbids and ghost):
+            elif has_deny and not unsafe and not (forbids and ghost):
                 out.append(f"{root}: denies unsafe code and its package holds none. Say #![forbid(unsafe_code)]")
-            elif ghost and not SHIPPED.search(blanked):
+            elif ghost and not shipped_only:
                 out.append(f"{root}: Verus writes unsafe code here. Say it under not(verus_keep_ghost)")
-            elif not ghost and SHIPPED.search(blanked):
+            elif not ghost and shipped_only:
                 out.append(f"{root}: refuses unsafe code only outside Verus, and Verus writes none here")
-        if any(DENY.search(code(texts[root])) for root in roots):
+        if requires_allow:
             out += [f"{path}: has a row and does not say allow(unsafe_code)" for path in unsafe
-                    if not ALLOW.search(code(texts[path]))]
+                    if not ALLOW.search(shipped(code(texts[path])))]
     return out
 
 
@@ -300,6 +326,9 @@ def self_test():
 
     admitted = {
         "a closed crate": ({"a/src/lib.rs": forbid}, None),
+        "a file lint after nested attribute tokens": ({"a/src/lib.rs": "#![doc = include_str![\"intro.md\"]]\n" + forbid}, None),
+        "a stricter platform lint beside deny": ({"a/src/lib.rs": deny + "#![cfg_attr(unix, forbid(unsafe_code))]\n",
+                                                  "a/src/os.rs": body}, row),
         "a registered site": ({"a/src/lib.rs": deny + "mod os;\n", "a/src/os.rs": body}, row),
         "an inline block comment": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, "").replace(
             "unsafe {", "unsafe { /* SAFETY: the pointer is live. */")}, row),
@@ -318,6 +347,12 @@ def self_test():
         "a bare export name": ({"a/src/lib.rs": forbid + 'mod os;', "a/src/os.rs": '#[export_name = "f"] fn f() {}'}, None),
         "a bare link section": ({"a/src/lib.rs": forbid + 'mod os;', "a/src/os.rs": '#[link_section = ".data"] static X: u8 = 0;'}, None),
         "an open crate": ({"a/src/lib.rs": "fn f() {}\n"}, None),
+        "a nested module's lint": ({"a/src/lib.rs": "mod child {\n" + forbid + "}\n"}, None),
+        "a lint in macro tokens": ({"a/src/lib.rs": "macro_rules! lint { () => { " + forbid + " } }"}, None),
+        "a test-only lint": ({"a/src/lib.rs": "#![cfg_attr(test, forbid(unsafe_code))]\n"}, None),
+        "a target-only deny": ({"a/src/lib.rs": "#![cfg_attr(unix, deny(unsafe_code))]\n", "a/src/os.rs": body}, row),
+        "a nested test module hiding a shipped site": ({"a/src/lib.rs": forbid + "mod child {\n#![cfg(test)]\n}\n"
+                                                        "fn f() { unsafe { g() } }\n"}, None),
         "deny where nothing is unsafe": ({"a/src/lib.rs": deny}, None),
         "a site without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body}, None),
         "a site more than its row": ({"a/src/lib.rs": deny, "a/src/os.rs": body + body}, row),
@@ -335,8 +370,16 @@ def self_test():
             'mod other {\n//! # Safety\n//! The caller keeps p live.\n}\n' + foreign_without_contract}, foreign_row),
         "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
         "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
+        "an allowance only on a test": ({"a/src/lib.rs": deny, "a/src/os.rs": "#[cfg(test)]\n" + allow
+                                         + "fn test() {}\n" + body.replace(allow, "")}, row),
+        "an expectation without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body,
+                                           "a/src/other.rs": "#[expect(unsafe_code)] fn f() {}"}, row),
+        "a warning without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body,
+                                      "a/src/other.rs": "#[cfg_attr(unix, warn(unsafe_code))] fn f() {}"}, row),
+        "a spaced allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": "#[allow (unsafe_code)] fn f() {}"}, None),
         "an allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": allow + "fn f() {}\n"}, None),
         "an open file beside a foreign table": ({"a/src/lib.rs": export, "a/src/safe.rs": "fn g() {}\n"}, export_row),
+        "a sibling protected only in a child": ({"a/src/lib.rs": export, "a/src/safe.rs": "mod child {\n" + forbid + "}"}, export_row),
         "a registered export without a local invariant": ({"a/src/lib.rs": export.replace(symbol, "")}, export_row),
         "a caller contract alone on an export": ({"a/src/lib.rs": export.replace(symbol, "/// # Safety\n")}, export_row),
         "a shared contract alone on a foreign block": (
