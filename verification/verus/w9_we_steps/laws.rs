@@ -3,6 +3,7 @@
 //! `passes/erasure`), and `writer` (`pipeline/cut_evidence`,
 //! `pipeline/writer/decisions`, `pipeline/writer/submission`).
 
+use crate::audits::Audits;
 use crate::decision_step::*;
 use crate::deterministic_step::*;
 use crate::erasure_step::*;
@@ -96,39 +97,66 @@ proof fn deterministic_window_ppm_and_ddmin_sound(
 {
 }
 
-/// Erasure planning never treats a disposed database or the issuer itself as a condemned descendant,
-/// and never hides an artefact that is already visible in the followed set.
-proof fn erasure_plan_condemned_and_hidden_sound(
+/// A condemned file must qualify through both its member and its origin.
+/// Hidden artefacts are selected independently of that ancestry.
+fn erasure_plan_condemned_and_hidden_sound(
     same_as_issuer: bool,
     in_chain: bool,
     disposed: bool,
+    inherited_root: bool,
+    admitted: u64,
     planned_before: bool,
     is_visible: bool,
-)
-    requires
-        same_as_issuer || disposed,
-        is_visible,
+) -> (out: (bool, bool, bool))
     ensures
-        !(!same_as_issuer && in_chain && !disposed),
-        !(planned_before && !is_visible),
+        out.0 <==> !same_as_issuer && in_chain && !disposed,
+        out.1 <==> out.0 && (inherited_root || admitted == 0),
+        out.2 <==> planned_before && !is_visible,
 {
+    let member = condemned_member_eligible(same_as_issuer, in_chain, disposed);
+    let file = condemned_file_eligible(inherited_root, admitted);
+    let hidden = hidden_artefact_included(planned_before, is_visible);
+    (member, member && file, hidden)
 }
 
-/// Erasure execution never shortcuts rewriting while an audit still reaches erased rows,
-/// and a disposal walk only skips missing objects when removal already began.
-proof fn erasure_pass_shortcut_and_disposal_sound(
+/// An unanswered audit failure blocks resumption even with a published receipt.
+/// An upload claim accounts for an unfollowed object but cannot excuse a missing referenced object.
+fn erasure_pass_shortcut_and_disposal_sound(
     has_receipt: bool,
-    still_reached: bool,
+    audits: &Audits,
     is_disposal: bool,
-    removal_began: bool,
-)
-    requires
-        still_reached,
-        !removal_began,
+    claimed: bool,
+    owed: bool,
+    settled: bool,
+) -> (out: (bool, bool, bool))
     ensures
-        !(has_receipt && !still_reached),
-        !(is_disposal && removal_began),
+        out.0 <==> has_receipt && !audits.reached(),
+        out.1 <==> is_disposal && (claimed || owed || settled),
+        out.2 <==> is_disposal && (owed || settled),
 {
+    let resume = has_receipt && !audits.still_reached();
+    let began = removal_state_began(owed, settled);
+    let accounted = disposal_walk_accounts_for(is_disposal, claimed, began);
+    let removed = disposal_walk_removed(is_disposal, began);
+    (resume, accounted, removed)
+}
+
+/// A lost patch needs removal evidence to leave no gap.
+/// A corrupt patch skipped during disposal still leaves a gap.
+fn patch_failure_disposition(
+    disposal: bool, began: bool, missing: bool, lost: bool, unavailable: bool, corrupt: bool,
+) -> (out: (bool, bool))
+    ensures
+        out.0 <==> (missing || lost || unavailable) && disposal && began,
+        out.1 <==> ((missing || lost || unavailable) && !(disposal && began))
+            || (!(missing || lost || unavailable) && disposal && corrupt),
+{
+    if patch_lost(missing, lost, unavailable) {
+        let removed = disposal_walk_removed(disposal, began);
+        (removed, !removed)
+    } else {
+        (false, skip_damaged_patch(disposal, corrupt))
+    }
 }
 
 /// Cut evidence never reads live writer memory for a parked view, requires all four page fields

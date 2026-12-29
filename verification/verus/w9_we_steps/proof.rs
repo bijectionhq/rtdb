@@ -1,5 +1,14 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
+
+#[path = "../../../rust/crates/storage-encoding/src/algebra/members.rs"]
+pub mod members;
+pub mod algebra { pub use crate::members; }
+
+#[path = "../../../rust/crates/erasure/src/audits.rs"]
+mod audits;
+
 #[path = "../../../rust/crates/guidance/src/guidance_step.rs"]
 pub mod guidance_step;
 

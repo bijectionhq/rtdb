@@ -1872,7 +1872,7 @@ rust/crates/erase-ledger/src/settled/page.rs	rust/crates/erase-ledger	kernel	3	1
 rust/crates/erase-ledger/src/settled/roots.rs	rust/crates/erase-ledger	kernel	8	8	0	0	0	0	0	0	0	0	8	0	final_receipt;settled_erases
 rust/crates/erase-ledger/src/unproven.rs	rust/crates/erase-ledger	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
 rust/crates/erasure/src/asked_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_line
-rust/crates/erasure/src/audits.rs	rust/crates/erasure	kernel	12	2	10	0	0	0	0	0	0	0	12	0	erase_audits
+rust/crates/erasure/src/audits.rs	rust/crates/erasure	kernel	12	2	10	0	0	0	0	0	0	0	12	0	erase_audits;w9_we_steps
 rust/crates/erasure/src/domain_collection.rs	rust/crates/erasure	kernel	33	0	0	9	0	0	0	24	0	0	0	0	-
 rust/crates/erasure/src/domain_collection/collection_step.rs	rust/crates/erasure	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w15_c03_steps
 rust/crates/erasure/src/footprint.rs	rust/crates/erasure	kernel+test	43	0	0	0	0	0	0	29	11	3	0	0	-

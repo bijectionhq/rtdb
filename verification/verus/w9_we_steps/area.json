@@ -19,6 +19,14 @@
     "silent"
   ],
   "required_functions": {
+    "proof::members::pushed": "rust/crates/storage-encoding/src/algebra/members.rs",
+    "proof::members::taken_grows": "rust/crates/storage-encoding/src/algebra/members.rs",
+    "proof::audits::names": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::answers_each": "rust/crates/erasure/src/audits.rs",
+    "proof::audits::Audits::still_reached": "rust/crates/erasure/src/audits.rs",
+    "proof::erasure_step::patch_lost": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::erasure_step::skip_damaged_patch": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
+    "proof::laws::patch_failure_disposition": "verification/verus/w9_we_steps/laws.rs",
     "proof::laws::own_cut_evidence_requires_an_applied_position": "verification/verus/w9_we_steps/laws.rs",
     "proof::successors_step::puncture_error": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
     "proof::successors_step::sealed_name": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
@@ -125,6 +133,66 @@
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
+    "issuer_counts_as_descendant": {
+      "defect": "Treat the issuer as a different database when checking the member chain.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "condemned_member_eligible(same_as_issuer, in_chain, disposed)", "replace": "condemned_member_eligible(false, in_chain, disposed)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_plan_condemned_and_hidden_sound", "category": "postcondition not satisfied"}]
+    },
+    "foreign_file_without_eligible_member": {
+      "defect": "Inspect a file even when the member has been disposed or is outside the chain.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "(member, member && file, hidden)", "replace": "(member, file, hidden)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_plan_condemned_and_hidden_sound", "category": "postcondition not satisfied"}]
+    },
+    "all_files_treated_as_inherited": {
+      "defect": "Treat every local admission as an inherited root file.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "condemned_file_eligible(inherited_root, admitted)", "replace": "condemned_file_eligible(true, admitted)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_plan_condemned_and_hidden_sound", "category": "postcondition not satisfied"}]
+    },
+    "visible_artefact_counted_twice": {
+      "defect": "Include a planned artefact already visible in the followed set.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "hidden_artefact_included(planned_before, is_visible)", "replace": "hidden_artefact_included(planned_before, false)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_plan_condemned_and_hidden_sound", "category": "postcondition not satisfied"}]
+    },
+    "receipt_overrides_failed_audit": {
+      "defect": "Resume from an archived receipt even when a failed audit remains unanswered.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "has_receipt && !audits.still_reached()", "replace": "has_receipt"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_pass_shortcut_and_disposal_sound", "category": "postcondition not satisfied"}]
+    },
+    "owed_removal_ignored": {
+      "defect": "Require completed removal before crediting a recorded removal obligation.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "removal_state_began(owed, settled)", "replace": "removal_state_began(false, settled)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_pass_shortcut_and_disposal_sound", "category": "postcondition not satisfied"}]
+    },
+    "unfollowed_upload_requires_removal": {
+      "defect": "Ignore a claim for an upload that may never have arrived.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "disposal_walk_accounts_for(is_disposal, claimed, began)", "replace": "disposal_walk_accounts_for(is_disposal, false, began)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_pass_shortcut_and_disposal_sound", "category": "postcondition not satisfied"}]
+    },
+    "claim_excuses_referenced_object": {
+      "defect": "Use an upload claim as removal evidence for an object named by a keyring.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "disposal_walk_removed(is_disposal, began)", "replace": "disposal_walk_removed(is_disposal, claimed || began)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "erasure_pass_shortcut_and_disposal_sound", "category": "postcondition not satisfied"}]
+    },
+    "unavailable_patch_key_ignored": {
+      "defect": "Bypass the lost patch decision when the key is unavailable.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "patch_lost(missing, lost, unavailable)", "replace": "patch_lost(missing, lost, false)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "patch_failure_disposition", "category": "postcondition not satisfied"}]
+    },
+    "lost_patch_cleared_on_reach_walk": {
+      "defect": "Apply disposal removal evidence during a reachability walk.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "disposal_walk_removed(disposal, began)", "replace": "disposal_walk_removed(true, began)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "patch_failure_disposition", "category": "postcondition not satisfied"}]
+    },
+    "damaged_patch_skipped_outside_disposal": {
+      "defect": "Continue past a corrupt patch during a reachability walk.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "skip_damaged_patch(disposal, corrupt)", "replace": "skip_damaged_patch(true, corrupt)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "patch_failure_disposition", "category": "postcondition not satisfied"}]
+    },
+    "corrupt_patch_leaves_no_gap": {
+      "defect": "Treat a skipped corrupt patch as fully accounted for.",
+      "mutate": [{"file": "verification/verus/w9_we_steps/laws.rs", "find": "(false, skip_damaged_patch(disposal, corrupt))", "replace": "(skip_damaged_patch(disposal, corrupt), false)"}],
+      "expect": [{"file": "verification/verus/w9_we_steps/laws.rs", "function": "patch_failure_disposition", "category": "postcondition not satisfied"}]
+    },
     "unsettled_recovery_confirmed": {
       "defect": "A matching keyring digest suffices while recovery is still unsettled.",
       "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs", "find": "    same_digest && settled\n}", "replace": "    same_digest\n}"}],
