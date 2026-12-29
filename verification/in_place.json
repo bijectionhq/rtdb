@@ -119489,6 +119489,230 @@
         "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
       },
       "controls": {
+        "scalar_decimal_excludes_unit_power": {
+          "function": "rtdb_scalar::decimal_order::ten_to_positive",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures ten_to(exponent) >= 1,",
+          "replace": "ensures ten_to(exponent) > 1,",
+          "defect": "Excludes the unit value at exponent zero."
+        },
+        "scalar_decimal_flips_negative_product": {
+          "function": "rtdb_scalar::decimal_order::sign_kept",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "value < 0 ==> value * factor < 0,",
+          "replace": "value < 0 ==> value * factor > 0,",
+          "defect": "Gives a negative value a positive sign after multiplication by a positive factor."
+        },
+        "scalar_decimal_sums_powers": {
+          "function": "rtdb_scalar::decimal_order::ten_to_add",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures ten_to(a + b) == ten_to(a) * ten_to(b),",
+          "replace": "ensures ten_to(a + b) == ten_to(a) + ten_to(b),",
+          "defect": "Adds powers of ten when combining exponents."
+        },
+        "scalar_decimal_strict_at_equal_exponents": {
+          "function": "rtdb_scalar::decimal_order::ten_to_monotone",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures ten_to(a) <= ten_to(b),",
+          "replace": "ensures ten_to(a) < ten_to(b),",
+          "defect": "Requires strict growth even for equal exponents."
+        },
+        "scalar_decimal_rejects_digit_tail": {
+          "function": "rtdb_scalar::decimal_order::all_digits_rest",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures all_digits(digits.drop_first()),",
+          "replace": "ensures !all_digits(digits.drop_first()),",
+          "defect": "Rejects the remaining digits after dropping the first digit."
+        },
+        "scalar_decimal_excludes_zero": {
+          "function": "rtdb_scalar::decimal_order::numeral_bounds",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "0 <= numeral_value(digits) < ten_to(digits.len()),",
+          "replace": "0 < numeral_value(digits) < ten_to(digits.len()),",
+          "defect": "Requires a positive value for a string of zeros."
+        },
+        "scalar_decimal_zeros_mean_one": {
+          "function": "rtdb_scalar::decimal_order::zeros_value",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures numeral_value(zeros(count)) == 0,",
+          "replace": "ensures numeral_value(zeros(count)) == 1,",
+          "defect": "Reads a run of zeros as one."
+        },
+        "scalar_decimal_ignores_place_shift": {
+          "function": "rtdb_scalar::decimal_order::padded_value",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures numeral_value(digits + zeros(count)) == numeral_value(digits) * ten_to(count),",
+          "replace": "ensures numeral_value(digits + zeros(count)) == numeral_value(digits),",
+          "defect": "Appends decimal zeros without shifting the value."
+        },
+        "scalar_decimal_adds_extra_digit": {
+          "function": "rtdb_scalar::decimal_order::padded_digits",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures all_digits(padded(digits, length)), padded(digits, length).len() == length,",
+          "replace": "ensures all_digits(padded(digits, length)), padded(digits, length).len() == length + 1,",
+          "defect": "Counts one more digit than the requested width."
+        },
+        "scalar_decimal_reverses_digit_order": {
+          "function": "rtdb_scalar::decimal_order::digit_order_value",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "ensures by_value(numeral_value(left), numeral_value(right)) == digit_order(left, right),",
+          "replace": "ensures by_value(numeral_value(left), numeral_value(right)) == digit_order(right, left),",
+          "defect": "Compares equal-width digits in reverse operand order."
+        },
+        "scalar_decimal_reverses_place_order": {
+          "function": "rtdb_scalar::decimal_order::places_separate",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "== by_value(left.len() - left_scale, right.len() - right_scale),",
+          "replace": "== by_value(right.len() - right_scale, left.len() - left_scale),",
+          "defect": "Reverses the comparison of unequal decimal places."
+        },
+        "scalar_decimal_reverses_padded_order": {
+          "function": "rtdb_scalar::decimal_order::places_tie",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "== digit_order(padded(left, length), padded(right, length)),",
+          "replace": "== digit_order(padded(right, length), padded(left, length)),",
+          "defect": "Reverses the padded digit comparison when decimal places tie."
+        },
+        "scalar_decimal_preserves_order_on_negation": {
+          "function": "rtdb_scalar::decimal_order::decimal_order_negated",
+          "file": "rust/crates/scalar/src/decimal_order.rs",
+          "find": "== scalar_order::reverse_order(decimal_order(left, left_scale, right, right_scale)),",
+          "replace": "== decimal_order(left, left_scale, right, right_scale),",
+          "defect": "Keeps the original order when both decimals change sign."
+        },
+        "scalar_numeric_excludes_unit_scale": {
+          "function": "rtdb_scalar::scalar_order::scale_positive",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "float_bits::scale(k) >= 1,",
+          "replace": "float_bits::scale(k) > 1,",
+          "defect": "Rules out the unit scale at exponent zero."
+        },
+        "scalar_numeric_adds_scale_factors": {
+          "function": "rtdb_scalar::scalar_order::scale_adds",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "float_bits::scale(a + b) == float_bits::scale(a) * float_bits::scale(b),",
+          "replace": "float_bits::scale(a + b) == float_bits::scale(a) + float_bits::scale(b),",
+          "defect": "Adds the two scale factors when combining exponents."
+        },
+        "scalar_numeric_forces_strict_growth": {
+          "function": "rtdb_scalar::scalar_order::scale_grows",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "float_bits::scale(a) <= float_bits::scale(b),",
+          "replace": "float_bits::scale(a) < float_bits::scale(b),",
+          "defect": "Requires different scales for identical exponents."
+        },
+        "scalar_numeric_reverses_scaled_order": {
+          "function": "rtdb_scalar::scalar_order::order_scaled",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "int_order(a * c, b * c) == int_order(a, b),",
+          "replace": "int_order(a * c, b * c) == int_order(b, a),",
+          "defect": "Reverses integer order under a common positive multiplier."
+        },
+        "scalar_numeric_preserves_negated_order": {
+          "function": "rtdb_scalar::scalar_order::order_negated",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "int_order(-a, -b) == reverse_order(int_order(a, b)),",
+          "replace": "int_order(-a, -b) == int_order(a, b),",
+          "defect": "Keeps integer order after negating both operands."
+        },
+        "scalar_numeric_splits_equal_keys": {
+          "function": "rtdb_scalar::scalar_order::numeric_coarsens_key",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "==> key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal,",
+          "replace": "==> key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) != Order::Equal,",
+          "defect": "Assigns distinct numeric keys to equal keys."
+        },
+        "scalar_numeric_shifts_integer_scale": {
+          "function": "rtdb_scalar::scalar_order::equal_integer",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "(if bits < 9223372036854775808 { n } else { -n }) * scale(1074)",
+          "replace": "(if bits < 9223372036854775808 { n } else { -n }) * scale(1073)",
+          "defect": "Shifts the integer one bit too little when matching a finite float."
+        },
+        "scalar_numeric_separates_equal_integers": {
+          "function": "rtdb_scalar::scalar_order::one_integer",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "ensures\n        n == m,",
+          "replace": "ensures\n        n != m,",
+          "defect": "Makes two integers unequal when both equal the same float."
+        },
+        "scalar_numeric_splits_numeric_ties": {
+          "function": "rtdb_scalar::scalar_order::one_numeral",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "is_numeral(right, b),\n        key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal,\n    ensures\n        a == b,",
+          "replace": "is_numeral(right, b),\n        key_order(float_bits::numeric_of(left), float_bits::numeric_of(right)) == Order::Equal,\n    ensures\n        a != b,",
+          "defect": "Requires different numerals for equal numeric keys."
+        },
+        "scalar_numeric_rejects_integer_numeral": {
+          "function": "rtdb_scalar::scalar_order::numeral_of_integer",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "out == Numeral::Integer(n),",
+          "replace": "out != Numeral::Integer(n),",
+          "defect": "Excludes the matching integer from the numeral of an integral float."
+        },
+        "scalar_numeric_separates_cofactors": {
+          "function": "rtdb_scalar::scalar_order::cancelled",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "a * c == b * c,\n    ensures\n        a == b,",
+          "replace": "a * c == b * c,\n    ensures\n        a != b,",
+          "defect": "Makes equal products with a common positive factor require different cofactors."
+        },
+        "scalar_hex_drops_sixteenth_digit": {
+          "function": "rtdb_scalar::ordered_hex::shortest::a_number_is_short",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures 1 <= size(value) <= 16, value < extent(size(value)),",
+          "replace": "ensures 1 <= size(value) <= 15, value < extent(size(value)),",
+          "defect": "Limits a 64-bit value to fifteen hexadecimal digits."
+        },
+        "scalar_hex_omits_length_prefix": {
+          "function": "rtdb_scalar::ordered_hex::shortest::text_size",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures 2 <= text(value).len() <= 17, text(value).len() == size(value) + 1,",
+          "replace": "ensures 2 <= text(value).len() <= 17, text(value).len() == size(value),",
+          "defect": "Omits the length prefix from the encoded size."
+        },
+        "scalar_hex_forces_distinct_widths": {
+          "function": "rtdb_scalar::ordered_hex::shortest::a_longer_number_is_greater",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures size(a) <= size(b),",
+          "replace": "ensures size(a) < size(b),",
+          "defect": "Requires consecutive values to have different hexadecimal widths."
+        },
+        "scalar_hex_reverses_fixed_width": {
+          "function": "rtdb_scalar::ordered_hex::shortest::digits_are_sorted",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures before(digits(a, n), digits(b, n)),",
+          "replace": "ensures before(digits(b, n), digits(a, n)),",
+          "defect": "Puts the larger fixed-width digit string first."
+        },
+        "scalar_hex_reverses_numbers": {
+          "function": "rtdb_scalar::ordered_hex::shortest::sorted",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures before(text(a), text(b)),",
+          "replace": "ensures before(text(b), text(a)),",
+          "defect": "Puts the larger encoded number first."
+        },
+        "scalar_hex_reverses_with_suffixes": {
+          "function": "rtdb_scalar::ordered_hex::shortest::sorted_with_tails",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "ensures before(text(a) + x, text(b) + y),",
+          "replace": "ensures before(text(b) + y, text(a) + x),",
+          "defect": "Reverses the order of encoded numbers with suffixes."
+        },
+        "scalar_tens_drops_unit": {
+          "function": "rtdb_scalar::tens::tens_rise",
+          "file": "rust/crates/scalar/src/tens.rs",
+          "find": "ensures 1 <= tens(low) <= tens(high),",
+          "replace": "ensures 1 < tens(low) <= tens(high),",
+          "defect": "Excludes ten to the power zero from the lower bound."
+        },
+        "scalar_tens_drops_second_factor": {
+          "function": "rtdb_scalar::tens::tens_add",
+          "file": "rust/crates/scalar/src/tens.rs",
+          "find": "ensures tens(a + b) == tens(a) * tens(b),",
+          "replace": "ensures tens(a + b) == tens(a),",
+          "defect": "Ignores the second exponent when combining powers of ten."
+        },
         "a_far_place_ends_the_comparison_early": {
           "function": "rtdb_scalar::decimal_order::beside_places",
           "file": "rust/crates/scalar/src/decimal_order.rs",
