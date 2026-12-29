@@ -9,10 +9,7 @@
   "required_functions": {
     "proof::confirm_step::ReadThrough::database": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::ReadThrough::through": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-    "proof::laws::hot_reads_need_ready": "verification/verus/fresh_cut/laws.rs",
-    "proof::laws::cold_reads_need_the_same_root": "verification/verus/fresh_cut/laws.rs",
     "proof::laws::a_reader_rechecks_the_round_after_settlement": "verification/verus/fresh_cut/laws.rs",
-    "proof::laws::a_writer_needs_its_own_hot_head": "verification/verus/fresh_cut/laws.rs",
     "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::leased": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
     "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
@@ -24,16 +21,20 @@
     "proof::turns::Turns::promote": "rust/crates/database/src/view_cache/turns.rs",
     "proof::turns::Turns::land": "rust/crates/database/src/view_cache/turns.rs",
     "proof::laws::a_promoted_round_serves_all_its_joiners": "verification/verus/fresh_cut/laws.rs",
-    "proof::confirm_step::confirm_reader": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs"
+    "proof::laws::a_reader_needs_a_covering_prefix": "verification/verus/fresh_cut/laws.rs",
+    "proof::laws::a_lease_names_one_database": "verification/verus/fresh_cut/laws.rs",
+    "proof::laws::a_writer_needs_its_own_log": "verification/verus/fresh_cut/laws.rs",
+    "proof::log_end::LedNow::shown": "rust/crates/writer/src/log_end.rs",
+    "proof::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs"
   },
   "controls": {
-    "later_prefix_answers_parked_root": {
-      "defect": "A parked reader accepts a later retained root.",
+    "later_prefix_changes_the_confirmed_end": {
+      "defect": "A reader substitutes its newer applied position for the end the log returned.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "Some(at) if at == through => Confirm::Answer",
-          "replace": "Some(at) if at >= through => Confirm::Answer"
+          "find": "Some(at) if end <= at => Confirm::Answer(ReadThrough { database, through: end }),",
+          "replace": "Some(at) if end <= at => Confirm::Answer(ReadThrough { database, through: at }),"
         }
       ],
       "expect": [
@@ -44,19 +45,19 @@
         }
       ]
     },
-    "ready_supplants_parked_root": {
-      "defect": "A ready head substitutes for the retained root on a cold round.",
+    "another_database_lends_its_lease": {
+      "defect": "A writer answers under another database's lease.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "Round::Cold { .. } => prefix,",
-          "replace": "Round::Cold { .. } => ready,"
+          "find": "if led.is_of(database) { Some(ReadThrough",
+          "replace": "if true { Some(ReadThrough"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "function": "confirm_reader",
+          "function": "leased",
           "category": "postcondition not satisfied"
         }
       ]
@@ -100,8 +101,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "    let Some(owned) = head else { return None };\n",
-          "replace": "    let Some(owned) = head else { return Some(ReadThrough { database, through: applied }) };\n"
+          "find": "let Some(led) = led else { return None };",
+          "replace": "let Some(led) = led else { return Some(ReadThrough { database, through: applied }) };"
         }
       ],
       "expect": [
@@ -117,8 +118,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "            _ => Confirm::CatchUp,\n",
-          "replace": "            _ => Confirm::Answer(ReadThrough { database, through: target }),\n"
+          "find": "_ => if owns.is_some() { Confirm::Uncommitted } else { Confirm::CatchUp },",
+          "replace": "_ => if owns.is_some() { Confirm::Uncommitted } else { Confirm::Answer(ReadThrough { database, through: end }) },"
         }
       ],
       "expect": [
@@ -147,12 +148,12 @@
       ]
     },
     "a_replaced_writer_answers": {
-      "defect": "A writer whose segment is no longer the head keeps answering.",
+      "defect": "A writer answers after losing the log.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "        (Some(_), _) => Confirm::Superseded,\n",
-          "replace": "        (Some(_), _) => Confirm::Answer(ReadThrough { database, through: 0 }),\n"
+          "find": "if let Some(false) = owns { return Confirm::Superseded; }",
+          "replace": "if let Some(false) = owns { return Confirm::Answer(ReadThrough { database, through: end }); }"
         }
       ],
       "expect": [
@@ -163,13 +164,13 @@
         }
       ]
     },
-    "another_root_answers": {
-      "defect": "A reader answers a parked database from another root.",
+    "an_equal_prefix_is_refused": {
+      "defect": "A prefix that reaches the exact log end is refused.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "            _ => Confirm::Parked,\n",
-          "replace": "            _ => Confirm::Answer(ReadThrough { database, through }),\n"
+          "find": "Some(at) if end <= at => Confirm::Answer(ReadThrough { database, through: end }),",
+          "replace": "Some(at) if end < at => Confirm::Answer(ReadThrough { database, through: end }),"
         }
       ],
       "expect": [
@@ -299,30 +300,30 @@
         }
       ]
     },
-    "a_hot_reader_uses_an_unready_prefix": {
-      "defect": "A reader answers from a retained but unavailable prefix on a hot round.",
+    "an_absent_prefix_answers": {
+      "defect": "A reader with no ready prefix answers at the log end.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "Round::Hot { .. } => ready,",
-          "replace": "Round::Hot { .. } => prefix,"
+          "find": "match applied {\n        Some(at) if end <= at",
+          "replace": "match applied {\n        None if owns.is_none() => Confirm::Answer(ReadThrough { database, through: end }),\n        Some(at) if end <= at"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "function": "confirm_reader",
+          "function": "confirm",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "a_writer_withdraws_on_its_own_lag": {
-      "defect": "An unapplied record on the current segment fences its own writer.",
+      "defect": "A writer withdraws because its own prefix is behind.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
-          "find": "_ => Confirm::Uncommitted,",
-          "replace": "_ => Confirm::Superseded,"
+          "find": "_ => if owns.is_some() { Confirm::Uncommitted } else { Confirm::CatchUp },",
+          "replace": "_ => if owns.is_some() { Confirm::Superseded } else { Confirm::CatchUp },"
         }
       ],
       "expect": [
@@ -364,6 +365,74 @@
           "file": "rust/crates/database/src/view_cache/turns.rs",
           "function": "enter",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reader_needs_more_than_the_end": {
+      "defect": "The reader law demands an extra applied record.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "ready matches Some(at) && end <= at",
+          "replace": "ready matches Some(at) && end < at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "a_reader_needs_a_covering_prefix",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "lease_covers_another_owner": {
+      "defect": "The lease law admits any database.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "assert((answer is Some) <==> owner == database);",
+          "replace": "assert(answer is Some);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "a_lease_names_one_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "writer_lag_means_replacement": {
+      "defect": "The writer law treats every refusal as loss of ownership.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "assert((answer is Superseded) <==> !owns);",
+          "replace": "assert((answer is Superseded) <==> !(answer is Answer));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "a_writer_needs_its_own_log",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "settlement_ignores_database": {
+      "defect": "The settlement law accepts a later prefix of another database.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "assert(held <==> database == later && through <= applied);",
+          "replace": "assert(held <==> through <= applied);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "a_reader_rechecks_the_round_after_settlement",
+          "category": "assertion failed"
         }
       ]
     }

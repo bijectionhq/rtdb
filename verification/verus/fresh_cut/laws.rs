@@ -1,43 +1,50 @@
 //! A fresh read holds every commit acknowledged before it was asked.
 
-use super::confirm_step::{confirm, confirm_reader, Confirm, Round};
+use super::confirm_step::{confirm, leased, Confirm};
 use super::turns::Turns;
 use crate::database::DatabaseId;
+use crate::log_end::LedNow;
 use vstd::prelude::*;
 
 verus! {
 
-/// A retained prefix cannot substitute for a ready reader, even if it is newer than the round.
-fn hot_reads_need_ready(ready: Option<u64>, prefix: Option<u64>, target: u64, database: DatabaseId) {
-    let answer = confirm_reader(ready, prefix, Round::Hot { target }, database);
-    assert((answer is Answer) <==> (ready matches Some(at) && target <= at));
+/// A reader catches up if its ready prefix is absent or behind the end returned by the log.
+fn a_reader_needs_a_covering_prefix(ready: Option<u64>, end: u64, database: DatabaseId) {
+    let answer = confirm(None, ready, end, database);
+    assert((answer is Answer) <==> (ready matches Some(at) && end <= at));
     assert((answer is CatchUp) <==> !(answer is Answer));
 }
 
-/// A parked database answers at the exact retained root, independently of its ready state.
-fn cold_reads_need_the_same_root(ready: Option<u64>, prefix: Option<u64>, through: u64, database: DatabaseId) {
-    let answer = confirm_reader(ready, prefix, Round::Cold { through }, database);
-    assert((answer is Answer) <==> prefix == Some(through));
-    assert((answer is Parked) <==> !(answer is Answer));
+/// A lease authorizes only the database that the writer held, at its applied position.
+fn a_lease_names_one_database(owner: DatabaseId, database: DatabaseId, applied: u64) {
+    let answer = leased(Some(LedNow::shown(owner)), database, applied);
+    assert((answer is Some) <==> owner == database);
+    if let Some(read) = answer {
+        let through = read.through();
+        let held = read.held_by(owner, applied);
+        assert(through == applied && held);
+    }
 }
 
-/// Crossing an await preserves the round position, never authority over another database.
+/// Crossing an await preserves the confirmed end, never authority over another database.
 fn a_reader_rechecks_the_round_after_settlement(
-    ready: Option<u64>, prefix: Option<u64>, round: Round, database: DatabaseId, later: DatabaseId, applied: u64,
+    ready: Option<u64>, end: u64, database: DatabaseId, later: DatabaseId, applied: u64,
 ) {
-    if let Confirm::Answer(read) = confirm_reader(ready, prefix, round, database) {
+    if let Confirm::Answer(read) = confirm(None, ready, end, database) {
         let owner = read.database();
         let through = read.through();
         let held = read.held_by(later, applied);
-        assert(owner == database && through == round.head());
+        assert(owner == database && through == end);
         assert(held <==> database == later && through <= applied);
     }
 }
 
-/// A writer cannot borrow another segment's head, even with a covering prefix.
-fn a_writer_needs_its_own_hot_head(owns: bool, applied: Option<u64>, round: Round, database: DatabaseId) {
-    let answer = confirm(Some(owns), applied, round, database);
-    assert((answer is Answer) <==> (owns && round is Hot && (applied matches Some(at) && round.head() <= at)));
+/// A writer that lost the log withdraws even if it has applied the whole prefix.
+fn a_writer_needs_its_own_log(owns: bool, applied: Option<u64>, end: u64, database: DatabaseId) {
+    let answer = confirm(Some(owns), applied, end, database);
+    assert((answer is Answer) <==> (owns && (applied matches Some(at) && end <= at)));
+    assert((answer is Superseded) <==> !owns);
+    assert((answer is Uncommitted) <==> (owns && !(answer is Answer)));
 }
 
 /// Every commit acknowledged before the read was invoked lies at or below the head (`RTDB.Read.Fresh.CoversAcks`).
@@ -49,13 +56,13 @@ pub open spec fn covers_acks(acknowledged: spec_fn(int, u64) -> bool, invoked: i
 /// FRESH-CUT-1: a database that answers a round's head has applied every commit acknowledged before the read was
 /// invoked, given that the round's head covers them (`RTDB.Read.Fresh.fresh_read_covers`).
 fn an_answer_holds_every_earlier_commit(
-    owns: Option<bool>, applied: Option<u64>, round: Round, database: DatabaseId,
+    owns: Option<bool>, applied: Option<u64>, end: u64, database: DatabaseId,
     acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
 ) -> (answers: bool)
-    requires covers_acks(acknowledged@, invoked@, round.head()),
+    requires covers_acks(acknowledged@, invoked@, end),
     ensures answers ==> (applied matches Some(at) && covers_acks(acknowledged@, invoked@, at)),
 {
-    match confirm(owns, applied, round, database) {
+    match confirm(owns, applied, end, database) {
         Confirm::Answer(_) => true,
         _ => false,
     }
@@ -64,13 +71,13 @@ fn an_answer_holds_every_earlier_commit(
 /// FRESH-CUT-4: a prefix that is found to hold a confirmed read, at any later instant, has applied every commit
 /// acknowledged before the read was invoked. The awaits between the confirmation and the answer need no other argument.
 fn a_prefix_that_holds_the_read_holds_every_earlier_commit(
-    owns: Option<bool>, applied: Option<u64>, round: Round, database: DatabaseId, later: u64,
+    owns: Option<bool>, applied: Option<u64>, end: u64, database: DatabaseId, later: u64,
     acknowledged: Ghost<spec_fn(int, u64) -> bool>, invoked: Ghost<int>,
 ) -> (answers: bool)
-    requires covers_acks(acknowledged@, invoked@, round.head()),
+    requires covers_acks(acknowledged@, invoked@, end),
     ensures answers ==> covers_acks(acknowledged@, invoked@, later),
 {
-    match confirm(owns, applied, round, database) {
+    match confirm(owns, applied, end, database) {
         Confirm::Answer(read) => read.held_by(database, later),
         _ => false,
     }

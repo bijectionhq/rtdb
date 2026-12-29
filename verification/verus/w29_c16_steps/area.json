@@ -26,14 +26,14 @@
     "proof::spatial_read_w29_step::classified": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
     "proof::spatial_read_w29_step::tested_when_empty": "rust/crates/geometry/src/spatial_read/spatial_read_w29_step.rs",
     "proof::fresh_w29_step::names_other_pool": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-    "proof::fresh_w29_step::catch_up_target": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-    "proof::fresh_w29_step::reader_answer": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
     "proof::erasure_w29_step::pages": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
     "proof::erasure_w29_step::unreceipted": "rust/crates/erasure/src/passes/erasure/erasure_w29_step.rs",
     "proof::laws::a_recovered_record_ends_where_its_append_ended": "verification/verus/w29_c16_steps/laws.rs",
     "proof::laws::no_record_is_recovered_without_a_header": "verification/verus/w29_c16_steps/laws.rs",
     "proof::laws::the_next_region_is_past_every_found_one": "verification/verus/w29_c16_steps/laws.rs",
-    "proof::laws::the_parts_of_a_read_meet": "verification/verus/w29_c16_steps/laws.rs"
+    "proof::laws::the_parts_of_a_read_meet": "verification/verus/w29_c16_steps/laws.rs",
+    "proof::confirm_step::confirm": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+    "proof::confirm_step::ReadThrough::held_by": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs"
   },
   "controls": {
     "w29_c16_disk_cache_record_bytes": {
@@ -241,35 +241,35 @@
       ]
     },
     "w29_c16_fresh_catch_up_target": {
-      "defect": "Applies one position too few before the reader asks again.",
+      "defect": "A reader one record behind the confirmed end answers without catching up.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-          "find": "(Confirm::CatchUp, Round::Hot { target }) => Some(target),",
-          "replace": "(Confirm::CatchUp, Round::Hot { target }) => Some(if target > 0 { target - 1 } else { target }),"
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "Some(at) if end <= at => Confirm::Answer",
+          "replace": "Some(at) if end <= at || (end > 0 && end - 1 == at) => Confirm::Answer"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-          "function": "catch_up_target",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "confirm",
           "category": "postcondition not satisfied"
         }
       ]
     },
     "w29_c16_fresh_reader_answer": {
-      "defect": "Tells a reader of an awake database that it is parked.",
+      "defect": "A later prefix one record short of the confirmed end is treated as holding the read.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-          "find": "Round::Hot { .. } => Err(Unanswered::Unapplied),",
-          "replace": "Round::Hot { .. } => Err(Unanswered::Parked),"
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "find": "self.database.same(database) && self.through <= applied",
+          "replace": "self.database.same(database) && (self.through <= applied || (self.through > 0 && self.through - 1 == applied))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-          "function": "reader_answer",
+          "file": "rust/crates/writer/src/pipeline/fresh/confirm_step.rs",
+          "function": "held_by",
           "category": "postcondition not satisfied"
         }
       ]
