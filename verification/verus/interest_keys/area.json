@@ -57,6 +57,11 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "any_two_row_ids_are_the_same": {
+      "defect": "The comparison takes any two row ids for one.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs", "find": "forall|a: RowId, b: RowId| #[trigger] same(a, b) <==> (*a)@ == (*b)@,", "replace": "forall|a: RowId, b: RowId| #[trigger] same(a, b) <==> (*a)@ == (*b)@, forall|a: RowId, b: RowId| #[trigger] same(a, b),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs", "function": "row_ids_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "vector_loses_its_components": {
       "defect": "The index receives an empty vector even when the stored vector has components.",
       "mutate": [

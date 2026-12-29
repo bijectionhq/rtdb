@@ -181,6 +181,11 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "one_more_erasure_id_is_always_legal": {
+      "defect": "The next erasure id is legal even when an earlier id names its operation.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/erasure_ids.rs", "find": "forall|x: u32| #[trigger] member(ids, n + 1, x) == (member(ids, n, x) || x == q),", "replace": "forall|x: u32| #[trigger] member(ids, n + 1, x) == (member(ids, n, x) || x == q), legal(position, ids, n + 1),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/erasure_ids.rs", "function": "step", "category": "postcondition not satisfied"}]
+    },
     "automatic_uses_open_endpoint": {
       "defect": "Assign the reserved maximum timestamp to an observed request.",
       "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "assert(automatic == Err(TimeRefusal::Exhausted));", "replace": "assert(automatic == Ok(i64::MAX));"}],

@@ -39,6 +39,11 @@
     "proof::laws::a_commit_that_the_judge_passes_changes_no_page": "verification/verus/page_note/laws.rs"
   },
   "controls": {
+    "only_the_empty_key_is_not_before_it": {
+      "defect": "A key that does not lie before the empty key is empty.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note.rs", "find": "ensures !lex::before(key, Seq::<u8>::empty()),", "replace": "ensures !lex::before(key, Seq::<u8>::empty()), key.len() == 0,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note.rs", "function": "no_key_is_before_the_empty_one", "category": "postcondition not satisfied"}]
+    },
     "single_leaf_loses_the_boundary": {
       "defect": "A single leaf at the first unread cell is discarded as an empty intersection.",
       "mutate": [{"file":"rust/crates/query/src/sections/page_note_step.rs","find":"    lo <= hi\n}","replace":"    lo < hi\n}"}],

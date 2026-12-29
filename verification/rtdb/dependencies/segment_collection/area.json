@@ -302,6 +302,31 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "any_two_selections_meet": {
+      "defect": "Two selections always have an image in common.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs", "find": "intersection(a, a) == Some(a),", "replace": "intersection(a, a) == Some(a), intersection(a, b) is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs", "function": "meet_iff", "category": "postcondition not satisfied"}]
+    },
+    "rechecks_never_refuse_an_image": {
+      "defect": "An image satisfies all the evidence held, whatever digest it has.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs", "find": "(forall|i: int| 0 <= i < items.len() ==> #[trigger] selects(Some(items[i]), image)),", "replace": "(forall|i: int| 0 <= i < items.len() ==> #[trigger] selects(Some(items[i]), image)), selects(accumulated(items), image),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs", "function": "recheck", "category": "postcondition not satisfied"}]
+    },
+    "every_registered_entry_is_admissible": {
+      "defect": "An entry without room for its log controls is still admissible.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "(exists|record: CoveredRoot| record.well_formed() && #[trigger] record.observation() == self),", "replace": "(exists|record: CoveredRoot| record.well_formed() && #[trigger] record.observation() == self), self.admissible(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "function": "realizable", "category": "postcondition not satisfied"}]
+    },
+    "equal_heads_leave_no_rest": {
+      "defect": "Equal strings with heads of one length have nothing after the head.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "requires a + x == b + y, a.len() == b.len(),\n    ensures a == b, x == y,", "replace": "requires a + x == b + y, a.len() == b.len(),\n    ensures a == b, x == y, x.len() == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "heads", "category": "postcondition not satisfied"}]
+    },
+    "pending_roots_never_outnumber_covered": {
+      "defect": "A register holds no more pending roots than covered ones.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "find": "ensures self.covered@.len() <= u64::MAX, self.pending@.len() <= u64::MAX,", "replace": "ensures self.covered@.len() <= u64::MAX, self.pending@.len() <= u64::MAX, self.pending@.len() <= self.covered@.len(),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/codec.rs", "function": "lengths", "category": "postcondition not satisfied"}]
+    },
     "fresh_register_claims_an_epoch": {
       "defect": "A fresh register claims the first writer epoch before any writer has installed it.",
       "mutate": [

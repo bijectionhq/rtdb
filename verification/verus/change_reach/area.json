@@ -53,6 +53,26 @@
     "proof::laws::a_sweep_ends_only_unneeded_entries": "verification/verus/change_reach/laws.rs"
   },
   "controls": {
+    "every_entry_begins_with_the_place": {
+      "defect": "The entry of a row begins with any place, also one where the row does not stand.",
+      "mutate": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "find": "== (place == at),", "replace": "== (place == at), place == at,"}],
+      "expect": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "function": "place_begins", "category": "postcondition not satisfied"}]
+    },
+    "no_entry_is_of_the_first_batch": {
+      "defect": "No entry has the position of the batch where the walk starts.",
+      "mutate": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "find": "== (position < from),", "replace": "== (position < from), position != from,"}],
+      "expect": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "function": "stamps_sort", "category": "postcondition not satisfied"}]
+    },
+    "a_partition_prefix_is_the_whole_key": {
+      "defect": "A partition key that begins with a prefix is that prefix.",
+      "mutate": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "find": "extends(ordered_spec(key) + tail, ordered_spec(prefix).take(ordered_spec(prefix).len() as int - 2)),", "replace": "extends(ordered_spec(key) + tail, ordered_spec(prefix).take(ordered_spec(prefix).len() as int - 2)), key == prefix,"}],
+      "expect": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "function": "prefix_begins", "category": "postcondition not satisfied"}]
+    },
+    "no_entry_expires_after_the_start": {
+      "defect": "No entry expires later than the instant where the walk starts.",
+      "mutate": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "find": "ensures lex::before(expires_spec(place, at, id), expires_spec(place, from, Seq::empty())) == (at < from),", "replace": "ensures lex::before(expires_spec(place, at, id), expires_spec(place, from, Seq::empty())) == (at < from), at <= from,"}],
+      "expect": [{"file": "rust/crates/typed-index/src/seek/reach.rs", "function": "instants_sort", "category": "postcondition not satisfied"}]
+    },
     "stamp_loses_last_byte": {
       "defect": "The reader skips only seven bytes of the change position.",
       "mutate": [

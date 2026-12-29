@@ -45,6 +45,11 @@
     "proof::caps::Caps::clear": "rust/crates/fold-persisted/src/history/lineage/caps.rs"
   },
   "controls": {
+    "every_cap_lies_after_the_cut": {
+      "defect": "A fork cap at or before the cut is counted as later.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/lineage/caps.rs", "find": "else { later(caps.take(i), at) },", "replace": "else { later(caps.take(i), at) }, caps[i].at > at,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/lineage/caps.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
     "empty_lineage_counts_a_restore": {
       "defect": "A new lineage counts a restore cap beyond the end of its empty list.",
       "mutate": [

@@ -128,6 +128,31 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "some_term_always_has_the_wanted_truth": {
+      "defect": "Among any terms one has the truth that is asked for.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "one_is(terms, row, n, want) == (one_is(terms, row, (n - 1) as nat, want) || truth(terms[n - 1], row) == Some(want)),", "replace": "one_is(terms, row, n, want) == (one_is(terms, row, (n - 1) as nat, want) || truth(terms[n - 1], row) == Some(want)), one_is(terms, row, n, want),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
+    "a_conjunction_is_never_unknown": {
+      "defect": "A conjunction with an unknown term is still true or false.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "(any_of(terms, row, n) == Some(false)) == each_is(terms@, row, n, false),", "replace": "(any_of(terms, row, n) == Some(false)) == each_is(terms@, row, n, false), all_of(terms, row, n) is Some,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "connectives", "category": "postcondition not satisfied"}]
+    },
+    "only_a_comparison_pins_an_id": {
+      "defect": "A list of ids does not pin the id of a row.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "ensures names(term, id@),", "replace": "ensures names(term, id@), term is Compare,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "a_true_test_names_its_id", "category": "postcondition not satisfied"}]
+    },
+    "every_selecting_filter_pins_its_row": {
+      "defect": "Each filter that selects a row pins its id.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "==> names(terms@[i], id@),", "replace": "==> names(terms@[i], id@), pins(filter),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "a_selected_row_has_a_named_id", "category": "postcondition not satisfied"}]
+    },
+    "a_lost_row_needs_a_closed_set_of_keys": {
+      "defect": "An erase is evidence only for a closed set of keys.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "ensures may_have_held(true, Address::At { placed: true, named: keeps_id(filter, id@) }, keyed),", "replace": "ensures may_have_held(true, Address::At { placed: true, named: keeps_id(filter, id@) }, keyed), keyed,"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "a_lost_row_is_admitted", "category": "postcondition not satisfied"}]
+    },
     "library_operands_swapped": {
       "defect": "Compares the literal against the cell in the library while the scalar filter compares the cell against the literal.",
       "mutate": [{"file": "rust/crates/query/src/sections/filter/kernels.rs", "find": "ensures leaf::order(own, right) == by_library(own, right),", "replace": "ensures leaf::order(own, right) == by_library(right, own),"}],

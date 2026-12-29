@@ -30,6 +30,31 @@
     "proof::laws::a_grant_stands": "verification/verus/reservation_grants/laws.rs"
   },
   "controls": {
+    "every_sequence_is_redeemed": {
+      "defect": "A receipt redeems every sequence, also one that nobody redeemed.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "find": "ensures redeems(a, sequence) ==> redeems(b, sequence),", "replace": "ensures redeems(a, sequence) ==> redeems(b, sequence), redeems(b, sequence),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "same_redeemed", "category": "postcondition not satisfied"}]
+    },
+    "a_finished_check_had_no_receipts": {
+      "defect": "A check that reached the end of its list had an empty list.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "find": "ensures checked_from(receipts, receipts.len() as int, through),", "replace": "ensures checked_from(receipts, receipts.len() as int, through), receipts.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "checked_from_empty", "category": "postcondition not satisfied"}]
+    },
+    "one_checked_receipt_checks_the_list": {
+      "defect": "A checked receipt is always the first of its list.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "find": "ensures checked_from(receipts, at, through),", "replace": "ensures checked_from(receipts, at, through), at == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "checked_from_step", "category": "postcondition not satisfied"}]
+    },
+    "any_saved_book_is_sound": {
+      "defect": "A saved book is sound although nothing checked it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "find": "sound(grants_of(book_turns, book_receipts, through, fence)),", "replace": "sound(grants_of(book_turns, book_receipts, through, fence)), sound(saved),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "rebuilt", "category": "postcondition not satisfied"}]
+    },
+    "every_sequence_has_a_saved_turn": {
+      "defect": "A sequence without a turn has one in the rebuilt book.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "find": "ensures book_turns(s) == (saved.turns)(s),", "replace": "ensures book_turns(s) == (saved.turns)(s), book_turns(s) is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/reservation/grants.rs", "function": "saved_turn", "category": "postcondition not satisfied"}]
+    },
     "ended-turn-remains-live": {
       "defect": "Advance the sequence floor without releasing the ended turn.",
       "mutate": [{

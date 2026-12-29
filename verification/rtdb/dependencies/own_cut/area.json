@@ -135,6 +135,31 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "a_version_never_ends_the_cut": {
+      "defect": "Bytes always follow the transaction of a cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "find": "ensures version(prefix(v) + tip) == Some((v, tip)),", "replace": "ensures version(prefix(v) + tip) == Some((v, tip)), tip.len() > 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "function": "with_version", "category": "postcondition not satisfied"}]
+    },
+    "the_widest_cut_is_a_byte_shorter": {
+      "defect": "A boundary with two ten-byte numbers takes at most 21 bytes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "find": "2 <= self.wire().len() <= 22,", "replace": "2 <= self.wire().len() <= 22, self.wire().len() <= 21,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
+    "equal_cut_bytes_are_of_an_own_tip": {
+      "defect": "Two cuts with the same bytes are never boundaries.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "find": "ensures *self == *other,", "replace": "ensures *self == *other, (*self) is Own,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/cut_wire.rs", "function": "same_wire", "category": "postcondition not satisfied"}]
+    },
+    "an_optional_field_is_always_present": {
+      "defect": "A field that was left out is read as present.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs", "find": "ensures optional(field(tag, value) + tail, tag) == Some((value, tail)),", "replace": "ensures optional(field(tag, value) + tail, tag) == Some((value, tail)), value is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs", "function": "with_optional", "category": "postcondition not satisfied"}]
+    },
+    "an_installed_head_always_has_a_pending_cut": {
+      "defect": "A head that reads back always has a pending cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs", "find": "ensures parse(wire(values, cut(pending), last)) == Some((values, cut(pending), last)),", "replace": "ensures parse(wire(values, cut(pending), last)) == Some((values, cut(pending), last)), pending is Some,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/sections/catalog/head_wire.rs", "function": "installed", "category": "postcondition not satisfied"}]
+    },
     "a_reopened_cut_is_another": {
       "defect": "A cut that is read back is promised to be another one.",
       "mutate": [

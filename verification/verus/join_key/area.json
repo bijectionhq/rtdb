@@ -43,6 +43,21 @@
     "proof::join_key::key_order_under_is": "rust/crates/changes/src/interest/ordered_key.rs"
   },
   "controls": {
+    "ordered_parts_have_one_length": {
+      "defect": "Two lists of parts are compared only when they have one length.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures parts_order(a, b) == between(in_order(), a, b),", "replace": "ensures parts_order(a, b) == between(in_order(), a, b), a.len() == b.len(),"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "parts_order_is", "category": "postcondition not satisfied"}]
+    },
+    "held_values_are_all_equal": {
+      "defect": "Any two lists of values that a key can hold are equal.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len),", "replace": "ensures settled(beside(raw, a, b), len) == settled(beside(under(raw.down), a, b), len), a == b,"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "held_values_compare_alike", "category": "postcondition not satisfied"}]
+    },
+    "compared_keys_have_the_same_parts": {
+      "defect": "Two keys that are compared have the same parts.",
+      "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "ensures key_order_under(down, a, b) == between(under(down), a.parts(), b.parts()),", "replace": "ensures key_order_under(down, a, b) == between(under(down), a.parts(), b.parts()), a.parts() == b.parts(),"}],
+      "expect": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "function": "key_order_under_is", "category": "postcondition not satisfied"}]
+    },
     "reject_valid_key": {
       "defect": "The constructor rejects a key after every component passed admission.",
       "mutate": [{"file": "rust/crates/changes/src/interest/ordered_key.rs", "find": "Some(Self(values))", "replace": "None"}],

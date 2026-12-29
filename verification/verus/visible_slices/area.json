@@ -91,6 +91,16 @@
     "proof::laws::the_parts_come_one_by_one": "verification/verus/visible_slices/laws.rs"
   },
   "controls": {
+    "a_joined_version_is_the_oldest": {
+      "defect": "A version is always placed after every version held.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "find": "        forall|seen: Offer| #[trigger] whole.contains(seen) == (seen == offer || held.contains(seen)),\n{", "replace": "        forall|seen: Offer| #[trigger] whole.contains(seen) == (seen == offer || held.contains(seen)),\n        at == held.len(),\n{"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "no_version_is_spare": {
+      "defect": "A settled window still keeps every version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "find": "ensures gathers(held, offer, whole.take(count), true, from, to),", "replace": "ensures gathers(held, offer, whole.take(count), true, from, to), count == whole.len(),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/visible/gather.rs", "function": "shortened", "category": "postcondition not satisfied"}]
+    },
     "probe_forgets_newer_end": {
       "defect": "Restart a put at its original start even when a newer end moved it forward.",
       "mutate": [{"file": "verification/verus/visible_slices/laws.rs", "find": "let next = if probe { undecided(from, window, ended) } else { None };", "replace": "let next = if probe { undecided(from, window, None) } else { None };"}],

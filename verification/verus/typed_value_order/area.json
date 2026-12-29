@@ -51,6 +51,11 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "equal_keys_come_before_each_other": {
+      "defect": "Of any two keys one comes first, also when they are equal.",
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/alike.rs", "find": "ensures key_before(a, b) == (a != b && !key_before(b, a)),", "replace": "ensures key_before(a, b) == (a != b && !key_before(b, a)), key_before(a, b) || key_before(b, a),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/alike.rs", "function": "one_key_comes_first", "category": "postcondition not satisfied"}]
+    },
     "decimal_leaves_numeric_rank": {
       "defect": "Decimals sort with floats instead of comparing numerically with integers.",
       "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/value_order.rs", "find": "Value::Int64(_) | Value::Decimal { .. } => 2,", "replace": "Value::Int64(_) => 2,\n        Value::Decimal { .. } => 3,"}],

@@ -30,6 +30,11 @@
     "proof::early_page::a_term_joins": "rust/crates/query/src/sections/query_witness/early_page.rs"
   },
   "controls": {
+    "compared_ids_have_one_length": {
+      "defect": "Two ids that are compared have one length.",
+      "mutate": [{"file": "rust/crates/read/src/filter/point_ids.rs", "find": "(leaf::order(Value::Id(a), Value::Id(b)) == Ordering::Equal) == (a@ == b@),", "replace": "(leaf::order(Value::Id(a), Value::Id(b)) == Ordering::Equal) == (a@ == b@), a@.len() == b@.len(),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/point_ids.rs", "function": "ids_compare", "category": "postcondition not satisfied"}]
+    },
     "id_order_always_ascending": {
       "defect": "Assumes a descending walk over one place returns IDs in ascending order.",
       "mutate": [{"file": "rust/crates/query/src/sections/query_witness/early_page.rs", "find": "ensures leads(descending, row_key_spec(place, a), row_key_spec(place, b)) == leads(descending, a, b),", "replace": "ensures leads(descending, row_key_spec(place, a), row_key_spec(place, b)) == leads(false, a, b),"}],

@@ -52,6 +52,61 @@
     "proof::relation::a_prefix_holds_no_more": "rust/crates/fold-persisted/src/live/relation.rs"
   },
   "controls": {
+    "a_grouping_always_has_a_table": {
+      "defect": "A group of no writes still names a table.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "forall|table: K| !names(self.keys(), table) ==> #[trigger] written(given, table) == Seq::<W>::empty(),", "replace": "forall|table: K| !names(self.keys(), table) ==> #[trigger] written(given, table) == Seq::<W>::empty(), self.keys().len() > 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "exact", "category": "postcondition not satisfied"}]
+    },
+    "an_unnamed_table_means_no_writes": {
+      "defect": "If one table has no write then no table has one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "find": "ensures written(given, table) == Seq::<W>::empty(),", "replace": "ensures written(given, table) == Seq::<W>::empty(), given.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/install.rs", "function": "absent", "category": "postcondition not satisfied"}]
+    },
+    "a_pushed_batch_always_holds_a_row": {
+      "defect": "Every batch that is added holds a row.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures table_rows(batches.push(one), rows_of) == table_rows(batches, rows_of) + rows_of(one.1),", "replace": "ensures table_rows(batches.push(one), rows_of) == table_rows(batches, rows_of) + rows_of(one.1), rows_of(one.1).len() > 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "rows_push", "category": "postcondition not satisfied"}]
+    },
+    "the_right_run_adds_no_rows": {
+      "defect": "A run that is joined on the right holds no rows.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures table_rows(left + right, rows_of) == table_rows(left, rows_of) + table_rows(right, rows_of),", "replace": "ensures table_rows(left + right, rows_of) == table_rows(left, rows_of) + table_rows(right, rows_of), table_rows(right, rows_of).len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "rows_join", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_batch_is_placed": {
+      "defect": "A batch is placed only behind no other batch.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures placed(batches.push(one), starts.push(one.0), rows_of),", "replace": "ensures placed(batches.push(one), starts.push(one.0), rows_of), batches.len() == 0,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "placed_push", "category": "postcondition not satisfied"}]
+    },
+    "a_placed_prefix_is_the_whole": {
+      "defect": "A prefix of placed batches holds all of them.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures placed(batches.take(count), starts.take(count), rows_of),", "replace": "ensures placed(batches.take(count), starts.take(count), rows_of), count == batches.len(),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "placed_take", "category": "postcondition not satisfied"}]
+    },
+    "every_write_has_a_batch": {
+      "defect": "A write without rows still takes a batch.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "rows(holding(writes, model)) == table_rows(runs, rows_of).len(),", "replace": "rows(holding(writes, model)) == table_rows(runs, rows_of).len(), runs.len() == writes.len(),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "held_rows", "category": "postcondition not satisfied"}]
+    },
+    "placed_batches_start_at_zero": {
+      "defect": "Batches that are laid behind others start at address zero.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures follows_on(runs, first as int, rows_of),", "replace": "ensures follows_on(runs, first as int, rows_of), follows_on(runs, 0, rows_of),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "laid_follows_on", "category": "postcondition not satisfied"}]
+    },
+    "a_row_count_needs_every_batch": {
+      "defect": "The rows are counted only for all the batches at once.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures rows(holding(writes, model).take(count)) == table_rows(runs.take(count), rows_of).len(),", "replace": "ensures rows(holding(writes, model).take(count)) == table_rows(runs.take(count), rows_of).len(), count == runs.len(),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "prefix_rows", "category": "postcondition not satisfied"}]
+    },
+    "runs_of_the_same_rows_are_one_run": {
+      "defect": "Two runs that hold the same rows have the same addresses and batches.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "ensures table_rows(left, rows_of) == table_rows(right, rows_of),", "replace": "ensures table_rows(left, rows_of) == table_rows(right, rows_of), left == right,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "rows_alike", "category": "postcondition not satisfied"}]
+    },
+    "the_parts_left_out_hold_no_rows": {
+      "defect": "A prefix of the parts holds the rows of all of them.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "find": "0 <= bytes_in_parts(parts.take(count)) <= bytes_in_parts(parts),", "replace": "0 <= bytes_in_parts(parts.take(count)) <= bytes_in_parts(parts), rows_in_parts(parts.take(count)) == rows_in_parts(parts),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/relation.rs", "function": "a_prefix_holds_no_more", "category": "postcondition not satisfied"}]
+    },
     "no_batch_is_added": {
       "defect": "the batches of a group are not added",
       "mutate": [

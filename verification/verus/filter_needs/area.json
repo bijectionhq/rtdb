@@ -24,6 +24,11 @@
     "proof::needs::one_term_more": "rust/crates/read/src/filter/needs.rs"
   },
   "controls": {
+    "the_terms_before_are_always_true": {
+      "defect": "The terms before the last hold of every row.",
+      "mutate": [{"file": "rust/crates/read/src/filter/needs.rs", "find": "ensures all_true(terms.push(term), row) == (all_true(terms, row) && truth(*term, row) == Some(true)),", "replace": "ensures all_true(terms.push(term), row) == (all_true(terms, row) && truth(*term, row) == Some(true)), all_true(terms, row),"}],
+      "expect": [{"file": "rust/crates/read/src/filter/needs.rs", "function": "one_term_more", "category": "postcondition not satisfied"}]
+    },
     "an_inequality_pins_its_value": {
       "defect": "A term with `<>` counts as an equality, so a seek reads only the rows that it excludes.",
       "mutate": [
