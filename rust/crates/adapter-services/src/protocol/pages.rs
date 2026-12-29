@@ -185,9 +185,7 @@ async fn project_change_window<A>(
             // Each scan answers for the rows of its own table and scope: the feed passes the restore only if none of them
             // expires, and of two restores it is told the one that every scan passed.
             AdapterChanges::Restored { past, cap_time } => {
-                let marker = pages_step::RestoreMarker {
-                    cap: past.cap(), at: past.at(), cap_time_micros: cap_time.map(|time| time.0),
-                };
+                let marker = pages_step::restore_marker(past.cap(), past.at(), cap_time.map(|time| time.0));
                 restored = Some(pages_step::first_restore(restored, marker));
             }
             AdapterChanges::Expired { end, time, restores } => return Err(cursor_expired(to_wire(database), end, time, restores)),
@@ -323,19 +321,20 @@ async fn project_change_window<A>(
                     pages_step::resumed_commit(touch.at, read.after, read.after_event.is_some()),
                 )
             });
-            let selected = keyed.map(|(id, interest)| (id, interest.rows(), scope));
             let images = match &change {
                 _ if touch.origin.masked() => None,
                 HostedChange::Row(RowChange { before, action: ChangeAction::Put(after), .. }) => Some((id, before.as_slice(), after)),
                 _ => None,
             };
-            let ordinary = keyed.is_none().then(|| read.interests.reading(name, place, images)).into_iter().flatten()
-                .filter(|_| !any_place);
-            // The erased row or sample can lie in any place, so an interest in one place hears of it too.
-            let every = (any_place && keyed.is_none()).then(|| read.interests.following(name, scope)).into_iter().flatten()
-                .filter_map(|id| Some((id, read.interests.get(id)?, scope)));
+            use pages_step::TouchAudience;
+            let (selected, ordinary, every) = match pages_step::touch_audience(keyed, any_place) {
+                TouchAudience::Keyed((id, interest)) => (Some((id, interest.rows(), scope)), None, None),
+                TouchAudience::Place => (None, Some(read.interests.reading(name, place, images)), None),
+                TouchAudience::Table => (None, None, Some(read.interests.following(name, scope))),
+            };
+            let every = every.into_iter().flatten().filter_map(|id| Some((id, read.interests.get(id)?, scope)));
             let mut shared = None;
-            for (interest, selection, read_as) in selected.into_iter().chain(ordinary).chain(every) {
+            for (interest, selection, read_as) in selected.into_iter().chain(ordinary.into_iter().flatten()).chain(every) {
                 if !pages_step::deliver_interest(read_as == scope, owes(touch.at, &touch.event_key, interest)) { continue; }
                 let time = times.get(&touch.at).ok_or_else(incomplete)?;
                 let selected = match &change {
@@ -565,14 +564,6 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
     row_item_bytes_refusal(receipt, interest, MAX_GRPC_MESSAGE_BYTES)
 }
 
-pub(crate) fn restore_marker(restore: rtdb_adapter_feeds::feeds::ExpiredRestore) -> proto::ChangesRestored {
-    carried::restored_message(RestoredForm {
-        cap: restore.cap,
-        at: restore.at,
-        cap_time: restore.cap_time.map(|time| time.0),
-    })
-}
-
 /// The refusal of a cursor that no page follows. `time` is that of the commit that `end` names. It confirms that no restore was
 /// missed only where the history was read.
 pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb_value::timestamp::Timestamp>, restores: MissedRestores) -> Reason {
@@ -585,7 +576,12 @@ pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb
         FeedEnd::Anew { .. } => End::Anew(cut),
     };
     let restores = match restores {
-        MissedRestores::Last(restore) => Some(Restores::LastRestore(restore_marker(restore))),
+        MissedRestores::Last(restore) => {
+            let marker = pages_step::restore_marker(restore.cap, restore.at, restore.cap_time.map(|time| time.0));
+            Some(Restores::LastRestore(carried::restored_message(RestoredForm {
+                cap: marker.cap, at: marker.at, cap_time: marker.cap_time_micros,
+            })))
+        }
         MissedRestores::Never => Some(Restores::NoRestore(proto::Empty {})),
         MissedRestores::Unread => None,
     };
@@ -1842,8 +1838,7 @@ mod tests {
 
         for (position, cap, expected) in [(0, 5, None), (3, i64::MIN, None), (3, 5, Some(5))] {
             let captured = ExpiredRestore::from(RestoreMark { position, cap: Timestamp(cap), at: 7 });
-            let marker = restore_marker(captured);
-            assert_eq!(marker, proto::ChangesRestored { cap: Some(position), at: Some(7), cap_time_micros: expected });
+            let marker = proto::ChangesRestored { cap: Some(position), at: Some(7), cap_time_micros: expected };
             let refusal = cursor_expired(Default::default(), FeedEnd::Anew { at: 9 }, None, MissedRestores::Last(captured));
             let Reason::CursorExpired(expired) = refusal else { panic!("expected an expired cursor") };
             assert_eq!(expired.restores, Some(Restores::LastRestore(marker)));

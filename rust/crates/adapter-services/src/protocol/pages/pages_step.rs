@@ -90,6 +90,14 @@ pub(super) struct RestoreMarker {
     pub(super) cap_time_micros: Option<i64>,
 }
 
+/// Live and expired feeds carry the cap's time, never the restore commit's time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.cap == cap, out.at == at, out.cap_time_micros == cap_time,
+))]
+pub(super) fn restore_marker(cap: u64, at: u64, cap_time: Option<i64>) -> RestoreMarker {
+    RestoreMarker { cap, at, cap_time_micros: cap_time }
+}
+
 /// Keep the entire earliest marker, including the first scan's time on a tie.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match held {
@@ -371,6 +379,29 @@ pub(super) fn any_place(empty_key: bool, unplaced_erase: bool) -> bool {
     empty_key && unplaced_erase
 }
 
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum TouchAudience<K> {
+    Keyed(K),
+    Place,
+    Table,
+}
+
+/// An unplaced erase reaches every follower in scope, but a keyed scan only serves its own interest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match keyed {
+        Some(interest) => out == TouchAudience::Keyed(interest),
+        None => if unplaced { out is Table } else { out is Place },
+    },
+))]
+pub(super) fn touch_audience<K>(keyed: Option<K>, unplaced: bool) -> TouchAudience<K> {
+    match keyed {
+        Some(interest) => TouchAudience::Keyed(interest),
+        None if unplaced => TouchAudience::Table,
+        None => TouchAudience::Place,
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (same_table && inside && owed),
 ))]
@@ -449,8 +480,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_unkeyed_erases_without_a_place_reach_all_followers() {
+        use TouchAudience::*;
+        assert_eq!(touch_audience(Some(7), false), Keyed(7));
+        assert_eq!(touch_audience(Some(7), true), Keyed(7));
+        assert_eq!(touch_audience(None::<u64>, false), Place);
+        assert_eq!(touch_audience(None::<u64>, true), Table);
+    }
+
+    #[test]
     fn earliest_restore_keeps_its_own_cap_and_first_reported_time() {
-        let marker = |cap, at, cap_time_micros| RestoreMarker { cap, at, cap_time_micros };
+        let marker = restore_marker;
         let first = first_restore(None, marker(2, 9, Some(11)));
         let earlier = first_restore(Some(first), marker(4, 7, None));
         let tied = first_restore(Some(earlier), marker(4, 7, Some(17)));

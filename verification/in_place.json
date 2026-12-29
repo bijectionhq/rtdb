@@ -6347,6 +6347,8 @@
         "rtdb_adapter_services::protocol::pages::pages_step::cut_time": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::delivery_budget": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::earlier_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::restore_marker": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+        "rtdb_adapter_services::protocol::pages::pages_step::touch_audience": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::first_restore": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::restore_window": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
         "rtdb_adapter_services::protocol::pages::pages_step::last_commit": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
@@ -8988,6 +8990,20 @@
           "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
           "find": "DeliveryBudget::Retry(count / 2)",
           "replace": "DeliveryBudget::Retry(count)"
+        },
+        "pages_restore_marker_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::restore_marker",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "RestoreMarker { cap, at, cap_time_micros: cap_time }",
+          "replace": "RestoreMarker { cap: at, at: cap, cap_time_micros: cap_time }",
+          "defect": "The restore commit and the restored prefix trade positions."
+        },
+        "pages_touch_audience_drift": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::touch_audience",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "None if unplaced => TouchAudience::Table,",
+          "replace": "None if !unplaced => TouchAudience::Table,",
+          "defect": "An unplaced erase misses followers outside the empty place."
         },
         "pages_first_restore_tie": {
           "function": "rtdb_adapter_services::protocol::pages::pages_step::first_restore",
