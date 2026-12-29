@@ -152,6 +152,26 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "law_include_upper_neighbor": {
+      "defect": "Count the adjacent instant at the exclusive slice end.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "lo <= other < hi <==> other == at", "replace": "lo <= other <= hi <==> other == at"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "no_neighbor_contributes_to_a_sliced_count", "category": "assertion failed"}]
+    },
+    "law_forget_first_maximum": {
+      "defect": "Restart the forward maximum from the original value for the second group.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "reader_step::add_counted(right, first);", "replace": "reader_step::add_counted(right, largest);"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "interleaved_groups_keep_their_maximum", "category": "assertion failed"}]
+    },
+    "law_bypass_cut": {
+      "defect": "Apply the final cap to the original position and lose the earlier cut.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "reader_step::staged_through(through, cap);", "replace": "reader_step::staged_through(position, cap);"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "a_staged_row_respects_every_cap", "category": "assertion failed"}]
+    },
+    "law_duplicate_requested_mask": {
+      "defect": "Add a hidden copy of a mask column already requested by the caller.",
+      "mutate": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "find": "assert(asked ==> extra is None);", "replace": "assert(asked ==> extra == Some(column));"}],
+      "expect": [{"file": "verification/verus/w10_ffcv_steps/laws.rs", "function": "a_mask_column_stays_with_its_projection", "category": "assertion failed"}]
+    },
     "fold-origin-on-history": {
       "defect": "Reject the successor root at its inclusive head.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/fold_meta_step.rs", "find": "    shared || (root && successor && position <= head)\n}", "replace": "    shared || (root && successor && position < head)\n}"}],

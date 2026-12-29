@@ -118,6 +118,41 @@
     "proof::laws::decorrelate_bounds_and_lift_safety_hold": "verification/verus/w7_query_plan_steps/laws.rs"
   },
   "controls": {
+    "law_accept_oid_conflict": {
+      "defect": "Accept the latest local OID despite an earlier conflicting partition.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "assert(local_step == snapshot_step::OidStep::Conflict);", "replace": "assert(local_step == snapshot_step::OidStep::Accept(next_oid));"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "snapshot_consensus_and_visibility_hold", "category": "assertion failed"}]
+    },
+    "law_exclude_full_batch": {
+      "defect": "Require spare capacity even for a single-row batch.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "assert(1 <= next && next <= batch_len);", "replace": "assert(1 <= next && next < batch_len);"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "batch_keys_bounds_and_admission_hold", "category": "assertion failed"}]
+    },
+    "law_ignore_anti_probe_error": {
+      "defect": "Suppress probe errors on an empty anti join build.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "anti_alone && !anti_ignore && inner_ignore", "replace": "anti_alone && anti_ignore && inner_ignore"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "batch_join_dispatch_and_spill_bounds_hold", "category": "assertion failed"}]
+    },
+    "law_exclude_scale_22": {
+      "defect": "Send scale 22 below the magnitude threshold through the slow path.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "assert(below == (scale <= 22));", "replace": "assert(below == (scale < 22));"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "arithmetic_rounding_and_calendar_bounds_hold", "category": "assertion failed"}]
+    },
+    "law_allow_reserved_column": {
+      "defect": "Accept a reserved column name.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "assert(!empty_col && !reserved_col);", "replace": "assert(!empty_col && reserved_col);"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "catalog_resolution_and_scope_guards_hold", "category": "assertion failed"}]
+    },
+    "law_drop_order_guard": {
+      "defect": "Return an empty list for an ordered vector aggregate.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "eligible && unordered && id is VecAgg", "replace": "eligible && id is VecAgg"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "keyed_collection_matches_catalog", "category": "assertion failed"}]
+    },
+    "law_swap_preserved_input": {
+      "defect": "Preserve the extended side of the singleton join.",
+      "mutate": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "find": "assert(preserved == (if extends_left { inner_count } else { outer_count }));", "replace": "assert(preserved == (if extends_left { outer_count } else { inner_count }));"}],
+      "expect": [{"file": "verification/verus/w7_query_plan_steps/laws.rs", "function": "decorrelate_bounds_and_lift_safety_hold", "category": "assertion failed"}]
+    },
     "distinct_repeats_a_key": {
       "defect": "A later occurrence of a key is selected unconditionally.",
       "mutate": [{"file": "rust/crates/query-operators/src/batch_keys_step.rs", "find": "if first { accept() } else { Ok(false) }", "replace": "if first { accept() } else { Ok(true) }"}],

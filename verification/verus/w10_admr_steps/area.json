@@ -88,6 +88,36 @@
     "proof::cell_step::seal_history_within": "rust/crates/adapter-services/src/protocol/decode/cell_step.rs"
   },
   "controls": {
+    "law_omit_final_checksum": {
+      "defect": "Charge checksums only for blocks preceding the last block.",
+      "mutate": [{"file": "verification/verus/w10_admr_steps/laws.rs", "find": "(((length as int - 1) / block_bytes as int) + 1) * CHECKSUM_BYTES", "replace": "((length as int - 1) / block_bytes as int) * CHECKSUM_BYTES"}],
+      "expect": [{"file": "verification/verus/w10_admr_steps/laws.rs", "function": "disk_cache_geometry_and_storage_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_allow_pin_at_limit": {
+      "defect": "Admit a pin exactly at the exclusive time limit.",
+      "mutate": [{"file": "verification/verus/w10_admr_steps/laws.rs", "find": "!(pin_time < limit_time)", "replace": "!(pin_time <= limit_time)"}],
+      "expect": [{"file": "verification/verus/w10_admr_steps/laws.rs", "function": "read_capture_residency_and_digest_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_trust_unwatched_cell": {
+      "defect": "Trust a same-cell node without a pool watch.",
+      "mutate": [{"file": "verification/verus/w10_admr_steps/laws.rs", "find": "!(same_cell && has_pool_watch)", "replace": "!(same_cell)"}],
+      "expect": [{"file": "verification/verus/w10_admr_steps/laws.rs", "function": "route_trust_root_and_opening_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_keep_newest_version": {
+      "defect": "Replace the oldest admitted version with the newest.",
+      "mutate": [{"file": "verification/verus/w10_admr_steps/laws.rs", "find": "if current_oldest < admitted { current_oldest } else { admitted }", "replace": "if current_oldest > admitted { current_oldest } else { admitted }"}],
+      "expect": [{"file": "verification/verus/w10_admr_steps/laws.rs", "function": "domain_jobs_root_and_offload_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_uncapped_wait": {
+      "defect": "Use the requested wait even above the route limit.",
+      "mutate": [{"file": "verification/verus/w10_admr_steps/laws.rs", "find": "let clamped = if w <= max_wait_millis { w } else { max_wait_millis };", "replace": "let clamped = w;"}],
+      "expect": [{"file": "verification/verus/w10_admr_steps/laws.rs", "function": "cell_decode_places_and_wait_sound", "category": "postcondition not satisfied"}]
+    },
+    "law_ignore_generation_drift": {
+      "defect": "Accept a matching owner binding after its generation changes.",
+      "mutate": [{"file": "verification/verus/w10_admr_steps/laws.rs", "find": "!(same_binding && same_generation)", "replace": "!(same_binding)"}],
+      "expect": [{"file": "verification/verus/w10_admr_steps/laws.rs", "function": "owner_feed_auth_and_authority_sound", "category": "postcondition not satisfied"}]
+    },
     "w10_disk_cache_open_capacity_allows_zero": {
       "defect": "open_capacity_valid admits zero capacity.",
       "mutate": [

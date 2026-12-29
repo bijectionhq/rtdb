@@ -106,6 +106,36 @@
     "proof::laws::partition_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs"
   },
   "controls": {
+    "law_allow_oversized_geometry": {
+      "defect": "Accept a geometry one byte above the WKB limit.",
+      "mutate": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "find": "assert(!oversized);", "replace": "assert(oversized);"}],
+      "expect": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "function": "spatial_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_retain_zero_credit": {
+      "defect": "Keep the previous credit when a nonzero balance falls to zero.",
+      "mutate": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "find": "assert(action is RemoveCredit);", "replace": "assert(action is Unchanged);"}],
+      "expect": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "function": "bounds_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_collapse_boolean_pair": {
+      "defect": "Use the single boolean layout for a two-column grouping key.",
+      "mutate": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "find": "assert(lay_rows is Rows);", "replace": "assert(lay_rows is Bools);"}],
+      "expect": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "function": "group_table_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_reserve_zero_fraction": {
+      "defect": "Reserve new storage for a zero-byte fraction charge.",
+      "mutate": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "find": "assert(keep_zero is KeepExisting);", "replace": "assert(keep_zero is ReserveNew);"}],
+      "expect": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "function": "reduction_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_discard_partial_nulls": {
+      "defect": "Emit a partially populated text column as non-nullable.",
+      "mutate": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "find": "assert(null_some is Nullable);", "replace": "assert(null_some is NonNull);"}],
+      "expect": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "function": "vectorized_agg_step_invariants_hold", "category": "assertion failed"}]
+    },
+    "law_prune_visible_redaction": {
+      "defect": "Prune a visible redacted leaf before resolving it.",
+      "mutate": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "find": "assert(vis_redacted is NeedsResolution);", "replace": "assert(vis_redacted is PrunedByZoneMap);"}],
+      "expect": [{"file": "verification/verus/w10_qqt_steps/laws.rs", "function": "partition_step_invariants_hold", "category": "assertion failed"}]
+    },
     "w10_spatial_area_is_region_marks_distance": {
       "defect": "Treats Distance area as a region.",
       "mutate": [
