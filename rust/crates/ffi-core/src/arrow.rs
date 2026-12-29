@@ -446,7 +446,10 @@ mod foreign {
     impl<'a> ForeignSchema<'a> {
         /// # Safety
         /// The producer keeps the C Data tree immutable for `'a`, including readable
-        /// NUL-terminated strings and every declared length in the metadata.
+        /// NUL-terminated strings and one allocation for any non-null metadata.
+        /// That allocation covers the count and each counted key and value
+        /// (an i32 length followed by that many bytes), through the first
+        /// negative prefix if present.
         /// For a representable child layout, a non-null aligned slot array must
         /// contain that many readable pointers in one allocation. Every aligned
         /// non-null child and dictionary must satisfy this contract recursively.
@@ -515,25 +518,27 @@ fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize
 
 #[allow(unsafe_code)]
 fn visit_foreign_metadata(schema: ForeignSchema<'_>, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
-    let mut pointer = schema_header(schema.as_ffi()).metadata.cast::<u8>();
-    if pointer.is_null() { return Ok(()); }
-    // SAFETY: the encoding starts with its number of entries.
-    let count = unsafe { pointer.cast::<i32>().read_unaligned() };
-    if count < 0 { return Err(super::invalid("Arrow metadata has a negative entry count")); }
-    pointer = pointer.wrapping_add(size_of::<i32>());
+    let base = schema_header(schema.as_ffi()).metadata.cast::<u8>();
+    if base.is_null() { return Ok(()); }
+    let prefix = |offset: &mut usize, error: &'static str| -> Result<usize> {
+        let next = super::add(*offset, size_of::<i32>())?;
+        // SAFETY: the cursor starts at the count or follows a complete prefix
+        // or payload. ForeignSchema lends each such word, even at odd offsets.
+        let word = unsafe { base.wrapping_add(*offset).cast::<i32>().read_unaligned() };
+        *offset = next;
+        usize::try_from(word).map_err(|_| super::invalid(error))
+    };
+    let mut offset = 0;
+    let count = prefix(&mut offset, "Arrow metadata has a negative entry count")?;
     for _ in 0..count {
         for is_key in [true, false] {
-            // SAFETY: each string of the counted entries starts with its length.
-            let length = unsafe { pointer.cast::<i32>().read_unaligned() };
-            if length < 0 { return Err(super::invalid("Arrow metadata has a negative string length")); }
-            let length = length as usize;
-            let next = super::add(size_of::<i32>(), length)?;
-            let start = pointer.wrapping_add(size_of::<i32>());
+            let length = prefix(&mut offset, "Arrow metadata has a negative string length")?;
+            let next = super::add(offset, length)?;
             // SAFETY: the producer supplies `length` readable bytes immediately after
             // the length field in the same live metadata allocation.
-            let text = unsafe { std::slice::from_raw_parts(start, length) };
+            let text = unsafe { std::slice::from_raw_parts(base.wrapping_add(offset), length) };
             visit(text, is_key)?;
-            pointer = pointer.wrapping_add(next);
+            offset = next;
         }
     }
     Ok(())
@@ -926,6 +931,36 @@ fn c_schema_depth_counts_both_the_child_and_its_dictionary() {
     assert!(foreign_schema_bound(root, 62).is_ok());
     assert!(foreign_schema_bound(root, 63).is_err());
     assert_eq!(import_foreign_schema(root).unwrap(), schema);
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_metadata_stops_at_the_first_negative_prefix() {
+    let one = 1i32.to_ne_bytes();
+    let negative = (-1i32).to_ne_bytes();
+    for (metadata, expected_keys) in [
+        (negative.to_vec(), 0),
+        ([one.as_slice(), negative.as_slice()].concat(), 0),
+        ([one.as_slice(), one.as_slice(), b"k".as_slice(), negative.as_slice()].concat(), 1),
+    ] {
+        let mut schema = FFI_ArrowSchema::empty();
+        // SAFETY: the empty header has no release callback. The live byte vector
+        // contains every declared field through the invalid prefix, inclusive.
+        let root = unsafe {
+            (*std::ptr::from_mut(&mut schema).cast::<SchemaHeader>()).metadata = metadata.as_ptr().cast();
+            ForeignSchema::borrow(&schema)
+        };
+        let mut keys = 0;
+        let result = visit_foreign_metadata(root, |text, is_key| {
+            assert!(is_key);
+            assert_eq!(text, b"k");
+            keys += 1;
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(keys, expected_keys);
+    }
 }
 
 #[cfg(test)]
