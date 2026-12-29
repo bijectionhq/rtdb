@@ -6120,3 +6120,181 @@ pub(super) fn pop_ranks(before: usize, after: usize, low: Option<u32>, middle: O
         _ => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut <= len && prefix.0 <= cut && (prefix.1 is Some ==> cut <= prefix.1->Some_0)
+        && suffix.0 <= len - cut && (suffix.1 is Some ==> len - cut <= suffix.1->Some_0)),
+))]
+pub(super) fn cut_hints(
+    len: usize, cut: usize, prefix: (usize, Option<usize>), suffix: (usize, Option<usize>),
+) -> bool {
+    cut <= len && walk_hint(cut, 0, prefix) && walk_hint(len, cut, suffix)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut <= len && (before is Some) == (cut > 0) && (after is Some) == (cut < len)
+        && (before is Some && after is Some ==> before->Some_0 > after->Some_0)),
+))]
+pub(super) fn reverse_cut_order(cut: usize, len: usize, before: Option<u32>, after: Option<u32>) -> bool {
+    if cut > len || before.is_some() != (cut > 0) || after.is_some() != (cut < len) { return false; }
+    match (before, after) { (Some(a), Some(b)) => a > b, _ => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (used <= endpoints && endpoints <= consumed && consumed <= len
+        && (used == len <==> skip + 1 >= len) && (endpoints == len <==> skip + 3 >= len)
+        && (consumed == len <==> skip + 4 >= len)),
+))]
+pub(super) fn skip_progress(len: usize, skip: usize, used: usize, endpoints: usize, consumed: usize) -> bool {
+    used <= endpoints && endpoints <= consumed && consumed <= len
+        && ((used == len) == (len <= 1 || skip >= len - 1))
+        && ((endpoints == len) == (len <= 3 || skip >= len - 3))
+        && ((consumed == len) == (len <= 4 || skip >= len - 4))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower <= through && through <= total && (previous is Some) == (lower > 0)
+        && (following is Some) == (through < total) && (previous is Some ==> previous->Some_0 < key)
+        && (following is Some ==> key < following->Some_0)),
+))]
+pub(super) fn singleton_neighbors(
+    key: u32, previous: Option<u32>, following: Option<u32>, lower: usize, through: usize, total: usize,
+) -> bool {
+    let left = match previous { Some(k) => lower > 0 && k < key, None => lower == 0 };
+    let right = match following { Some(k) => through < total && key < k, None => through == total };
+    lower <= through && through <= total && left && right
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((found == (rejected > 0)) && accepted == (if found { 1int } else { 0int })),
+))]
+pub(super) fn scan_opening(accepted: usize, rejected: usize, found: bool) -> bool {
+    if found { rejected > 0 && accepted == 1 } else { rejected == 0 && accepted == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visits + later == total && (if found { visits > 0 } else { later == 0 })),
+))]
+pub(super) fn threshold_remainder(total: usize, visits: usize, found: bool, later: usize) -> bool {
+    visits <= total && total - visits == later && if found { visits > 0 } else { later == 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lo < key && key <= hi && hit is Some && hit->Some_0 < key),
+))]
+pub(super) fn after_scan_hit(lo: i32, hi: i32, hit: Option<i32>, key: i32) -> bool {
+    match hit { Some(k) => key > k && key > lo && key <= hi, None => false }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key != 1),
+))]
+pub(super) fn endpoint_candidate(key: u32) -> bool {
+    key == 0 || key > 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (first, last) {
+        (None, None) => count == 0,
+        (Some(a), Some(b)) => (count == 1 && a == b) || (count == 2 && a < b),
+        _ => false,
+    }),
+))]
+pub(super) fn endpoint_span(count: usize, first: Option<u32>, last: Option<u32>) -> bool {
+    match (first, last) {
+        (Some(a), Some(b)) => if a == b { count == 1 } else { a < b && count == 2 },
+        (None, None) => count == 0,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (failure == (if stale { Some(0u32) } else { None })),
+))]
+pub(super) fn history_origin(failure: Option<u32>, stale: bool) -> bool {
+    match failure { Some(key) => stale && key == 0, None => !stale }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (detached == greater && original == greater + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn detached_suffix(held: Option<u32>, original: usize, detached: usize, greater: usize) -> bool {
+    detached == greater && singleton_ranks(held.is_some(), greater, original)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hits == 0 { last is None } else { hits <= through && selected is Some && selected == last }),
+))]
+pub(super) fn time_last_rank(hits: usize, through: usize, selected: Option<i64>, last: Option<i64>) -> bool {
+    if hits == 0 { return last.is_none(); }
+    through >= hits && last.is_some() && last == selected
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left is None && right == held && original == held),
+))]
+pub(super) fn split_payload(
+    held: Option<u32>, left: Option<u32>, right: Option<u32>, original: Option<u32>,
+) -> bool {
+    left.is_none() && right == original && original == held
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (saved == size && live == size && size == 1),
+))]
+pub(super) fn alias_suffix(saved: usize, live: usize, size: usize) -> bool {
+    saved == 1 && live == saved && size == live
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if changed { if insertion { after == before + 1 } else { before == after + 1 } }
+        else { before == after }),
+))]
+pub(super) fn tag_delta(before: usize, after: usize, changed: bool, insertion: bool) -> bool {
+    if insertion { singleton_ranks(changed, before, after) } else { singleton_ranks(changed, after, before) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (in_other != exclusive),
+))]
+pub(super) fn fork_filter(in_other: bool, exclusive: bool) -> bool {
+    if exclusive { !in_other } else { in_other }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == (if zero { 1int } else { 0int }) + (if one { 1int } else { 0int })
+        + (if top { 1int } else { 0int })),
+))]
+pub(super) fn endpoint_members(size: usize, zero: bool, one: bool, top: bool) -> bool {
+    let low = (if zero { 1usize } else { 0 }) + (if one { 1 } else { 0 });
+    singleton_ranks(top, low, size)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == Some(0u32) && last == (if equal { Some(0u32) } else { Some(1u32) })),
+))]
+pub(super) fn union_edges(equal: bool, first: Option<u32>, last: Option<u32>) -> bool {
+    first == Some(0) && if equal { last == first } else { last == Some(1) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + 1 && removed is Some && (next is Some) == (after > 0)
+        && (next is Some ==> if minimum { removed->Some_0 < next->Some_0 } else { next->Some_0 < removed->Some_0 })),
+))]
+pub(super) fn pop_step(
+    before: usize, after: usize, removed: Option<u32>, next: Option<u32>, minimum: bool,
+) -> bool {
+    if before == 0 || before - 1 != after { return false; }
+    match (removed, next) {
+        (Some(a), Some(b)) => after > 0 && if minimum { a < b } else { b < a },
+        (Some(_), None) => after == 0,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (counts == (len, len, len)),
+))]
+pub(super) fn overshoot(len: usize, counts: (usize, usize, usize)) -> bool {
+    counts.0 == len && counts.1 == len && counts.2 == len
+}
