@@ -59406,6 +59406,202 @@
           "replace": "if standing { Some((floor, !at_head)) } else { None }",
           "defect": "A historical seek uses the exclusive endpoint of a head read."
         },
+        "fold_value_line_inverts_emptiness": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::is_empty",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "{ self.entries.is_empty() }",
+          "replace": "{ !self.entries.is_empty() }",
+          "defect": "Report a populated history as empty."
+        },
+        "fold_value_line_hides_entries": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::entries",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "{ self.entries.as_slice() }",
+          "replace": "{ &[] }",
+          "defect": "Expose an empty slice even when the line holds entries."
+        },
+        "fold_value_line_undercounts_prefix": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::reaching",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "        reached\n    }",
+          "replace": "        if reached == 0 { 0 } else { reached - 1 }\n    }",
+          "defect": "Leave the newest reached entry out of the prefix count."
+        },
+        "fold_value_line_reads_oldest_reached": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::entry_at",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "reached_stands(self.entries@, through.0, count as int); }\n        if count == 0 { return None; }\n        Some(&self.entries[count - 1])",
+          "replace": "reached_stands(self.entries@, through.0, count as int); }\n        if count == 0 { return None; }\n        Some(&self.entries[0])",
+          "defect": "Read the oldest entry even when the cut reaches a newer one."
+        },
+        "fold_value_line_loses_visible_value": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::at",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(entry) => Some(&entry.1),",
+          "replace": "Some(_) => None,",
+          "defect": "Return no value for a cut with a visible entry."
+        },
+        "fold_value_line_dates_value_at_read": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::since",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(entry) => Some(entry.0),",
+          "replace": "Some(_) => Some(through),",
+          "defect": "Date the visible value at the read cut even when it took effect earlier."
+        },
+        "fold_value_line_last_returns_first": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::last",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "let count = self.entries.len();\n        if count == 0 { return None; }\n        Some(&self.entries[count - 1])",
+          "replace": "let count = self.entries.len();\n        if count == 0 { return None; }\n        Some(&self.entries[0])",
+          "defect": "Present the first stored entry as the newest."
+        },
+        "fold_value_line_stale_last_version": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::last_version",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(self.entries[count - 1].0)",
+          "replace": "Some(self.entries[0].0)",
+          "defect": "Report the oldest version after later writes."
+        },
+        "fold_value_line_accepts_past_cut": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::ends_by",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Err(PastCut)\n    }",
+          "replace": "Ok(())\n    }",
+          "defect": "Accept a line containing an entry above the requested cut."
+        },
+        "fold_value_line_claims_rejected_write": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::enter",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "Some(last) if at.0 <= last.0 => false,",
+          "replace": "Some(last) if at.0 <= last.0 => true,",
+          "defect": "Report a successful append for a version already reached."
+        },
+        "fold_value_line_refuses_equal_version": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::enter_or_keep",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if at.0 < last.0 { return Err(PastCut); }",
+          "replace": "if at.0 <= last.0 { return Err(PastCut); }",
+          "defect": "Refuse to keep an existing entry at the same version."
+        },
+        "fold_value_line_restatement_erases_tail": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::restate_last",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "self.entries.push((at, value));\n        }",
+          "replace": "let _ = (at, value);\n        }",
+          "defect": "Remove the newest entry without installing its replacement."
+        },
+        "fold_value_line_rewind_discards_prefix": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::rewind",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "self.entries.truncate(count);",
+          "replace": "self.entries.truncate(0);",
+          "defect": "Discard even the entries at or below the rewind cap."
+        },
+        "fold_value_line_forgets_eviction_result": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::forget_first",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "let last = self.entries.pop();",
+          "replace": "let last = None;",
+          "defect": "Return no evicted entry after removing a nonempty prefix."
+        },
+        "fold_value_line_trims_floor_anchor": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::trim_below",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "let kept = self.entries.split_off(count - 1);",
+          "replace": "let kept = self.entries.split_off(count);",
+          "defect": "Drop the entry in force at the retention floor."
+        },
+        "fold_value_line_equal_value_rises": {
+          "function": "rtdb_fold_persisted::history::value_line::ValueLine::rise",
+          "file": "rust/crates/fold-persisted/src/history/value_line.rs",
+          "find": "if value <= self.entries[count - 1].1 { return Rise::Held; }",
+          "replace": "if value < self.entries[count - 1].1 { return Rise::Held; }",
+          "defect": "Classify an unchanged value at a later version as a rise."
+        },
+        "fold_stepped_line_new_retires_genesis": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::new",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "since: Version(0), changes: ValueLine::new()",
+          "replace": "since: Version(1), changes: ValueLine::new()",
+          "defect": "Start an empty history after the genesis cut."
+        },
+        "fold_stepped_line_refuses_full_restore": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::restored",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "if count > N { return None; }",
+          "replace": "if count >= N { return None; }",
+          "defect": "Reject a valid stored history exactly at capacity."
+        },
+        "fold_stepped_line_reopens_retired_cuts": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::first_cut",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "{ self.since }",
+          "replace": "{ Version(0) }",
+          "defect": "Report genesis as readable after the first cut has advanced."
+        },
+        "fold_stepped_line_hides_changes": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::changes",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "{ self.changes.entries() }",
+          "replace": "{ &[] }",
+          "defect": "Expose no changes for a populated history."
+        },
+        "fold_stepped_line_retires_first_cut": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::reach",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "if through.0 < self.since.0 { return Reach::Retired; }",
+          "replace": "if through.0 <= self.since.0 { return Reach::Retired; }",
+          "defect": "Retire the first readable cut along with earlier cuts."
+        },
+        "fold_stepped_line_splits_same_version": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::joined",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "if at.0 <= newest.0.0 { Some(&newest.1) }",
+          "replace": "if at.0 < newest.0.0 { Some(&newest.1) }",
+          "defect": "Miss the join when the change has the newest version."
+        },
+        "fold_stepped_line_restatement_resets_cut": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::restate",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "self.changes.restate_last(change);",
+          "replace": "self.changes.restate_last(change);\n        self.since = Version(0);",
+          "defect": "Reset the first readable cut when replacing the newest change."
+        },
+        "fold_stepped_line_loses_eviction": {
+          "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::enter",
+          "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
+          "find": "        left\n    }",
+          "replace": "        if N == 1 { None } else { left }\n    }",
+          "defect": "Withhold the displaced change when replacing the sole entry at capacity one."
+        },
+        "fold_clock_selects_earlier_tick": {
+          "function": "rtdb_fold_persisted::meta::clock::latest",
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "(Some(a), Some(b)) if a.0 >= b.0 => left,",
+          "replace": "(Some(a), Some(b)) if a.0 <= b.0 => left,",
+          "defect": "Select the earlier tick when both clocks are present."
+        },
+        "fold_clock_ignores_restore": {
+          "function": "rtdb_fold_persisted::meta::clock::predecessor",
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "latest(latest(decision, witness), restore)",
+          "replace": "latest(decision, witness)",
+          "defect": "Allow the predecessor to fall below the restore time."
+        },
+        "fold_clock_grant_ignores_erase": {
+          "function": "rtdb_fold_persisted::meta::clock::grant_predecessor",
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "predecessor(latest(decision, erased), witness, restore)",
+          "replace": "predecessor(decision, witness, restore)",
+          "defect": "Omit the erase time when bounding the next grant."
+        },
+        "fold_clock_read_ignores_recorded_time": {
+          "function": "rtdb_fold_persisted::meta::clock::order_time",
+          "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+          "find": "latest(ordered, recorded)",
+          "replace": "ordered",
+          "defect": "Order a read before its recorded data when all head clocks lag."
+        },
         "stepped_line_default_invents_history": {
           "function": "rtdb_fold_persisted::history::stepped_line::SteppedLine::default",
           "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
