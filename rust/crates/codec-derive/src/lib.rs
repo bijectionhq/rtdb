@@ -623,7 +623,41 @@ mod tests {
 
     fn prelude(path: &syn::Path, name: &str) -> bool {
         path.leading_colon.is_some()
+            && path.segments.iter().all(|part| matches!(part.arguments, syn::PathArguments::None))
             && path.segments.iter().map(|part| &part.ident).eq(["vstd", "prelude", name])
+    }
+
+    fn ghost_attribute(attrs: &[Attribute]) -> Option<syn::Meta> {
+        let [attr] = attrs else { return None };
+        if !attr.path().is_ident("cfg_attr") || !matches!(attr.style, syn::AttrStyle::Outer) {
+            return None;
+        }
+        let mut args = attr.parse_args_with(
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+        ).ok()?.into_iter();
+        let syn::Meta::Path(condition) = args.next()? else { return None };
+        let attribute = args.next()?;
+        (condition.is_ident("verus_keep_ghost") && args.next().is_none()).then_some(attribute)
+    }
+
+    fn checked_codec_impl(mut block: syn::ItemImpl) -> bool {
+        if !matches!(ghost_attribute(&block.attrs), Some(syn::Meta::Path(path)) if prelude(&path, "verus_verify")) {
+            return false;
+        }
+        block.attrs.clear();
+        for item in &mut block.items {
+            let syn::ImplItem::Fn(method) = item else { return false };
+            // Trait methods inherit their contracts. Each variant helper supplies its own.
+            match (&block.trait_, ghost_attribute(&method.attrs)) {
+                (Some(_), Some(syn::Meta::Path(path))) if prelude(&path, "verus_spec") => {}
+                (None, Some(syn::Meta::List(spec))) if prelude(&spec.path, "verus_spec") && !spec.tokens.is_empty() => {}
+                _ => return false,
+            }
+            method.attrs.clear();
+        }
+        let mut check = BuildChoices::default();
+        check.visit_item_impl(&block);
+        !check.conditional
     }
 
     #[derive(Default)]
@@ -632,22 +666,7 @@ mod tests {
     }
 
     impl<'ast> Visit<'ast> for BuildChoices {
-        fn visit_attribute(&mut self, attr: &'ast Attribute) {
-            if attr.path().is_ident("cfg_attr") {
-                let args = attr.parse_args_with(
-                    syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
-                ).unwrap();
-                let mut parts = args.iter();
-                if let Some(syn::Meta::Path(condition)) = parts.next()
-                    && condition.is_ident("verus_keep_ghost")
-                    && let Some(contract) = parts.next()
-                    && (matches!(contract, syn::Meta::Path(path) if prelude(path, "verus_verify"))
-                        || matches!(contract, syn::Meta::Path(_) | syn::Meta::List(_)) && prelude(contract.path(), "verus_spec"))
-                    && parts.next().is_none()
-                {
-                    return;
-                }
-            }
+        fn visit_attribute(&mut self, _: &'ast Attribute) {
             // An attribute macro can rewrite the executable item before compilation.
             self.conditional = true;
         }
@@ -676,6 +695,8 @@ mod tests {
             "if empty { #[cfg(not(verus_keep_ghost))] return; }",
             "#[cfg_attr(verus_keep_ghost, cfg(test))] read(bytes);",
             "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify(external))] fn read() {}",
+            "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)] impl Row {}",
+            "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)] fn write() {}",
             "#[rewrite] fn write() {}",
             "if cfg!(verus_keep_ghost) { return; }",
             "#[cfg(verus_keep_ghost)] other::proof! { write(out); }",
@@ -684,6 +705,24 @@ mod tests {
             let mut check = BuildChoices::default();
             check.visit_block(&block);
             assert!(check.conditional, "{body}");
+        }
+    }
+
+    #[test]
+    fn verification_attributes_must_cover_the_impl_and_each_method() {
+        let verify = "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]";
+        let inherit = "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)]";
+        let explicit = "#[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(ensures true))]";
+        for source in [
+            format!("impl Committed for Row {{ {inherit} fn commit() {{}} }}"),
+            format!("{verify} impl Committed for Row {{ fn commit() {{}} }}"),
+            format!("{verify} impl Committed for Row {{ {explicit} fn commit() {{}} }}"),
+            format!("{verify} impl Row {{ {inherit} fn write() {{}} }}"),
+            format!("{verify} impl Row {{ {explicit} fn write() {{}} fn read() {{}} }}"),
+            format!("{verify} impl Row {{ {explicit} {explicit} fn read() {{}} }}"),
+            format!("{verify} impl Row {{ {explicit} fn read(#[cfg(test)] bytes: &[u8]) {{}} }}"),
+        ] {
+            assert!(!checked_codec_impl(syn::parse_str(&source).unwrap()), "{source}");
         }
     }
 
@@ -781,8 +820,8 @@ mod tests {
             let tokens = canonical_codec(&declaration).unwrap();
             let file = syn::parse2::<syn::File>(tokens).unwrap_or_else(|error| panic!("{source}: {error}"));
             assert!(file.attrs.is_empty(), "{source}");
-            let (first, rest) = file.items.split_first().unwrap();
-            let syn::Item::Macro(proof) = first else { panic!("{source}") };
+            let mut items = file.items.into_iter();
+            let Some(syn::Item::Macro(proof)) = items.next() else { panic!("{source}") };
             assert!(prelude(&proof.mac.path, "verus"), "{source}");
             assert_eq!(proof.attrs.len(), 1);
             assert!(proof.attrs[0].path().is_ident("cfg"));
@@ -802,19 +841,17 @@ mod tests {
             }
             expected.push((Some("Committed"), vec!["commit".to_owned()]));
             expected.push((Some("CanonicalCodec"), vec!["restore".to_owned()]));
-            assert_eq!(rest.len(), expected.len(), "{source}");
-            for (item, (owner, methods)) in rest.iter().zip(expected) {
+            assert_eq!(items.len(), expected.len(), "{source}");
+            for (item, (owner, methods)) in items.zip(expected) {
                 let syn::Item::Impl(block) = item else { panic!("{source}") };
-                assert!(implements(block, &record, owner), "{source}");
-                let mut check = BuildChoices::default();
-                check.visit_item_impl(block);
-                assert!(!check.conditional, "{source}");
+                assert!(implements(&block, &record, owner), "{source}");
                 let mut executable = Vec::new();
                 for method in &block.items {
                     let syn::ImplItem::Fn(method) = method else { panic!("{source}") };
                     executable.push(method.sig.ident.to_string());
                 }
                 assert_eq!(executable, methods, "{source}");
+                assert!(checked_codec_impl(block), "{source}");
             }
         }
     }

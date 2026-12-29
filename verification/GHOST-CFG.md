@@ -49,5 +49,8 @@ It checks each trait's full path and keeps the variant helpers, `Committed::comm
 It checks that only spec and proof methods appear in the conditional impls and that every expected executable method is unconditional.
 It accepts only `#[verifier::opaque]` on ghost methods and parses each signature before looking for its body.
 A declaration ending in `;` must fail there so the parser cannot take the next executable method's body for the ghost one.
-It walks the executable impls, including signatures and nested statements, allowing only Verus contract and verification attributes under `cfg_attr` and ghost-only `::vstd::prelude::proof!` statements under `cfg`.
+Each executable impl must carry exactly one `verus_verify` attribute under `cfg_attr(verus_keep_ghost, …)`.
+Each method must carry exactly one `verus_spec` under the same condition.
+Trait methods inherit their contracts with a bare `verus_spec`, while variant helpers supply a nonempty contract.
+After accounting for these attributes, the check walks the entire impl, including signatures and nested statements, allowing only ghost-only `::vstd::prelude::proof!` statements under `cfg`.
 Other macros and attributes in those impls fail the check because they could hide a build choice or rewrite a method.
