@@ -3745,15 +3745,15 @@ rust/crates/local-log/src/payload/payload_step.rs	rust/crates/local-log	kernel	3
 rust/crates/local-log/src/scrub.rs	rust/crates/local-log	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/log/src/adapter_step.rs	rust/crates/log	kernel	17	16	0	0	0	0	0	0	0	1	16	0	log_adapter_steps
 rust/crates/log/src/admin.rs	rust/crates/log	kernel	10	0	0	0	0	0	0	9	0	1	0	0	-
-rust/crates/log/src/errors.rs	rust/crates/log	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
+rust/crates/log/src/errors/raised.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	log_refusal
 rust/crates/log/src/frame.rs	rust/crates/log	kernel+test	9	0	0	3	0	0	0	3	3	0	0	0	-
 rust/crates/log/src/lib.rs	rust/crates/log	kernel+test	25	0	0	2	0	0	0	21	1	1	0	0	-
 rust/crates/log/src/log_address.rs	rust/crates/log	kernel+test	20	0	0	3	0	0	0	12	5	0	0	0	-
 rust/crates/log/src/log_address/log_address_w40_step.rs	rust/crates/log	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w40_c05_steps
-rust/crates/log/src/packet.rs	rust/crates/log	kernel+test	17	0	0	5	0	7	0	0	5	0	0	0	-
+rust/crates/log/src/packet.rs	rust/crates/log	kernel+test	16	0	0	5	0	0	0	6	5	0	0	0	-
 rust/crates/log/src/proof.rs	rust/crates/log	kernel+test	15	0	0	5	0	0	0	9	1	0	0	0	-
 rust/crates/log/src/refusal.rs	rust/crates/log	kernel+test	3	0	0	2	0	0	0	0	1	0	0	0	-
-rust/crates/log/src/refusal_step.rs	rust/crates/log	kernel	7	5	0	0	0	0	0	0	0	2	5	0	log_refusal
+rust/crates/log/src/refusal_step.rs	rust/crates/log	kernel	8	6	0	0	0	0	0	0	0	2	6	0	log_refusal
 rust/crates/log/src/stream.rs	rust/crates/log	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
 rust/crates/log/src/writer.rs	rust/crates/log	kernel+test	22	0	0	6	0	1	0	11	1	3	0	0	-
 rust/crates/maintenance/src/allocation.rs	rust/crates/maintenance	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
@@ -5297,7 +5297,7 @@ rust/crates/storage-encoding/src/key_range_refusal.rs	rust/crates/storage-encodi
 rust/crates/storage-encoding/src/key_span.rs	rust/crates/storage-encoding	kernel	5	2	3	0	0	0	0	0	0	0	5	0	change_reach;primary_walk;walk_ranges;window_rows
 rust/crates/storage-encoding/src/keyed.rs	rust/crates/storage-encoding	kernel+test	41	9	4	0	0	12	0	0	16	0	11	12	census_rows;keyed_index;missed_erases;named_versions;one_table;read_pieces;receipt_published;retirement_names
 rust/crates/storage-encoding/src/keyed/conversion.rs	rust/crates/storage-encoding	kernel	6	6	0	0	0	0	0	0	0	0	0	0	keyed_index
-rust/crates/storage-encoding/src/keyed/oracle.rs	rust/crates/storage-encoding	kernel	24	24	0	0	0	0	0	0	0	0	24	0	keyed_index
+rust/crates/storage-encoding/src/keyed/oracle.rs	rust/crates/storage-encoding	kernel	36	36	0	0	0	0	0	0	0	0	36	0	keyed_index
 rust/crates/storage-encoding/src/keyed_index.rs	rust/crates/storage-encoding	kernel+test	8	2	2	0	0	0	0	0	4	0	4	0	keyed_index
 rust/crates/storage-encoding/src/keyed_step.rs	rust/crates/storage-encoding	kernel	9	5	3	0	0	0	0	0	0	1	8	0	keyed_index;w16_c04_steps;w19_c03_steps
 rust/crates/storage-encoding/src/lawful_keys.rs	rust/crates/storage-encoding	kernel	3	3	0	0	0	0	0	0	0	0	3	0	lawful_keys;w21_c07_steps
