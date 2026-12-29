@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decision steps carved out of the writer, flush and restore pipeline orchestrators: plain-put eligibility, maintenance admission, cut continuation and side-effect flags, flush cut due and table/cut/retention/sweep gating, and restore record, attempt, cut and answer-floor checks.",
+  "summary": "Writer decisions cover fold reload after decoding, receipt reuse and visibility, maintenance admission and cut continuation. Flush and restore decisions cover publication, retention, restore records and answer floors.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
@@ -51,7 +51,8 @@
     "proof::restore_plan::unscoped_head_shows_restore": "rust/crates/restore-plan/src/plan_step.rs",
     "proof::laws::a_waiting_publication_forces_cut_drain": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::an_unsettled_prefix_never_dispatches_settled_maintenance": "verification/verus/writer_pipeline_steps/laws.rs",
-    "proof::laws::a_skipped_decode_has_nothing_to_decode": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::skipping_reload_requires_a_decoded_non_trust_entry": "verification/verus/writer_pipeline_steps/laws.rs",
+    "proof::laws::receipt_reuse_requires_the_original_evidence": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::a_flush_without_live_work_is_never_due": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::laws::a_restore_record_and_floor_keep_their_bounds": "verification/verus/writer_pipeline_steps/laws.rs",
     "proof::writer_plan::permit_target_matches": "rust/crates/writer/src/pipeline/writer/plan_step.rs",
@@ -73,6 +74,62 @@
     "proof::restore_evidence_step::inherited_floor": "rust/crates/writer/src/pipeline/restore_evidence_step.rs"
   },
   "controls": {
+    "decode_failure_skips_reload": {
+      "defect": "An unreadable batch permits reuse of the writer fold.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "Some(v) => v, None => true", "replace": "Some(v) => v, None => false"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "Some(v) => v,\n        None => true,", "replace": "Some(v) => v,\n        None => false,"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "skipping_reload_requires_a_decoded_non_trust_entry", "category": "assertion failed"}]
+    },
+    "trust_only_skips_reload": {
+      "defect": "A trust-only entry leaves the old writer fold installed.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "Some(v) => v, None => true", "replace": "Some(_) => false, None => true"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "Some(v) => v,\n        None => true,", "replace": "Some(_) => false,\n        None => true,"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "skipping_reload_requires_a_decoded_non_trust_entry", "category": "assertion failed"}]
+    },
+    "section_reload_ignored": {
+      "defect": "An entry with a section requiring a reread bypasses reload.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "any_rereads_fold || match is_trust_only { Some(v)", "replace": "match is_trust_only { Some(v)"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "any_rereads_fold || match is_trust_only {\n", "replace": "match is_trust_only {\n"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "skipping_reload_requires_a_decoded_non_trust_entry", "category": "assertion failed"}]
+    },
+    "read_crosses_cut": {
+      "defect": "An anchored read survives a change of acknowledged cut.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "out == (same_cut && has_key)", "replace": "out == (has_key)"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "    same_cut && has_key\n}", "replace": "    has_key\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_reuse_requires_the_original_evidence", "category": "assertion failed"}]
+    },
+    "ledger_crosses_generation": {
+      "defect": "A replacement writer uses an earlier generation's retry ledger.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "out == (generation && durable && cut)", "replace": "out == (durable && cut)"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "    generation && durable && cut\n}", "replace": "    durable && cut\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_reuse_requires_the_original_evidence", "category": "assertion failed"}]
+    },
+    "ledger_crosses_cut": {
+      "defect": "A retry ledger survives a change of durable cut.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "out == (generation && durable && cut)", "replace": "out == (generation && durable)"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "    generation && durable && cut\n}", "replace": "    generation && durable\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_reuse_requires_the_original_evidence", "category": "assertion failed"}]
+    },
+    "published_without_commit": {
+      "defect": "Publication alone advances the receipt witness.",
+      "mutate": [
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "out == (committed && published)", "replace": "out == (published)"},
+        {"file": "rust/crates/writer/src/pipeline/writer/plan_step.rs", "find": "    committed && published\n}", "replace": "    published\n}"}
+      ],
+      "expect": [{"file": "verification/verus/writer_pipeline_steps/laws.rs", "function": "receipt_reuse_requires_the_original_evidence", "category": "assertion failed"}]
+    },
     "writer_ignores_installed_answer_holds": {
       "defect": "Open a followed answer against local custody even when the writer has an installed hold provider.",
       "mutate": [

@@ -31,11 +31,21 @@ fn an_unsettled_prefix_never_dispatches_settled_maintenance(cut_active: bool, no
     assert(!idle);
 }
 
-/// Skipping deadline decode requires both a staged decision and no expiry, removal, edit, or retirement side effects.
-fn a_skipped_decode_has_nothing_to_decode(facts: writer_plan::PlainPutFacts) {
-    let skips = writer_plan::skips_deadline_decode(facts);
-    assert(skips ==> (facts.has_decision && facts.no_expiries && facts.no_head_removals
-        && facts.no_interest_edits));
+fn skipping_reload_requires_a_decoded_non_trust_entry(rereads: bool, trust_only: Option<bool>) {
+    let reload = writer_plan::needs_writer_fold_reload(rereads, trust_only);
+    assert(!reload <==> !rereads && trust_only == Some(false));
+}
+
+fn receipt_reuse_requires_the_original_evidence(
+    read_cut: bool, has_key: bool, generation: bool, durable: bool, ledger_cut: bool,
+    committed: bool, published: bool,
+) {
+    let read = writer_plan::reuse_receipt_read(read_cut, has_key);
+    let ledger = writer_plan::retry_ledger_matches(generation, durable, ledger_cut);
+    let visible = writer_plan::horizon_visible(committed, published);
+    assert(read ==> read_cut && has_key);
+    assert(ledger ==> generation && durable && ledger_cut);
+    assert(visible ==> committed && published);
 }
 
 /// Without live rows or batch times no flush cut is due even for a park trigger,
