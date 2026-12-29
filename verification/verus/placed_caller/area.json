@@ -15,10 +15,112 @@
     "proof::placed_step::may_bear": "rust/crates/cell/src/lifecycle/placed_step.rs",
     "proof::placed_step::goes_on": "rust/crates/cell/src/lifecycle/placed_step.rs",
     "proof::laws::no_database_leaves_the_cover": "verification/verus/placed_caller/laws.rs",
-    "proof::laws::only_a_prepared_range_waives_headroom": "verification/verus/placed_caller/laws.rs",
+    "proof::laws::placement_needs_headroom_and_a_live_node": "verification/verus/placed_caller/laws.rs",
     "proof::laws::a_repeat_acts_in_no_uncovered_pool": "verification/verus/placed_caller/laws.rs"
   },
   "controls": {
+    "the_relay_substitutes_its_own_key": {
+      "defect": "The relay treats a different actor key as the member key.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "find": "let foreign_key = placed_step(shown);",
+          "replace": "let foreign_key = placed_step(Shown { actor: Actor::Key { same: true }, ..shown });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "function": "a_node_never_orders_under_another_key",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_relay_vouches_for_a_foreign_receipt": {
+      "defect": "The relay reports that a foreign receipt belongs to the caller.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "find": "let foreign_receipt = placed_step(shown);",
+          "replace": "let foreign_receipt = placed_step(Shown { receipt: true, ..shown });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "function": "a_node_never_takes_the_receipt_of_another",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_relay_supplies_a_missing_grant": {
+      "defect": "The relay reports database coverage without consulting the grant.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "find": "let out = placed_step(shown);",
+          "replace": "let out = placed_step(Shown { database: true, ..shown });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "function": "a_chain_admits_only_what_it_grants",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_pool_is_presumed_covered": {
+      "defect": "Placement reports coverage for a pool outside the chain.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "find": "may_bear(false, room)",
+          "replace": "may_bear(true, room)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "function": "no_database_leaves_the_cover",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_pool_without_nodes_looks_free": {
+      "defect": "Placement reports free capacity when the pool has no live node.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "find": "may_bear(covered, Room::NoNode)",
+          "replace": "may_bear(covered, Room::Free)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "function": "placement_needs_headroom_and_a_live_node",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_open_request_is_reported_as_recorded": {
+      "defect": "A retry treats an unfinished order as one that already took effect.",
+      "mutate": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "find": "let open = goes_on(false, false);",
+          "replace": "let open = goes_on(true, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/placed_caller/laws.rs",
+          "function": "a_repeat_acts_in_no_uncovered_pool",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "another_key_is_admitted": {
       "defect": "A node names another key than the one the chain proves.",
       "mutate": [

@@ -14,6 +14,40 @@
     "proof::laws::a_moved_head_is_followed_afresh": "verification/verus/followed_head/laws.rs"
   },
   "controls": {
+    "the_read_reuses_the_opening_epoch": {
+      "defect": "The read compares the original seat with itself after capture.",
+      "mutate": [
+        {
+          "file": "verification/verus/followed_head/laws.rs",
+          "find": "if still_head(opened, now) {",
+          "replace": "if still_head(opened, opened) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/followed_head/laws.rs",
+          "function": "an_old_prefix_is_not_told_as_the_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_new_seat_replaces_the_original": {
+      "defect": "The replica reports the current seat as its opening seat.",
+      "mutate": [
+        {
+          "file": "verification/verus/followed_head/laws.rs",
+          "find": "let stands = still_head(opened, now);",
+          "replace": "let stands = still_head(now, now);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/followed_head/laws.rs",
+          "function": "a_moved_head_is_followed_afresh",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_moved_head_stands": {
       "defect": "Another writer took the seat after the replica opened, and the old head is told as the newest.",
       "mutate": [

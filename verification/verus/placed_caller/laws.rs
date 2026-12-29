@@ -8,16 +8,16 @@ verus! {
 pub fn a_node_never_orders_under_another_key(shown: Shown)
     requires shown.actor == (Actor::Key { same: false }),
 {
-    let out = placed_step(shown);
-    assert(out is AnotherCaller);
+    let foreign_key = placed_step(shown);
+    assert(foreign_key is AnotherCaller);
 }
 
 /// The receipt of somebody else is never taken or read under this chain.
 pub fn a_node_never_takes_the_receipt_of_another(shown: Shown)
     requires !shown.receipt,
 {
-    let out = placed_step(shown);
-    assert(out is AnotherCaller);
+    let foreign_receipt = placed_step(shown);
+    assert(foreign_receipt is AnotherCaller);
 }
 
 /// A chain that does not cover the database, or does not order the verb, admits nothing.
@@ -28,17 +28,17 @@ pub fn a_chain_admits_only_what_it_grants(shown: Shown)
     assert(!(out is Admitted));
 }
 
-/// No database is put into a pool that the chain does not cover, whatever room the pool has and whatever it holds.
-pub fn no_database_leaves_the_cover(room: Room, holds_range: bool) {
-    let out = may_bear(false, room, holds_range);
+/// No database is put into a pool that the chain does not cover, whatever room the pool has.
+pub fn no_database_leaves_the_cover(room: Room) {
+    let out = may_bear(false, room);
     assert(!out);
 }
 
-/// Only a range that was forked in the pool itself is taken without headroom, and nothing is taken without a live node.
-pub fn only_a_prepared_range_waives_headroom(covered: bool, holds_range: bool) {
-    let full = may_bear(covered, Room::Full, false);
+/// Placement needs both headroom and a live node, even in a covered pool.
+pub fn placement_needs_headroom_and_a_live_node(covered: bool) {
+    let full = may_bear(covered, Room::Full);
     assert(!full);
-    let empty = may_bear(covered, Room::NoNode, holds_range);
+    let empty = may_bear(covered, Room::NoNode);
     assert(!empty);
 }
 

@@ -15,6 +15,57 @@
     "proof::laws::a_quarantine_is_ended_only_by_its_name": "verification/verus/drop_park_step/laws.rs"
   },
   "controls": {
+    "a_retryable_failure_is_permanent": {
+      "defect": "A failed park is reported as permanent before a retry.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_park_step/laws.rs",
+          "find": "after_failed_park(true, false, ends_from_hot, elsewhere)",
+          "replace": "after_failed_park(true, true, ends_from_hot, elsewhere)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_park_step/laws.rs",
+          "function": "a_writer_that_can_park_is_not_ended",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_remote_writer_is_omitted": {
+      "defect": "The decision receives no notice of the writer on another node.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_park_step/laws.rs",
+          "find": "after_failed_park(held, lasting, ends_from_hot, true)",
+          "replace": "after_failed_park(held, lasting, ends_from_hot, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_park_step/laws.rs",
+          "function": "a_writer_elsewhere_is_proved_gone_first",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_incident_matches": {
+      "defect": "The order names a different incident but the caller reports a match.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_park_step/laws.rs",
+          "find": "ordered_scope(false, true, named, false)",
+          "replace": "ordered_scope(false, true, named, named)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_park_step/laws.rs",
+          "function": "a_quarantine_is_ended_only_by_its_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_held_writer_is_ended": {
       "defect": "A held writer whose park can succeed on a retry is ended.",
       "mutate": [

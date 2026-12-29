@@ -17,6 +17,74 @@
     "proof::laws::a_refused_birth_and_a_split_tell_nobody_of_a_foreign_database": "verification/verus/hosted_reach/laws.rs"
   },
   "controls": {
+    "the_source_skips_hosted_checks": {
+      "defect": "The source of a copy is checked as if the caller were not hosted.",
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "find": "let source = reaches(true, Some(born), Wants::Source);",
+          "replace": "let source = reaches(false, Some(born), Wants::Source);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "function": "coverage_is_no_audience",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_foreign_birth_bypasses_hosted_checks": {
+      "defect": "The caller bypasses tenant checks for an existing database while checking unknown databases.",
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "find": "let foreign = reaches(true, Some(born), wants);",
+          "replace": "let foreign = reaches(false, Some(born), wants);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "function": "an_unknown_database_is_answered_as_one_of_another_tenant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_split_omits_its_foreign_source": {
+      "defect": "The split discards a refused source lookup as if no source were needed.",
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "find": "split_goes_on(Some(source_foreign))",
+          "replace": "split_goes_on(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "function": "a_refused_birth_and_a_split_tell_nobody_of_a_foreign_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_order_uses_source_rights": {
+      "defect": "The caller checks source access in place of permission to order.",
+      "mutate": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "find": "let out = reaches(true, Some(born), Wants::Order);",
+          "replace": "let out = reaches(true, Some(born), Wants::Source);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/hosted_reach/laws.rs",
+          "function": "an_order_needs_both",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_wide_grant_reaches_every_database": {
       "defect": "A grant over the cell orders in the database of another tenant.",
       "mutate": [

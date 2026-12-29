@@ -17,6 +17,91 @@
     "proof::laws::a_pool_that_binds_it_holds_the_disposal_back": "verification/verus/ended_name/laws.rs"
   },
   "controls": {
+    "an_end_is_presumed_dropped": {
+      "defect": "The caller treats every End as an unnamed terminal seal.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "find": "read_end(kind)",
+          "replace": "read_end(EndKind::Terminal { named: false })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "function": "only_a_drop_frees_the_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_drop_is_reported_as_named": {
+      "defect": "The caller claims that a dropped database named a successor.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "find": "read_end(EndKind::Terminal { named: false })",
+          "replace": "read_end(EndKind::Terminal { named: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "function": "a_drop_frees_the_name",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_loss_omits_its_successor": {
+      "defect": "The caller omits the successor recorded by a loss.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "find": "Some(successor)",
+          "replace": "None::<u128>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "function": "a_loss_passes_the_name_on",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ended_head_is_read_as_living": {
+      "defect": "The caller reports a living head after reading an End.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "find": "name_next(BoundHead::Ended { end, successor })",
+          "replace": "name_next(BoundHead::<u128>::Living)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "function": "an_ended_database_never_serves",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_pool_disowns_its_binding": {
+      "defect": "The pool reports its own binding as belonging to another database.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "find": "still_names(NameHeld::Bound { ours: true })",
+          "replace": "still_names(NameHeld::Bound { ours: false })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_name/laws.rs",
+          "function": "a_pool_that_binds_it_holds_the_disposal_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "every_end_frees_the_name": {
       "defect": "A sealed or lost database gives its name to the next create, although others carry it on.",
       "mutate": [

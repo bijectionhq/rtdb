@@ -17,6 +17,57 @@
     "proof::laws::a_suspension_is_named_where_one_stands": "verification/verus/drop_judge/laws.rs"
   },
   "controls": {
+    "an_outage_is_reported_as_permanent": {
+      "defect": "A transient ledger outage is reported as permanent damage.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_judge/laws.rs",
+          "find": "ledger_word(Ledgers::Unread { for_good: false }, false)",
+          "replace": "ledger_word(Ledgers::Unread { for_good: true }, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_judge/laws.rs",
+          "function": "an_outage_ends_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_tip_replaces_the_opening_position": {
+      "defect": "The caller uses the current tip as the opening position and misses later commits.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_judge/laws.rs",
+          "find": "may_precede_commits(Some(why), false, true, opened_at, tip)",
+          "replace": "may_precede_commits(Some(why), false, true, tip, tip)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_judge/laws.rs",
+          "function": "an_order_without_a_freeze_misses_no_commit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_suspended_epoch_is_omitted": {
+      "defect": "The caller omits the suspension and reports the writer epoch.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_judge/laws.rs",
+          "find": "drop_epoch_for(Some(frozen), head)",
+          "replace": "drop_epoch_for(None, head)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_judge/laws.rs",
+          "function": "a_suspension_is_named_where_one_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "drop_refusal_ignores_suspension": {
       "defect": "A stale drop names the parked writer even when a different suspension stands.",
       "mutate": [

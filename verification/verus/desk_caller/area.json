@@ -16,6 +16,57 @@
     "proof::laws::only_control_orders_for_the_cell": "verification/verus/desk_caller/laws.rs"
   },
   "controls": {
+    "another_pool_is_reported_as_local": {
+      "defect": "The desk treats a foreign pool as the caller’s own.",
+      "mutate": [
+        {
+          "file": "verification/verus/desk_caller/laws.rs",
+          "find": "caller_step(false, own_receipt, Stand::Pool { in_pool: false })",
+          "replace": "caller_step(false, own_receipt, Stand::Pool { in_pool: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/desk_caller/laws.rs",
+          "function": "a_pool_caller_stays_in_its_pool",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_desk_skips_receipt_ownership": {
+      "defect": "The desk reports a foreign retry key as belonging to the caller.",
+      "mutate": [
+        {
+          "file": "verification/verus/desk_caller/laws.rs",
+          "find": "caller_step(control, false, stand)",
+          "replace": "caller_step(control, true, stand)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/desk_caller/laws.rs",
+          "function": "a_retry_key_serves_only_its_principal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cell_order_is_judged_as_local": {
+      "defect": "A cell order asks only for standing in the caller’s pool.",
+      "mutate": [
+        {
+          "file": "verification/verus/desk_caller/laws.rs",
+          "find": "caller_step(control, own_receipt, Stand::Control)",
+          "replace": "caller_step(control, own_receipt, Stand::Pool { in_pool: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/desk_caller/laws.rs",
+          "function": "only_control_orders_for_the_cell",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_order_in_another_pool": {
       "defect": "A caller of one pool gives an order in another.",
       "mutate": [

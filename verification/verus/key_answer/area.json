@@ -17,6 +17,91 @@
     "proof::laws::no_chain_can_bind_outside_its_coverage": "verification/verus/key_answer/laws.rs"
   },
   "controls": {
+    "the_last_pool_is_presumed_local": {
+      "defect": "The last pool of a remote binding is reported as local to the asking node.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "find": "key_answer(KeyAsker::Stated, BindingRead::Bound { here: false })",
+          "replace": "key_answer(KeyAsker::Stated, BindingRead::Bound { here: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "function": "a_remote_binding_is_hidden_only_from_a_stated_caller",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_chain_is_treated_as_an_account": {
+      "defect": "The caller drops the chain coverage decision and uses account authority.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "find": "may_bind(Some(covered))",
+          "replace": "may_bind(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "function": "no_chain_can_bind_outside_its_coverage",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_binding_is_read_as_absent": {
+      "defect": "A used key is reported to the decision as having no binding.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "find": "key_answer(asker, BindingRead::Bound { here })",
+          "replace": "key_answer(asker, BindingRead::Absent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "function": "a_used_key_is_never_unused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_node_vouches_for_the_chain": {
+      "defect": "The node’s statement is passed off as proof of the caller’s chain.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "find": "key_answer(KeyAsker::Stated, binding)",
+          "replace": "key_answer(KeyAsker::Proved, binding)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "function": "a_stated_caller_opens_only_the_nodes_pool",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_proved_caller_loses_its_proof": {
+      "defect": "The holder of the chain is treated as a caller stated by the node.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "find": "key_answer(KeyAsker::Proved, BindingRead::Bound { here })",
+          "replace": "key_answer(KeyAsker::Stated, BindingRead::Bound { here })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_answer/laws.rs",
+          "function": "a_proved_caller_is_told",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_stated_caller_opens_every_pool": {
       "defect": "A node names somebody else's account and learns where its key is bound.",
       "mutate": [
