@@ -13,6 +13,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::records_w43_step::canonical_record": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
+    "proof::records_w43_step::path_matches": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::entry_allocation": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::repeated_charge": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
     "proof::records_w43_step::single_block": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs",
@@ -34,6 +36,16 @@
     "proof::records_w43_step::record_charge": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs"
   },
   "controls": {
+    "fold-canonical-record": {
+      "defect": "Accept a single record whose encoding differs from the original bytes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs", "find": "    single && round_trip()\n}", "replace": "    single && !round_trip()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs", "function": "canonical_record", "category": "postcondition not satisfied"}]
+    },
+    "fold-path-matches": {
+      "defect": "Charge unrelated fields instead of the requested tag.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs", "find": "    tag == wanted\n}", "replace": "    tag != wanted\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/records/records_w43_step.rs", "function": "path_matches", "category": "postcondition not satisfied"}]
+    },
     "fold-series-entry-allocation": {
       "defect": "Forget scratch width when the vector has spare capacity.",
       "mutate": [

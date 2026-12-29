@@ -16,6 +16,12 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::fold_meta_step::origin_on_history": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::run_start": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::recorded_time": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::exact_erase": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::probe_byte_keys": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
+    "proof::fold_meta_step::rules_out_group": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
     "proof::reader_step::count_slice": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
     "proof::laws::no_neighbor_contributes_to_a_sliced_count": "verification/verus/w10_ffcv_steps/laws.rs",
     "proof::reader_step::add_counted": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
@@ -141,6 +147,36 @@
     "proof::zone_map_step::stored_events_is_empty": "rust/crates/format/src/zone_map/zone_map_step.rs"
   },
   "controls": {
+    "fold-origin-on-history": {
+      "defect": "Reject the successor root at its inclusive head.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    shared || (root && successor && position <= head)\n}", "replace": "    shared || (root && successor && position < head)\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "origin_on_history", "category": "postcondition not satisfied"}]
+    },
+    "fold-run-start": {
+      "defect": "Restart a carried run at the previous basis.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    match carried { Some(start) => start, None => previous }\n}", "replace": "    match carried { Some(_) => previous, None => previous }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "run_start", "category": "postcondition not satisfied"}]
+    },
+    "fold-recorded-time": {
+      "defect": "Discard zero instead of the unknown timestamp sentinel.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    if time == i64::MIN { None } else { Some(time) }\n}", "replace": "    if time == 0 { None } else { Some(time) }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "recorded_time", "category": "postcondition not satisfied"}]
+    },
+    "fold-exact-erase": {
+      "defect": "Erase a shared version absent from the named versions.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    shared && named()\n}", "replace": "    shared && !named()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "exact_erase", "category": "postcondition not satisfied"}]
+    },
+    "fold-probe-byte-keys": {
+      "defect": "Invert the byte-key result for a bounded simple index.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    !unbounded && !compound && probe()\n}", "replace": "    !unbounded && !compound && !probe()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "probe_byte_keys", "category": "postcondition not satisfied"}]
+    },
+    "fold-rules-out-group": {
+      "defect": "Exclude a group when its value matches the predicate.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "find": "    !missing && !equal()\n}", "replace": "    !missing && equal()\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs", "function": "rules_out_group", "category": "postcondition not satisfied"}]
+    },
     "artefact_pack_accepts_either_check": {
       "defect": "Admits an artefact pack that satisfies only one of membership and canonical spelling.",
       "mutate": [

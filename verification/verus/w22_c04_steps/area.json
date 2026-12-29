@@ -16,6 +16,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::schema_step::redeclaration": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
+    "proof::schema_step::key_leg": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
     "proof::wire_charge::plus": "rust/crates/value/src/model/charge.rs",
     "proof::charge::prefix": "rust/crates/schema/src/model/charge.rs",
     "proof::charge::row": "rust/crates/schema/src/model/charge.rs",
@@ -62,6 +64,16 @@
     "proof::laws::a_charge_ignores_the_order_of_its_parts": "verification/verus/w22_c04_steps/laws.rs"
   },
   "controls": {
+    "fold-redeclaration": {
+      "defect": "Carry the prior columns across a key change.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "find": "    if same_key { Some(prior) } else { None }\n}", "replace": "    if !same_key { Some(prior) } else { None }\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "function": "redeclaration", "category": "postcondition not satisfied"}]
+    },
+    "fold-key-leg": {
+      "defect": "Accept a non-scalar key leg with no scalar verdict.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "find": "    null || matches!(scalar, Some(true))\n}", "replace": "    null || !matches!(scalar, Some(false))\n}"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs", "function": "key_leg", "category": "postcondition not satisfied"}]
+    },
     "w22_c04_schema_is_key_type": {
       "defect": "Refuses a table whose key is a UUID.",
       "mutate": [
