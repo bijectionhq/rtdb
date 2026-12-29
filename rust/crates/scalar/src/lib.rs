@@ -11,8 +11,8 @@ pub mod arithmetic;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod big_endian;
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-#[verifier::verify]
+#[allow(clippy::indexing_slicing, reason = "The sixteen indices are within the fixed-size input.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod big_endian_128;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod signed_bytes;

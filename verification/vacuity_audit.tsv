@@ -1,7 +1,6 @@
 hazard	path	verdict	items	basis	reason
 ensures	verification/rtdb/dependencies/packet_cover/natives.rs	accepted	SegmentGenesis::id SegmentHeader::id chain_base verify_signature		Stands for the hash or the signature check of Logkeeper with that name. It promises nothing, so no proof takes anything from it.
 trust	rust/crates/cell/src/maintenance/due_runner/director.rs	accepted	review	verification/rtdb/TRACE.md#`review` returns, and it changes nothing but the pending shards and the hints	It has no contract, so the proof takes nothing from its result.
-trust	rust/crates/scalar/src/big_endian_128.rs	accepted	<u128>::from_be_bytes	verification/rtdb/TRACE.md#`u128::from_be_bytes` gives the number that the bytes spell	Documented by the standard library.
 trust	rust/crates/scalar/src/byte_order_keys.rs	accepted	byte_strings_compare_lexicographically	verification/rtdb/TRACE.md#The library compares two byte strings	Documented by the standard library.
 trust	rust/crates/value/src/foreign/serde_json.rs	accepted	ForeignValue	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.
 trust	rust/crates/value/src/foreign/uuid.rs	accepted	ForeignUuid	verification/rtdb/TRACE.md#The types `serde_json::Value` and `uuid::Uuid` exist	It says that the type exists, and nothing else.

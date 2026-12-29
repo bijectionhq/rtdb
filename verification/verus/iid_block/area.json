@@ -1,5 +1,5 @@
 {
-  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. A walk beside rows whose ids never descend tells of each whether it is wanted. A batch read of ascending ids finds every row of every wanted id, in a page whose ids ascend. A new block holds the id of every row of its page, as often as the page has it, so a point read of a row finds its page. A range of history is taken only with the rows and between the ids that its directory entry states, so a read that skips it by them skips no row it wants. That a patch keeps the ids of a page, and that the bounds enclose them, are premises of the laws. The one trusted library specification is the value of u128::from_be_bytes (big_endian_128).",
+  "summary": "A page's sorted block of entity ids answers a point, a range and a selection exactly, so a read that skips a page on it skips no row it wants. The ids and the id intervals of a read answer exactly whether one lies between two bounds, so a read that skips a file, a branch or a page by its bounds skips no row it wants. A walk beside rows whose ids never descend tells of each whether it is wanted. A batch read of ascending ids finds every row of every wanted id, in a page whose ids ascend. A new block holds the id of every row of its page, as often as the page has it, so a point read of a row finds its page. A range of history is taken only with the rows and between the ids that its directory entry states, so a read that skips it by them skips no row it wants. That a patch keeps the ids of a page, and that the bounds enclose them, are premises of the laws. The scalar decoder big_endian_128::read connects the numeric comparison to the byte order of the ids.",
   "caller_sources": [
     "rust/crates/format/src/run_index.rs",
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
@@ -37,6 +37,10 @@
     "proof::iid_block::of_page": "rust/crates/format/src/iid_block.rs",
     "proof::laws::a_written_block_hides_no_row": "verification/verus/iid_block/laws.rs",
     "proof::iid_native::number_order": "rust/crates/format/src/iid_native.rs",
+    "proof::big_endian_128::append_byte": "rust/crates/scalar/src/big_endian_128.rs",
+    "proof::big_endian_128::append_word": "rust/crates/scalar/src/big_endian_128.rs",
+    "proof::big_endian_128::word": "rust/crates/scalar/src/big_endian_128.rs",
+    "proof::big_endian_128::read": "rust/crates/scalar/src/big_endian_128.rs",
     "proof::lex::before_extends": "rust/crates/scalar/src/lex.rs",
     "proof::iid_native::before": "rust/crates/format/src/iid_native.rs",
     "proof::iid_block::rows_of": "rust/crates/format/src/iid_block.rs",
@@ -187,13 +191,30 @@
         }
       ]
     },
+    "an_id_loses_its_last_byte": {
+      "defect": "Repeat the penultimate byte in place of the last byte of the id.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "word(bytes[12], bytes[13], bytes[14], bytes[15])",
+          "replace": "word(bytes[12], bytes[13], bytes[14], bytes[14])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_id_is_before_itself": {
       "defect": "Two equal ids are taken for ids in order.",
       "mutate": [
         {
           "file": "rust/crates/format/src/iid_native.rs",
-          "find": "u128::from_be_bytes(*left) < u128::from_be_bytes(*right)",
-          "replace": "u128::from_be_bytes(*left) <= u128::from_be_bytes(*right)"
+          "find": "read(left) < read(right)",
+          "replace": "read(left) <= read(right)"
         }
       ],
       "expect": [

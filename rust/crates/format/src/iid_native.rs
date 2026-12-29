@@ -2,9 +2,10 @@
 
 //! The comparison of two entity ids, under the contract of the verified byte order.
 //!
-//! A page search compares two ids with two loads and one numeric comparison.
-//! The proof connects this comparison to byte order using the scalar contract for `u128::from_be_bytes`.
+//! A page search compares the big-endian values of two ids.
+//! The scalar decoder and the order proof use the same base-256 expansion.
 
+use rtdb_scalar::big_endian_128::read;
 #[cfg(verus_keep_ghost)]
 use rtdb_scalar::{big_endian_128::number, lex};
 #[cfg(verus_keep_ghost)]
@@ -47,7 +48,7 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
 pub fn before(left: &[u8; 16], right: &[u8; 16]) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! { number_order(left@, right@); }
-    u128::from_be_bytes(*left) < u128::from_be_bytes(*right)
+    read(left) < read(right)
 }
 
 #[cfg(test)]

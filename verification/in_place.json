@@ -69406,8 +69406,8 @@
         "format_iid_native_before": {
           "function": "rtdb_format::iid_native::before",
           "file": "rust/crates/format/src/iid_native.rs",
-          "find": "u128::from_be_bytes(*left) < u128::from_be_bytes(*right)",
-          "replace": "u128::from_be_bytes(*left) <= u128::from_be_bytes(*right)",
+          "find": "read(left) < read(right)",
+          "replace": "read(left) <= read(right)",
           "defect": "Treat an ID as strictly preceding itself."
         },
         "format_float_xor_bit_stream_bit_writer_finish": {
@@ -135739,6 +135739,10 @@
         "rtdb_scalar::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
         "rtdb_scalar::big_endian::value_bytes32": "rust/crates/scalar/src/big_endian.rs",
         "rtdb_scalar::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
+        "rtdb_scalar::big_endian_128::append_byte": "rust/crates/scalar/src/big_endian_128.rs",
+        "rtdb_scalar::big_endian_128::append_word": "rust/crates/scalar/src/big_endian_128.rs",
+        "rtdb_scalar::big_endian_128::read": "rust/crates/scalar/src/big_endian_128.rs",
+        "rtdb_scalar::big_endian_128::word": "rust/crates/scalar/src/big_endian_128.rs",
         "rtdb_scalar::byte_difference::difference": "rust/crates/scalar/src/byte_difference.rs",
         "rtdb_scalar::byte_order_keys::arrays_are_ordered": "rust/crates/scalar/src/byte_order_keys.rs",
         "rtdb_scalar::byte_order_keys::byte_strings_are_ordered": "rust/crates/scalar/src/byte_order_keys.rs",
@@ -136063,6 +136067,20 @@
         "rtdb_scalar::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs"
       },
       "controls": {
+        "big_endian_128_swaps_middle_bytes": {
+          "function": "rtdb_scalar::big_endian_128::word",
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "((a as u32 * 256 + b as u32) * 256 + c as u32)",
+          "replace": "((a as u32 * 256 + c as u32) * 256 + b as u32)",
+          "defect": "Swap the middle bytes of each four-byte word."
+        },
+        "big_endian_128_swaps_halves": {
+          "function": "rtdb_scalar::big_endian_128::read",
+          "file": "rust/crates/scalar/src/big_endian_128.rs",
+          "find": "high as u128 * 0x1_0000_0000_0000_0000u128 + low as u128",
+          "replace": "low as u128 * 0x1_0000_0000_0000_0000u128 + high as u128",
+          "defect": "Give the last eight bytes of an entity ID the greatest weight."
+        },
         "big_endian_loses_low_bit": {
           "function": "rtdb_scalar::big_endian::value_bytes32",
           "file": "rust/crates/scalar/src/big_endian.rs",
