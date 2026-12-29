@@ -566,6 +566,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "forget_claimed_state": {
+      "defect": "A claimed row reads back as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Claimed(tail) => tail.state,",
+          "replace": "Self::Claimed(_) => State::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reopen_settled_rows": {
+      "defect": "Every claimed row is exposed for settlement, including final rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Self::Claimed(tail) if rows_step::is_open(tail.state.phase()) => Some(tail),",
+          "replace": "Self::Claimed(tail) => Some(tail),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "replace_first_claim_base": {
+      "defect": "A later claim moves the base of an existing tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "let row = match rows_step::cell(rows_step::first_base(first, claimed), next.loss()) {",
+          "replace": "let row = match rows_step::cell(rows_step::first_base(claimed, first), next.loss()) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "observe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_single_record_journal": {
+      "defect": "Replay treats a single journal entry as an empty prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "let mut ledger = Self::empty();",
+          "replace": "if records.len() == 1 { return Self::empty(); }\n        let mut ledger = Self::empty();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "replay",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "look_up_epoch_zero": {
+      "defect": "Ledger lookup always selects epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "match self.tails.get(&(db.0, epoch.0)) {",
+          "replace": "match self.tails.get(&(db.0, 0)) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_only_the_base": {
+      "defect": "A raised claim records the epoch base as its served position.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "if self.lookup(db, epoch).owes_claim(position) {\n            Some(ServedRecord::Claim { db, epoch, base, position })",
+          "replace": "if self.lookup(db, epoch).owes_claim(position) {\n            Some(ServedRecord::Claim { db, epoch, base, position: base })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_position_as_frontier": {
+      "defect": "A refused position is reported as the frontier it crossed.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "Some(f) if rows_step::above_frontier(position.0, f.0) => Some(f),",
+          "replace": "Some(f) if rows_step::above_frontier(position.0, f.0) => Some(position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "above_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_first_incident": {
+      "defect": "The incident feed omits the first revocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "self.incidents.as_slice()",
+          "replace": "let feed = self.incidents.as_slice();\n        if feed.len() == 0 { feed } else { vstd::slice::slice_subrange(feed, 1, feed.len()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "function": "incidents",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
