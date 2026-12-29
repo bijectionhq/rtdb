@@ -105,6 +105,8 @@ class NativeDecisions(ShellCase):
             ("self.refresh_settled().await.map_err(", "self.refresh_log().await.map_err("),
             ("self.refresh_settled().await.map(drop)", "self.refresh_log().await.map(drop)"),
             ("if self.seat.phase.recovering()", "if false"),
+            ("if self.seat.phase.writer().is_none() { return self.current_receipts().await; }", ""),
+            ("return self.current_receipts().await;", "return self.refresh_log().await;"),
             ("let end = self.replay(None).await?;", "let end = self.replay(None).await.ok().flatten();"),
             ("self.erasure_work().refresh_ledgers().await?;", ""),
             ("state.epoch, self.prefix_at(state.head)", "state.epoch, self.prefix_at(Lsn(0))"),

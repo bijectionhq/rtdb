@@ -2425,7 +2425,15 @@ class WriterShellTests(ShellCase):
 
     def test_flush_merges_and_applies_home_masking_marks(self):
         shell = "shard-flush-erasure"
+        coverage = "an unrooted mark clears only after every issuer with an open erase ledger settles its masking debt"
         for law, original, replacement in (
+            (coverage, "issuer, rtdb_unit_store::ending::EndMark::Erases).await?",
+             "issuer, rtdb_unit_store::ending::EndMark::Writers).await?"),
+            (coverage, "issuer, rtdb_unit_store::ending::EndMark::Erases).await?",
+             "issuer, rtdb_unit_store::ending::EndMark::Erases).await.unwrap_or(true)"),
+            (coverage, "for issuer in chain {", "for issuer in chain.into_iter().take(1) {"),
+            (coverage, "settled &= cover_step::is_settled(job, ran.is_ok());",
+             "settled = cover_step::is_settled(job, ran.is_ok());"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
              "rows.masking_erased(&self.meta.source_erasures(&self.erased), &self.memory)", "Ok(rows)"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
@@ -3377,6 +3385,9 @@ class WriterShellTests(ShellCase):
              "let DecisionInput { request, prefetched, order, premises, preparation, claims } = input;",
              "let DecisionInput { request, prefetched, order, premises, preparation, claims } = input; require_write_basis(request, premises)?;"),
             ("the serial path checks the receipt before the write basis and skips fresh gates for replays (F1)",
+             "if self.seat.phase.writer().is_none() {\n                return Err(no_writer().with_prior_use_unknown());",
+             "if false {\n                return Err(no_writer().with_prior_use_unknown());"),
+            ("the serial path checks the receipt before the write basis and skips fresh gates for replays (F1)",
              "self.resolve_missed_transaction(request, order, premises).await",
              "self.resolve_admitted_serial_transaction(request, order, premises).await"),
             ("the serial path checks the receipt before the write basis and skips fresh gates for replays (F1)",
@@ -3414,7 +3425,7 @@ class WriterShellTests(ShellCase):
 
     def test_an_ended_submit_basis_cannot_preempt_original_key_settlement(self):
         queued = "the queued retry joins a deciding key before any fresh basis check"
-        serial = "serial refresh precedes replay and cannot turn the basis into a pre-replay refusal"
+        serial = "a seated writer refreshes before replay and withdrawal preserves uncertainty about prior use"
         route = "a basis submit uses ordinary writer routing and unresolved routing preserves its key effect"
         basis_gate = ("if let Err(error) = database.require_speculative_basis(work.origin.premises()) { "
                       "work.origin.fail(error); continue; }")
@@ -3430,6 +3441,9 @@ class WriterShellTests(ShellCase):
             (serial, "self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;",
              "self.refresh().await?;"),
             (serial, "self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;", ""),
+            (serial, "if self.seat.phase.writer().is_some() {", "if true {"),
+            (serial, "if self.seat.phase.writer().is_none() {", "if false {"),
+            (serial, "return Err(no_writer().with_prior_use_unknown());", "return Err(no_writer());"),
             (serial, "if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {",
              "self.require_fresh_premises(premises)?;\n        if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {"),
             ("the fresh typed order checks its serving scope",

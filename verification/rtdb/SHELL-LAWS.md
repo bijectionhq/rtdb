@@ -780,9 +780,22 @@ A move uses the standing and position observed after the park.
 ## Writer refresh before submission
 
 `adapter-erase` follows the optional committed packet through the ordered database and writer entry points.
-Both validation and writes refresh the log before serial receipt lookup.
-`adapter-erase` and `speculative-submit-settlement` require refresh failures to preserve uncertainty about prior use and a replay to return before the fresh basis check.
-`ordered-principal-revocations` requires the same refresh before comparing the observed epoch with current authority and appending the delta.
+For both validation and writes, a seated writer refreshes the log before serial receipt lookup.
+`adapter-erase` and `speculative-submit-settlement` require a refresh failure or withdrawal during refresh to stop the lookup with prior use unknown.
+If the call started without a writer, it goes directly to receipt lookup.
+A replay returns before the fresh basis check.
+`ordered-principal-revocations` requires log refresh before comparing the observed epoch with current authority and appending the delta.
+
+`multi-replay` requires settled refresh to reject recovery first.
+Without a writer it checks the log end against the applied prefix through `current_receipts` instead of replaying the log.
+
+## Erase coverage before root publication
+
+`shard-flush-erasure` follows the unrooted mark through every issuer in the chain.
+Only a confirmed `EndMark::Erases` skips the issuer's ledger lookup.
+A failed closure read propagates before the mark can clear.
+If the ledger cannot be listed or has entries past the mark, the writer attempts to record the root obligation before arming the job.
+The mark clears only when every required job is carried or has run successfully.
 
 ## Read confirmation at a log end
 
