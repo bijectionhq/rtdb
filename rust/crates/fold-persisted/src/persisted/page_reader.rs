@@ -1853,7 +1853,6 @@ async fn route_erased_index(
     match find_routes(storage, memory, check, trie, |lo, hi| lo <= hi && iids.range(lo..=hi).next().is_some()).await {
         Ok(Routes::To(RoutedPages { file, pages, .. })) => Ok((file, Routes::To(pages.into_keys().collect()))),
         Ok(Routes::Unknown) => Ok((every_page_of(reader, trie, memory).await?, Routes::Unknown)),
-        Err(error) if is_unit_unreadable(&error) => Ok((every_page_of(reader, trie, memory).await?, Routes::Unknown)),
         Err(error) => Err(error),
     }
 }

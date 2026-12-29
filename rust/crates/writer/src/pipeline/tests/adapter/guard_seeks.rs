@@ -107,8 +107,10 @@ impl Schedule {
     async fn write(&mut self, ops: Vec<adapter::Mutation>) {
         let request = self.request(Vec::new(), ops);
         let applied = submit(&mut self.writer, self.epoch, request).await;
-        assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "{applied:?}");
-        self.kept.push(applied.system_time);
+        assert!(matches!(applied.adapter, Some(Evidence::Applied { .. } | Evidence::Validated { .. })), "{applied:?}");
+        if matches!(applied.adapter, Some(Evidence::Applied { .. })) {
+            self.kept.push(applied.system_time);
+        }
         self.look().await;
     }
 

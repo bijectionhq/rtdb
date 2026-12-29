@@ -892,7 +892,7 @@ impl ErasedAddresses<'_> {
         Address::At {
             placed: self.predicate.admits_place(place),
             named: match &self.pinned {
-                Pinned::Any => true,
+                Pinned::Any => self.predicate.row_filter().is_none_or(|filter| filter.may_match_id(id)),
                 Pinned::One(one) => *one == id,
                 Pinned::Set(ids) => ids.contains(id),
             },

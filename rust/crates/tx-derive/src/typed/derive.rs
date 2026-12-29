@@ -1118,9 +1118,11 @@ fn record_wholesale_definition_changes(
         let definition = if header.op == EventOp::Put {
             Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
         } else {
-            histories.believed(&registry, header.iid, header.valid_time.lower())?.iter().find_map(|prior| match &prior.operation {
-                StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
-                _ => None,
+            histories.catalog_rows(&registry)?.into_iter().find_map(|events| {
+                events.into_iter().find_map(|prior| match (prior.iid == header.iid, &prior.operation) {
+                    (true, StoredOperation::Put(stored)) => Some(cells::decode_definition(stored)),
+                    _ => None,
+                })
             }).transpose()?
         };
         if let Some(defined) = definition {
