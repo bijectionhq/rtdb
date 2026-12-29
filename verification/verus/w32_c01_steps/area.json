@@ -23,6 +23,11 @@
     "proof::laws::submission_fits": "verification/verus/w32_c01_steps/laws.rs"
   },
   "controls": {
+    "restore_reported_missing": {
+      "defect": "Classify restore as a missing capability that could still arrive.",
+      "mutate": [{"file": "verification/verus/w32_c01_steps/laws.rs", "find": "is Missing <==> capability is MaintainedView,", "replace": "is Missing <==> capability is Restore,"}],
+      "expect": [{"file": "verification/verus/w32_c01_steps/laws.rs", "function": "only_a_missing_kind_can_still_arrive", "category": "postcondition not satisfied"}]
+    },
     "w32_c01_capability_support": {
       "defect": "Says that a restore is only not built yet.",
       "mutate": [

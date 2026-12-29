@@ -21,6 +21,26 @@
     "proof::laws::a_new_version_counts_from_zero": "verification/verus/w32_c03_steps/laws.rs"
   },
   "controls": {
+    "decision_reuses_sequence": {
+      "defect": "Reuse the previous log position for an accepted decision.",
+      "mutate": [{"file": "verification/verus/w32_c03_steps/laws.rs", "find": "at.0 == sequence + 1,", "replace": "at.0 == sequence,"}],
+      "expect": [{"file": "verification/verus/w32_c03_steps/laws.rs", "function": "a_decision_takes_the_next_place", "category": "postcondition not satisfied"}]
+    },
+    "decision_requires_version_advance": {
+      "defect": "Reject an ordinal advance within the same version.",
+      "mutate": [{"file": "verification/verus/w32_c03_steps/laws.rs", "find": "held < next || (held == next && ordinal < at.1),", "replace": "held < next,"}],
+      "expect": [{"file": "verification/verus/w32_c03_steps/laws.rs", "function": "a_later_decision_stands_later", "category": "postcondition not satisfied"}]
+    },
+    "decision_accepts_regression": {
+      "defect": "Assign a position to a decision that moves the version backwards.",
+      "mutate": [{"file": "verification/verus/w32_c03_steps/laws.rs", "find": "decision_log_step::counted(sequence, held, ordinal, next) is None,", "replace": "decision_log_step::counted(sequence, held, ordinal, next) is Some,"}],
+      "expect": [{"file": "verification/verus/w32_c03_steps/laws.rs", "function": "no_decision_goes_back", "category": "postcondition not satisfied"}]
+    },
+    "ordinal_starts_at_one": {
+      "defect": "Start a new version at ordinal one.",
+      "mutate": [{"file": "verification/verus/w32_c03_steps/laws.rs", "find": "Some((sequence + 1, 0int)),", "replace": "Some((sequence + 1, 1int)),"}],
+      "expect": [{"file": "verification/verus/w32_c03_steps/laws.rs", "function": "a_new_version_counts_from_zero", "category": "postcondition not satisfied"}]
+    },
     "birth_counts_image_as_decision": {
       "defect": "The starting image counts as a decision.",
       "mutate": [

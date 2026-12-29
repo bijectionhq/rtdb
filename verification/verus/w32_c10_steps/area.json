@@ -24,6 +24,21 @@
     "proof::replica_step::append_position": "rust/crates/embedded/src/replica/replica_step.rs"
   },
   "controls": {
+    "replica_redefines_table": {
+      "defect": "Define the position table again on subsequent pages.",
+      "mutate": [{"file": "verification/verus/w32_c10_steps/laws.rs", "find": "replica_step::turned(true, true) is GoOn,", "replace": "replica_step::turned(true, true) is Define,"}],
+      "expect": [{"file": "verification/verus/w32_c10_steps/laws.rs", "function": "only_the_first_page_defines_the_table", "category": "postcondition not satisfied"}]
+    },
+    "replica_accepts_foreign_page": {
+      "defect": "Continue installing a page from a different replica.",
+      "mutate": [{"file": "verification/verus/w32_c10_steps/laws.rs", "find": "replica_step::turned(false, defined) is Elsewhere,", "replace": "replica_step::turned(false, defined) is GoOn,"}],
+      "expect": [{"file": "verification/verus/w32_c10_steps/laws.rs", "function": "a_page_from_elsewhere_is_never_installed", "category": "postcondition not satisfied"}]
+    },
+    "replica_accepts_partial_position": {
+      "defect": "Recover a position from a row missing its second column.",
+      "mutate": [{"file": "verification/verus/w32_c10_steps/laws.rs", "find": "replica_step::paired(Some(column), None) is None,", "replace": "replica_step::paired(Some(column), None) is Some,"}],
+      "expect": [{"file": "verification/verus/w32_c10_steps/laws.rs", "function": "half_a_row_is_no_position", "category": "postcondition not satisfied"}]
+    },
     "w32_c10_replica_admission": {
       "defect": "Refuses no page that names the table of the position.",
       "mutate": [

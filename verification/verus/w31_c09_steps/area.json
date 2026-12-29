@@ -20,6 +20,21 @@
     "proof::laws::a_wider_window_reaches_as_far": "verification/verus/w31_c09_steps/laws.rs"
   },
   "controls": {
+    "earlier_generation_supersedes_current": {
+      "defect": "Treat a current version as superseded in an earlier generation.",
+      "mutate": [{"file": "verification/verus/w31_c09_steps/laws.rs", "find": "rows_w31_step::stands(earlier, written) is Current,", "replace": "rows_w31_step::stands(earlier, written) is Superseded,"}],
+      "expect": [{"file": "verification/verus/w31_c09_steps/laws.rs", "function": "a_current_version_was_current_before", "category": "postcondition not satisfied"}]
+    },
+    "future_erase_visible_at_basis": {
+      "defect": "Place an erase beyond the head at or before the basis.",
+      "mutate": [{"file": "verification/verus/w31_c09_steps/laws.rs", "find": "ensures rows_w31_step::later(at, basis),", "replace": "ensures !rows_w31_step::later(at, basis),"}],
+      "expect": [{"file": "verification/verus/w31_c09_steps/laws.rs", "function": "an_erase_after_the_head_is_after_the_basis", "category": "postcondition not satisfied"}]
+    },
+    "window_excludes_saturation": {
+      "defect": "Exclude the saturation value from the permitted window.",
+      "mutate": [{"file": "verification/verus/w31_c09_steps/laws.rs", "find": "rows_w31_step::held_micros(other) <= i64::MAX,", "replace": "rows_w31_step::held_micros(other) < i64::MAX,"}],
+      "expect": [{"file": "verification/verus/w31_c09_steps/laws.rs", "function": "a_wider_window_reaches_as_far", "category": "postcondition not satisfied"}]
+    },
     "tx_same_mask": {
       "defect": "Suppress a version mask because a different version was already recorded.",
       "mutate": [

@@ -22,6 +22,11 @@
     "proof::laws::a_point_that_is_over_stays_over": "verification/verus/w32_c06_steps/laws.rs"
   },
   "controls": {
+    "expired_point_reopens": {
+      "defect": "Reopen an expired point at a later commit.",
+      "mutate": [{"file": "verification/verus/w32_c06_steps/laws.rs", "find": "ensures judge::over(end, later),", "replace": "ensures !judge::over(end, later),"}],
+      "expect": [{"file": "verification/verus/w32_c06_steps/laws.rs", "function": "a_point_that_is_over_stays_over", "category": "postcondition not satisfied"}]
+    },
     "w32_c06_judge_governing_label": {
       "defect": "Judges a counter on the label that does not govern it.",
       "mutate": [

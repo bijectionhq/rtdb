@@ -48,6 +48,36 @@
     "proof::laws::a_held_scan_never_restarts": "verification/verus/w32_c08_steps/laws.rs"
   },
   "controls": {
+    "append_reuses_tip": {
+      "defect": "Assign an append the position of the previous tip.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "journal::after(one)->0 > one,", "replace": "journal::after(one)->0 == one,"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "appends_take_their_own_positions", "category": "postcondition not satisfied"}]
+    },
+    "root_covers_distinct_prefixes": {
+      "defect": "Give the same root two different covered prefixes.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "journal::covered(root, other, true),\n    ensures one == other,", "replace": "journal::covered(root, other, true),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "a_root_covers_one_prefix", "category": "postcondition not satisfied"}]
+    },
+    "distinct_family_founders": {
+      "defect": "Treat two references to the family founder as different databases.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "family::founds(founder, other),\n    ensures one == other,", "replace": "family::founds(founder, other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "a_family_has_one_founder", "category": "postcondition not satisfied"}]
+    },
+    "resumed_page_rewinds": {
+      "defect": "Restart a resumed page at the first cell.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "page::started(first, Some(next), true, true) == end,", "replace": "page::started(first, Some(next), true, true) == Some(first),"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "a_page_begins_where_the_last_one_ended", "category": "postcondition not satisfied"}]
+    },
+    "last_page_keeps_token": {
+      "defect": "Require a continuation token on the last page.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "ensures end == asked, token is None,", "replace": "ensures end == asked, token is Some,"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "a_scan_ends_where_it_asked", "category": "postcondition not satisfied"}]
+    },
+    "held_scan_restarts": {
+      "defect": "Restart a scan despite its held boundary.",
+      "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "page::started(first, Some(held), false, bound) is None,", "replace": "page::started(first, Some(held), false, bound) == Some(first),"}],
+      "expect": [{"file": "verification/verus/w32_c08_steps/laws.rs", "function": "a_held_scan_never_restarts", "category": "postcondition not satisfied"}]
+    },
     "an_interleaved_write_bypasses_settlement": {
       "defect": "A write between publications can trigger a cut with no settled prefix.",
       "mutate": [{"file": "verification/verus/w32_c08_steps/laws.rs", "find": "cuts_again(pending, due.is_some(),", "replace": "cuts_again(pending, true,"}],

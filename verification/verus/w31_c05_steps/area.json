@@ -28,6 +28,21 @@
     "proof::laws::a_line_that_stands_stands_later": "verification/verus/w31_c05_steps/laws.rs"
   },
   "controls": {
+    "untimed_line_settled": {
+      "defect": "Mark a line without a counted time as settled.",
+      "mutate": [{"file": "verification/verus/w31_c05_steps/laws.rs", "find": "ensures pending,", "replace": "ensures !pending,"}],
+      "expect": [{"file": "verification/verus/w31_c05_steps/laws.rs", "function": "a_line_without_a_time_is_owed", "category": "postcondition not satisfied"}]
+    },
+    "purge_excludes_observation_time": {
+      "defect": "Reject a settlement at the exact observation time.",
+      "mutate": [{"file": "verification/verus/w31_c05_steps/laws.rs", "find": "matches Some(at) ==> at <= observed,", "replace": "matches Some(at) ==> at < observed,"}],
+      "expect": [{"file": "verification/verus/w31_c05_steps/laws.rs", "function": "no_counted_time_follows_the_report", "category": "postcondition not satisfied"}]
+    },
+    "later_report_loses_settlement": {
+      "defect": "Discard the settlement time when observing a completed line again.",
+      "mutate": [{"file": "verification/verus/w31_c05_steps/laws.rs", "find": "ensures report::dated(pending, settled, later),", "replace": "ensures report::dated(pending, None, later),"}],
+      "expect": [{"file": "verification/verus/w31_c05_steps/laws.rs", "function": "a_line_that_stands_stands_later", "category": "postcondition not satisfied"}]
+    },
     "w31_c05_purge_line_dated": {
       "defect": "Lets a settled line stand without a time.",
       "mutate": [

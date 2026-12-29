@@ -23,6 +23,21 @@
     "proof::laws::an_overtaken_checkpoint_nears_its_limit": "verification/verus/w31_c06_steps/laws.rs"
   },
   "controls": {
+    "stationary_total_keeps_boundary": {
+      "defect": "Keep the next boundary only for stationary totals.",
+      "mutate": [{"file": "verification/verus/w31_c06_steps/laws.rs", "find": "assert((boundary == Some(next)) <==> moving);", "replace": "assert((boundary == Some(next)) <==> !moving);"}],
+      "expect": [{"file": "verification/verus/w31_c06_steps/laws.rs", "function": "only_moving_totals_keep_the_next_boundary", "category": "assertion failed"}]
+    },
+    "join_skips_partial_fact": {
+      "defect": "Advance past a fact before all its matches are returned.",
+      "mutate": [{"file": "verification/verus/w31_c06_steps/laws.rs", "find": "read_w31_step::resumed_at(true, at) == at,", "replace": "read_w31_step::resumed_at(true, at) == at + 1,"}],
+      "expect": [{"file": "verification/verus/w31_c06_steps/laws.rs", "function": "a_join_passes_only_a_complete_fact", "category": "postcondition not satisfied"}]
+    },
+    "checkpoint_retry_stalls": {
+      "defect": "Leave the remaining attempt budget unchanged after a retry.",
+      "mutate": [{"file": "verification/verus/w31_c06_steps/laws.rs", "find": "limit - writer_w31_step::counted(attempt) < limit - attempt,", "replace": "limit - writer_w31_step::counted(attempt) == limit - attempt,"}],
+      "expect": [{"file": "verification/verus/w31_c06_steps/laws.rs", "function": "an_overtaken_checkpoint_nears_its_limit", "category": "postcondition not satisfied"}]
+    },
     "w31_c06_steps_lost_boundary": {
       "defect": "Drops the next admission time of a moving total.",
       "mutate": [

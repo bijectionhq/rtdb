@@ -39,6 +39,21 @@
     "proof::journal_step::retired_digests": "rust/crates/embedded/src/journal/journal_step.rs"
   },
   "controls": {
+    "shared_registration_domain": {
+      "defect": "Treat matching registration domains as distinct registrations.",
+      "mutate": [{"file": "verification/verus/w32_c05_steps/laws.rs", "find": "journal_step::domain_of(other) ==> one == other,", "replace": "journal_step::domain_of(other) ==> one != other,"}],
+      "expect": [{"file": "verification/verus/w32_c05_steps/laws.rs", "function": "registrations_keep_apart", "category": "postcondition not satisfied"}]
+    },
+    "later_root_revives_checkpoint": {
+      "defect": "Let a later root hold an earlier checkpoint again.",
+      "mutate": [{"file": "verification/verus/w32_c05_steps/laws.rs", "find": "journal_step::checkpoint_stands(at, later, then) is Retired,", "replace": "journal_step::checkpoint_stands(at, later, then) is Held,"}],
+      "expect": [{"file": "verification/verus/w32_c05_steps/laws.rs", "function": "a_retired_checkpoint_stays_retired", "category": "postcondition not satisfied"}]
+    },
+    "held_checkpoint_behind_root": {
+      "defect": "Place the held checkpoint strictly behind its root.",
+      "mutate": [{"file": "verification/verus/w32_c05_steps/laws.rs", "find": "ensures at == through, same,", "replace": "ensures at < through, same,"}],
+      "expect": [{"file": "verification/verus/w32_c05_steps/laws.rs", "function": "a_held_checkpoint_is_the_root", "category": "postcondition not satisfied"}]
+    },
     "w32_c05_journal_domain": {
       "defect": "Gives an attachment the domain of an installation.",
       "mutate": [

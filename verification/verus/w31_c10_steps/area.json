@@ -15,6 +15,11 @@
     "proof::laws::an_accounted_effect_stays_accounted": "verification/verus/w31_c10_steps/laws.rs"
   },
   "controls": {
+    "replay_forgets_prior_check": {
+      "defect": "Replace prior check evidence with the latest result during replay.",
+      "mutate": [{"file": "verification/verus/w31_c10_steps/laws.rs", "find": "replay_w31_step::accounted(row, tally, checked || more),", "replace": "replay_w31_step::accounted(row, tally, more),"}],
+      "expect": [{"file": "verification/verus/w31_c10_steps/laws.rs", "function": "an_accounted_effect_stays_accounted", "category": "postcondition not satisfied"}]
+    },
     "w31_c10_replay_is_stray": {
       "defect": "Passes an effect that nothing accounts for.",
       "mutate": [

@@ -34,6 +34,36 @@
     "proof::laws::an_open_head_is_no_end": "verification/verus/w31_c03_steps/laws.rs"
   },
   "controls": {
+    "archive_reverses_target": {
+      "defect": "Reverse the inclusion test for an earlier archive point.",
+      "mutate": [{"file": "verification/verus/w31_c03_steps/laws.rs", "find": "ensures archive_step::reached(earlier, target),", "replace": "ensures archive_step::reached(target, earlier),"}],
+      "expect": [{"file": "verification/verus/w31_c03_steps/laws.rs", "function": "what_a_target_includes_is_a_prefix", "category": "postcondition not satisfied"}]
+    },
+    "archive_requires_time_gap": {
+      "defect": "Require strictly increasing times even when successive entries share a timestamp.",
+      "mutate": [{"file": "verification/verus/w31_c03_steps/laws.rs", "find": "first <= from,", "replace": "first < from,"}],
+      "expect": [{"file": "verification/verus/w31_c03_steps/laws.rs", "function": "entries_stay_in_order", "category": "postcondition not satisfied"}]
+    },
+    "archive_repeats_entry": {
+      "defect": "Allow an archive entry to follow itself.",
+      "mutate": [{"file": "verification/verus/w31_c03_steps/laws.rs", "find": "!archive_step::going_on((seq, last), seq, first, last),", "replace": "archive_step::going_on((seq, last), seq, first, last),"}],
+      "expect": [{"file": "verification/verus/w31_c03_steps/laws.rs", "function": "no_entry_follows_itself", "category": "postcondition not satisfied"}]
+    },
+    "pin_precedes_restore_base": {
+      "defect": "Place a kept pin at or before an earlier restore point.",
+      "mutate": [{"file": "verification/verus/w31_c03_steps/laws.rs", "find": "ensures archive_step::reached(earlier, pinned),", "replace": "ensures archive_step::reached(pinned, earlier),"}],
+      "expect": [{"file": "verification/verus/w31_c03_steps/laws.rs", "function": "a_kept_pin_lies_at_or_after_the_base", "category": "postcondition not satisfied"}]
+    },
+    "double_candidate_charge": {
+      "defect": "Charge twice the required bytes for each candidate.",
+      "mutate": [{"file": "verification/verus/w31_c03_steps/laws.rs", "find": "reader_w31_step::held_bytes(candidates as int) + 64,", "replace": "reader_w31_step::held_bytes(candidates as int) + 128,"}],
+      "expect": [{"file": "verification/verus/w31_c03_steps/laws.rs", "function": "each_candidate_adds_its_room", "category": "postcondition not satisfied"}]
+    },
+    "open_head_already_dropped": {
+      "defect": "Classify an open head as already dropped.",
+      "mutate": [{"file": "verification/verus/w31_c03_steps/laws.rs", "find": "&& !((DropFound::Open { observed: one }) is Dropped),", "replace": "&& ((DropFound::Open { observed: one }) is Dropped),"}],
+      "expect": [{"file": "verification/verus/w31_c03_steps/laws.rs", "function": "an_open_head_is_no_end", "category": "postcondition not satisfied"}]
+    },
     "w31_c03_archive_reaches": {
       "defect": "Leaves out the point at the target itself.",
       "mutate": [

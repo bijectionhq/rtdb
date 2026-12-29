@@ -32,6 +32,16 @@
     "proof::site_step::may_share": "rust/crates/embedded/src/site/site_step.rs"
   },
   "controls": {
+    "images_before_log": {
+      "defect": "Report missing images when the log is missing.",
+      "mutate": [{"file": "verification/verus/w32_c04_steps/laws.rs", "find": "Some(site_step::Part::Log),", "replace": "Some(site_step::Part::Images),"}],
+      "expect": [{"file": "verification/verus/w32_c04_steps/laws.rs", "function": "a_lost_log_is_named_first", "category": "postcondition not satisfied"}]
+    },
+    "lookahead_exceeds_maximum": {
+      "defect": "Demand an extra row even at the maximum page size.",
+      "mutate": [{"file": "verification/verus/w32_c04_steps/laws.rs", "find": "limit <= adapter_read_w32_step::capped(limit + 1),", "replace": "limit < adapter_read_w32_step::capped(limit + 1),"}],
+      "expect": [{"file": "verification/verus/w32_c04_steps/laws.rs", "function": "a_page_asks_past_its_limit", "category": "postcondition not satisfied"}]
+    },
     "w32_c04_site_may_hold": {
       "defect": "Takes an interrupted creation for a database.",
       "mutate": [
