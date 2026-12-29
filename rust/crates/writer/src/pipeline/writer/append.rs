@@ -882,9 +882,7 @@ impl PublicationClaim {
                 live.writer.acknowledged, state.head,
             )
         {
-            live.writer.pipeline.apply_staged_group(
-                state, database.db_log.codec(), frames,
-            )
+            live.writer.pipeline.apply_staged_group(state, frames)
         } else {
             Ok(None)
         }
@@ -979,7 +977,6 @@ impl Writes<'_> {
             .then(|| Arc::clone(&self.database.options.monotonic));
         let now = || clock.as_ref().map(|clock| clock.now());
         let started = now();
-        self.database.require_quarantine_clear().await?;
         self.database.require_live_append(writer_epoch)?;
         let Accepted { batch, verified, packet, .. } = accepted;
         let group = batch.settled();

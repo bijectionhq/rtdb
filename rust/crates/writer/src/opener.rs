@@ -375,7 +375,7 @@ impl DatabaseOpener {
 
     /// The log record keys of the domain's databases, over its units and keyrings.
     pub fn record_keys(&self) -> crate::DomainRecordKeys {
-        crate::DomainRecordKeys::new(Arc::clone(&self.store), Arc::clone(self.units.keys()), Arc::clone(&self.incidents))
+        crate::DomainRecordKeys::new(Arc::clone(&self.store), Arc::clone(self.units.keys()))
     }
 
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
@@ -643,7 +643,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
     }
 
     async fn dispose_ended(
-        &self, log: &Arc<dyn RtdbLog>, ended: rtdb_reclaim_ledger::ended::EndedDatabase,
+        &self, log: &Arc<dyn RtdbLog>, ended: rtdb_fold_persisted::domain_reclaim::EndedDatabase,
     ) -> Result<DisposalProgress> {
         self.reclaim.dispose_ended(&self.domain_floor(), log, ended).await
     }
@@ -865,12 +865,12 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
 
     async fn open_record(
         &self, at: rtdb_storage_encoding::coord::Lsn, frame: &rtdb_log::Frame,
-    ) -> Result<rtdb_tx::replay::source::OpenedRecord> {
+    ) -> Result<rtdb_fold_persisted::replay_source::OpenedRecord> {
         let database = Uuid::from_bytes(frame.cut.database().into_bytes());
         let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
         let codec = self.record_codec(database, founder);
         let image = codec.open_for_image(at, frame).await?.ok_or_else(|| Anomaly::gone("The key of a record of the log was erased"))?;
         let entry = codec.decode_image(at, &image)?.entry;
-        Ok(rtdb_tx::replay::source::OpenedRecord { system_time: entry.system_time(), sections: entry.sections, image })
+        Ok(rtdb_fold_persisted::replay_source::OpenedRecord { system_time: entry.system_time(), sections: entry.sections, image })
     }
 }

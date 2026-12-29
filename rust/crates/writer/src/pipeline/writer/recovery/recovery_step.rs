@@ -50,13 +50,6 @@ pub(crate) fn lasted(at: u64, since: u64) -> u64 { at.saturating_sub(since) }
 ))]
 pub(crate) fn whole_seconds(nanos: u64) -> u64 { nanos / 1_000_000_000 }
 
-/// The end at which the predecessor of a segment that starts at `base` was sealed.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    base > 0 ==> out + 1 == base,
-    base == 0 ==> out == 0,
-))]
-pub(crate) fn sealed_end(base: u64) -> u64 { if base == 0 { 0 } else { base - 1 } }
-
 /// Whether the writer has not served since it began to fail.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (serves is None),
@@ -105,8 +98,3 @@ pub(crate) fn serves_at_prefix(acknowledged: u64, head: u64, epoch: u64, prefix_
     acknowledged == head && epoch >= prefix_epoch
 }
 
-/// Whether another writer took the segment. A segment that answers unfenced now outweighs an older sign of a fence.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (!unfenced && fence_seen),
-))]
-pub(crate) fn is_fenced(unfenced: bool, fence_seen: bool) -> bool { !unfenced && fence_seen }

@@ -4,6 +4,7 @@
 //! speculative predecessor. Emits [`Planned`] / [`GroupDecision`] for the Log stage
 //! (`submission.rs`) without owning WAL framing, claims, or quorum durability.
 
+use rtdb_domain::time::TimeWindow;
 use rtdb_value::error::public;
 use super::*;
 
@@ -2693,7 +2694,6 @@ pub(super) mod tests {
         let live = occupant.as_ref().unwrap();
         let promoted = live.writer.pipeline.apply_staged_group(
             &mut fast_state,
-            &db.db_log,
             &mut frames,
         ).unwrap();
         let receipts = promoted.expect("typed adapter writes with RowAddresses must fast-promote");

@@ -4,7 +4,7 @@ use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootBasis, RootCut
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use std::sync::Arc;
 
-use rtdb_log::{Generation, State, StorageRefusal, Writer};
+use rtdb_log::{CommittedPacket, Generation, State, StorageRefusal, Writer};
 use rtdb_storage_encoding::coord::{Lsn, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;

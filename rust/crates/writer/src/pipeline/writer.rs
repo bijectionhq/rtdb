@@ -1874,6 +1874,7 @@ impl WriterDesk {
         let Self {
             database, cuts, revocations, retry_cut, writer_recovery_schedule, relief_schedule, hold_retry, ..
         } = self;
+        archive_owed_packs(database);
         revocations.bind(database);
         let hold_gate = database.seat.phase.writer().and_then(|writer| writer.hold_gate.clone());
         let hold = hold_due(hold_gate, *hold_retry).await;
@@ -3252,7 +3253,6 @@ impl Writes<'_> {
             pipeline,
             restore_time_fence,
             idle_since: self.database.options.monotonic.now(),
-            answered: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, head)?,
             next,
             sequencer,

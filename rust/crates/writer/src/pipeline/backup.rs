@@ -10,7 +10,8 @@ use rtdb_fold_persisted::{head::HeadState, history::DbHead, sections::HistoryPin
 use rtdb_history::history_pin::{
     CursorPinCommand, CursorPinGrant, CursorPinWindow, HistoryPinState, PIN_EXPIRY, PinAccount, PinClass, PinTerms, expiry_refusal, feed_renewal,
 };
-use rtdb_log::{Witnessed, log_error, errors::no_writer, restorable_floor::RestorableFloor};
+use rtdb_domain::{lapse::{ClockBounds, WitnessedLower, WitnessedUpper}, time::TimeWindow};
+use rtdb_fold_persisted::restorable_floor::RestorableFloor;
 use rtdb_reclaim::history::admits_hold;
 use rtdb_storage_encoding::{coord::{Cut as Basis, Version}, schema::Framed};
 use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Remedy, Result}, timestamp::Timestamp};
@@ -28,6 +29,9 @@ mod backup_step;
 mod backup_w33_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod backup_w41_step;
+
+/// The lower end of a time round, whose clock margin the log already took off.
+const fn lower_of(window: TimeWindow) -> WitnessedLower { WitnessedLower::from_persisted_widened(window.lower().timestamp()) }
 
 /// What a call for a cursor pin comes to: the grant of a pin that already answers it, or what is left to do.
 enum CursorStep<T> {
@@ -82,7 +86,7 @@ impl Forks<'_> {
     }
 
     /// Reads what `command` asks of the pin `name`.
-    fn cursor_asked(&self, name: &str, command: CursorPinCommand, witnessed: Witnessed) -> Result<CursorStep<CursorAsked>> {
+    fn cursor_asked(&self, name: &str, command: CursorPinCommand, witnessed: TimeWindow) -> Result<CursorStep<CursorAsked>> {
         match command {
             CursorPinCommand::Enroll { after, account } => self.enrollment_asked(name, after, account, witnessed),
             CursorPinCommand::Acknowledge { enrollment, after } =>
@@ -92,15 +96,15 @@ impl Forks<'_> {
 
     /// An enrollment that the live pin already answers is granted again. Another one keeps the account of the live pin.
     fn enrollment_asked(
-        &self, name: &str, after: Version, account: Option<PinAccount>, witnessed: Witnessed,
+        &self, name: &str, after: Version, account: Option<PinAccount>, witnessed: TimeWindow,
     ) -> Result<CursorStep<CursorAsked>> {
-        if self.database.applied_head()?.meta.pin_closed(name, Some(witnessed.witnessed_lower())) {
+        if self.database.applied_head()?.meta.pin_closed(name, Some(lower_of(witnessed))) {
             return Err(rtdb_history::history_pin::closed_refusal(name));
         }
-        let live = self.database.applied_head()?.meta.pin(name).filter(|pin| pin.holds(Some(witnessed.witnessed_lower())));
+        let live = self.database.applied_head()?.meta.pin(name).filter(|pin| pin.holds(Some(lower_of(witnessed))));
         if let Some(pin) = live {
             rtdb_history::history_pin::require_same_account(&name, pin, account)?;
-            if let Some(grant) = CursorPinGrant::replay(&pin, after, witnessed.witnessed_upper()) {
+            if let Some(grant) = CursorPinGrant::replay(&pin, after, WitnessedUpper::from_widened(witnessed.upper())) {
                 return Ok(CursorStep::Granted(grant));
             }
         }
@@ -109,11 +113,11 @@ impl Forks<'_> {
     }
 
     /// An acknowledgement answers for the live pin of its enrollment, and for no other.
-    fn acknowledgement_asked(&self, name: &str, enrollment: Version, after: Version, witnessed: Witnessed) -> Result<CursorAsked> {
+    fn acknowledgement_asked(&self, name: &str, enrollment: Version, after: Version, witnessed: TimeWindow) -> Result<CursorAsked> {
         let head = self.database.applied_head()?;
         let pin = head.meta.pin(name)
             .filter(|pin| backup_w33_step::is_enrolled(
-                pin.at, enrollment.0, pin.cursor_started.is_some(), pin.holds(Some(witnessed.witnessed_lower())),
+                pin.at, enrollment.0, pin.cursor_started.is_some(), pin.holds(Some(lower_of(witnessed))),
             ))
             .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"))?;
         let (original_at, existing, account) = (Some(enrollment), Some(pin), pin.account);
@@ -121,7 +125,7 @@ impl Forks<'_> {
     }
 
     /// The bounds that the cursor has to keep. A live pin that covers an acknowledgement already grants it.
-    async fn cursor_bounds(&mut self, asked: &CursorAsked, witnessed: Witnessed) -> Result<CursorStep<CursorBounds>> {
+    async fn cursor_bounds(&mut self, asked: &CursorAsked, witnessed: TimeWindow) -> Result<CursorStep<CursorBounds>> {
         let CursorAsked { after, original_at, existing, .. } = *asked;
         let head = self.database.require_prefix()?.capture_basis(self.database.applied_head()?)?;
         let newest = head.ordering_position().max(head.cut().basis.position());
@@ -133,13 +137,8 @@ impl Forks<'_> {
             && pin.covers_acknowledgement(after)
         {
             // This live pin already covers the acknowledgement, even if its old cut has retired.
-            // `pending_lower_under()` is already a widened-once `SafeLowerBound` under the active
-            // policy floor — never subtract `max_ahead_us` again.
-            let pending = self.database.db_log.seat()
-                .and_then(|seat| {
-                    seat.witnessed.pending_lower_under(seat.log.policy_floor())
-                })
-                .map(rtdb_domain::lapse::WitnessedLower::from_safe_lower);
+            // The pending bound is already widened once, so it never loses `max_ahead_us` again.
+            let pending = self.database.db_log.seat().and_then(|seat| seat.witnessed.pending_lower()).map(WitnessedLower::from_safe_lower);
             if !pin.holds(pending) {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cursor pin has lapsed"));
             }
@@ -147,8 +146,7 @@ impl Forks<'_> {
                 enrollment, window: CursorPinWindow::from_expiry(pin.expires), witnessed_upper: witnessed.upper(),
             }));
         }
-        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
-        let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
+        let floor = self.database.floor_in_force().await?;
         Ok(CursorStep::Onward(CursorBounds { head, newest, floor }))
     }
 
@@ -174,7 +172,7 @@ impl Forks<'_> {
 
     /// Orders the pin. An acknowledgement keeps the window of its enrollment, and an enrollment starts one.
     async fn order_cursor(
-        &mut self, epoch: AppendAuthority, name: String, asked: CursorAsked, head: &HeadState, time: Option<Timestamp>, witnessed: Witnessed,
+        &mut self, epoch: AppendAuthority, name: String, asked: CursorAsked, head: &HeadState, time: Option<Timestamp>, witnessed: TimeWindow,
     ) -> Result<CursorPinGrant> {
         let CursorAsked { after, original_at, existing, account } = asked;
         let (started, window, append_before) = match existing {
@@ -186,9 +184,9 @@ impl Forks<'_> {
             }
             None => {
                 // `head.meta.witnessed_lower()` is already widened once before folding (zero double margin).
-                let fresh = witnessed.witnessed_lower();
+                let fresh = lower_of(witnessed);
                 let started = head.meta.witnessed_lower().map_or(fresh, |lo| lo.max(fresh));
-                let window = CursorPinWindow::starting_for(started, witnessed.witnessed_upper(), time, witnessed.clock_bounds())?;
+                let window = CursorPinWindow::starting_for(started, WitnessedUpper::from_widened(witnessed.upper()), time, ClockBounds::DEFAULT)?;
                 (started.as_timestamp(), window, window.warn_at)
             }
         };
@@ -296,8 +294,7 @@ impl Forks<'_> {
                 (at.0, recorded.ok_or_else(basis_retired)?)
             }
         };
-        let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
-        let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
+        let floor = self.database.floor_in_force().await?;
         if !admits_hold(cut, time.0, floor.position, range.from.0) { return Err(basis_retired()); }
         Ok(time)
     }

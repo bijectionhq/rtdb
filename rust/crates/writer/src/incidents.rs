@@ -96,7 +96,7 @@ pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 pub const ERASE_JOB_UNARMED_TOTAL: &str = "rtdb_erase_job_unarmed_total";
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 25] = [
+pub const METRICS: [(&str, Code); 26] = [
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
     (SUSPENSION_LAPSE_LEFT_TOTAL, crate::errors::SUSPENDED),
     (ERASE_ACKNOWLEDGED_LATE_TOTAL, rtdb_fold_core::errors::ERASE_ACKNOWLEDGED_LATE),
@@ -111,6 +111,7 @@ pub const METRICS: [(&str, Code); 25] = [
     (ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED),
     (RECOVERY_REFUSED_TOTAL, crate::errors::RECOVERY_REFUSED),
     (LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED),
+    (LOG_CORRUPTED_TOTAL, rtdb_log::errors::LOG_CORRUPTED),
     (LOG_UNARCHIVED_TOTAL, crate::errors::PARK_TAIL_RETAINED),
     (rtdb_dr_recovery::family_head::recovery::image::RECOVERY_IMAGE_NOT_COVERED_TOTAL, rtdb_dr_recovery::family_head::recovery::image::RECOVERY_ERASE_UNSEALED),
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),

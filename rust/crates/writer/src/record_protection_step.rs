@@ -136,7 +136,4 @@ mod tests {
             assert_eq!(may_puncture::<()>(evidence), Ok(true));
         }
     }
-
-}
-    }
 }

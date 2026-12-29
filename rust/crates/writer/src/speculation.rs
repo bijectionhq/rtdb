@@ -822,8 +822,7 @@ impl SpeculativeHead {
 
     /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
     pub(crate) fn apply_staged_group(
-        &self, state: &mut Committed, log: &dyn rtdb_log::RtdbLog, codec: &rtdb_tx::record_codec::RecordCodec,
-        writes: &mut [crate::acknowledged::Frame<Append>],
+        &self, state: &mut Committed, writes: &mut [crate::acknowledged::Frame<Append>],
     ) -> Result<Option<Vec<Receipt>>> {
         if self.durable.cut() != state.transactions.cut()
             || self.durable.head().snapshot().tx_basis() != state.transactions.head().snapshot().tx_basis()
@@ -833,7 +832,7 @@ impl SpeculativeHead {
         let Some(mut frames) = promotion::pair(&self.in_flight, writes, InFlight::opening) else {
             return Ok(None);
         };
-        state.apply_staged_group(log, codec, &mut frames)
+        state.apply_staged_group(&mut frames)
     }
 
     /// The committed fold applied every frame in this transaction group.

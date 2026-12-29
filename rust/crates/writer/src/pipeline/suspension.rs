@@ -71,7 +71,7 @@ impl WriterCore {
     /// while the database is suspended.
     pub(super) fn require_admitted(&self, kind: rtdb_tx::request::RequestKind) -> Result<()> {
         self.require_locally_clear()?;
-        Admission::check(&self.seat.admission, self.db_log.seat(), kind)
+        self.seat.admission.check(&self.options.place, kind)
     }
 
     /// Checks the scope at admission and after taking a scoped read's snapshot.
@@ -286,9 +286,6 @@ mod scan_tests {
         assert!(scope_step::pool_allowed(None));
         assert!(scope_step::pool_allowed(Some(true)));
         assert!(!scope_step::pool_allowed(Some(false)));
-        assert!(!scope_step::seat_live(None));
-        assert!(!scope_step::seat_live(Some(true)));
-        assert!(scope_step::seat_live(Some(false)));
         for (named, expected) in [(None, 8), (Some(0), 0), (Some(7), 7), (Some(9), 9)] {
             assert_eq!(scope_step::snapshot_epoch(named, 8), expected);
         }

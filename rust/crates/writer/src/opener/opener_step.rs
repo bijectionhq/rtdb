@@ -1,4 +1,4 @@
-//! What an opener lets a reader of receipts see, the skew that a member's reads allow, and the sizes of a placed node.
+//! Whether a directory answers for a receipt, the skew that a member's reads allow, and the sizes of a placed node.
 //!
 //! `verification/verus/w14_c06_steps` mounts this file.
 
@@ -7,25 +7,6 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
-
-/// How the log of a database stands at its head.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Standing {
-    /// It can still grow.
-    Open,
-    /// It ended with every record that it acknowledged, the last of which is at this position.
-    Whole(u64),
-    /// It ended by a declared loss or an incident, which can have cut off records that a client was told of.
-    Cut,
-}
-
-/// What a directory of all receipts of an ended log answers.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum Ended {
-    NotYet,
-    Through(u64),
-    Refused,
-}
 
 /// The sizes that every placed node uses.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -76,21 +57,6 @@ pub(super) fn raises_skew(current: Option<u128>, ceiling: u128) -> bool {
     match current {
         Some(skew) => skew < ceiling,
         None => true,
-    }
-}
-
-/// What a directory of all receipts answers for a log that stands so. `same_pool` says that the head is of the log's own pool.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out is NotYet <==> standing is Open,
-        out matches Ended::Through(end) ==> same_pool && standing == Standing::Whole(end),
-        standing is Whole && same_pool ==> out is Through,
-))]
-pub(super) fn ended_receipts(standing: Standing, same_pool: bool) -> Ended {
-    match standing {
-        Standing::Open => Ended::NotYet,
-        Standing::Whole(end) => if same_pool { Ended::Through(end) } else { Ended::Refused },
-        Standing::Cut => Ended::Refused,
     }
 }
 

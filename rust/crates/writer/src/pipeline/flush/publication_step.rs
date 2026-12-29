@@ -34,10 +34,6 @@ pub open spec fn job_head_matches_spec(head: u64, through: u64, same_meta: bool)
 }
 
 // lean-link: writer_burst = RTDB.Writer.Burst.boundaryMatches
-pub open spec fn boundary_matches_spec(base: u64, first: u64, sealed: u64, end: u64) -> bool {
-    sealed == end && first == base
-}
-
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -84,11 +80,3 @@ pub(super) fn job_head_matches(head: u64, through: u64, same_meta: bool) -> bool
     head == through && same_meta
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> boundary_matches_spec(base, first, sealed, end),
-        out <==> sealed == end && first == base,
-))]
-pub(super) fn boundary_matches(base: u64, first: u64, sealed: u64, end: u64) -> bool {
-    base == first && sealed == end
-}

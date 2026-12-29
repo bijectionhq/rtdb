@@ -8,19 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Whether a newly queued full-evidence archive job replaces the pending coalesced job.
-#[cfg_attr(verus_keep_ghost, verus_spec(replace =>
-    ensures
-        replace == (!has_pending || new_through > queued_through),
-))]
-pub fn coalesce_pending_evidence(
-    has_pending: bool,
-    new_through: u64,
-    queued_through: u64,
-) -> bool {
-    !has_pending || new_through > queued_through
-}
-
 /// Computes the pipeline intake depth for a burst turn (`1` before publication, `depth` in foreground).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

@@ -13,11 +13,6 @@ pub(crate) enum Witness<O, F> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-// lean-link: writer_floor = RTDB.Writer.FloorRaise.boundaryLimit
-pub open spec fn boundary_limit_spec(recorded: u64, seal: Option<u64>) -> u64 {
-    match seal { None => recorded, Some(last) => last }
-}
-
 pub open spec fn available(regressed: bool) -> bool {
     !regressed
 }
@@ -30,14 +25,6 @@ pub open spec fn window_for<T>(requested: Option<T>, parent: T) -> T {
     match requested { Some(window) => window, None => parent }
 }
 
-}
-
-/// A live seal fixes the common search limit of the live and archived readers.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == boundary_limit_spec(recorded, seal),
-))]
-pub(crate) fn boundary_limit(recorded: u64, seal: Option<u64>) -> u64 {
-    match seal { Some(last) => last, None => recorded }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

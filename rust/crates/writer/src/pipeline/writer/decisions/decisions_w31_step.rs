@@ -8,14 +8,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
-verus! {
-
-/// A wave has one witness for all its members, and decides none of them itself.
-pub(super) open spec fn joins(stamped: bool, prepared: bool) -> bool { prepared && !stamped }
-
-}
-
 /// What follows a serial decision that failed, once the writer has recovered from it.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
