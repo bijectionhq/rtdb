@@ -1673,6 +1673,8 @@ class HistoryShellTests(ShellCase):
              "self.register_rest(writer_epoch, admission, stored)", "self.register_rest(writer_epoch, previous, stored)"),
             ("the serving writer admits its own cut before parking and registers it only against the installed root",
              "register_parked_root(writer_epoch, &installed, admission, stored)", "register_parked_root(writer_epoch, &prior, admission, stored)"),
+            ("the serving writer admits its own cut before parking and registers it only against the installed root",
+             "let _ = self.database.write_view().drop_parked_history(log.as_ref(), &installed).await;", ""),
             ("a settled cut needs the live seat at the requested writer epoch",
              "holds_prefix(epoch.epoch.0, seat.authority().epoch.0, seat.generation().epoch().0, state.epoch.0)", "true"),
             ("a settled cut needs the live seat at the requested writer epoch",
