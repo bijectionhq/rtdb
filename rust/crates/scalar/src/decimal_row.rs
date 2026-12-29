@@ -493,7 +493,18 @@ pub fn quotient_of(left: Exact, right: Exact, shape: DecimalShape, quotient: &Wi
             if !rounds_up {
                 *quotient
             } else {
-                match times_plus(quotient, 1, 1) { Some(near) => near, None => return Err(DecimalFault::Overflow) }
+                match times_plus(quotient, 1, 1) {
+                    Some(near) => near,
+                    None => {
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            let n = signed(negative, value(*quotient) + 1);
+                            assert(nearest(over(left, right, shape.scale as int).0, over(left, right, shape.scale as int).1, n));
+                            assert(!holds(shape, n));
+                        }
+                        return Err(DecimalFault::Overflow);
+                    }
+                }
             }
         }
     };

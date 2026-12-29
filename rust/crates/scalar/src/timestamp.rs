@@ -8,6 +8,7 @@ use vstd::prelude::*;
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Hash))]
 #[cfg_attr(all(feature = "serde", any(not(verus_keep_ghost), feature = "verus")), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(all(feature = "verus", feature = "serde"))), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus", feature = "serde"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 // lean-link: witnessed_floor
 // lean-link: window_opening
