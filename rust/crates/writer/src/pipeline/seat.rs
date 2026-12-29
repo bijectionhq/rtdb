@@ -603,10 +603,11 @@ impl SeatLifecycle<'_> {
             State::Closed { through } | State::Lost { through } => through,
             State::Writing(_) | State::Parked { .. } => return Err(rtdb_log::errors::no_writer()),
         };
+        let retained_only = matches!(read, TerminalRead::RetainedOnly);
         let image = match database.log().durable_root(database.db_log.database_id()).await.map_err(StorageRefusal::anomaly)? {
             Some(_) => database.installed_root().await?.1,
             None => {
-                if matches!(read, TerminalRead::RetainedOnly) {
+                if retained_only {
                     return Err(Anomaly::gone("The database has no retained closing root"));
                 }
                 let (older, _) = rtdb_fold_persisted::durable_roots::newest_replay_base(
@@ -615,7 +616,7 @@ impl SeatLifecycle<'_> {
                 older.ok_or_else(|| Anomaly::gone("The database has no retained replay root"))?
             }
         };
-        if seat_step::missing_closing_root(image.through.0, end.0, matches!(read, TerminalRead::RetainedOnly)) {
+        if seat_step::missing_closing_root(image.through.0, end.0, retained_only) {
             return Err(Anomaly::gone("The database has no retained closing root"));
         }
         let (opening, state) = database.hydrate_reader(image).await?;
