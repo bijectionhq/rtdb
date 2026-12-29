@@ -3621,7 +3621,19 @@ async fn a_model_goes_once_the_history_keeps_no_row_that_was_deleted_after_its_t
         pipeline.flush().await.unwrap();
     }
 
-    assert!(pipeline.maintain_routers(&tokio_util::sync::CancellationToken::new()).await.unwrap());
+    let mut maintained = false;
+    loop {
+        cell.at(pipeline.applied_head().await.unwrap().cut().system_time.0 + 1);
+        match pipeline.maintain_routers(&tokio_util::sync::CancellationToken::new()).await {
+            Ok(changed) => {
+                maintained |= changed;
+                if !changed { break; }
+            }
+            Err(error) if error.code == rtdb_tx::errors::ERASE_STAMP_PENDING => cell.wait_out(&error),
+            Err(error) => panic!("maintain_routers failed: {error:?}"),
+        }
+    }
+    assert!(maintained);
     let reader = cell.reader(DATABASE).await;
     assert_eq!(routed_tables(&reader).await, [BTreeSet::new(), BTreeSet::new()]);
     let erases = rtdb_erase_ledger::erase_ledger::listed(reader.store.as_ref(), &reader.options.domain, DATABASE).await.unwrap();
@@ -5063,7 +5075,7 @@ async fn an_erase_settles_only_after_the_answers_of_a_released_lost_predecessor_
     assert!(held.get(handle).await.is_ok());
 
     let mut successor = cell.writer(CHILD, 1).await;
-    successor.writes().transact(&erase(4, 1)).await.unwrap();
+    cell.erase(&mut successor, &erase(4, 1)).await.unwrap();
     successor.forks().retained_root(None).await.unwrap();
     let outcomes = Collector::over(&cell.passes, cell.observer_log()).run_erasures(CHILD).await.unwrap();
     let (position, outcome) = outcomes.into_iter().next().unwrap();

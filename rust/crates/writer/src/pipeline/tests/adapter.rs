@@ -4445,6 +4445,7 @@ async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
 /// Creates `child` as a fork of `parent`, parked.
 async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) {
     use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
+    cell.pass_writes_of(parent);
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed, rtdb_history::lineage::AudienceSalt::new([0x5c; 32]))).await.unwrap();
     cell.logs.bear(child, &birth).await.unwrap();
@@ -4454,7 +4455,15 @@ async fn fork_database(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: 
 /// false.
 async fn put_refused(cell: &Cell, writer: &mut WriterCore, epoch: u64, retry: u8, id: &[u8], unit: &[u8]) -> bool {
     let put = submission(cell, writer, retry, vec![], vec![put_unit(id, b"late", unit)]);
-    let receipt = submit(writer, epoch, put).await;
+    let receipt = loop {
+        cell.pass_writes_of(writer);
+        match writer.writes().adapter_submit(epoch, PRINCIPAL, put.clone(), rtdb_domain::scope::DecisionScope::unrestricted()).await {
+            Ok(receipt) => break receipt,
+            Err(error) if error.code == crate::errors::FAMILY_ERASE_UNRESOLVED
+                && error.message.as_deref().is_some_and(|m| m.contains("rtdb.tx/erase-stamp-pending")) => continue,
+            Err(error) => panic!("put_refused failed: {error:?}"),
+        }
+    };
     match refused_erased(&receipt) {
         Some(refused) => { assert_eq!(refused, unit); true }
         None => { assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}"); false }
@@ -4857,7 +4866,6 @@ async fn a_fork_that_wrote_an_inherited_row_again_names_its_own_version_in_its_r
     let position = newest_erase(&root, DATABASE).await;
 
     cell.pass_writes_of(&fork);
-    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(cell.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
@@ -5085,7 +5093,6 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
     assert_eq!(resolution_of(&fork, CHILD, DATABASE, position).await, None, "the fork has not held the closure yet");
 
     cell.pass_writes_of(&fork);
-    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("holding the closure resolves the erase");
     let entry = rtdb_erase_ledger::erase_ledger::entry(fork.store.as_ref(), &fork.options.domain, CHILD, resolved).await.unwrap();
@@ -5096,6 +5103,7 @@ async fn a_forks_own_row_carrying_the_unit_is_masked_at_every_cut_by_its_own_res
         assert!(rows.iter().any(|(id, _)| id == b"kept"), "an unrelated unit's row is untouched");
     }
     assert!(put_refused(&cell, &mut fork, fork_epoch, 3, b"late", UNIT).await);
+    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     assert_eq!(newest_erase(&fork, CHILD).await, resolved, "a member resolves each family erase once");
 }
@@ -5332,6 +5340,7 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let position = newest_erase(&root, DATABASE).await;
 
+    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     assert!(resolution_of(&fork, CHILD, DATABASE, position).await.is_some());
     let next = submission(&cell, &fork, 3, vec![], vec![seat(b"second", b"v", &[])]);
@@ -5486,6 +5495,7 @@ async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_un
     let (_, parked) = fork.erasure().due_report(false, Disposition::Parked).await.unwrap();
     assert!(!parked.by_key().contains_key(&DueKey::FinishErase), "a parked database takes no write");
 
+    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     assert_eq!(told(), 2);
     assert!(!due.has(CHILD, &DueKey::FinishErase), "the last name ends it");
@@ -6090,6 +6100,7 @@ async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it(
     let erase = submission(&cell, &root, 5, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     root.forks().retained_root(None).await.unwrap();
+    cell.pass_writes_of(&fork);
     fork.erasure_work().hold_family_closure().await.unwrap();
     fork.forks().retained_root(None).await.unwrap();
     purge_newest(&cell, &root).await;

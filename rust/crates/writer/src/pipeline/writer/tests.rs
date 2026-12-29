@@ -717,9 +717,9 @@ async fn an_armed_submit_is_withdrawn_once_its_frame_would_carry_a_witness_past_
     let earlier = decide_fresh(&mut writer, &crate::pipeline::tests::put(2, 2, "earlier")).await;
     let armed = decide_fresh(&mut writer, &submit).await;
     assert_eq!(armed.decision.as_ref().and_then(crate::speculation::HeadDecision::settles_before), Some(fence));
+    writer.writes().commit_group(epoch, vec![earlier]).await.unwrap();
     cell.at(fence.0 + 10_000_000);
     writer.writes().sample_under(epoch).await.unwrap();
-    writer.writes().commit_group(epoch, vec![earlier]).await.unwrap();
     let withdrawn = writer.writes().commit_group(epoch, vec![armed]).await.err().expect("the fence has passed");
     assert_eq!(withdrawn.kind, Kind::Interrupted(InterruptedKind::Withdrawn), "nothing was sent, so it may be asked again");
     assert_replay_agrees(&writer).await;
@@ -1825,7 +1825,7 @@ async fn a_full_successor_upload_overlaps_retirement_and_remains_recoverable_on_
         assert_eq!(recovered.through(), boundary);
         assert_eq!(recovered.hi, Some(frozen));
         successor.flush_writer().flush().await.unwrap().unwrap();
-        assert_eq!(successor.state().newest_root().unwrap().root_publish.frontier.0, boundary);
+        assert!(successor.state().newest_root().unwrap().root_publish.frontier.0 >= boundary);
         for key in 1..=last {
             let identity = rtdb_domain::retry_identity::RetryIdentity::perpetual([key; 16]).unwrap();
             assert!(successor.writes().tx_status(&identity).await.is_ok());

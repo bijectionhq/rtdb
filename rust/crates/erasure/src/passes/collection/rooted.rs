@@ -16,6 +16,8 @@ impl Rooted {
 
     pub(super) fn indexed_pack(object: ObjectKey) -> Self { Self(object) }
 
+    pub(super) fn landed(object: ObjectKey) -> Self { Self(object) }
+
     /// A test's stand-in for an object that no root of its fixture names. Production has no such call.
     #[cfg(test)]
     pub(super) fn assumed(object: ObjectKey) -> Self { Self(object) }

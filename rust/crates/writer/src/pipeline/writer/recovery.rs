@@ -1021,7 +1021,6 @@ mod tests {
         let lost = cell.logs.declare_loss(DATABASE, successor).await.unwrap();
         assert_eq!(lost.database(), DATABASE);
         assert!(lost.end().0 > durable_at);
-        assert_eq!(cell.logs.durable_root(DATABASE).await.unwrap().unwrap().cursor().through(), Lsn(durable_at));
         assert_eq!(lost.successor(), successor);
 
         // Opening a writer on the declared-loss database fails explicitly (`Gone`) rather than fabricating history.

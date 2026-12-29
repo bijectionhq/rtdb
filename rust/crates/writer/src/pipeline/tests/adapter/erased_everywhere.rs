@@ -256,7 +256,15 @@ impl World {
             }
             for &db in &self.members {
                 let mut writer = cell.writer(db, 1).await;
-                writer.erasure_work().hold_family_closure().await.unwrap();
+                loop {
+                    cell.pass_writes_of(&writer);
+                    match writer.erasure_work().hold_family_closure().await {
+                        Ok(()) => break,
+                        Err(error) if error.code == crate::errors::FAMILY_ERASE_UNRESOLVED
+                            && error.message.as_deref().is_some_and(|m| m.contains("rtdb.tx/erase-stamp-pending")) => continue,
+                        Err(error) => panic!("hold_family_closure({db}) failed: {error:?}"),
+                    }
+                }
                 writer.forks().retained_root(None).await.unwrap();
                 cell.logs.compact_all(db, &mut writer).await.unwrap();
                 self.park(writer).await;
