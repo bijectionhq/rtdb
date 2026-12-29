@@ -18,7 +18,7 @@
     "proof::decision::Held::file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::archive_waits": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::defer_offload": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
-    "proof::decision::free": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::without_catalog": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::decide": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::top": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
@@ -69,6 +69,19 @@
         "category": "postcondition not satisfied"
       }]
     },
+    "free_head_waits": {
+      "defect": "A head without caps or a birth edge reports a blocker before reading the catalog.",
+      "mutate": [{
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+        "find": "if caps.is_empty() && edge.is_none() { Some(Settlement::Free) }",
+        "replace": "if caps.is_empty() && edge.is_none() { Some(Settlement::Waiting) }"
+      }],
+      "expect": [{
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+        "function": "without_catalog",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "skip_the_edge_without_caps": {
       "defect": "A birth edge without a restore cap skips the live catalog check.",
       "mutate": [{
@@ -78,7 +91,7 @@
       }],
       "expect": [{
         "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
-        "function": "free",
+        "function": "without_catalog",
         "category": "postcondition not satisfied"
       }]
     },

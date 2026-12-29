@@ -145,9 +145,11 @@ pub(super) fn defer_offload<Blocked: FnOnce() -> bool>(
 }
 
 /// Only a head with neither a cap nor an edge can skip loading the catalog.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (caps@.len() == 0 && edge is None)))]
-pub(super) fn free(caps: &[u64], edge: Option<u64>) -> bool {
-    caps.is_empty() && edge.is_none()
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if caps@.len() == 0 && edge is None { Some(Settlement::Free) } else { None },
+))]
+pub(super) fn without_catalog(caps: &[u64], edge: Option<u64>) -> Option<Settlement> {
+    if caps.is_empty() && edge.is_none() { Some(Settlement::Free) } else { None }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures highest(out, caps@, caps@.len() as int)))]
@@ -223,9 +225,10 @@ mod tests {
 
     #[test]
     fn offload_and_settlement_agree_at_the_inherited_cut() {
-        assert!(free(&[], None));
-        assert!(!free(&[], Some(0)));
-        assert!(!free(&[0], None));
+        assert_eq!(without_catalog(&[], None), Some(Settlement::Free));
+        assert_eq!(without_catalog(&[], Some(0)), None);
+        assert_eq!(without_catalog(&[0], None), None);
+        assert_eq!(without_catalog(&[0], Some(0)), None);
         assert!(archive_waits(4, Some(4), None, Some(7)));
         assert!(!archive_waits(5, Some(4), None, Some(7)));
         assert!(!archive_waits(4, Some(4), None, None));

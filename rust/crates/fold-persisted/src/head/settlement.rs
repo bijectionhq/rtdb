@@ -54,7 +54,7 @@ impl HeadState {
     /// Whether this head's caps and birth edge may be dropped.
     pub async fn settlement(&self) -> Result<Settlement> {
         let (caps, edge) = (self.caps(), self.birth());
-        if decision::free(&caps, edge) { return Ok(Settlement::Free); }
+        if let Some(answer) = decision::without_catalog(&caps, edge) { return Ok(answer); }
         Ok(decision::decide(&caps, edge, &self.held().await?))
     }
 

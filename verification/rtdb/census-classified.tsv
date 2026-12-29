@@ -13896,6 +13896,12 @@ rust/crates/fold-persisted/src/head/row_lookup.rs	row_lookup	shell	finds the tab
 rust/crates/fold-persisted/src/head/row_lookup.rs	rows_under_masks	shell	reads the storage keys of the rows that the inherited masks name
 rust/crates/fold-persisted/src/head/row_lookup.rs	take	shell	moves the evidence of one row into the record and returns its bytes
 rust/crates/fold-persisted/src/head/row_lookup.rs	version_evidence	shell	projects the stored image and refuses a definition of another table
+rust/crates/fold-persisted/src/head/settlement.rs	birth	shell	Projects the live fork edge to its root frontier.
+rust/crates/fold-persisted/src/head/settlement.rs	held	shell	Collects held_archive and loads each catalog table, passing file cap and admission coordinates to Held::file.
+rust/crates/fold-persisted/src/head/settlement.rs	held_archive	shell	Passes every cold manifest maximum and the inherited birth version to Held::archived.
+rust/crates/fold-persisted/src/head/settlement.rs	offload_awaits_settlement	shell	Supplies defer_offload with the highest cap, edge and inherited cut, scanning the archive lazily with Held::waits_for.
+rust/crates/fold-persisted/src/head/settlement.rs	record	shell	Frames ForkMaterialized at the marker returned by Settled::at and wraps it in an entry.
+rust/crates/fold-persisted/src/head/settlement.rs	settlement	shell	Returns the answer from without_catalog or loads the held items for decide with the same caps and edge.
 rust/crates/fold-persisted/src/head/sketches.rs	read	shell	funds and reads one meta file, sealed when the output records its object
 rust/crates/fold-persisted/src/head/sketches.rs	sketch_read_bound	shell	hands the length to `read_bound` and names its refusal
 rust/crates/fold-persisted/src/head/sketches.rs	stated_length	shell	names the refusal of each variant that stated answers

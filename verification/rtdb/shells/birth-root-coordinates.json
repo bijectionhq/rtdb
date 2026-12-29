@@ -38,6 +38,11 @@
         "rust/crates/fold-persisted/src/head/settlement.rs"
       ],
       "require": {
+        "the record carries the settled marker": "Entry::new\\(vec!\\[Framed::encode\\(\\&ForkMaterialized \\{ at: Version\\(self\\.at\\(\\)\\) \\}\\)\\?\\]\\)",
+        "the caps come from the live head": "self\\.meta\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| cap\\.at\\)\\.collect\\(\\)",
+        "each manifest is judged at its maximum against the inherited cut": "let birth = self\\.meta\\.inherited_birth_version\\(\\)\\.map\\(\\|version\\| version\\.0\\);\\s*self\\.meta\\.cold_index\\(\\)\\.iter\\(\\)\\.flat_map\\(\\|\\(_, archive\\)\\| \\&archive\\.manifests\\)\\s*\\.map\\(move \\|manifest\\| Held::archived\\(manifest\\.max_through\\.0\\.0, birth\\)\\)",
+        "every catalog file supplies its cap and admission coordinates": "for table in catalog\\.tables\\(\\) \\{\\s*held\\.extend\\(catalog\\.tries\\(table\\)\\.await\\?\\.files\\(\\)\\.iter\\(\\)\\s*\\.map\\(\\|file\\| Held::file\\(file\\.capped_at\\.0, file\\.admitted\\.0\\)\\)\\);\\s*\\}\\s*Ok\\(held\\)",
+        "only the decision can answer before loading held items": "let \\(caps, edge\\) = \\(self\\.caps\\(\\), self\\.birth\\(\\)\\);\\s*if let Some\\(answer\\) = decision::without_catalog\\(\\&caps, edge\\) \\{ return Ok\\(answer\\); \\}\\s*Ok\\(decision::decide\\(\\&caps, edge, \\&self\\.held\\(\\)\\.await\\?\\)\\)",
         "a settlement drops a birth edge at the version of its root": "fn\\s*birth\\(\\&self\\)\\s*\\->\\s*Option<u64>\\s*\\{\\s*self\\.meta\\.fork_edge\\(\\)\\.map\\(\\|edge\\|\\s*edge\\.frontier\\.0\\)\\s*\\}",
         "the settling decision asks everything the live head can open": "decision::decide\\(&caps,\\s*edge,\\s*&self\\.held\\(\\)\\.await\\?\\)",
         "offload checks the existing archive against the candidate cap and edge": "let \\(top, edge\\) = \\(decision::top\\(&self\\.caps\\(\\)\\), self\\.birth\\(\\)\\);\\s*let birth = self\\.meta\\.inherited_birth_version\\(\\)\\.map\\(\\|version\\| version\\.0\\);\\s*decision::defer_offload\\(through\\.0, birth, top, edge, \\|\\| \\{\\s*self\\.held_archive\\(\\)\\.any\\(\\|held\\| held\\.waits_for\\(top, edge\\)\\)\\s*\\}\\)",

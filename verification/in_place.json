@@ -54841,8 +54841,8 @@
         "rtdb_fold_persisted::head::settlement::decision::archive_waits": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "rtdb_fold_persisted::head::settlement::decision::decide": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "rtdb_fold_persisted::head::settlement::decision::defer_offload": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
-        "rtdb_fold_persisted::head::settlement::decision::free": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "rtdb_fold_persisted::head::settlement::decision::top": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+        "rtdb_fold_persisted::head::settlement::decision::without_catalog": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "rtdb_fold_persisted::history::signed_line::begun": "rust/crates/fold-persisted/src/history/signed_line.rs",
         "rtdb_fold_persisted::history::signed_line::coverage": "rust/crates/fold-persisted/src/history/signed_line.rs",
         "rtdb_fold_persisted::history::signed_line::covers": "rust/crates/fold-persisted/src/history/signed_line.rs",
@@ -57323,7 +57323,7 @@
           "defect": "Settle at the earlier of the cap and birth edge."
         },
         "settlement_ignore_edge": {
-          "function": "rtdb_fold_persisted::head::settlement::decision::free",
+          "function": "rtdb_fold_persisted::head::settlement::decision::without_catalog",
           "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "caps.is_empty() && edge.is_none()",
           "replace": "caps.is_empty() || edge.is_none()",

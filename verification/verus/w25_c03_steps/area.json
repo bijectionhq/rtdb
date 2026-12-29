@@ -32,7 +32,7 @@
     "proof::decision::Held::file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::archive_waits": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
-    "proof::decision::free": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::without_catalog": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::defer_offload": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::top": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::decision::decide": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
