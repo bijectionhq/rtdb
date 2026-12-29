@@ -22,6 +22,19 @@ fn successor_clears_all_retired_epochs(won: u64, prior: u64, suspension: u64, ob
     }
 }
 
+fn every_eligible_writer_keeps_its_opening_epoch(won: u64, prior: u64, suspension: u64, observed: u64)
+    requires won > prior, won > suspension, won > observed,
+{
+    let through = retire_through(prior, suspension, observed);
+    let floor = standing_floor_epoch(false, through);
+    let selected = SealedTenure::select(won, floor);
+    let reported = match selected {
+        Some(tenure) => Some(tenure.epoch()),
+        None => None,
+    };
+    assert(reported == Some(won));
+}
+
 fn a_retired_epoch_cannot_reopen(won: u64, prior: u64, suspension: u64, observed: u64)
     requires
         retirement(prior, suspension, observed) < u64::MAX,

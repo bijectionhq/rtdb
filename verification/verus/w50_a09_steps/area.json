@@ -14,16 +14,53 @@
     "proof::verbs_w50_step::transfer": "rust/crates/cell/src/lifecycle/acts/verbs_w50_step.rs",
     "proof::sources_step::subtraction_through": "rust/crates/text-epochs/src/epochs/sources_step.rs",
     "proof::laws::successor_clears_all_retired_epochs": "verification/verus/w50_a09_steps/laws.rs",
+    "proof::laws::every_eligible_writer_keeps_its_opening_epoch": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::a_retired_epoch_cannot_reopen": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::a_suspension_releases_its_seat": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::adoption_keeps_the_destination_seat": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::consecutive_images_partition_the_prefix": "verification/verus/w50_a09_steps/laws.rs",
     "proof::laws::no_image_starts_after_the_erase_prefix": "verification/verus/w50_a09_steps/laws.rs",
     "proof::seats_step::standing_floor_epoch": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+    "proof::tenure::admits": "rust/crates/cell/src/tenure.rs",
     "proof::tenure::SealedTenure::select": "rust/crates/cell/src/tenure.rs",
+    "proof::tenure::SealedTenure::epoch": "rust/crates/cell/src/tenure.rs",
     "proof::seats_step::applied_revision": "rust/crates/cell/src/lifecycle/seats/seats_step.rs"
   },
   "controls": {
+    "refuse_the_first_eligible_writer": {
+      "defect": "The seat refuses the first epoch above all retired writers.",
+      "mutate": [{"file": "rust/crates/cell/src/tenure.rs", "find": "    floor <= opened\n}", "replace": "    floor < opened\n}"}],
+      "expect": [{"file": "rust/crates/cell/src/tenure.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "seal_the_floor_instead_of_the_opening": {
+      "defect": "A later writer receives a credential for the first eligible epoch.",
+      "mutate": [{"file": "rust/crates/cell/src/tenure.rs", "find": "Some(Self { epoch: opened })", "replace": "Some(Self { epoch: floor })"}],
+      "expect": [{"file": "rust/crates/cell/src/tenure.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
+    "forget_the_sealed_epoch": {
+      "defect": "The selected tenure reports zero when the caller names the seated writer.",
+      "mutate": [{
+        "file": "rust/crates/cell/src/tenure.rs",
+        "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
+        "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
+      }],
+      "expect": [{"file": "rust/crates/cell/src/tenure.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "seat_the_retired_writer": {
+      "defect": "The caller selects the retired writer instead of the winner.",
+      "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "SealedTenure::select(won, floor)", "replace": "SealedTenure::select(through, floor)"}],
+      "expect": [{"file": "verification/verus/w50_a09_steps/laws.rs", "function": "every_eligible_writer_keeps_its_opening_epoch", "category": "assertion failed"}]
+    },
+    "report_the_floor_for_a_later_writer": {
+      "defect": "The caller publishes the minimum epoch even when the winner opened later.",
+      "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "Some(tenure) => Some(tenure.epoch()),", "replace": "Some(_) => Some(floor),"}],
+      "expect": [{"file": "verification/verus/w50_a09_steps/laws.rs", "function": "every_eligible_writer_keeps_its_opening_epoch", "category": "assertion failed"}]
+    },
+    "resume_ignores_the_suspension_epoch": {
+      "defect": "Resume retires the prior and observed epochs but omits the suspension writer.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/acts/suspension_w50_step.rs", "find": "let retired = if prior < suspension { suspension } else { prior };", "replace": "let retired = prior;"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/acts/suspension_w50_step.rs", "function": "retire_through", "category": "postcondition not satisfied"}]
+    },
     "w50-a09-final-image": {
       "defect": "Drops a final image that begins exactly one cut before erasure.",
       "mutate": [
