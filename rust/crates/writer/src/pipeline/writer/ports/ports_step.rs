@@ -54,13 +54,21 @@ pub fn region_exposure_versions(ack_version: u64, covered: u64) -> u64 {
     if ack_version >= covered { ack_version - covered } else { 0 }
 }
 
-/// Whether `WriterHandle::committed_masks` can refresh directly off the live snapshot without queueing.
-#[cfg_attr(verus_keep_ghost, verus_spec(live =>
-    ensures
-        live == (!input_closed && has_snapshot && is_live),
+/// Return the snapshot for a local mask refresh, or queue the read on the writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if input_closed || !is_live { None } else { snapshot },
 ))]
-pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {
-    !input_closed && has_snapshot && is_live
+pub fn mask_snapshot<T>(input_closed: bool, snapshot: Option<T>, is_live: bool) -> Option<T> {
+    if !input_closed && is_live { snapshot } else { None }
+}
+
+#[cfg(test)]
+#[test]
+fn local_mask_refresh_requires_an_open_writer_and_a_live_snapshot() {
+    assert_eq!(mask_snapshot(false, Some(7), true), Some(7));
+    assert_eq!(mask_snapshot(false, None::<u64>, true), None);
+    assert_eq!(mask_snapshot(false, Some(7), false), None);
+    assert_eq!(mask_snapshot(true, Some(7), true), None);
 }
 
 /// Selects filtered vs shared child birth for `AfterCutControl::ForkImage`.

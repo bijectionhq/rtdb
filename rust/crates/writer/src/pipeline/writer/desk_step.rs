@@ -89,6 +89,14 @@ pub(super) fn earliest_step(held: Option<i64>, next: Option<i64>) -> Option<i64>
     }
 }
 
+/// Generation numbers can repeat across incarnations, and a matching snapshot can lapse.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> same_incarnation && published == requested && live,
+))]
+pub(super) fn snapshot_matches(same_incarnation: bool, published: u64, requested: u64, live: bool) -> bool {
+    same_incarnation && published == requested && live
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (clear && unmasked is None),
 ))]
@@ -120,6 +128,14 @@ pub(super) fn pin_enrollment(original: Option<u64>, current: u64) -> u64 {
 #[cfg(test)]
 mod admission_tests {
     use super::*;
+
+    #[test]
+    fn a_live_generation_is_local_to_its_incarnation() {
+        assert!(snapshot_matches(true, 7, 7, true));
+        assert!(!snapshot_matches(false, 7, 7, true));
+        assert!(!snapshot_matches(true, 8, 7, true));
+        assert!(!snapshot_matches(true, 7, 7, false));
+    }
 
     #[test]
     fn a_snapshot_requires_clear_reads_and_complete_masks() {

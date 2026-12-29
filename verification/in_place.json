@@ -184917,7 +184917,7 @@
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_stand_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::local_head_status_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-        "rtdb_writer::pipeline::writer::ports::ports_step::masks_use_live_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+        "rtdb_writer::pipeline::writer::ports::ports_step::mask_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::ports::ports_step::region_exposure_versions": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
         "rtdb_writer::pipeline::writer::publication_told::after_order": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
         "rtdb_writer::pipeline::writer::publication_told::after_release_lookup": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
@@ -185227,6 +185227,7 @@
         "rtdb_writer::pipeline::writer::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::pin_enrollment": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+        "rtdb_writer::pipeline::writer::desk_step::snapshot_matches": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::park_step::deferred_until": "rust/crates/writer/src/pipeline/writer/park_step.rs",
         "rtdb_writer::token_keys::token_keys_step::begun": "rust/crates/writer/src/token_keys_step.rs",
@@ -187926,11 +187927,12 @@
           "find": "pub fn local_head_status_ok(input_closed: bool, is_writer: bool, has_failure: bool) -> bool {\n    !input_closed && is_writer && !has_failure\n}",
           "replace": "pub fn local_head_status_ok(input_closed: bool, is_writer: bool, has_failure: bool) -> bool {\n    !input_closed && is_writer\n}"
         },
-        "w10_ports_step_masks_use_live_snapshot_ignores_closed": {
-          "function": "rtdb_writer::pipeline::writer::ports::ports_step::masks_use_live_snapshot",
+        "writer_mask_snapshot": {
+          "function": "rtdb_writer::pipeline::writer::ports::ports_step::mask_snapshot",
           "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {\n    !input_closed && has_snapshot && is_live\n}",
-          "replace": "pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {\n    has_snapshot && is_live\n}"
+          "find": "if !input_closed && is_live { snapshot } else { None }",
+          "replace": "if !input_closed { snapshot } else { None }",
+          "defect": "Refresh masks from a lapsed snapshot while the writer input remains open."
         },
         "w10_ports_step_region_exposure_versions_zero_when_lagging": {
           "function": "rtdb_writer::pipeline::writer::ports::ports_step::region_exposure_versions",
@@ -191317,6 +191319,13 @@
           "find": "    covers_frontier && in_history",
           "replace": "    covers_frontier || in_history",
           "defect": "Accepts a covering root absent from history."
+        },
+        "writer_snapshot_matches": {
+          "function": "rtdb_writer::pipeline::writer::desk_step::snapshot_matches",
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    same_incarnation && published == requested && live",
+          "replace": "    published == requested && live",
+          "defect": "Accept a live generation from a different incarnation."
         },
         "writer_snapshot_safe": {
           "function": "rtdb_writer::pipeline::writer::desk_step::snapshot_safe",

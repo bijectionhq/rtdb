@@ -1002,7 +1002,7 @@ impl WriterHandle {
         let closed = self.input.is_closed();
         let snapshot = if closed { None } else { self.snapshot.borrow().clone() };
         let is_live = snapshot.as_ref().is_some_and(|s| s.decision.is_live());
-        if ports_step::masks_use_live_snapshot(closed, snapshot.is_some(), is_live) && let Some(snapshot) = snapshot {
+        if let Some(snapshot) = ports_step::mask_snapshot(closed, snapshot, is_live) {
             let descent = snapshot.decision.head().meta.descent();
             let chain = rtdb_maintenance::jobs::lineage_chain(
                 snapshot.domain_objects.as_ref(), uuid::Uuid::from_bytes(self.database_id), descent,

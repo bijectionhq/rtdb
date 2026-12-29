@@ -37837,6 +37837,7 @@ rust/crates/writer/src/pipeline/writer.rs	commit	shell	thin channel plumbing for
 rust/crates/writer/src/pipeline/writer.rs	commit_reserved	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	committed_masks	shell	Projects the masks from read_masks after the region check and propagates any refusal.
 rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	confirm_read	shell	forwards one request or control to the writer actor
 rust/crates/writer/src/pipeline/writer.rs	confirmed_head	shell	takes the head of planned_head; open callees: planned_head (this file)
@@ -37902,7 +37903,7 @@ rust/crates/writer/src/pipeline/writer.rs	keep	shell	hands each kind of upkeep t
 rust/crates/writer/src/pipeline/writer.rs	key	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/writer.rs	keys_work	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	leased	shell	forwards one request or control to the writer actor
-rust/crates/writer/src/pipeline/writer.rs	live_snapshot	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	live_snapshot	shell	Borrows the published snapshot and uses desk_step::snapshot_matches to reject a stale generation, incarnation or liveness mark.
 rust/crates/writer/src/pipeline/writer.rs	log_budget	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	look_up	shell	Races the owner's missing-page read against the reorder deadline and carries the original refusal through the result.
 rust/crates/writer/src/pipeline/writer.rs	looks_up	shell	thin delegation and state projection shell
@@ -38004,8 +38005,9 @@ rust/crates/writer/src/pipeline/writer.rs	simulated_pair	shell	sends one request
 rust/crates/writer/src/pipeline/writer.rs	sources	shell	builds the wait sources of the writer from its state
 rust/crates/writer/src/pipeline/writer.rs	space_refused	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	spawn	shell	Attaches the writer task to the supplied executor or the local runtime and retains its abort handle.
+rust/crates/writer/src/pipeline/writer.rs	speculative_admission	shell	Forwards the requested generation, epoch and pool to speculative_read_admission and returns its result.
 rust/crates/writer/src/pipeline/writer.rs	speculative_head	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	speculative_read_admission	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	speculative_read_admission	shell	Checks the live generation around floor and mask reads, then checks scope and region before returning the evidence.
 rust/crates/writer/src/pipeline/writer.rs	stage_ordered	shell	Takes the grant of the staged candidate and folds its armed expiries with desk_step::earliest_step.
 rust/crates/writer/src/pipeline/writer.rs	start_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	start_cut_for	shell	Starts the flush upload in the idle slot and reports failed starts to the space watch and recovery path.
@@ -38227,7 +38229,7 @@ rust/crates/writer/src/pipeline/writer/ports.rs	call_publication	shell	Queues th
 rust/crates/writer/src/pipeline/writer/ports.rs	capture_answer_custody	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	checkpoint_job	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	cold_fork_point	shell	sends one request to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer/ports.rs	committed_masks	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
+rust/crates/writer/src/pipeline/writer/ports.rs	committed_masks	shell	Refreshes the lineage chain selected by ports_step::mask_snapshot or queues ReadMasks on the writer.
 rust/crates/writer/src/pipeline/writer/ports.rs	committed_tenure	shell	forwards to the seat
 rust/crates/writer/src/pipeline/writer/ports.rs	confirm_recorded_masks	shell	thin writer-ports wrapper delegating local-head, exposure, mask-refresh, and control-port decisions to ports_step
 rust/crates/writer/src/pipeline/writer/ports.rs	drop_parked_history	shell	sends one request to the writer and waits for its answer

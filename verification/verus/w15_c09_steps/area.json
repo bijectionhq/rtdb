@@ -55,6 +55,7 @@
     "proof::desk_step::version_placed": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::edits_only_rows": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::snapshot_matches": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -62,6 +63,23 @@
     "proof::laws::an_unarmed_entry_preserves_the_earliest_deadline": "verification/verus/w15_c09_steps/laws.rs"
   },
   "controls": {
+    "writer_snapshot_matches": {
+      "defect": "Accept a live generation from a different incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "    same_incarnation && published == requested && live",
+          "replace": "    published == requested && live"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "snapshot_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "writer_late_deadline": {
       "defect": "Uses the last deadline after an earlier claim expires.",
       "mutate": [

@@ -1101,7 +1101,11 @@ impl WriterHandle {
 
     fn live_snapshot(&self, generation: SpeculativeGeneration) -> Result<Arc<PublishedSnapshot>> {
         self.snapshot.borrow().clone().filter(|snapshot| {
-            snapshot.decision.mark.generation == generation && snapshot.decision.is_live()
+            let published = snapshot.decision.mark.generation;
+            desk_step::snapshot_matches(
+                published.incarnation == generation.incarnation, published.generation, generation.generation,
+                snapshot.decision.is_live(),
+            )
         }).ok_or_else(not_seat)
     }
 

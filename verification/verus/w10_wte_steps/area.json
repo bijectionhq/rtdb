@@ -35,7 +35,7 @@
     "proof::ports_step::local_head_stand_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::region_exposure_versions": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-    "proof::ports_step::masks_use_live_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::mask_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::fork_birth_kind": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::ports_step::accept_job_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
     "proof::view_step::row_needs_read": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
@@ -113,6 +113,40 @@
     "proof::runner_step::due_destination": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs"
   },
   "controls": {
+    "writer_mask_snapshot_ignores_closure": {
+      "defect": "Refresh masks locally after the writer input closes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "if !input_closed && is_live { snapshot } else { None }",
+          "replace": "if is_live { snapshot } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "mask_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_mask_snapshot": {
+      "defect": "Refresh masks from a lapsed snapshot while the writer input remains open.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "if !input_closed && is_live { snapshot } else { None }",
+          "replace": "if !input_closed { snapshot } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "mask_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "tx_home_counter": {
       "defect": "A foreign owner can change the home counter.",
       "mutate": [
@@ -449,23 +483,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
           "function": "region_exposure_versions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "w10_ports_step_masks_use_live_snapshot_ignores_closed": {
-      "defect": "masks_use_live_snapshot uses the live snapshot after input closes.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "find": "pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {\n    !input_closed && has_snapshot && is_live\n}",
-          "replace": "pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {\n    has_snapshot && is_live\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
-          "function": "masks_use_live_snapshot",
           "category": "postcondition not satisfied"
         }
       ]
