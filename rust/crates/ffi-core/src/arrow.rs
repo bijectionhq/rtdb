@@ -448,14 +448,7 @@ fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::
         }
         let attachment = prepare(node)?;
         let lease = Box::new(ExportLease::<H> { original: std::mem::replace(node, H::empty()), attachment });
-        let mut published = header::<H>(&lease.original).view(&lease.attachment);
-        *published.release() = Some(release_export::<H>);
-        *published.private_data() = Box::into_raw(lease).cast();
-        // SAFETY: the empty Arrow slot has H's layout and no resources to drop.
-        // The view borrows its backing from the boxed owner and carries only
-        // the matching lease callback. No fallible work follows the transfer.
-        #[allow(unsafe_code)]
-        unsafe { std::ptr::from_mut(node).cast::<H>().write(published) };
+        *node = lease.publish();
         Ok(())
     }
 
@@ -498,7 +491,7 @@ fn schema_attachment(
 /// On a fresh export, slots must enumerate each child and present dictionary exactly once.
 /// Each slot must stay readable and point to a distinct, exclusively owned Arrow subtree
 /// that remains live while other subtrees are visited.
-/// Empty must produce a released slot with no resources to drop.
+/// Empty must produce a released slot whose destructor does nothing.
 /// View must preserve the original tree and borrow all backing from the original
 /// or attachment, even when moved to another thread after its parent is gone.
 /// It must leave release and private_data empty. Their accessors must return
@@ -622,9 +615,7 @@ unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
 mod foreign {
     use std::ffi::CStr;
     use super::{FFI_ArrowSchema, Result, schema_header};
-    use super::{Arc, DataType, FFI_ArrowArray, ImportedRows, MemoryBudget, Producer};
-    use crate::boundary::{Headers, Rows, check_extent};
-    use super::{arrow_error, array_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
+    use crate::boundary::check_extent;
     use super::super::{add, invalid};
 
     /// Only a producer borrow or a descendant of that borrow can supply this view.
@@ -665,50 +656,115 @@ mod foreign {
         }
     }
 
-    impl<'a> Rows<'a, '_> {
-        pub(crate) fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
-            let headers = self.into_headers()?;
-            let (array, schema) = match &headers {
-                Headers::Borrowed(array, schema) => (*array, *schema),
-                #[cfg(feature = "ephemeral")]
-                Headers::Retained(array, schema) => (&**array, &**schema),
-            };
-            if array.release().is_none() || schema.release().is_none() {
-                return Err(invalid("Arrow bind inputs have already been released"));
-            }
-            // Only Rows can enter import. Its intact call signature guarantees
-            // a matching immutable producer tree while both headers are live.
-            let view = ForeignSchema(schema);
-            let charge = charge_schema(view, memory)?;
-            // Admission commits a retained pair even if conversion fails or unwinds.
-            // End the borrow and take both headers before propagating either outcome.
-            let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
+    mod views {
+        use super::{ForeignSchema, Result, invalid};
+        #[cfg(feature = "ephemeral")]
+        use crate::arrow::{FFI_ArrowArray, FFI_ArrowSchema};
+        use crate::arrow::{Arc, DataType, ExportHeader, ExportLease, ImportedRows, MemoryBudget, Producer};
+        use crate::arrow::{array_header, arrow_error, charge_schema, checked_rows, from_ffi_and_data_type};
+        use crate::arrow::{header, import_foreign_schema, release_export};
+        use crate::boundary::{Headers, Rows};
 
-            #[cfg(feature = "ephemeral")]
-            let _owned_schema;
-            let (array, producer) = match headers {
-                Headers::Borrowed(array, _) => {
-                    let header = array_header(array).borrowed();
-                    // SAFETY: the initialized repr(C) copy has no callback or private owner.
-                    // Producer keeps the original borrowed through the last use of the views.
-                    #[allow(unsafe_code)]
-                    let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
-                    (borrowed, Producer::Borrowed { _array: array })
+        // Only a lease or a live array from Rows can supply a view.
+        // Keep the lifetime-erasing conversion private to these two paths.
+        struct View<H: ExportHeader>(H);
+
+        impl<H: ExportHeader> View<H> {
+            fn into_arrow(self) -> H::Arrow {
+                const { assert!(!std::mem::needs_drop::<H>()); }
+                // SAFETY: ExportHeader guarantees identical layout and validity.
+                // H has no drop glue. Consuming the view transfers its sole lease
+                // callback, or no ownership for a borrow held by Producer.
+                #[allow(unsafe_code)]
+                unsafe { std::ptr::from_ref(&self.0).cast::<H::Arrow>().read() }
+            }
+        }
+
+        impl<H: ExportHeader> ExportLease<H> {
+            #[forbid(unsafe_code)]
+            pub(in crate::arrow) fn publish(self: Box<Self>) -> H::Arrow {
+                let mut view = header::<H>(&self.original).view(&self.attachment);
+                *view.release() = Some(release_export::<H>);
+                *view.private_data() = Box::into_raw(self).cast();
+                View(view).into_arrow()
+            }
+        }
+
+        #[cfg(test)]
+        #[test]
+        fn borrowed_view_preserves_storage_and_leaves_the_lease_on_the_export() {
+            use arrow_array::{ArrayRef, Int64Array, RecordBatch};
+            use crate::arrow::{FundedBatch, export_batch};
+
+            let values: ArrayRef = Arc::new(Int64Array::from(vec![Some(1), None, Some(3)]));
+            let batch = RecordBatch::try_from_iter([("values", values)]).unwrap();
+            let memory = MemoryBudget::new(1 << 20);
+            let funded = FundedBatch::admit_raw(batch, &memory).unwrap();
+            let (array, schema) = export_batch(funded, &memory).unwrap();
+            drop(schema);
+            let owner = array.private_data();
+            assert!(!owner.is_null());
+            let release = array.release().unwrap();
+            let charged = memory.used_bytes();
+            assert!(charged > 0);
+
+            let borrowed = View(array_header(&array).borrowed()).into_arrow();
+            assert!(borrowed.release().is_none());
+            assert!(borrowed.private_data().is_null());
+            assert_eq!(borrowed.len(), 3);
+            assert_eq!(borrowed.num_children(), 1);
+            assert_eq!(array_header(&borrowed).children, array_header(&array).children);
+            assert_eq!(array_header(&borrowed).buffers, array_header(&array).buffers);
+            drop(borrowed);
+
+            assert_eq!(array.private_data(), owner);
+            assert!(std::ptr::fn_addr_eq(array.release().unwrap(), release));
+            assert_eq!(memory.used_bytes(), charged);
+            drop(array);
+            assert_eq!(memory.used_bytes(), 0);
+        }
+
+        impl<'a> Rows<'a, '_> {
+            pub(crate) fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
+                let headers = self.into_headers()?;
+                let (array, schema) = match &headers {
+                    Headers::Borrowed(array, schema) => (*array, *schema),
+                    #[cfg(feature = "ephemeral")]
+                    Headers::Retained(array, schema) => (&**array, &**schema),
+                };
+                if array.release().is_none() || schema.release().is_none() {
+                    return Err(invalid("Arrow bind inputs have already been released"));
                 }
+                // Only Rows can enter import. Its intact call signature guarantees
+                // a matching immutable producer tree while both headers are live.
+                let view = ForeignSchema(schema);
+                let charge = charge_schema(view, memory)?;
+                // Admission commits a retained pair even if conversion fails or unwinds.
+                // End the borrow and take both headers before propagating either outcome.
+                let converted = std::panic::catch_unwind(|| import_foreign_schema(view));
+
                 #[cfg(feature = "ephemeral")]
-                Headers::Retained(array, schema) => {
-                    let array = std::mem::replace(array, FFI_ArrowArray::empty());
-                    _owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
-                    (array, Producer::Retained)
-                }
-            };
-            let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
-            // SAFETY: the schema describes this array. Its buffers remain live through
-            // the producer borrow or the release callback transferred to Arrow.
-            #[allow(unsafe_code)]
-            let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
-            let rows = checked_rows(imported)?;
-            Ok(ImportedRows { schema, rows, charge, producer })
+                let _owned_schema;
+                let (array, producer) = match headers {
+                    Headers::Borrowed(array, _) => {
+                        let view = View(array_header(array).borrowed());
+                        (view.into_arrow(), Producer::Borrowed { _array: array })
+                    }
+                    #[cfg(feature = "ephemeral")]
+                    Headers::Retained(array, schema) => {
+                        let array = std::mem::replace(array, FFI_ArrowArray::empty());
+                        _owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
+                        (array, Producer::Retained)
+                    }
+                };
+                let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
+                // SAFETY: the schema describes this array. Its buffers remain live through
+                // the producer borrow or the release callback transferred to Arrow.
+                #[allow(unsafe_code)]
+                let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
+                let rows = checked_rows(imported)?;
+                Ok(ImportedRows { schema, rows, charge, producer })
+            }
         }
     }
 
