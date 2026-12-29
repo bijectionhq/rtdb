@@ -476,6 +476,14 @@ Only a row object still present in the store and read by another live family mem
 A missing object still needs a settled retirement, even if a relative names it.
 The controls drop either source of retired keys, admit the retiring member as its own reader and mistake a missing retirement record for settlement.
 
+## Root retirement during a pending disposal
+
+After `0081c82e4cb`, a disposed database can shed its root objects while a relative still needs some of its files.
+The `reclaim-wiring` rule that requires a kernel deletion decision now covers both disposal sweeps.
+The early sweep stops for any fork edge or birth root.
+It probes the root keys before listing claims, refreshing family reachability and checking disposal again.
+Only an unclaimed key with a deletion decision over all readers and a successfully closed probe can retire.
+
 ## Incidents and kept evidence without the segment protocol
 
 After `d4251fa329f`, `c0431bbd851` and `78767b8ebc7` the writer holds no sealed batch of a rival history, and the three files that judged one are gone.

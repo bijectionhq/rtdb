@@ -830,6 +830,21 @@ class ReclamationShellTests(ShellCase):
             ("for (key, probe, unneeded) in decided {\n            if !probe.close(store).await?",),
         )
 
+    def test_root_sweep_while_final_retirement_is_pending(self):
+        law = "the disposal sweep deletes only on the kernel Delete"
+        for original, mutant in (
+            ("collected.deleted += self.sweep_unpinned_disposed_roots(family, db_id).await?;", "collected.deleted += 0;"),
+            ("!fork_edges.is_empty() || !birth_roots.is_empty()", "!fork_edges.is_empty()"),
+            ("!fork_edges.is_empty() || !birth_roots.is_empty()", "!birth_roots.is_empty()"),
+            ("family.refresh(db_id).await?;\n        if !collection.is_disposed(db_id).await?", "if !collection.is_disposed(db_id).await?"),
+            ("if !collection.is_disposed(db_id).await? {", "if false {"),
+            ("if current_claims.contains_key(&key) {", "if false {"),
+            ("family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Any)",
+             "family.decide(db_id, &key, None, &no_claims, true, ReachReaders::Live)"),
+            ("if probe.close_after(store, unneeded).await? {", "if true {"),
+        ):
+            self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
+
     def test_retained_custody_and_republication(self):
         custody = "writer claims transfer only with root, retirement chain or archive evidence"
         rooted = "a claimed object is rooted by the published roots alone"
