@@ -273,6 +273,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_last_page_completes_the_tree() {
+        let last = Subtree::page(Leaf { object: 65_535, page: 65_535 }).unwrap().leaves();
+        assert_eq!((last.start, last.end), (0xffff_ffff, 0x1_0000_0000));
+        let before = Leaves { start: 0, end: last.start };
+        assert!(!tiles::tiles(&[before]));
+        assert!(tiles::tiles(&[before, last]));
+        assert!(Subtree::page(Leaf { object: 65_535, page: 65_536 }).is_err());
+        assert!(Subtree::page(Leaf { object: 65_536, page: 0 }).is_err());
+    }
+
+    #[test]
     fn a_tree_without_its_named_objects_opens_exactly_those() {
         assert_eq!(Subtree::without(&[]).unwrap(), [Subtree { depth: 0, prefix: 0 }]);
         assert!(Subtree::without(&[3, 3]).is_err(), "an ordinal has one name");

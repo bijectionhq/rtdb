@@ -16,17 +16,17 @@ use vstd::{
 };
 
 /// The bits of an object ordinal, and the depth of an object's subtree.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures OBJECT_BITS == 16))]
 pub const OBJECT_BITS: u8 = 16;
 /// The bits of a page ordinal.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures PAGE_BITS == 16))]
 pub const PAGE_BITS: u8 = 16;
 /// The depth of a leaf.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const DEPTH: u8 = 32;
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures DEPTH == 32))]
+pub(super) const DEPTH: u8 = OBJECT_BITS + PAGE_BITS;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-const _: () = assert!(OBJECT_BITS == 16 && PAGE_BITS == 16 && DEPTH == OBJECT_BITS + PAGE_BITS);
+const _: () = assert!(OBJECT_BITS == 16 && PAGE_BITS == 16 && DEPTH == 32);
 
 /// One step down a path.
 #[derive(Clone, Copy)]

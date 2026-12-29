@@ -10,11 +10,15 @@ use vstd::prelude::*;
 use super::apart::Leaves;
 
 /// The number of leaves of the tree.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-const WHOLE: u64 = 0x1_0000_0000;
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures WHOLE == 0x1_0000_0000))]
+const WHOLE: u64 = {
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(1u64 << 32u8 == 0x1_0000_0000u64) by (bit_vector); }
+    1u64 << super::path::DEPTH
+};
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-const _: () = assert!(WHOLE == 1 << super::path::DEPTH);
+const _: () = assert!(WHOLE == 0x1_0000_0000);
 
 #[cfg(verus_keep_ghost)]
 verus! {
