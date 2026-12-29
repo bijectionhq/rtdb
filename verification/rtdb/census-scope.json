@@ -1506,14 +1506,16 @@
       "test": "rust/crates/query/src/sections/query_witness.rs::a_fused_guard_rechecks_only_staged_inputs_live_at_capture"
     },
     "rust/crates/writer/src/applied_watch.rs::changed": {
-      "model": "WriterBackground"
+      "model": "WriterBackground",
+      "test": "rust/crates/writer/src/applied_watch.rs::closure_wins_over_an_elapsed_deadline"
     },
     "rust/crates/writer/src/home_log.rs::send": {
       "model": "WriterBackground",
       "test": "rust/crates/writer/src/pipeline/writer/append.rs::an_append_that_nobody_waits_for_stays_in_doubt_until_it_answers"
     },
     "rust/crates/writer/src/pipeline/cut_evidence.rs::archive_full_packs": {
-      "model": "WriterBackground"
+      "model": "WriterBackground",
+      "test": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs::only_a_running_archive_blocks_the_next_pack"
     },
     "rust/crates/writer/src/pipeline/kept_packets.rs::archive_owed": {
       "model": "WriterBackground",

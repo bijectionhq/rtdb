@@ -44,3 +44,17 @@ impl AppliedWatch {
         self.applied.wait_for(|applied| step::reached(applied.0, target.0)).await.map(drop).map_err(closed)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn closure_wins_over_an_elapsed_deadline() {
+        let (sender, receiver) = watch::channel(Lsn(0));
+        let mut applied = AppliedWatch::new(Arc::new(bijection_effects::SystemMonotonic), receiver);
+        drop(sender);
+        let error = applied.changed(tokio::time::Instant::now()).await.unwrap_err();
+        assert_eq!(error.code, rtdb_log::errors::DATABASE_CLOSED);
+    }
+}

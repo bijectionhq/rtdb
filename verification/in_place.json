@@ -158957,7 +158957,8 @@
         "rtdb_writer::pipeline::seat::opening_step::needs_suffix": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::seat::opening_step::preload_at_root": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
         "rtdb_writer::pipeline::replay::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
-        "rtdb_writer::pipeline::erasure::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs"
+        "rtdb_writer::pipeline::erasure::erasure_step::history_behind": "rust/crates/writer/src/pipeline/erasure/erasure_step.rs",
+        "rtdb_writer::pipeline::cut_evidence::evidence_step::archive_available": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
       },
       "controls": {
         "submit_step_departed_epoch": {
@@ -163632,6 +163633,13 @@
           "find": "collected < raised && collected < in_force",
           "replace": "collected < raised || collected < in_force",
           "defect": "Owe collection up to the higher of the two floors."
+        },
+        "evidence_step_archive_available": {
+          "function": "rtdb_writer::pipeline::cut_evidence::evidence_step::archive_available",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "match finished { Some(done) => done, None => true }",
+          "replace": "match finished { Some(_) => true, None => true }",
+          "defect": "Replace and abort a running pack archive."
         }
       }
     },

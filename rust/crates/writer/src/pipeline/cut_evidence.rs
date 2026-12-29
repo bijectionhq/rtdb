@@ -296,7 +296,8 @@ impl super::WriterCore {
     /// Archives the full packs of what is kept, beside the writer. A failed attempt leaves every proof here, so the next
     /// commit tries again.
     pub(super) fn archive_full_packs(&mut self, epoch: super::AppendAuthority) {
-        if self.archiving.as_ref().is_some_and(|task| !task.is_finished()) || !self.kept_packets.owes_pack() { return; }
+        let finished = self.archiving.as_ref().map(|task| task.is_finished());
+        if !evidence_step::archive_available(finished) || !self.kept_packets.owes_pack() { return; }
         let feed = self.archive_feed(epoch);
         self.archiving = Some(AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             if let Err(error) = feed.archive_full().await {

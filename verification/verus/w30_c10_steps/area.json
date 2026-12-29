@@ -15,7 +15,8 @@
     "proof::birth_place::is_own_birth": "rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs",
     "proof::evidence_step::unknown_predecessor": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
     "proof::evidence_step::born_above_version": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
-    "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs"
+    "proof::own_birth::says": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
+    "proof::evidence_step::archive_available": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs"
   },
   "controls": {
     "nearest_instead_of_oldest": {
@@ -99,6 +100,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs",
           "function": "says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_step_archive_available": {
+      "defect": "Replace and abort a running pack archive.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "find": "match finished { Some(done) => done, None => true }",
+          "replace": "match finished { Some(_) => true, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs",
+          "function": "archive_available",
           "category": "postcondition not satisfied"
         }
       ]

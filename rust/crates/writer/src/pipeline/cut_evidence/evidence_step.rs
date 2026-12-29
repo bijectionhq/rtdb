@@ -45,3 +45,21 @@ pub(super) fn unknown_predecessor(has_birth: bool, replaced: bool) -> bool {
 pub(super) fn below_floor(version: u64, floor: u64) -> bool {
     version < floor
 }
+
+/// Replacing a running handle would abort its archive work.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> finished != Some(false)))]
+pub(super) fn archive_available(finished: Option<bool>) -> bool {
+    match finished { Some(done) => done, None => true }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_running_archive_blocks_the_next_pack() {
+        assert!(archive_available(None));
+        assert!(!archive_available(Some(false)));
+        assert!(archive_available(Some(true)));
+    }
+}
