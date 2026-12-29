@@ -31959,6 +31959,209 @@
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
+        "columnar_frame_metadata_length": {
+          "function": "rtdb_columnar::ipc::message_frame::MessageFrame::metadata_length",
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "{ self.length }",
+          "replace": "{ self.prefix as i32 }",
+          "defect": "Reports the prefix width as the padded metadata length."
+        },
+        "columnar_frame_padding": {
+          "function": "rtdb_columnar::ipc::message_frame::MessageFrame::padding",
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "{ self.padding }",
+          "replace": "{ self.prefix }",
+          "defect": "Pads every message by the width of its prefix."
+        },
+        "columnar_frame_whole": {
+          "function": "rtdb_columnar::ipc::message_frame::MessageFrame::whole",
+          "file": "rust/crates/columnar/src/ipc/message_frame.rs",
+          "find": "(self.prefix + self.length as usize).checked_add(body)",
+          "replace": "self.prefix.checked_add(body)",
+          "defect": "Omits the padded metadata from the total message size."
+        },
+        "columnar_ipc_word": {
+          "function": "rtdb_columnar::ipc::message_place::word",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "(length - i32::MIN) as u32 + 0x8000_0000",
+          "replace": "(length - i32::MIN) as u32",
+          "defect": "Drops the sign bit when encoding a negative length."
+        },
+        "columnar_ipc_signed": {
+          "function": "rtdb_columnar::ipc::message_place::signed",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "(word - 0x8000_0000) as i32 + i32::MIN",
+          "replace": "(word - 0x8000_0000) as i32",
+          "defect": "Decodes a negative length as a nonnegative byte count."
+        },
+        "columnar_ipc_prefix_extent": {
+          "function": "rtdb_columnar::ipc::message_place::prefix_extent",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if word == u32::MAX { 8 } else { 4 }",
+          "replace": "if word == u32::MAX || word == 0 { 8 } else { 4 }",
+          "defect": "Mistakes a zero length for a continuation marker."
+        },
+        "columnar_ipc_prefix_new": {
+          "function": "rtdb_columnar::ipc::message_place::MessagePrefix::new",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "Self { bytes, continuation, metadata_length }",
+          "replace": "Self { bytes, continuation, metadata_length: 0 }",
+          "defect": "Resets the stated length after encoding it in the prefix."
+        },
+        "columnar_ipc_prefix_take": {
+          "function": "rtdb_columnar::ipc::message_place::MessagePrefix::take",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "Some(Self::new(continuation, signed(stated)))",
+          "replace": "Some(Self::new(false, signed(stated)))",
+          "defect": "Discards the continuation marker when reconstructing a parsed prefix."
+        },
+        "columnar_ipc_prefix_bytes": {
+          "function": "rtdb_columnar::ipc::message_place::MessagePrefix::bytes",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "self.bytes.as_slice().split_at(if self.continuation { 8 } else { 4 })",
+          "replace": "self.bytes.as_slice().split_at(8)",
+          "defect": "Includes four trailing bytes in an unmarked prefix."
+        },
+        "columnar_ipc_has_continuation": {
+          "function": "rtdb_columnar::ipc::message_place::MessagePrefix::has_continuation",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "{ self.continuation }",
+          "replace": "{ !self.continuation }",
+          "defect": "Reverses the reported presence of a continuation marker."
+        },
+        "columnar_ipc_stated_metadata": {
+          "function": "rtdb_columnar::ipc::message_place::stated_metadata",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if prefix.metadata_length < 0 { return Err(MessageFault::Negative); }",
+          "replace": "if prefix.metadata_length <= 0 { return Err(MessageFault::Negative); }",
+          "defect": "Classifies an empty metadata section as a negative length."
+        },
+        "columnar_ipc_metadata_place": {
+          "function": "rtdb_columnar::ipc::message_place::metadata_place",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if place.end > bytes.len() { return Err(MessageFault::Outside); }",
+          "replace": "if place.start > bytes.len() { return Err(MessageFault::Outside); }",
+          "defect": "Accepts truncated metadata when its start lies inside the input."
+        },
+        "columnar_ipc_body_place": {
+          "function": "rtdb_columnar::ipc::message_place::body_place",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if stated < 0 { return Err(MessageFault::Negative); }",
+          "replace": "if stated <= 0 { return Err(MessageFault::Negative); }",
+          "defect": "Rejects a zero-length body that fits behind the metadata."
+        },
+        "columnar_ipc_next_room": {
+          "function": "rtdb_columnar::ipc::message_place::next_room",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "let room = if held < first { first } else { held };",
+          "replace": "let room = if held < first { held } else { first };",
+          "defect": "Allocates no initial room when the stream has delivered no bytes."
+        },
+        "columnar_ipc_may_decode_to": {
+          "function": "rtdb_columnar::ipc::message_place::may_decode_to",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "Some(most) => stated <= most",
+          "replace": "Some(most) => stated < most",
+          "defect": "Rejects a decoded length exactly at the expansion limit."
+        },
+        "columnar_ipc_block_cut": {
+          "function": "rtdb_columnar::ipc::message_place::block_cut",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if cut <= held && (held - cut) as u64 == body as u64",
+          "replace": "if cut < held && (held - cut) as u64 == body as u64",
+          "defect": "Rejects a complete block whose metadata leaves an empty body."
+        },
+        "columnar_ipc_refilled_metadata": {
+          "function": "rtdb_columnar::ipc::message_place::refilled_metadata",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "if metadata <= length as usize { Some(length) }",
+          "replace": "if metadata <= length as usize { Some(block) }",
+          "defect": "Counts the eight-byte prefix in the refilled metadata length."
+        },
+        "columnar_ipc_lead": {
+          "function": "rtdb_columnar::ipc::message_place::lead",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "let gap = if past == 0 { 0 } else { alignment - past };",
+          "replace": "let gap = alignment - past;",
+          "defect": "Adds a full alignment before an already aligned part."
+        },
+        "columnar_ipc_put_message": {
+          "function": "rtdb_columnar::ipc::message_place::put_message",
+          "file": "rust/crates/columnar/src/ipc/message_place.rs",
+          "find": "field::put(out, body);",
+          "replace": "field::put(out, metadata);",
+          "defect": "Writes the metadata a second time in place of the body."
+        },
+        "columnar_filled_none": {
+          "function": "rtdb_columnar::bit_run::Filled::none",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "Self { len: 0, clear: 0 }",
+          "replace": "Self { len: 1, clear: 1 }",
+          "defect": "Starts an empty bit run with one clear bit."
+        },
+        "columnar_filled_len": {
+          "function": "rtdb_columnar::bit_run::Filled::len",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "{ self.len }",
+          "replace": "{ self.clear }",
+          "defect": "Counts only clear bits in the run length."
+        },
+        "columnar_filled_clear": {
+          "function": "rtdb_columnar::bit_run::Filled::clear",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "{ self.clear }",
+          "replace": "{ self.len }",
+          "defect": "Counts every bit as clear."
+        },
+        "columnar_ranges_new": {
+          "function": "rtdb_columnar::cell_ranges::CellRanges::new",
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "Self { spans: Vec::new(), len: 0 }",
+          "replace": "Self { spans: Vec::new(), len: 1 }",
+          "defect": "Records a cell before any range has been added."
+        },
+        "columnar_ranges_len": {
+          "function": "rtdb_columnar::cell_ranges::CellRanges::len",
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "{ self.len }",
+          "replace": "{ self.spans.len() }",
+          "defect": "Counts a multi-cell range as one cell."
+        },
+        "columnar_ranges_spans": {
+          "function": "rtdb_columnar::cell_ranges::CellRanges::spans",
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "{ self.spans.as_slice() }",
+          "replace": "{ self.spans.as_slice().split_at(0).0 }",
+          "defect": "Returns the empty prefix of the recorded spans."
+        },
+        "columnar_presence_null": {
+          "function": "rtdb_columnar::column_presence::presence",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "} else if nulls == rows {\n        Presence::Null",
+          "replace": "} else if nulls == rows {\n        Presence::Nullable",
+          "defect": "Classifies an all-null column as a mix of null and filled cells."
+        },
+        "columnar_presence_visible": {
+          "function": "rtdb_columnar::column_presence::visible_presence",
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "presence(rows.saturating_sub(hidden), combined.saturating_sub(hidden))",
+          "replace": "presence(rows.saturating_sub(hidden), combined)",
+          "defect": "Counts hidden nulls against the visible rows."
+        },
+        "columnar_runs_count": {
+          "function": "rtdb_columnar::row_runs::RowRuns::count",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "{ self.runs.len() }",
+          "replace": "{ self.rows() }",
+          "defect": "Reports the total number of rows as the run count."
+        },
+        "columnar_runs_push": {
+          "function": "rtdb_columnar::row_runs::RowRuns::push",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "self.runs.push(RowRun { end, item });",
+          "replace": "if rows == 0 { return false; }\n        self.runs.push(RowRun { end, item });",
+          "defect": "Refuses a zero-row run even though its end is representable."
+        },
         "a_lent_buffer_is_charged_again": {
           "function": "rtdb_columnar::charge_step::new_backing",
           "file": "rust/crates/columnar/src/charge_step.rs",
