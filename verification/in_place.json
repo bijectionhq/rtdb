@@ -46081,6 +46081,97 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "erase_accepts_wrong_due": {
+          "function": "rtdb_erase_ledger::carried::answer::masks_whole",
+          "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+          "find": "closure.t_e != named.t_e || closure.due != named.due",
+          "replace": "closure.t_e != named.t_e",
+          "defect": "Treat a closure with a different due time as a complete mask."
+        },
+        "erase_hides_missing_resolution": {
+          "function": "rtdb_erase_ledger::carried::answer::first_unmasked",
+          "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+          "find": "if !is_held(closures, resolved[next]) { return Some(resolved[next]); }",
+          "replace": "if !is_held(closures, resolved[next]) { return None; }",
+          "defect": "Return no gap when a resolved erase has no holding closure."
+        },
+        "erase_closing_rows_whole": {
+          "function": "rtdb_erase_ledger::carried::naming::names",
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "whole_rows: !another && !says.closes, masked",
+          "replace": "whole_rows: !another, masked",
+          "defect": "Count closing rows as whole when they name no other erase."
+        },
+        "erase_repeated_position_ascends": {
+          "function": "rtdb_erase_ledger::carried::naming::positions_ascending",
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "    prev < next\n}",
+          "replace": "    prev <= next\n}",
+          "defect": "Accept duplicate positions in a strictly ascending sequence."
+        },
+        "closed_call_exceeds_room": {
+          "function": "rtdb_erase_ledger::closed_units::kept::call",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if called.len() < room { called.push(one); }",
+          "replace": "if called.len() <= room { called.push(one); }",
+          "defect": "Call one more waiting unit after filling every available place."
+        },
+        "closed_expires_at_limit": {
+          "function": "rtdb_erase_ledger::closed_units::kept::is_over",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "fn is_over(from: u64, now: u64) -> bool { now > from && now - from > KEPT_MILLIS }",
+          "replace": "fn is_over(from: u64, now: u64) -> bool { now > from && now - from >= KEPT_MILLIS }",
+          "defect": "Expire an answer at the retention limit while it is still valid."
+        },
+        "closed_renews_known_on_check": {
+          "function": "rtdb_erase_ledger::closed_units::kept::may_leave",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "Slot::Known { read, .. } => read }, now)",
+          "replace": "Slot::Known { .. } => now }, now)",
+          "defect": "Restart the retention interval at every eviction check for a known answer."
+        },
+        "closed_reverses_known_answer": {
+          "function": "rtdb_erase_ledger::closed_units::kept::step",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "Some(Slot::Known { closed, .. }) => Step::Say(closed)",
+          "replace": "Some(Slot::Known { closed, .. }) => Step::Say(!closed)",
+          "defect": "Return the opposite of the cached closure decision."
+        },
+        "closed_deals_to_first_page": {
+          "function": "rtdb_erase_ledger::closed_units::pages::dealt",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "let page = page_with(&unit, pages) as usize;",
+          "replace": "let page = 0usize;",
+          "defect": "Place every unit on page zero regardless of its assigned page."
+        },
+        "closed_filter_repeats_first_word": {
+          "function": "rtdb_erase_ledger::closed_units::pages::filter_of",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "mark_entry(&mut marks, word(&units[at], 8), word(&units[at], 16));",
+          "replace": "mark_entry(&mut marks, word(&units[at], 8), word(&units[at], 8));",
+          "defect": "Reuse the first filter word for both inputs and miss a required mark."
+        },
+        "closed_page_uses_second_word": {
+          "function": "rtdb_erase_ledger::closed_units::pages::page_with",
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "find": "(word(unit, 0) % (pages as u64)) as u32",
+          "replace": "(word(unit, 8) % (pages as u64)) as u32",
+          "defect": "Select a page using the second word of the unit identifier."
+        },
+        "closed_due_without_progress": {
+          "function": "rtdb_erase_ledger::closed_units::runs::is_due",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "held < settled && (awaited || settled - held >= DUE_ENTRIES)",
+          "replace": "held <= settled && (awaited || settled - held >= DUE_ENTRIES)",
+          "defect": "Schedule an awaited pass even when the runs already cover every settled entry."
+        },
+        "closed_retry_ties_overtake": {
+          "function": "rtdb_erase_ledger::closed_units::runs::retry_was_overtaken",
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "-> bool { new_entries > prev_entries }",
+          "replace": "-> bool { new_entries >= prev_entries }",
+          "defect": "Treat unchanged coverage as progress by another pass."
+        },
         "erase_resolution_agreement": {
           "function": "rtdb_erase_ledger::erase_ledger::limits::subjects_step",
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
@@ -136234,6 +136325,104 @@
         "rtdb_restore_plan::word_run::begin": "rust/crates/restore-plan/src/word_run.rs"
       },
       "controls": {
+        "attempt_releases_before_send": {
+          "function": "rtdb_restore_plan::attempt_run::begin",
+          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "find": "Next::Ask(Ask::Send, AttemptRun { known, stage: Stage::Sending })",
+          "replace": "Next::Ask(Ask::Release, AttemptRun { known, stage: Stage::Releasing(None) })",
+          "defect": "Release an append reservation before establishing an empty fence."
+        },
+        "attempt_unmarks_reserved": {
+          "function": "rtdb_restore_plan::attempt_run::decline",
+          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "find": "Known::Reserved => Next::Ask(Ask::Fence, AttemptRun { known, stage: Stage::Fencing(why) })",
+          "replace": "Known::Reserved => Next::Ask(Ask::Unmark, AttemptRun { known, stage: Stage::Unmarking(why) })",
+          "defect": "Unmark a reserved attempt without fencing the segment."
+        },
+        "attempt_claims_return_on_send": {
+          "function": "rtdb_restore_plan::attempt_run::AttemptRun::step",
+          "file": "rust/crates/restore-plan/src/attempt_run.rs",
+          "find": "(Stage::Sending, Told::Sent) => Next::Ask(Ask::Land, AttemptRun { known, stage: Stage::Landing })",
+          "replace": "(Stage::Sending, Told::Sent) => Next::Done(Ok(Ended::Unchanged))",
+          "defect": "Report an unchanged head on send before the attempt has been returned."
+        },
+        "expose_skips_registration": {
+          "function": "rtdb_restore_plan::expose_run::ExposeRun::step",
+          "file": "rust/crates/restore-plan/src/expose_run.rs",
+          "find": "Next::Ask(Ask::Register, ExposeRun { scoped, stage: Stage::Register })",
+          "replace": "Next::Ask(Ask::Show, ExposeRun { scoped, stage: Stage::Show })",
+          "defect": "Show a stored object before registering its head."
+        },
+        "give_up_skips_judgment": {
+          "function": "rtdb_restore_plan::give_up_run::begin",
+          "file": "rust/crates/restore-plan/src/give_up_run.rs",
+          "find": "Next::Ask(Ask::Judge, GiveUpRun { hidden, stage: Stage::Judge })",
+          "replace": "Next::Ask(Ask::Word, GiveUpRun { hidden, stage: Stage::Word })",
+          "defect": "Write the refusal before learning whether the attempt is open."
+        },
+        "give_up_claims_settled_as_abandoned": {
+          "function": "rtdb_restore_plan::give_up_run::GiveUpRun::step",
+          "file": "rust/crates/restore-plan/src/give_up_run.rs",
+          "find": "(Stage::Judge, Told::Settles) => Next::Done(Ok(false))",
+          "replace": "(Stage::Judge, Told::Settles) => Next::Done(Ok(true))",
+          "defect": "Report successful abandonment for an attempt that settles."
+        },
+        "mark_arms_before_read": {
+          "function": "rtdb_restore_plan::mark_run::begin",
+          "file": "rust/crates/restore-plan/src/mark_run.rs",
+          "find": "Next::Ask(Ask::Read { round: rounds }, MarkRun { round: rounds, stage: Stage::Read })",
+          "replace": "Next::Ask(Ask::Arm { round: rounds }, MarkRun { round: rounds, stage: Stage::Arm })",
+          "defect": "Arm the first round without checking that the head is bare."
+        },
+        "mark_skips_arm": {
+          "function": "rtdb_restore_plan::mark_run::MarkRun::step",
+          "file": "rust/crates/restore-plan/src/mark_run.rs",
+          "find": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Arm { round }, MarkRun { round, stage: Stage::Arm })",
+          "replace": "(Stage::Read, Told::Bare) => Next::Ask(Ask::Mark { round }, MarkRun { round, stage: Stage::Mark })",
+          "defect": "Mark a bare head before arming its round."
+        },
+        "rewind_flushes_before_judgment": {
+          "function": "rtdb_restore_plan::rewind_run::begin",
+          "file": "rust/crates/restore-plan/src/rewind_run.rs",
+          "find": "Next::Ask(Ask::Judge, RewindRun { hidden, stage: Stage::Judge })",
+          "replace": "Next::Ask(Ask::Flush, RewindRun { hidden, stage: Stage::Flush { position: 0 } })",
+          "defect": "Flush at position zero before obtaining a rewind order."
+        },
+        "rewind_reuses_last_place": {
+          "function": "rtdb_restore_plan::rewind_run::RewindRun::step",
+          "file": "rust/crates/restore-plan/src/rewind_run.rs",
+          "find": "Told::Stands { last, at }) => if last < at {",
+          "replace": "Told::Stands { last, at }) => if last <= at {",
+          "defect": "Accept a place equal to the last one already given."
+        },
+        "show_assumes_archive": {
+          "function": "rtdb_restore_plan::show_run::begin",
+          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "find": "Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived })",
+          "replace": "Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } })",
+          "defect": "Request a receipt before establishing that the pack is archived."
+        },
+        "show_skips_parking": {
+          "function": "rtdb_restore_plan::show_run::ShowRun::step",
+          "file": "rust/crates/restore-plan/src/show_run.rs",
+          "find": "Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park })",
+          "replace": "Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show })",
+          "defect": "Show the restored head before parking it."
+        },
+        "word_stores_before_base": {
+          "function": "rtdb_restore_plan::word_run::begin",
+          "file": "rust/crates/restore-plan/src/word_run.rs",
+          "find": "Next::Ask(Ask::Base, WordRun::Base)",
+          "replace": "Next::Ask(Ask::Store, WordRun::Store)",
+          "defect": "Store the restore word before establishing its base."
+        },
+        "word_finishes_without_keys": {
+          "function": "rtdb_restore_plan::word_run::WordRun::step",
+          "file": "rust/crates/restore-plan/src/word_run.rs",
+          "find": "(WordRun::Store, Told::Done) => Next::Ask(Ask::Keys, WordRun::Keys)",
+          "replace": "(WordRun::Store, Told::Done) => Next::Done(Ok(()))",
+          "defect": "Report success after storing the word while the keys are still outstanding."
+        },
         "restore_plan_step_committed_page_valid_ignores_count": {
           "function": "rtdb_restore_plan::plan_step::committed_page_valid",
           "file": "rust/crates/restore-plan/src/plan_step.rs",
