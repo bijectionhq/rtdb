@@ -22,7 +22,7 @@ pub struct FeedPoint {
 }
 
 /// The last point a head read saw that the follower had not been given.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadReads {
     seen: Option<FeedPoint>,
@@ -52,7 +52,7 @@ struct Sweep {
 }
 
 /// The reads of every followed head, taken together. Times are Unix microseconds.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct HeadSweeps {
     /// What the last sweep that found nothing missing showed.
@@ -98,6 +98,18 @@ pub open spec fn reaches(held: FeedPoint, other: FeedPoint) -> bool {
     other.version <= held.version && other.committed <= held.committed
 }
 
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for HeadReads {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.seen() is None, !out.missed()))]
+    fn default() -> Self { HeadReads::new() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for HeadSweeps {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.proved() is None, out.running() is None))]
+    fn default() -> Self { HeadSweeps::new() }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -247,6 +259,22 @@ impl HeadSweeps {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_unread_head_has_no_pending_advance_or_prior_miss() {
+        let mut reads = HeadReads::default();
+        assert!(!reads.overdue(at(0, 0)));
+        assert!(!reads.unread());
+        assert!(reads.unread());
+    }
+
+    #[test]
+    fn finishing_before_the_first_sweep_makes_no_claim() {
+        let mut sweeps = HeadSweeps::default();
+        assert_eq!(sweeps.claim(), None);
+        sweeps.finish();
+        assert_eq!(sweeps.claim(), None);
+    }
 
     #[test]
     fn a_page_claims_only_what_a_whole_sweep_showed() {

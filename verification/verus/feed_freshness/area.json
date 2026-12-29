@@ -7,6 +7,7 @@
   ],
   "required_functions": {
     "proof::head_read::FeedPoint::covers": "rust/crates/pool-feed/src/head_read.rs",
+    "proof::head_read::HeadReads::default": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::new": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::overdue": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::read": "rust/crates/pool-feed/src/head_read.rs",
@@ -16,6 +17,7 @@
     "proof::laws::reaches_is_transitive": "verification/verus/feed_freshness/laws.rs",
     "proof::laws::an_advance_is_delivered_or_the_follower_is_told": "verification/verus/feed_freshness/laws.rs",
     "proof::laws::a_current_follower_is_not_told": "verification/verus/feed_freshness/laws.rs",
+    "proof::head_read::HeadSweeps::default": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::new": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::begin": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadSweeps::missed": "rust/crates/pool-feed/src/head_read.rs",
@@ -28,6 +30,40 @@
     "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
+    "head_reads_default": {
+      "defect": "Count a missed read before the first attempt.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "fn default() -> Self { HeadReads::new() }",
+          "replace": "fn default() -> Self { Self { seen: None, unread: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "head_sweeps_default": {
+      "defect": "Allow a claim by finishing a sweep that never began.",
+      "mutate": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "fn default() -> Self { HeadSweeps::new() }",
+          "replace": "fn default() -> Self { Self { proved: None, running: Some(Sweep { at_us: 0, pages: 0, left: 0 }) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sweep_runs_before_the_first": {
       "defect": "a sweep counts as running before the first one began",
       "mutate": [

@@ -107786,6 +107786,7 @@
         "rtdb_pool_feed::head_read::Claim::pages": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::Claim::through_us": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::FeedPoint::covers": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadReads::default": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadReads::new": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadReads::overdue": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadReads::read": "rust/crates/pool-feed/src/head_read.rs",
@@ -107794,6 +107795,7 @@
         "rtdb_pool_feed::head_read::HeadSweeps::claim": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::finish": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::missed": "rust/crates/pool-feed/src/head_read.rs",
+        "rtdb_pool_feed::head_read::HeadSweeps::default": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::new": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::head_read::HeadSweeps::settled": "rust/crates/pool-feed/src/head_read.rs",
         "rtdb_pool_feed::page_step::admit_commits": "rust/crates/pool-feed/src/page_step.rs",
@@ -107815,6 +107817,20 @@
         "rtdb_pool_feed::ring_step::takes": "rust/crates/pool-feed/src/ring_step.rs"
       },
       "controls": {
+        "head_reads_default": {
+          "function": "rtdb_pool_feed::head_read::HeadReads::default",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "fn default() -> Self { HeadReads::new() }",
+          "replace": "fn default() -> Self { Self { seen: None, unread: true } }",
+          "defect": "Count a missed read before the first attempt."
+        },
+        "head_sweeps_default": {
+          "function": "rtdb_pool_feed::head_read::HeadSweeps::default",
+          "file": "rust/crates/pool-feed/src/head_read.rs",
+          "find": "fn default() -> Self { HeadSweeps::new() }",
+          "replace": "fn default() -> Self { Self { proved: None, running: Some(Sweep { at_us: 0, pages: 0, left: 0 }) } }",
+          "defect": "Allow a claim by finishing a sweep that never began."
+        },
         "feed_step_classify_loses_parked_position": {
           "function": "rtdb_pool_feed::feed_step::classify_head_step",
           "file": "rust/crates/pool-feed/src/feed_step.rs",
