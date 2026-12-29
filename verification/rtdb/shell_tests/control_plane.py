@@ -4825,12 +4825,51 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
 
+    def test_floor_evidence_follows_the_observed_birth_through_the_adapter(self):
+        for law, original, replacement in (
+            ("scoped Heads reads the signed fork or loss birth from the same observation",
+             "observed.record.value.birth()", "None"),
+            ("scoped Heads reads the signed fork or loss birth from the same observation",
+             "history.archive(log, observed.db).birth().await", "Ok(None)"),
+            ("scoped Heads reads the signed fork or loss birth from the same observation",
+             "packet.database() == DatabaseId::from(observed.db.0)", "true"),
+            ("scoped Heads reads the signed fork or loss birth from the same observation",
+             "packet.verify(log.log.as_ref()).map_err(StorageRefusal::anomaly)?;", ""),
+            ("scoped Heads reads the signed fork or loss birth from the same observation",
+             "DatabaseId::from(observed.db.0), BIRTH, BIRTH", "DatabaseId::from(observed.db.0), Lsn(2), Lsn(2)"),
+            ("a committed owned floor precedes the inherited evidence",
+             "if let Some((at, packet)) = raised_floor(log, observed, history).await?", "if let Some((at, packet)) = None"),
+            ("a committed owned floor precedes the inherited evidence",
+             "BirthEvidence::Unavailable => Err(floor_unavailable())", "BirthEvidence::Unavailable => Ok(FloorEvidence::Genesis(None))"),
+            ("a committed owned floor precedes the inherited evidence",
+             "root.cursor().through().0, matches!(image.basis, RootBasis::Empty)", "0, true"),
+            ("both restore readers bind the payload to the actual exact frame",
+             "seal_evidence_step::read_floor(evidence, floor.exact_frame.as_ref())", "seal_evidence_step::read_floor(evidence, None)"),
+            ("both restore readers bind the payload to the actual exact frame",
+             "facts.home_version(&opened.opening)? != version", "false"),
+            ("both restore readers bind the payload to the actual exact frame",
+             "verify_fork_floor(database_id, start.position, start.time_micros, proof)?;", ""),
+            ("both restore readers bind the payload to the actual exact frame",
+             "birth.child().0.as_slice() == database_id, born, position, born_at, time_micros", "true, born, position, born_at, born_at"),
+            ("the reported inherited cut comes from its own evidence",
+             "evidence: Some(evidence), exact_frame }", "evidence: Some(evidence), exact_frame: None }"),
+            ("the reported inherited cut comes from its own evidence",
+             "cut.cut.basis.version().0, cut.time_micros()", "packet.first().0, None"),
+            ("the reported inherited cut comes from its own evidence",
+             "exact_frame(&packet, at)?", "exact_frame(&packet, packet.last())?"),
+            ("head validation requires a floor and checks the inherited proof",
+             "seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| &birth == fork)", "true"),
+            ("head validation requires a floor and checks the inherited proof",
+             "directory_step::opening_reaches(made_at.0, at)", "directory_step::opening_reaches(at, at)"),
+            ("head validation requires a floor and checks the inherited proof",
+             "restorable_floor(head.cut, head.floor, facts)?;", ""),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
+
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
              "&looked.way, continues).await", "&looked.way, None).await"),
-            ("scoped Heads reads the signed fork or loss birth from the same observation",
-             "head.fork_birth(&log.db).map_err(log_error)?", "None"),
             ("the restore marker pairs the acknowledged frame with its own seal",
              "log.acknowledged_frame(&segment, at, segment_end)", "log.acknowledged_frame(&segment, at, None)"),
             ("disposal never drops a forked genesis without a durable birth copy",
@@ -4839,15 +4878,6 @@ class ControlPlaneShellTests(ShellCase):
              "birth_run::Ask::Copy => self.birth_copied(log).await,", "birth_run::Ask::Copy => Ok(true),"),
             ("disposal never drops a forked genesis without a durable birth copy",
              "self.ensure_durable_birth(epoch, log, segment, through).await", "Ok(())"),
-            ("both restore readers bind the payload to the actual exact frame",
-             "seal_evidence_step::read_floor(evidence, floor.exact_frame.as_ref())", "seal_evidence_step::read_floor(evidence, None)"),
-            ("the reported inherited cut comes from its own evidence",
-             "evidence: Some(evidence), exact_frame }", "evidence: Some(evidence), exact_frame: None }"),
-            ("head validation requires a floor and checks the inherited proof",
-             "fork_birth_proves(base, proof)", "true"),
-            ("head validation requires a floor and checks the inherited proof",
-             "genesis.predecessor_end().0, start.position, at, fork_birth_proves(base, proof)",
-             "start.position, start.position, at, fork_birth_proves(base, proof)"),
         ):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for law, original, replacement in (

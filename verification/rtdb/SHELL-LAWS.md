@@ -316,7 +316,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`request-facts`](shells/request-facts.json) | 4 | 0 | - | `query`, `read` |
 | [`reservation-order`](shells/reservation-order.json) | 87 | 2 | - | `adapter-services`, `cell-bridge`, `cell-records`, `cell-registers`, `cell`, `database`, `fold-persisted`, `format-keys`, `index-witness`, `tx-contract`, `tx`, `writer` |
 | [`restorable-floor`](shells/restorable-floor.json) | 66 | 1 | - | `cell`, `erasure`, `fold-persisted`, `history`, `reclaim-ledger`, `reclaim`, `tx`, `writer`, every crate |
-| [`restore-chain`](shells/restore-chain.json) | 34 | 0 | - | `adapter-feeds`, `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `writer` |
+| [`restore-chain`](shells/restore-chain.json) | 36 | 0 | - | `adapter-feeds`, `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 1 | 0 | - | `cell-records` |
 | [`restore-order`](shells/restore-order.json) | 5 | 0 | - | `writer` |
@@ -515,6 +515,15 @@ Only the archive supplies packets for the page.
 The newest restore opens by record position.
 Earlier restores resolve by marker version through the retained index, which checks the resulting opening against its position and version.
 The floor reader compares predecessor and current marker positions for strict descent.
+
+The `restore-chain` shell follows the requested pool, database, writer epoch, marker and page limit into the history reader.
+The reader refuses a departed or retired database and checks any requested epoch against the observed standing before walking the chain.
+The adapter authenticates each entry and uses the verified floor version to close a page that ends at the floor.
+
+The `restore-scales` survey reserves one slot for the live incarnation and confirms the standing revision after reading all pages and fork targets.
+Only a missing fork birth permits a lookup of the inherited version from an unwritten parked root.
+The `restorable-floor` and `floor-evidence` shells follow the recorded version through the archive search, bounded by the frame that raised the floor.
+The `inherited-restore` shell checks the birth packet and carries the selected version and time through the adapter reply.
 
 ## Birth records in committed packets
 

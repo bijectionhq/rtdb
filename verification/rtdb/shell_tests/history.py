@@ -4442,16 +4442,38 @@ class HistoryShellTests(ShellCase):
 
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
         for original, mutant in (
-            ("rtdb_log::log_address::names(&boundary.frame().witness.genesis.log_ref, &log.db)", "true"),
-            ("runtime_step::in_database(same, boundary)", "Some(boundary)"),
-            ("seal.map(|seal| seal.last.0)", "None"),
-            ("log.latest_seal_from(head).await.map_err(log_error)?", "log.latest_seal_from(head).await.ok().flatten()"),
-            ("archive.signed_floor(version, through, log.facts())", "archive.signed_floor(version, value.recorded(), log.facts())"),
+            ("packet.database().uuid().as_u128(), self.database.as_u128()", "self.database.as_u128(), self.database.as_u128()"),
+            ("packet.verify(self.log).map(drop).map_err(StorageRefusal::anomaly)", "Ok(())"),
+            ("step::search_end(range.last.0, through.0)", "range.last.0"),
+            ("self.cut_in(range, &key, middle).await?", "self.cut_in(range, &key, middle).await.ok().flatten()"),
+            ("packet.frame(middle).ok_or_else(malformed)?.cut.version() < version", "middle.0 < version.0"),
+            ("step::home_candidate(made.0, version.0, at.0, range.first.0)", "step::home_candidate(made.0, made.0, at.0, range.first.0)"),
+            ("if exact { found = Some((at, packet)); }", "found = Some((at, packet));"),
+            ("if !look_earlier { break; }", "break;"),
         ):
             self.check_rejected_replacements(
                 "floor-evidence", "verified floor search binds the archive to the same database and signed version",
                 original, (mutant,),
             )
+
+    def test_raised_floor_uses_the_standing_version_and_the_committed_raise_as_its_limit(self):
+        for shell, law, original, mutant in (
+            ("restore-scales", "Heads resolves its positive floor by version",
+             "home(Version(floor.position), Lsn(raise))", "home(Version(raise), Lsn(floor.position))"),
+            ("restore-scales", "Heads resolves its positive floor by version",
+             "Lsn(raise)).await?.ok_or_else(floor_unavailable).map(Some)", "Lsn(raise)).await"),
+            ("restorable-floor", "Heads verifies the positive floor against its observed head",
+             "history.archive(log, observed.db).home", "history.archive(log, other).home"),
+            ("restorable-floor", "Heads verifies the positive floor against its observed head",
+             "floor: recorded_floor(observed), at, packet", "floor: recorded_floor(observed), at: packet.last(), packet"),
+            ("restorable-floor", "Heads verifies the floor from that same observation",
+             "restorable_floor(&log, &observed, birth.as_ref(), history)", "restorable_floor(&log, &observed, None, history)"),
+            ("restorable-floor", "Heads verifies the floor from that same observation",
+             "ConfirmedKind::Awake { restorable_floor }", "ConfirmedKind::Awake { restorable_floor: FloorEvidence::Genesis(None) }"),
+            ("restorable-floor", "Heads verifies the floor from that same observation",
+             "kept_seal(records, cell, log, observed, *through).await?, restorable_floor,", "None, restorable_floor,"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_an_imported_root_opens_only_at_its_own_aligned_birth(self):
         for law, original, mutants in (
