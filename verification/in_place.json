@@ -47746,6 +47746,125 @@
         "rtdb_erasure::storage::storage_step::unmarked": "rust/crates/erasure/src/storage_step.rs"
       },
       "controls": {
+        "erasure_failures_list_answers": {
+          "function": "rtdb_erasure::audits::Audits::failures",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "{ self.failed.as_slice() }",
+          "replace": "{ self.answered.as_slice() }",
+          "defect": "Report answered passes as the set of failed passes."
+        },
+        "erasure_owed_requires_both_reasons": {
+          "function": "rtdb_erasure::audits::Audits::owed_after",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "self.still_reached() || !answers_each",
+          "replace": "self.still_reached() && !answers_each",
+          "defect": "Require an unanswered writer as well as an unresolved failure before owing an audit."
+        },
+        "erasure_exposes_unsettled_time": {
+          "function": "rtdb_erasure::audits::Audits::passed_at",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "if self.still_reached() { None } else { self.settled }",
+          "replace": "self.settled",
+          "defect": "Expose a prior settlement time while a failed audit remains unanswered."
+        },
+        "erasure_mask_pass_ignores_failure": {
+          "function": "rtdb_erasure::audits::Audits::passed_under",
+          "file": "rust/crates/erasure/src/audits.rs",
+          "find": "names(self.masks.as_slice(), mask) && !self.still_reached()",
+          "replace": "names(self.masks.as_slice(), mask)",
+          "defect": "Accept a matching mask despite an unresolved audit failure."
+        },
+        "erasure_skips_root_at_cut": {
+          "function": "rtdb_erasure::joins::ListedRoot::is_readable",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "self.own && self.settled && self.at <= through",
+          "replace": "self.own && self.settled && self.at < through",
+          "defect": "Skip a settled root exactly at the walk's upper bound."
+        },
+        "erasure_budget_starts_unfinished": {
+          "function": "rtdb_erasure::passes::erasure::audit::verdict::Budget::of",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/verdict.rs",
+          "find": "Self { remaining: pages, unfinished: false }",
+          "replace": "Self { remaining: pages, unfinished: true }",
+          "defect": "Mark a fresh audit unfinished before any page request."
+        },
+        "erasure_equal_mask_skips_tiebreak": {
+          "function": "rtdb_erasure::passes::erasure::frame_bound::takes_before",
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "    other.mask < erase.mask ||",
+          "replace": "    other.mask <= erase.mask ||",
+          "defect": "Give every equal mask precedence regardless of distance and position."
+        },
+        "erasure_shared_cut_uses_later_line": {
+          "function": "rtdb_erasure::passes::erasure::line_step::shared_through",
+          "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+          "find": "let through = if one <= other",
+          "replace": "let through = if one >= other",
+          "defect": "Count versions reached by only one line as shared."
+        },
+        "erasure_reverses_retirement_bound": {
+          "function": "rtdb_erasure::passes::erasure::retained::Retained::follows",
+          "file": "rust/crates/erasure/src/passes/erasure/retained.rs",
+          "find": "retired_after(self.oldest, at)",
+          "replace": "!retired_after(self.oldest, at)",
+          "defect": "Accept retirements at or before the retained limit and reject later ones."
+        },
+        "erasure_pieces_take_tail": {
+          "function": "rtdb_erasure::passes::erasure::swap::hold::Pieces::next",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "self.left.pop_front()?",
+          "replace": "self.left.pop_back()?",
+          "defect": "Hand out the last queued piece first."
+        },
+        "erasure_send_skips_announcement": {
+          "function": "rtdb_erasure::passes::erasure::swap::send_run::begin",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs",
+          "find": "Next::Ask(Act::Announce, SendRun { stage: Stage::Announcing })",
+          "replace": "Next::Ask(Act::Ask, SendRun { stage: Stage::Asking })",
+          "defect": "Ask about the end before announcing the attempt."
+        },
+        "erasure_discard_forgets_key": {
+          "function": "rtdb_erasure::passes::erasure::swap::upload_discard_run::DiscardRun::next_key",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "Stage::LeasingAgain, rings, shared, closed, took_key }",
+          "replace": "Stage::LeasingAgain, rings, shared, closed, took_key: false }",
+          "defect": "Forget that the discard took a key when requesting the second lease."
+        },
+        "erasure_partial_root_hides_gap": {
+          "function": "rtdb_erasure::passes::erasure::unseen::may_hide",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "if root.from <= oldest && newest <= root.to && root.until == i64::MAX",
+          "replace": "if root.from <= newest && oldest <= root.to && root.until == i64::MAX",
+          "defect": "Skip a file when the root overlaps only part of its version range."
+        },
+        "erasure_lease_survives_endpoint": {
+          "function": "rtdb_erasure::progress::reader_lease::expired",
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "find": "Some(end) => lower >= end,",
+          "replace": "Some(end) => lower > end,",
+          "defect": "Keep the reader lease live at its expiry time."
+        },
+        "erasure_search_skips_exact_root": {
+          "function": "rtdb_erasure::searched_step::is_asked",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "{ covers >= erased_at }",
+          "replace": "{ covers > erased_at }",
+          "defect": "Exclude a root that covers exactly the erase position."
+        },
+        "erasure_issuer_ignores_upload": {
+          "function": "rtdb_erasure::searched_step::issuer_is_over",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "    ended && claims_closed && !open_upload && !roots",
+          "replace": "    ended && claims_closed && !(open_upload && roots)",
+          "defect": "Block completion only when both an open upload and roots remain."
+        },
+        "erasure_settles_at_earlier_member": {
+          "function": "rtdb_erasure::settlement::member_log::later",
+          "file": "rust/crates/erasure/src/settlement/member_log.rs",
+          "find": "=> Some(if left < right { right } else { left }),",
+          "replace": "=> Some(if left > right { right } else { left }),",
+          "defect": "Report the earlier of two witnessed member settlement times."
+        },
         "a_blocked_erase_is_finished": {
           "function": "rtdb_erasure::passes::erasure::pass_state::PassState::finish",
           "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
