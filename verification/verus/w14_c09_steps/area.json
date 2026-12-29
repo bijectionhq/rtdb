@@ -57,6 +57,8 @@
     "proof::admission_step::replica_capability": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::replica_start": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::authorized_request": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::replica_tenant": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::erasure_target": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -93,6 +95,16 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "w14_c09_replica_tenant": {
+      "defect": "Admit excluded tenants to replica reads.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if admitted { Ok(()) } else { Err(()) }", "replace": "if !admitted { Ok(()) } else { Err(()) }"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_tenant", "category": "postcondition not satisfied"}]
+    },
+    "w14_c09_erasure_target": {
+      "defect": "Skip the database authorization check on an erasing write.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if erases { Some(database) } else { None }", "replace": "if !erases { Some(database) } else { None }"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "erasure_target", "category": "postcondition not satisfied"}]
+    },
     "admission_step_authorized_request_defect": {
       "defect": "Forward the request despite an authorization refusal.",
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "match authorization {\n        Ok(_) => Ok(request),\n        Err(refusal) => Err(refusal),", "replace": "match authorization {\n        Ok(_) => Ok(request),\n        Err(_) => Ok(request),"}],

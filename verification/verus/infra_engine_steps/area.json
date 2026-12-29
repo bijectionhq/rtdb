@@ -104,6 +104,11 @@
     "proof::session_state_step::rollback_baseline": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::default_sql_instant": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::live_write_clock": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::undo_candidate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::retained_floor": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::first_write": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::statement_failure": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
@@ -112,6 +117,31 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "infra_engine_undo_candidate": {
+      "defect": "Skip placement lookup after a failed read with a held floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "(Err(refusal), Some(floor)) => Some((refusal, floor)),", "replace": "(Err(_), Some(_)) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "undo_candidate", "category": "postcondition not satisfied"}]
+    },
+    "infra_engine_retained_floor": {
+      "defect": "Release the reservation while the floor still has entries.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if empty { None } else { Some(floor) }", "replace": "if !empty { None } else { Some(floor) }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "retained_floor", "category": "postcondition not satisfied"}]
+    },
+    "infra_engine_first_write": {
+      "defect": "Open a snapshot even after the first statement.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some((options, true)) => Some(options),\n        Some((_, false)) | None => None,", "replace": "Some((options, _)) => Some(options),\n        None => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "first_write", "category": "postcondition not satisfied"}]
+    },
+    "infra_engine_statement_failure": {
+      "defect": "Abandon the unit on statement failure inside an open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if txn_open { StatementFailure::FailTransaction }", "replace": "if txn_open { StatementFailure::AbandonUnit }"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "statement_failure", "category": "postcondition not satisfied"}]
+    },
+    "infra_engine_begin_gate": {
+      "defect": "Permit a nested BEGIN on a usable session.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Ok(()) if txn_open => Err(None),", "replace": "Ok(()) if txn_open => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "begin_gate", "category": "postcondition not satisfied"}]
+    },
     "session_state_step_basis_bytes_defect": {
       "defect": "Omit the token from the retained basis charge.",
       "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "header.checked_add(token)", "replace": "Some(header)"}],

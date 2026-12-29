@@ -64,6 +64,8 @@
     "proof::client_step::ending_message": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::ledger_kind": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::statement_budget_ns": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::client_identity": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::send_result": "rust/crates/session/src/txn/client_step.rs",
     "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_first_output": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
@@ -74,6 +76,16 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "w17_c02_client_identity": {
+      "defect": "Reject a bounded retry identity as absent.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ok(Some(identity)) => Ok(identity),", "replace": "Ok(Some(_)) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "client_identity", "category": "postcondition not satisfied"}]
+    },
+    "w17_c02_send_result": {
+      "defect": "Discard the outcome of a completed send.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(outcome) => Ok(outcome),", "replace": "Some(_) => Err(()),"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "send_result", "category": "postcondition not satisfied"}]
+    },
     "client_step_ledger_kind_defect": {
       "defect": "Route resumable submissions to the session ledger.",
       "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if resumable { client } else { session }", "replace": "session"}],
