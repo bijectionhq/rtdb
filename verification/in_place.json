@@ -127074,6 +127074,13 @@
         "rust/crates/read/src/filter/point_ids.rs"
       ],
       "controls": {
+        "a_seal_reads_a_position_as_a_ranking": {
+          "function": "rtdb_read::query::binding::a_seal_names_one_page",
+          "file": "rust/crates/read/src/query/binding.rs",
+          "find": "        positions.0 == positions.1,",
+          "replace": "        positions.0 == rankings.1,",
+          "defect": "Identify the position of one cursor with the ranking of the other."
+        },
         "decimal_rows_count_extra_contributor": {
           "function": "rtdb_read::query::group_total::decimal_sum::the_new_rows_stand",
           "file": "rust/crates/read/src/query/group_total/decimal_sum.rs",
@@ -151242,6 +151249,20 @@
         "rtdb_storage_encoding::algebra::page_hits::turn_away": "rust/crates/storage-encoding/src/algebra/page_hits.rs"
       },
       "controls": {
+        "the_lowest_coefficient_is_not_negative": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::the_top_bit_is_the_sign",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "ensures (words[3] >= 0x8000_0000_0000_0000)",
+          "replace": "ensures (words[3] > 0x8000_0000_0000_0000)",
+          "defect": "Leave out the sign of a coefficient whose highest limb holds only the sign bit."
+        },
+        "limbs_are_read_back_in_reverse": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::limbs_are_read_back",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    ensures limbs_of(bytes) == words,",
+          "replace": "    ensures limbs_of(bytes) == words.reverse(),",
+          "defect": "Read the limbs of a coefficient back with the highest one first."
+        },
         "decimal_two_divisions_lose_sign": {
           "function": "rtdb_storage_encoding::exact_sum::both_places_went",
           "file": "rust/crates/storage-encoding/src/exact_sum.rs",
