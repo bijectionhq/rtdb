@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// Pure discriminator of `StagingDisposition` for refusal mapping.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispositionTag {
     Abandoned,
     Erased,
@@ -170,5 +169,22 @@ pub fn release_disposition_ordinal(tag: DispositionTag) -> u8 {
         DispositionTag::Erased => 1,
         DispositionTag::Restored => 2,
         DispositionTag::Lapsed => 3,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_ordinals_distinguish_every_disposition() {
+        use DispositionTag::{Abandoned, Erased, Lapsed, Restored};
+        let tags = [Abandoned, Erased, Restored, Lapsed];
+        assert_eq!(tags.map(release_disposition_ordinal), [0, 1, 2, 3]);
+        for left in tags {
+            for right in tags {
+                assert_eq!(left == right, release_disposition_ordinal(left) == release_disposition_ordinal(right));
+            }
+        }
     }
 }

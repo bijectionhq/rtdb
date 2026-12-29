@@ -11,9 +11,8 @@ use vstd::prelude::*;
 pub const LONGEST_LEASE: i64 = 30_000_000;
 
 /// Whether a staged part's lease is live at the time that the record gets.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lapse {
     Live,
     /// The lease is over, and no record of the log says so yet. The log gets one before anybody is told.
@@ -68,9 +67,8 @@ pub fn closed_for(window: u64) -> u64 {
 }
 
 /// The release that stands for a publication's key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Released {
     /// Its caller abandoned the publication. Otherwise a lapse, an erase or a restore took the parts.
     pub by_caller: bool,
@@ -79,9 +77,8 @@ pub struct Released {
 }
 
 /// What the key of a publication answers to its next Stage and Publish.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyAnswer {
     /// No part that was ever staged under the key is gone.
     Open,
@@ -135,11 +132,23 @@ mod tests {
     }
 
     #[test]
+    fn lapse_distinguishes_expiry_from_recording_at_the_cutoff() {
+        assert_eq!(lapse(19, 20, 20), Lapse::Live);
+        assert_eq!(lapse(20, 20, 19), Lapse::Unrecorded);
+        assert_eq!(lapse(20, 20, 20), Lapse::Recorded);
+    }
+
+    #[test]
     fn a_key_that_lost_a_part_answers_no_manifest() {
         for same in [false, true] {
             assert_eq!(key_answer(Some(Released { by_caller: false, same })), KeyAnswer::Gone);
         }
-        assert_eq!(key_answer(Some(Released { by_caller: true, same: false })), KeyAnswer::Foreign);
+        let abandoned = Released { by_caller: true, same: false };
+        let retry = Released { same: true, ..abandoned };
+        assert_ne!(abandoned, retry);
+        assert_ne!(abandoned, Released { by_caller: false, ..abandoned });
+        assert_eq!(key_answer(Some(abandoned)), KeyAnswer::Foreign);
+        assert_eq!(key_answer(Some(retry)), KeyAnswer::Gone);
         assert_eq!(key_answer(None), KeyAnswer::Open);
         assert!(release_stands(false, true) && !release_stands(true, true));
     }
