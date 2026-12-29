@@ -17,6 +17,8 @@
     "laws"
   ],
   "required_functions": {
+    "proof::ledger::MaskingMark::default": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+    "proof::laws::the_first_erase_is_entry_one": "verification/verus/ledger_marks/laws.rs",
     "proof::record::through": "rust/crates/erase-ledger/src/retirement/record.rs",
     "proof::record::entries": "rust/crates/erase-ledger/src/retirement/record.rs",
     "proof::ledger::MaskingMark::number_of": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
@@ -34,6 +36,40 @@
     "proof::laws::a_retired_entry_is_not_entered_again": "verification/verus/ledger_marks/laws.rs"
   },
   "controls": {
+    "empty_mark_invents_erase": {
+      "defect": "A fresh mark reports an erase at position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "Self { erase: None, entries: 0 }",
+          "replace": "Self { erase: Some(0), entries: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_mark_counts_entry": {
+      "defect": "A fresh mark numbers the first erase as entry two.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "Self { erase: None, entries: 0 }",
+          "replace": "Self { erase: None, entries: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_frontier_is_the_floor": {
       "defect": "The boundary of the receipts is taken for the last retired position.",
       "mutate": [

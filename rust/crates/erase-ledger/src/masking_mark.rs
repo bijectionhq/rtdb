@@ -270,6 +270,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_first_erase_is_entry_one_even_at_position_zero() {
+        let mark = MaskingMark::default();
+        assert_eq!(mark.number_of(0), Some(1));
+        assert_eq!(mark.number_of(u64::MAX), Some(1));
+    }
+
+    #[test]
     fn a_publisher_mark_cannot_be_read_or_advanced_as_a_home_mark() {
         crate::run(async {
             let registers = rtdb_store::register::RegisterStore::in_memory();

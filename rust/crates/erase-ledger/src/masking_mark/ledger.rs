@@ -29,13 +29,19 @@ use crate::retirement::{self, Retirement};
 /// Wire shape: `{"erase": <position> | null, "entries": <count>}`, position as the ledger names its entries, with
 /// `"closed": true` once the database has ended. A closed mark stays for good: without it a publisher that comes back late could open a new one.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, serde::Serialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub struct MaskingMark {
     /// The newest entry of the database's erase ledger.
     pub erase: Option<u64>,
     /// How many entries the ledger has had through `erase`, the retired ones included.
     pub entries: u64,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for MaskingMark {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.erase is None, out.entries == 0,))]
+    fn default() -> Self { Self { erase: None, entries: 0 } }
 }
 
 /// The entries of one erase ledger as a pass listed them, over the ones it retired.

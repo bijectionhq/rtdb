@@ -172,11 +172,17 @@ pub struct EndPlace {
 
 /// The place of the End that a statement names. `None` is not compared.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct NamedPlace {
     pub head_version: Option<u64>,
     pub position: Option<u64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for NamedPlace {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.head_version is None, out.position is None,))]
+    fn default() -> Self { Self { head_version: None, position: None } }
 }
 
 /// One register observation, with coordinates only on a settled head.

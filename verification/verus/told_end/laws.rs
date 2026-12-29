@@ -129,6 +129,14 @@ fn a_stated_place_is_found(kind: EndKind, at: EndPlace) {
     assert(look is Ended && code == 0);
 }
 
+fn an_unqualified_look_accepts_any_end_place(kind: EndKind, at: EndPlace) {
+    let root: RootRead<u128, u64, u8> = RootRead::Settled { at, end: read_end(kind), successor: None, order: None };
+    let look = own_look(root, NamedPlace::default());
+    let code = exit_code(&look);
+    assert(code == 0);
+    assert(look matches OwnLook::Ended { at: place, .. } && place == at);
+}
+
 /// TOLD-16: a loss names precisely the successor read from the head, even on a coordinate mismatch.
 fn a_loss_preserves_its_successor(at: EndPlace, named: NamedPlace, next: u128) {
     let end = read_end(EndKind::Lost { succeeded: true });

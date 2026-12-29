@@ -5,6 +5,11 @@ use vstd::prelude::*;
 
 verus! {
 
+fn the_first_erase_is_entry_one(position: u64) {
+    let number = MaskingMark::default().number_of(position);
+    assert(number == Some(1u64));
+}
+
 /// A mark that is put back at the newest entry counts every entry that the ledger lists and every one it retired. With a
 /// smaller count a reader would refuse the whole ledger, and with a larger one it would not see that an entry is lost.
 fn a_mark_put_back_counts_every_entry(ledger: Listing)

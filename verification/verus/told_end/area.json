@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::told_end::NamedPlace::default": "rust/crates/head-look/src/told_end.rs",
+    "proof::laws::an_unqualified_look_accepts_any_end_place": "verification/verus/told_end/laws.rs",
     "proof::told_end::reported_kind": "rust/crates/head-look/src/told_end.rs",
     "proof::told_end::read_end": "rust/crates/head-look/src/told_end.rs",
     "proof::told_end::told_end": "rust/crates/head-look/src/told_end.rs",
@@ -37,6 +39,40 @@
     "proof::told_end::terminal_look_step": "rust/crates/head-look/src/told_end.rs"
   },
   "controls": {
+    "unnamed_version_requires_zero": {
+      "defect": "A look without coordinates refuses a nonzero head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "Self { head_version: None, position: None }",
+          "replace": "Self { head_version: Some(0), position: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unnamed_position_requires_zero": {
+      "defect": "A look without coordinates refuses a nonzero end position.",
+      "mutate": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "Self { head_version: None, position: None }",
+          "replace": "Self { head_version: None, position: Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "reported_kind_confuses_dropped_with_ended": {
       "defect": "A dropped end is reported as ended.",
       "mutate": [
