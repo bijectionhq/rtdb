@@ -397,3 +397,28 @@ pub fn state_end(heard: bool, look: HeadLook, kept: KeptEnd) -> EndStatement {
         ToldEnd::UnderWay | ToldEnd::Rebound => EndStatement::NotEnded,
     }
 }
+
+/// Once a terminal standing has been read, the absence of a stated end means the id was retired unborn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match stated {
+        Some(end) => out == HeadLook::Read(end),
+        None => out == HeadLook::Unborn,
+    },
+))]
+pub fn terminal_look_step(stated: Option<EndRead>) -> HeadLook {
+    match stated {
+        Some(end) => HeadLook::Read(end),
+        None => HeadLook::Unborn,
+    }
+}
+
+#[cfg(test)]
+mod terminal_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_terminal_standing_without_an_end_reads_as_unborn() {
+        assert_eq!(terminal_look_step(None), HeadLook::Unborn);
+        assert_eq!(terminal_look_step(Some(EndRead::Lost)), HeadLook::Read(EndRead::Lost));
+    }
+}

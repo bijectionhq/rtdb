@@ -6,7 +6,7 @@ use rtdb_cell_registers::records::{
 };
 use rtdb_cell_registers::standing::{Standing, TerminalDecision};
 use rtdb_domain::tenant::TenantMember;
-use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end};
+use rtdb_head_look::told_end::{AudienceRead, EndRead, EndStatement, HeadLook, KeptEnd, hears_end, state_end, terminal_look_step};
 use rtdb_log::StorageRefusal;
 use rtdb_reclaim_ledger::collection::CollectionRecords;
 use rtdb_storage_encoding::coord::{DatabaseId, Version};
@@ -223,7 +223,7 @@ impl LookedEnd {
         };
         let stated = decided_end(&decision, loss)
             .map(|end| StatedEnd::of(&pool, end, record.revision(), end_position(&decision), drop));
-        let look = stated.as_ref().map_or(HeadLook::Unborn, |stated| HeadLook::Read(kind_of(&stated.end)));
+        let look = terminal_look_step(stated.as_ref().map(|stated| kind_of(&stated.end)));
         Self { look, pool, stated, unread: None }
     }
 

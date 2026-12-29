@@ -82,12 +82,13 @@ pub(crate) async fn restorable_floor(
         return Ok(FloorEvidence::Exact { floor: recorded_floor(observed), at, packet });
     }
     // An empty birth needs no proof, because it hides nothing. A fork has to show its parent, so its reader asks again.
-    match (stated_birth(log, observed, birth).await?, birth) {
-        (Some(stated), Some(packet)) if stated.forked().is_some() => Ok(FloorEvidence::Fork(packet.clone())),
-        (Some(stated), None) if stated.forked().is_some() => Err(floor_unavailable()),
-        (Some(_), packet) => Ok(FloorEvidence::Genesis(packet.cloned())),
-        (None, _) if born_empty(log, observed, history).await? => Ok(FloorEvidence::Genesis(None)),
-        (None, _) => Err(floor_unavailable()),
+    use floor_step::BirthEvidence;
+    let forked = stated_birth(log, observed, birth).await?.map(|stated| stated.forked().is_some());
+    match floor_step::birth_evidence_step(forked, birth) {
+        BirthEvidence::Fork(packet) => Ok(FloorEvidence::Fork(packet.clone())),
+        BirthEvidence::Genesis(packet) => Ok(FloorEvidence::Genesis(packet.cloned())),
+        BirthEvidence::InspectImage if born_empty(log, observed, history).await? => Ok(FloorEvidence::Genesis(None)),
+        BirthEvidence::InspectImage | BirthEvidence::Unavailable => Err(floor_unavailable()),
     }
 }
 

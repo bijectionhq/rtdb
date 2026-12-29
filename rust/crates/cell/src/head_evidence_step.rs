@@ -44,3 +44,37 @@ pub(crate) fn name_standing(moving: bool, own: Option<bool>) -> NameStanding {
         Some(false) | None => NameStanding::Gone,
     }
 }
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum HeadRead {
+    Retired(u64),
+    Departure,
+    Local,
+}
+
+/// A recorded end takes precedence over departure and keeps its exact log position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match end {
+        Some(position) => out == HeadRead::Retired(position),
+        None => out == if left { HeadRead::Departure } else { HeadRead::Local },
+    },
+))]
+pub(super) fn head_read_step(end: Option<u64>, left: bool) -> HeadRead {
+    match end {
+        Some(position) => HeadRead::Retired(position),
+        None if left => HeadRead::Departure,
+        None => HeadRead::Local,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_terminal_position_survives_departure() {
+        assert!(matches!(head_read_step(Some(9), true), HeadRead::Retired(9)));
+        assert!(matches!(head_read_step(None, true), HeadRead::Departure));
+        assert!(matches!(head_read_step(None, false), HeadRead::Local));
+    }
+}

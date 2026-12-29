@@ -337,33 +337,45 @@ pub async fn read(
     let log = logs.of(pool).await?;
     let observed = observe(&records, cell, &log, db).await?;
     observed.record.value.require_not_moving()?;
-    if let Standing::Ended(decision) = &observed.standing {
-        return Ok(ConfirmedHead::gone(&observed, end_position(decision), ConfirmedKind::Retired));
-    }
-    if observed.left() {
-        let kind = match records.departure(cell, pool, db, observed.life()).await? {
-            Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
-            Departure::Gone => ConfirmedKind::Retired,
-        };
-        return Ok(ConfirmedHead::gone(&observed, 0, kind));
+    use head_evidence_step::HeadRead;
+    let end = match &observed.standing {
+        Standing::Ended(decision) => Some(end_position(decision)),
+        Standing::Live { .. } => None,
+    };
+    match head_evidence_step::head_read_step(end, observed.left()) {
+        HeadRead::Retired(at) => return Ok(ConfirmedHead::gone(&observed, at, ConfirmedKind::Retired)),
+        HeadRead::Departure => {
+            let kind = match records.departure(cell, pool, db, observed.life()).await? {
+                Departure::Moved(route) => ConfirmedKind::Moved { pool: route.pool, route_generation: route.generation },
+                Departure::Gone => ConfirmedKind::Retired,
+            };
+            return Ok(ConfirmedHead::gone(&observed, 0, kind));
+        }
+        HeadRead::Local => {}
     }
     if let Some(epoch) = writer_epoch { require_scope(&log, &observed, epoch)?; }
     let position = observed.position(&log).await?.0;
     let birth = birth_packet(&log, &observed, history).await?;
     let last_restore = shown_restore(&log, &observed, history).await?;
     let restorable_floor = restorable_floor(&log, &observed, birth.as_ref(), history).await?;
-    let kind = match &observed.log {
-        LogPlace::Writing(_) => ConfirmedKind::Awake { restorable_floor },
-        LogPlace::Parked { through, digest } => ConfirmedKind::Parked {
-            through: *through, root: *digest, sealed: kept_seal(&records, cell, &log, &observed, *through).await?, restorable_floor,
-        },
-        LogPlace::Returning => return Err(crate::observed::coming_back(db)),
-        LogPlace::Over { .. } | LogPlace::Absent => return Err(end_unsettled(db)),
-    };
+    let kind = local_kind(&records, cell, &log, &observed, restorable_floor).await?;
     Ok(ConfirmedHead {
         version: observed.version(), writer_epoch: WriterEpoch(observed.writer_epoch()), position,
         time_micros: observed.parked_end().and_then(|end| end.time_micros),
         birth, last_restore, kind,
+    })
+}
+
+async fn local_kind(
+    records: &ControlRecords, cell: &Cell, log: &ScopedLog, observed: &Observed, restorable_floor: FloorEvidence,
+) -> Result<ConfirmedKind> {
+    Ok(match &observed.log {
+        LogPlace::Writing(_) => ConfirmedKind::Awake { restorable_floor },
+        LogPlace::Parked { through, digest } => ConfirmedKind::Parked {
+            through: *through, root: *digest, sealed: kept_seal(records, cell, log, observed, *through).await?, restorable_floor,
+        },
+        LogPlace::Returning => return Err(crate::observed::coming_back(observed.db)),
+        LogPlace::Over { .. } | LogPlace::Absent => return Err(end_unsettled(observed.db)),
     })
 }
 

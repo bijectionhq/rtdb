@@ -16713,6 +16713,7 @@
         "rtdb_cell::disposal::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unwritten_fork": "rust/crates/cell/src/disposal/disposal_step.rs",
+        "rtdb_cell::floor_evidence::floor_step::birth_evidence_step": "rust/crates/cell/src/floor_evidence/floor_step.rs",
         "rtdb_cell::floor_evidence::floor_step::is_empty_image": "rust/crates/cell/src/floor_evidence/floor_step.rs",
         "rtdb_cell::followers::followers_step::counted": "rust/crates/cell/src/followers/followers_step.rs",
         "rtdb_cell::followers::followers_step::feed_capacity": "rust/crates/cell/src/followers/followers_step.rs",
@@ -16776,6 +16777,7 @@
         "rtdb_cell::head_access::head_access_step::target": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_step::unnamed_belongs_to_database": "rust/crates/cell/src/head_access/head_access_step.rs",
         "rtdb_cell::head_access::head_access_w34_step::tell_failure": "rust/crates/cell/src/head_access/head_access_w34_step.rs",
+        "rtdb_cell::head_evidence::head_evidence_step::head_read_step": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::is_recorded_drop": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_step::name_standing": "rust/crates/cell/src/head_evidence_step.rs",
         "rtdb_cell::head_evidence::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
@@ -20352,6 +20354,13 @@
           "find": "{ i64::MAX } else { end + bound }",
           "replace": "{ 0 } else { end + bound }"
         },
+        "cell_head_read_step": {
+          "function": "rtdb_cell::head_evidence::head_evidence_step::head_read_step",
+          "file": "rust/crates/cell/src/head_evidence_step.rs",
+          "find": "Some(position) => HeadRead::Retired(position),",
+          "replace": "Some(_) => HeadRead::Retired(0),",
+          "defect": "Loses the recorded position of a terminal database."
+        },
         "w18_c07_evidence_is_recorded_drop": {
           "function": "rtdb_cell::head_evidence::head_evidence_step::is_recorded_drop",
           "file": "rust/crates/cell/src/head_evidence_step.rs",
@@ -22752,6 +22761,13 @@
           "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
           "find": "        out\n    }\n}\n\n#[cfg(test)]",
           "replace": "        (out.0, Vec::new())\n    }\n}\n\n#[cfg(test)]"
+        },
+        "cell_birth_evidence_step": {
+          "function": "rtdb_cell::floor_evidence::floor_step::birth_evidence_step",
+          "file": "rust/crates/cell/src/floor_evidence/floor_step.rs",
+          "find": "(Some(true), None) => BirthEvidence::Unavailable,",
+          "replace": "(Some(true), None) => BirthEvidence::Genesis(None),",
+          "defect": "Treats a fork without its packet as an empty database."
         },
         "w28_c13_floor_is_empty_image": {
           "function": "rtdb_cell::floor_evidence::floor_step::is_empty_image",
@@ -77221,6 +77237,7 @@
     "rust/crates/head-look": {
       "required": {
         "rtdb_head_look::look_step::birth_exit_code": "rust/crates/head-look/src/look_step.rs",
+        "rtdb_head_look::told_end::terminal_look_step": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::exit_code": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::hears_end": "rust/crates/head-look/src/told_end.rs",
         "rtdb_head_look::told_end::own_look": "rust/crates/head-look/src/told_end.rs",
@@ -77236,6 +77253,13 @@
           "file": "rust/crates/head-look/src/look_step.rs",
           "find": "BirthKind::Unsigned => 10,",
           "replace": "BirthKind::Unsigned => 0,"
+        },
+        "head_look_terminal_look_step": {
+          "function": "rtdb_head_look::told_end::terminal_look_step",
+          "file": "rust/crates/head-look/src/told_end.rs",
+          "find": "None => HeadLook::Unborn,",
+          "replace": "None => HeadLook::Absent,",
+          "defect": "Treats an id retired before birth as one without a standing."
         },
         "told_end_exit_code_zeros_living": {
           "function": "rtdb_head_look::told_end::exit_code",

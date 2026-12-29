@@ -5380,7 +5380,7 @@ rust/crates/cell/src/disposal.rs	unwritten_fork	shell	reads the birth of the chi
 rust/crates/cell/src/family_founder.rs	member_founder	shell	reads the member's lineage through birth_records::lineage_of and wraps the returned founder ID in Db, preserving lookup errors
 rust/crates/cell/src/family_founder.rs	member_founder_authority	shell	passes the founder resolved by member_founder to ControlRecords::founder_authority in the supplied cell
 rust/crates/cell/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
-rust/crates/cell/src/floor_evidence.rs	restorable_floor	shell	Reads the exact boundary of a positive floor, then the signed or kept fork birth, refuses an inherited cold image without one, and hands on to created_floor.
+rust/crates/cell/src/floor_evidence.rs	restorable_floor	shell	Reads a raised floor first. With no raise, birth_evidence_step selects the packet or requests evidence of an empty image.
 rust/crates/cell/src/followers.rs	active	shell	followers_step::follows and counted decide what is kept and counted
 rust/crates/cell/src/followers.rs	admitted	shell	passes the call to the replica
 rust/crates/cell/src/followers.rs	applied	shell	asks the replica for its applied head
@@ -5476,7 +5476,7 @@ rust/crates/cell/src/head_access/ended.rs	facts	shell	projects a stated end to t
 rust/crates/cell/src/head_access/ended.rs	heir_of	shell	projects the successor of a lost database
 rust/crates/cell/src/head_access/ended.rs	kept_end	shell	maps the records beside the head to the input of state_end; ended_step::names_heir decides over a loss; open callees: same_facts (this file)
 rust/crates/cell/src/head_access/ended.rs	kind_of	shell	maps an end to its kind
-rust/crates/cell/src/head_access/ended.rs	of	shell	gathers the facts of an end or passes the settled head to read_settled
+rust/crates/cell/src/head_access/ended.rs	of	shell	Projects end facts and sends the terminal standing’s stated kind to terminal_look_step after checking any selected drop.
 rust/crates/cell/src/head_access/ended.rs	own_head	shell	reads the head through one pool after another; ended_step::after_look decides
 rust/crates/cell/src/head_access/ended.rs	pool	shell	projects the pool of either route
 rust/crates/cell/src/head_access/ended.rs	read_through	shell	reads the route, the reservation and then the heir until one names a pool
@@ -5527,7 +5527,8 @@ rust/crates/cell/src/head_evidence.rs	name_refusal	shell	name_standing and told 
 rust/crates/cell/src/head_evidence.rs	observe	shell	observes the head once; check_head decides
 rust/crates/cell/src/head_evidence.rs	of_end	shell	maps each recorded end to what is told
 rust/crates/cell/src/head_evidence.rs	parked	shell	reads the checkpoint of a parked head and asks for its exact seal before its own evidence
-rust/crates/cell/src/head_evidence.rs	read	shell	observes the head once and copies what it states; the evidence is read by its parts
+rust/crates/cell/src/head_evidence.rs	local_kind	shell	Projects log placement into the confirmed response and reads the kept seal only for a parked log.
+rust/crates/cell/src/head_evidence.rs	read	shell	Routes the observed end and departure through head_read_step before checking scope and reading local evidence.
 rust/crates/cell/src/head_evidence.rs	require_scope	shell	require_not_moving and require_reader_scope decide; the shell compares the pool between them
 rust/crates/cell/src/head_evidence.rs	routed_binding	shell	covers and name_refusal decide, in this order
 rust/crates/cell/src/head_evidence.rs	told	shell	told_end decides; maps its answer
