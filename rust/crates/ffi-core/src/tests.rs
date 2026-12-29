@@ -428,6 +428,15 @@ fn span_actions_resolve_the_handle_before_checking_the_input() {
 }
 
 #[test]
+fn prepare_reports_the_same_status_without_a_diagnostic_slot() {
+    let prepare = abi().statement_prepare;
+    let mut error = 0;
+    let status = unsafe { prepare(0, u64::MAX, &mut error) };
+    assert_eq!(diagnostic(status, error).code, errors::INVALID_HANDLE);
+    assert_eq!(unsafe { prepare(0, u64::MAX, std::ptr::null_mut()) }, status);
+}
+
+#[test]
 fn sql_handle_requests_clear_the_output_before_validation_and_lookup() {
     let missing = RtdbSlice { data: std::ptr::null(), length: 1 };
     let mut error = 0;

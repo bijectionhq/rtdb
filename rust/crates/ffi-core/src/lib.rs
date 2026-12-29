@@ -117,7 +117,7 @@ const fn directory_table<L: Library>() -> RtdbEmbeddedAbi {
         database_status: handle_result::<L, slots::DatabaseStatus, _>,
         database_drive: database_request::<L, slots::Drive>,
         write_open: database_request::<L, slots::OpenWrite>,
-        write_change: span_action::<L, slots::WriteChange>,
+        write_change: input_action::<L, slots::WriteChange>,
         write_rows: write_rows::<L>,
         write_commit: handle_result::<L, slots::WriteCommit, _>,
         commit_settle: handle_result::<L, slots::CommitSettle, _>,
@@ -239,7 +239,7 @@ static ABI: RtdbAbi = RtdbAbi {
     database_status: handle_result::<RtdbAbi, slots::DatabaseStatus, _>,
     database_drive: database_request::<RtdbAbi, slots::Drive>,
     write_open: database_request::<RtdbAbi, slots::OpenWrite>,
-    write_change: span_action::<RtdbAbi, slots::WriteChange>,
+    write_change: input_action::<RtdbAbi, slots::WriteChange>,
     write_rows: write_rows::<RtdbAbi>,
     write_commit: handle_result::<RtdbAbi, slots::WriteCommit, _>,
     commit_settle: handle_result::<RtdbAbi, slots::CommitSettle, _>,
@@ -255,8 +255,8 @@ static ABI: RtdbAbi = RtdbAbi {
     session_driver_info: handle_result::<RtdbAbi, sql::DriverInfo, _>,
     operation_new: handle_result::<RtdbAbi, sql::NewOperation, _>,
     statement_new: sql::handle_request::<RtdbSlice, u32>,
-    statement_set_sql: span_action::<RtdbAbi, slots::SetSql>,
-    statement_prepare: sql::statement_prepare,
+    statement_set_sql: input_action::<RtdbAbi, slots::SetSql>,
+    statement_prepare: input_action::<RtdbAbi, slots::Prepare>,
     statement_bind: sql::statement_bind::<*const FFI_ArrowArray, *const FFI_ArrowSchema>,
     statement_bind_retained: sql::statement_bind::<*mut FFI_ArrowArray, *mut FFI_ArrowSchema>,
     statement_schema: sql::statement_schema::<u32>,
@@ -432,10 +432,18 @@ unsafe extern "C" fn database_request<L: Library, A: slots::DatabaseRequest>(
 }
 
 #[allow(unsafe_code)]
-unsafe extern "C" fn span_action<L: Library, A: slots::SpanAction>(handle: u64, span: RtdbSlice, error: *mut u64) -> i32 {
-    // SAFETY: the caller lends an immutable span and a distinct optional diagnostic slot.
-    // The operation can request the slice once and cannot retain it beyond the call.
-    unsafe { call::<L>(error, |handles| A::run(handles, handle, || bytes(span))) }
+unsafe extern "C" fn input_action<L: Library, A: slots::ActionSlot>(handle: u64, argument: A::Argument, error: *mut u64) -> i32 {
+    // SAFETY: the table lends a distinct optional diagnostic slot. Each constructor
+    // forwards its argument unchanged. Only spans are borrowed, once during the call.
+    unsafe {
+        call::<L>(error, |handles| match (A::ACTION)(argument) {
+            slots::Action::WriteChange(span) => slots::write_change(handles, handle, || bytes(span)),
+            #[cfg(feature = "ephemeral")]
+            slots::Action::SetSql(span) => slots::set_sql(handles, handle, || bytes(span)),
+            #[cfg(feature = "ephemeral")]
+            slots::Action::Prepare(operation) => sql::statement_prepare(handles, handle, operation),
+        })
+    }
 }
 
 #[allow(unsafe_code)]

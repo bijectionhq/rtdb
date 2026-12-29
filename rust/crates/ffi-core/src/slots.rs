@@ -45,26 +45,50 @@ impl DatabaseRequest for SqlQuery {
     };
 }
 
-/// Defer borrowing the input until handle lookup and any region admission succeed.
-pub(super) trait SpanAction {
-    fn run<'a>(handles: &'static Handles, handle: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()>;
+pub(super) enum Action {
+    WriteChange(RtdbSlice),
+    #[cfg(feature = "ephemeral")]
+    SetSql(RtdbSlice),
+    #[cfg(feature = "ephemeral")]
+    Prepare(u64),
+}
+
+/// The table selects the constructor even when two slots have the same signature.
+pub(super) trait ActionSlot {
+    type Argument: Copy;
+    const ACTION: fn(Self::Argument) -> Action;
 }
 
 pub(super) enum WriteChange {}
-impl SpanAction for WriteChange {
-    fn run<'a>(handles: &'static Handles, write: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
-        handles.write(write)?.change(read()?)
-    }
+impl ActionSlot for WriteChange {
+    type Argument = RtdbSlice;
+    const ACTION: fn(RtdbSlice) -> Action = Action::WriteChange;
 }
 
 #[cfg(feature = "ephemeral")]
 pub(super) enum SetSql {}
 #[cfg(feature = "ephemeral")]
-impl SpanAction for SetSql {
-    fn run<'a>(handles: &'static Handles, statement: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
-        let statement = handles.statement(statement)?;
-        statement.session.region.reads(|| Ok(statement.replace_source(crate::text(read()?)?, false)?))
-    }
+impl ActionSlot for SetSql {
+    type Argument = RtdbSlice;
+    const ACTION: fn(RtdbSlice) -> Action = Action::SetSql;
+}
+
+#[cfg(feature = "ephemeral")]
+pub(super) enum Prepare {}
+#[cfg(feature = "ephemeral")]
+impl ActionSlot for Prepare {
+    type Argument = u64;
+    const ACTION: fn(u64) -> Action = Action::Prepare;
+}
+
+pub(super) fn write_change<'a>(handles: &'static Handles, write: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
+    handles.write(write)?.change(read()?)
+}
+
+#[cfg(feature = "ephemeral")]
+pub(super) fn set_sql<'a>(handles: &'static Handles, statement: u64, read: impl FnOnce() -> crate::Result<&'a [u8]>) -> Answer<()> {
+    let statement = handles.statement(statement)?;
+    statement.session.region.reads(|| Ok(statement.replace_source(crate::text(read()?)?, false)?))
 }
 
 pub(super) type Operation<R> = fn(&'static Handles, u64) -> Answer<R>;

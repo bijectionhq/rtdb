@@ -117,13 +117,11 @@ fn with_statement(
     work(&statement, &running)
 }
 
-#[allow(unsafe_code)]
-pub(crate) unsafe extern "C" fn statement_prepare(statement: u64, operation: u64, error: *mut u64) -> i32 {
-    let prepare = |handles| with_statement(handles, statement, operation, |statement, running| {
+#[forbid(unsafe_code)]
+pub(super) fn statement_prepare(handles: &'static Handles, statement: u64, operation: u64) -> Answer<()> {
+    with_statement(handles, statement, operation, |statement, running| {
         statement.session.region.reads(|| Ok(statement.prepare(running.token())?))
-    });
-    // SAFETY: the caller lends the optional diagnostic slot for this call.
-    unsafe { call::<crate::RtdbAbi>(error, prepare) }
+    })
 }
 
 #[forbid(unsafe_code)]
