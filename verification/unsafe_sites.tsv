@@ -1,8 +1,8 @@
 # Files with unsafe Rust: path, sites by kind, premise, why it stands. Read by unsafe_sites.py.
 rust/crates/arrow-ipc/src/gen/mod.rs	block=1	unsafe-memory	WireTable checks the signed offset and complete vtable header and extent in the same immutable buffer before constructing a raw table.
-rust/crates/arrow-ipc/src/gen/File.rs	fn=3	unsafe-memory	Follow requires a verified Footer or complete Block. Push copies a Block into a properly sized builder slot.
-rust/crates/arrow-ipc/src/gen/Message.rs	fn=4	unsafe-memory	Follow requires a verified Message or RecordBatch or complete FieldNode. Push copies a FieldNode into a properly sized builder slot.
-rust/crates/arrow-ipc/src/gen/Schema.rs	fn=4	unsafe-memory	Follow requires a verified Schema or Field or complete Buffer. Push copies a Buffer into a properly sized builder slot.
+rust/crates/arrow-ipc/src/gen/File.rs	fn=2	unsafe-memory	Follow requires a verified Footer. Push copies a Block into a properly sized builder slot.
+rust/crates/arrow-ipc/src/gen/Message.rs	fn=3	unsafe-memory	Follow requires a verified Message or RecordBatch. Push copies a FieldNode into a properly sized builder slot.
+rust/crates/arrow-ipc/src/gen/Schema.rs	fn=3	unsafe-memory	Follow requires a verified Schema or Field. Push copies a Buffer into a properly sized builder slot.
 rust/crates/arrow-ipc/src/gen/SparseTensor.rs	fn=1	unsafe-memory	Follow requires a verified SparseTensor including both required union tables.
 rust/crates/arrow-ipc/src/gen/Tensor.rs	fn=1	unsafe-memory	Follow requires a verified Tensor including its required value type table.
 rust/crates/budget/src/arena.rs	block=6 fn=1	unsafe-memory	Aligned bumps reserve disjoint storage. Exclusive reset runs each recorded destructor once before freeing chunks with their original allocator and layout.

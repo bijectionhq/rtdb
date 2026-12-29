@@ -941,16 +941,6 @@ impl core::fmt::Debug for Buffer {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for Buffer {}
-impl<'a> flatbuffers::Follow<'a> for Buffer {
-    type Inner = &'a Buffer;
-    /// # Safety
-    /// `buf` must contain a complete `Buffer` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        super::fixed_struct(&buf[loc..])
-    }
-}
 impl<'b> flatbuffers::Push for Buffer {
     type Output = Buffer;
     /// # Safety

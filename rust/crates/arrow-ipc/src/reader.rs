@@ -33,7 +33,7 @@ pub use stream::*;
 
 use arrow_select::concat;
 
-use flatbuffers::{VectorIter, VerifierOptions};
+use flatbuffers::VerifierOptions;
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -525,9 +525,9 @@ pub struct RecordBatchDecoder<'a> {
     /// The raw data buffer
     data: &'a Buffer,
     /// The fields comprising this array
-    nodes: VectorIter<'a, FieldNode>,
+    nodes: core::slice::Iter<'a, FieldNode>,
     /// The buffers comprising this array
-    buffers: VectorIter<'a, crate::Buffer>,
+    buffers: core::slice::Iter<'a, crate::Buffer>,
     /// Projection (subset of columns) to read, if any
     /// See [`RecordBatchDecoder::with_projection`] for details
     projection: Option<&'a [usize]>,

@@ -45,16 +45,6 @@ impl core::fmt::Debug for Block {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for Block {}
-impl<'a> flatbuffers::Follow<'a> for Block {
-    type Inner = &'a Block;
-    /// # Safety
-    /// `buf` must contain a complete `Block` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        super::fixed_struct(&buf[loc..])
-    }
-}
 impl<'b> flatbuffers::Push for Block {
     type Output = Block;
     /// # Safety
@@ -180,12 +170,12 @@ impl<'a> Footer<'a> {
         super::WireTable::from(self._tab).child(Self::VT_SCHEMA)
     }
     #[inline]
-    pub fn dictionaries(&self) -> Option<flatbuffers::Vector<'a, Block>> {
-        super::fixed_vector_slot(self._tab, Footer::VT_DICTIONARIES)
+    pub fn dictionaries(&self) -> Option<super::StructVector<'a, Block>> {
+        super::StructVector::from_slot(self._tab, Footer::VT_DICTIONARIES)
     }
     #[inline]
-    pub fn recordBatches(&self) -> Option<flatbuffers::Vector<'a, Block>> {
-        super::fixed_vector_slot(self._tab, Footer::VT_RECORDBATCHES)
+    pub fn recordBatches(&self) -> Option<super::StructVector<'a, Block>> {
+        super::StructVector::from_slot(self._tab, Footer::VT_RECORDBATCHES)
     }
     /// User-defined metadata
     #[inline]

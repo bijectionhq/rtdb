@@ -313,16 +313,6 @@ impl core::fmt::Debug for FieldNode {
 }
 
 impl flatbuffers::SimpleToVerifyInSlice for FieldNode {}
-impl<'a> flatbuffers::Follow<'a> for FieldNode {
-    type Inner = &'a FieldNode;
-    /// # Safety
-    /// `buf` must contain a complete `FieldNode` at `loc`.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        super::fixed_struct(&buf[loc..])
-    }
-}
 impl<'b> flatbuffers::Push for FieldNode {
     type Output = FieldNode;
     /// # Safety
@@ -547,8 +537,8 @@ impl<'a> RecordBatch<'a> {
     }
     /// Nodes correspond to the pre-ordered flattened logical schema
     #[inline]
-    pub fn nodes(&self) -> Option<flatbuffers::Vector<'a, FieldNode>> {
-        super::fixed_vector_slot(self._tab, RecordBatch::VT_NODES)
+    pub fn nodes(&self) -> Option<super::StructVector<'a, FieldNode>> {
+        super::StructVector::from_slot(self._tab, RecordBatch::VT_NODES)
     }
     /// Buffers correspond to the pre-ordered flattened buffer tree
     ///
@@ -557,8 +547,8 @@ impl<'a> RecordBatch<'a> {
     /// bitmap and 1 for the values. For struct arrays, there will only be a
     /// single buffer for the validity (nulls) bitmap
     #[inline]
-    pub fn buffers(&self) -> Option<flatbuffers::Vector<'a, Buffer>> {
-        super::fixed_vector_slot(self._tab, RecordBatch::VT_BUFFERS)
+    pub fn buffers(&self) -> Option<super::StructVector<'a, Buffer>> {
+        super::StructVector::from_slot(self._tab, RecordBatch::VT_BUFFERS)
     }
     /// Optional compression of the message body
     #[inline]

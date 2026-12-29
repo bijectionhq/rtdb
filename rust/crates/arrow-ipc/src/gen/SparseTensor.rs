@@ -692,8 +692,8 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///                     ].
     /// ```
     #[inline]
-    pub fn indptrBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
-        super::fixed_vector_slot(self._tab, SparseTensorIndexCSF::VT_INDPTRBUFFERS)
+    pub fn indptrBuffers(&self) -> super::StructVector<'a, Buffer> {
+        super::StructVector::from_slot(self._tab, SparseTensorIndexCSF::VT_INDPTRBUFFERS)
             .expect("required indptrBuffers vector")
     }
     /// The type of values in indicesBuffers
@@ -713,8 +713,8 @@ impl<'a> SparseTensorIndexCSF<'a> {
     ///                      ].
     /// ```
     #[inline]
-    pub fn indicesBuffers(&self) -> flatbuffers::Vector<'a, Buffer> {
-        super::fixed_vector_slot(self._tab, SparseTensorIndexCSF::VT_INDICESBUFFERS)
+    pub fn indicesBuffers(&self) -> super::StructVector<'a, Buffer> {
+        super::StructVector::from_slot(self._tab, SparseTensorIndexCSF::VT_INDICESBUFFERS)
             .expect("required indicesBuffers vector")
     }
     /// axisOrder stores the sequence in which dimensions were traversed to

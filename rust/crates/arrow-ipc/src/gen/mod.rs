@@ -218,6 +218,75 @@ where
     T::ref_from_prefix(bytes).expect("verified fixed struct").0
 }
 
+/// A borrowed slice of fixed-size wire structs.
+/// The parent verifier checks the vector extent and zerocopy checks the slice before any element access.
+#[derive(Clone, Copy)]
+pub struct StructVector<'a, T>(&'a [T]);
+
+impl<T: core::fmt::Debug> core::fmt::Debug for StructVector<'_, T> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl<'a, T> StructVector<'a, T>
+where
+    T: zerocopy::FromBytes + zerocopy::KnownLayout + zerocopy::Immutable + zerocopy::Unaligned,
+{
+    #[inline]
+    fn from_slot(table: impl Into<WireTable<'a>>, slot: flatbuffers::VOffsetT) -> Option<Self> {
+        let table = table.into();
+        let bytes = &table.buf[table.position(slot)?..];
+        Some(Self::from_offset(bytes).expect("verified struct vector"))
+    }
+
+    pub(crate) fn from_offset(bytes: &'a [u8]) -> Option<Self> {
+        use zerocopy::FromBytes;
+        let offset = u32::from_le_bytes(*bytes.first_chunk()?) as usize;
+        let (length, data) = bytes.get(offset..)?.split_first_chunk()?;
+        let len = u32::from_le_bytes(*length) as usize;
+        let (items, _) = <[T]>::ref_from_prefix_with_elems(data, len).ok()?;
+        Some(Self(items))
+    }
+}
+
+impl<'a, T> StructVector<'a, T> {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    #[inline]
+    pub fn get(&self, index: usize) -> &'a T {
+        &self.0[index]
+    }
+
+    pub fn iter(&self) -> core::slice::Iter<'a, T> {
+        self.0.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for StructVector<'a, T> {
+    type Item = &'a T;
+    type IntoIter = core::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<'a, T> IntoIterator for &StructVector<'a, T> {
+    type Item = &'a T;
+    type IntoIter = core::slice::Iter<'a, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
 /// A vector slot starts with the same forward offset as a FlatBuffers root.
 /// Rebasing at that four-byte aligned word preserves alignment for these elements.
 /// SimpleToVerifyInSlice checks the whole range without walking the elements.

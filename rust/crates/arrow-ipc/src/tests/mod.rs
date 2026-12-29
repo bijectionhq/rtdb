@@ -48,7 +48,10 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
     where
         T: flatbuffers::Push<Output = T>
             + flatbuffers::SimpleToVerifyInSlice
-            + for<'a> flatbuffers::Follow<'a, Inner = &'a T>
+            + zerocopy::FromBytes
+            + zerocopy::KnownLayout
+            + zerocopy::Immutable
+            + zerocopy::Unaligned
             + std::fmt::Debug
             + PartialEq
             + 'static,
@@ -63,18 +66,46 @@ fn fixed_struct_vectors_borrow_each_verified_element_at_its_wire_stride() {
         shifted.copy_from_slice(bytes);
         assert_eq!(shifted.as_ptr().addr() & 1, 1);
         for bytes in [bytes, &*shifted] {
-            let decoded = flatbuffers::root::<flatbuffers::Vector<'_, T>>(bytes).unwrap();
+            use crate::r#gen::StructVector;
+            use flatbuffers::{ForwardsUOffset, Vector, Verifiable, Verifier, VerifierOptions};
+            let verify = |input: &[u8]| {
+                let opts = VerifierOptions::default();
+                let mut verifier = Verifier::new(&opts, input);
+                ForwardsUOffset::<Vector<'_, T>>::run_verifier(&mut verifier, 0)
+            };
+            verify(bytes).unwrap();
+            let decoded = StructVector::<T>::from_offset(bytes).unwrap();
+            assert_eq!(decoded.len(), 2);
+            assert!(decoded.iter().eq(items.iter()));
             assert_eq!(decoded.get(0), &items[0]);
             assert_eq!(decoded.get(1), &items[1]);
-            assert_eq!(std::ptr::from_ref(decoded.get(0)).cast::<u8>(), decoded.bytes().as_ptr());
-            assert_eq!(std::ptr::from_ref(decoded.get(1)).cast::<u8>(), decoded.bytes()[size_of::<T>()..].as_ptr());
-            assert!(flatbuffers::root::<flatbuffers::Vector<'_, T>>(&bytes[..bytes.len() - 1]).is_err());
+            let payload = &bytes[bytes.len() - std::mem::size_of_val(&items)..];
+            assert_eq!(std::ptr::from_ref(decoded.get(0)).cast::<u8>(), payload.as_ptr());
+            assert_eq!(std::ptr::from_ref(decoded.get(1)).cast::<u8>(), payload[size_of::<T>()..].as_ptr());
+            let truncated = &bytes[..bytes.len() - 1];
+            assert!(verify(truncated).is_err());
+            assert!(StructVector::<T>::from_offset(truncated).is_none());
         }
     }
 
     check([crate::Block::new(0, 8, 24), crate::Block::new(32, 16, 48)]);
     check([crate::FieldNode::new(8, 0), crate::FieldNode::new(12, 3)]);
     check([crate::Buffer::new(0, 8), crate::Buffer::new(8, 32)]);
+}
+
+#[test]
+fn struct_vector_bounds_the_declared_prefix_before_borrowing() {
+    use crate::r#gen::StructVector;
+    let mut bytes = vec![4, 0, 0, 0, 1, 0, 0, 0];
+    bytes.extend_from_slice(&crate::Buffer::new(8, 24).0);
+    bytes.extend_from_slice(&crate::Buffer::new(32, 16).0);
+    let vector = StructVector::<crate::Buffer>::from_offset(&bytes).unwrap();
+    assert_eq!(vector.len(), 1);
+    assert_eq!(vector.get(0), &crate::Buffer::new(8, 24));
+    bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(StructVector::<crate::Buffer>::from_offset(&bytes).is_none());
+    bytes[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(StructVector::<crate::Buffer>::from_offset(&bytes).is_none());
 }
 
 #[test]
