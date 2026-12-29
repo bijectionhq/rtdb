@@ -65477,6 +65477,244 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_strict_valid_start": {
+          "function": "rtdb_format::page_instants::LeafTimes::hold",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "least.0 <= valid_from.0",
+          "replace": "least.0 < valid_from.0",
+          "defect": "Reject a row starting exactly at the least valid time."
+        },
+        "format_reversed_valid_span": {
+          "function": "rtdb_format::page_instants::LeafTimes::valid",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "(Some(from), Some(to)) => Some((from, to)),",
+          "replace": "(Some(from), Some(to)) => Some((to, from)),",
+          "defect": "Return the end of validity as the start and the start as the end."
+        },
+        "format_system_ceiling_at_floor": {
+          "function": "rtdb_format::page_instants::LeafTimes::extent",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "system: (least.0, most.0)",
+          "replace": "system: (least.0, least.0)",
+          "defect": "Exclude later system times by capping the extent at the earliest one."
+        },
+        "format_minimum_tracks_larger": {
+          "function": "rtdb_format::page_instants::extremes",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "if time < least { least = time; }",
+          "replace": "if time > least { least = time; }",
+          "defect": "Raise the minimum when a larger timestamp arrives."
+        },
+        "format_empty_times_rejected": {
+          "function": "rtdb_format::page_instants::enclosed",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "extremes(times) else { return true; }",
+          "replace": "extremes(times) else { return false; }",
+          "defect": "Reject an empty page even though no time falls outside the bounds."
+        },
+        "format_exclude_first_summary": {
+          "function": "rtdb_format::metadata::element_place::within_leaf",
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "if place < base { None }",
+          "replace": "if place <= base { None }",
+          "defect": "Reject the summary at local index zero."
+        },
+        "format_child_at_parent": {
+          "function": "rtdb_format::metadata::element_place::element_place",
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "Some(last) if last + 1 == position",
+          "replace": "Some(last) if last == position",
+          "defect": "Require the parent to occupy the final child position."
+        },
+        "format_subtract_leaf_base": {
+          "function": "rtdb_format::metadata::element_place::file_place",
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "index.checked_add(base)",
+          "replace": "index.checked_sub(base)",
+          "defect": "Subtract the leaf base when converting a local index to a file position."
+        },
+        "format_reject_minimum_move": {
+          "function": "rtdb_format::metadata::element_place::leaf_distance",
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "if distance < i32::MIN as i64",
+          "replace": "if distance <= i32::MIN as i64",
+          "defect": "Reject a displacement of exactly i32::MIN."
+        },
+        "format_reverse_child_move": {
+          "function": "rtdb_format::metadata::element_place::moved_child",
+          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "find": "child.checked_add(distance)",
+          "replace": "child.checked_sub(distance)",
+          "defect": "Move the child in the opposite direction from its leaf."
+        },
+        "format_audit_only_v1": {
+          "function": "rtdb_format::page_directory::sections::format_of",
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "else if sections.audit { Format::V2 }",
+          "replace": "else if sections.audit { Format::V1 }",
+          "defect": "Select V1 for an audit section without zone maps."
+        },
+        "format_combined_loses_audit": {
+          "function": "rtdb_format::page_directory::sections::flags_of",
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "(true, true) => 3",
+          "replace": "(true, true) => 2",
+          "defect": "Clear the audit bit when both sections are present."
+        },
+        "format_v2_implies_zones": {
+          "function": "rtdb_format::page_directory::sections::stated",
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "(Format::V2, _) => Some(Sections { audit: true, zone_maps: false })",
+          "replace": "(Format::V2, _) => Some(Sections { audit: true, zone_maps: true })",
+          "defect": "Report zone maps in a V2 directory."
+        },
+        "format_add_section_dimensions": {
+          "function": "rtdb_format::page_directory::sections::entries",
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "pages.checked_mul(width)",
+          "replace": "pages.checked_add(width)",
+          "defect": "Add the page count to the entry width when sizing the section."
+        },
+        "format_omit_footer_magic": {
+          "function": "rtdb_format::page_directory::sections::file_length",
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "end.checked_add(10)",
+          "replace": "end.checked_add(4)",
+          "defect": "Count the footer length word but omit the six magic bytes."
+        },
+        "format_fold_starts_occupied": {
+          "function": "rtdb_format::page_facts::PageFold::new",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "empty: true, first: i64::MAX",
+          "replace": "empty: false, first: i64::MAX",
+          "defect": "Start a fresh fold as though it had seen a row."
+        },
+        "format_empty_from_labelled": {
+          "function": "rtdb_format::page_facts::PageFold::is_empty",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.empty }",
+          "replace": "pub fn is_empty(&self) -> bool { self.labelled }",
+          "defect": "Report a nonempty page of labelled rows as empty."
+        },
+        "format_erase_has_row_span": {
+          "function": "rtdb_format::page_facts::PageFold::observe",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "Seen::Erase => (i64::MIN, i64::MAX),",
+          "replace": "Seen::Erase => (from, to),",
+          "defect": "Limit an erase to the supplied row times instead of covering all valid times."
+        },
+        "format_invent_exact_slots": {
+          "function": "rtdb_format::page_facts::PageFold::finish",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "bound: self.bound, slots: None, common,",
+          "replace": "bound: self.bound, slots: Some(0), common,",
+          "defect": "Claim an exact empty unit bitset when finishing the fold."
+        },
+        "format_invert_place_labels": {
+          "function": "rtdb_format::page_facts::flags_of",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "let places = if places { FLAG_PLACE_LABELS }",
+          "replace": "let places = if !places { FLAG_PLACE_LABELS }",
+          "defect": "Set the place-label flag only for ordinary labels."
+        },
+        "format_decode_slots_from_bound": {
+          "function": "rtdb_format::page_facts::facts_of",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "slots: if flags & FLAG_EXACT_UNIT_BITSET != 0",
+          "replace": "slots: if flags & FLAG_ALL_ROWS_UNIT_BOUND != 0",
+          "defect": "Decode unit marks as exact slots whenever all rows have units."
+        },
+        "format_reject_equal_ids": {
+          "function": "rtdb_format::iid_block::in_order",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "if less(&keys[i], &keys[i - 1]) {",
+          "replace": "if !less(&keys[i - 1], &keys[i]) {",
+          "defect": "Reject adjacent equal IDs in a sorted block."
+        },
+        "format_accept_next_id": {
+          "function": "rtdb_format::iid_block::contains",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "at < keys.len() && !less(key, &keys[at])",
+          "replace": "at < keys.len() && !less(&keys[at], key)",
+          "defect": "Report a missing ID as present when a larger key follows it."
+        },
+        "format_open_block_upper": {
+          "function": "rtdb_format::iid_block::meets",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "at < keys.len() && !less(upper, &keys[at])",
+          "replace": "at < keys.len() && less(&keys[at], upper)",
+          "defect": "Exclude the upper endpoint of a closed ID range."
+        },
+        "format_seek_last_probe": {
+          "function": "rtdb_format::iid_block::selection_meets",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "seek_probe(probes, 0, &first.0)",
+          "replace": "seek_probe(probes, 0, &last.0)",
+          "defect": "Skip selected IDs that precede the final ID of the page."
+        },
+        "format_require_span_end": {
+          "function": "rtdb_format::iid_block::intervals_meet",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "!less(&last.0, &spans[low].0.0)",
+          "replace": "!less(&last.0, &spans[low].1.0)",
+          "defect": "Miss an overlapping interval that ends beyond the page."
+        },
+        "format_omit_root_path": {
+          "function": "rtdb_format::iid_bounds::paths_of_length",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "match depth { 0 => 1, 1 => 4",
+          "replace": "match depth { 0 => 0, 1 => 4",
+          "defect": "Enumerate no path at depth zero."
+        },
+        "format_write_first_lane": {
+          "function": "rtdb_format::iid_bounds::with_bucket",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "with_digit(id[at], depth % 4, bucket)",
+          "replace": "with_digit(id[at], 0, bucket)",
+          "defect": "Always update the first base-four digit of the chosen byte."
+        },
+        "format_reject_complete_path": {
+          "function": "rtdb_format::iid_bounds::path_bounds",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "if path.len() > 64 { return None; }",
+          "replace": "if path.len() >= 64 { return None; }",
+          "defect": "Reject a full 64-digit ID path."
+        },
+        "format_child_upper_from_lower": {
+          "function": "rtdb_format::iid_bounds::child_ends",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "with_bucket(ends.1, depth, bucket)",
+          "replace": "with_bucket(ends.0, depth, bucket)",
+          "defect": "Build the upper child endpoint from the lower parent endpoint."
+        },
+        "format_accept_bad_partition": {
+          "function": "rtdb_format::iid_bounds::page_placed",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "if path_bounds(part).is_none() { return false; }",
+          "replace": "if path_bounds(part).is_none() { return true; }",
+          "defect": "Accept a page whose partition is not a valid path."
+        },
+        "format_collapse_prefix_cover": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::covering",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "let out = Self { first: prefix_of(&lowest), last: prefix_of(&highest) };",
+          "replace": "let out = Self { first: prefix_of(&lowest), last: prefix_of(&lowest) };",
+          "defect": "Restrict a two-ID cover to the lower prefix."
+        },
+        "format_raise_page_lower_bound": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::of",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "if iid_native::before(&id, &lowest) { lowest = id; }",
+          "replace": "if iid_native::before(&lowest, &id) { lowest = id; }",
+          "defect": "Raise the page minimum when a larger ID arrives."
+        },
+        "format_join_later_start": {
+          "function": "rtdb_format::iid_bounds::IidPrefixRange::join",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "if iid_native::before(&there.0.0, &here.0.0) { other.first } else { self.first }",
+          "replace": "if iid_native::before(&here.0.0, &there.0.0) { other.first } else { self.first }",
+          "defect": "Start the joined prefix range at the later lower bound."
+        },
         "format_symbol_distinct_twins": {
           "function": "rtdb_format::fsst::stream::Symbol::one_key",
           "file": "rust/crates/format/src/fsst/stream.rs",
