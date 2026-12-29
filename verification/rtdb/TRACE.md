@@ -2199,8 +2199,8 @@ The table says what is registered. A run record says what passed.
 | [`w43_a18_steps`](../verus/w43_a18_steps/area.json) | 8 | 8 | `rust/crates/iam/src/acts/acts_w43_step.rs`, `rust/crates/iam/src/witness/witness_step.rs`, `rust/crates/storage-encoding/src/column_type/column_type_w43_step.rs` |
 | [`w43_a19_steps`](../verus/w43_a19_steps/area.json) | 4 | 4 | `rust/crates/lang/src/functions/spatial/spatial_w43_step.rs`, `rust/crates/read/src/query/query_w43_step.rs` |
 | [`w43_a20_steps`](../verus/w43_a20_steps/area.json) | 3 | 3 | `rust/crates/catalog/src/page_names/page_names_w43_step.rs` |
-| [`w44_a01_steps`](../verus/w44_a01_steps/area.json) | 6 | 3 | `rust/crates/deploy-config/src/secret_step.rs`, `rust/crates/identity-aws/src/accounts_w44_step.rs` |
-| [`w44_a03_steps`](../verus/w44_a03_steps/area.json) | 7 | 4 | `rust/crates/domain/src/endpoint_step.rs` |
+| [`w44_a01_steps`](../verus/w44_a01_steps/area.json) | 6 | 6 | `rust/crates/deploy-config/src/secret_step.rs`, `rust/crates/identity-aws/src/accounts_w44_step.rs` |
+| [`w44_a03_steps`](../verus/w44_a03_steps/area.json) | 7 | 7 | `rust/crates/domain/src/endpoint_step.rs` |
 | [`w44_a08_steps`](../verus/w44_a08_steps/area.json) | 5 | 5 | `rust/crates/s3/src/registers/registers_w44_step.rs` |
 | [`w44_a10_steps`](../verus/w44_a10_steps/area.json) | 5 | 5 | `rust/crates/cell/src/agent/admission/admission_w44_step.rs` |
 | [`w44_a11_steps`](../verus/w44_a11_steps/area.json) | 3 | 3 | `rust/crates/storage-encoding/src/proto_field_w44_step.rs` |

@@ -20,6 +20,21 @@
     "proof::endpoint_step::advertisement": "rust/crates/domain/src/endpoint_step.rs"
   },
   "controls": {
+    "w44-a03-collapse-family-errors": {
+      "defect": "Report native IPv4 for a mapped IPv6 listener when forwarding its refusal.",
+      "mutate": [{"file": "verification/verus/w44_a03_steps/laws.rs", "find": "let result = advertisement(address);", "replace": "let result = advertisement::<()>(Err(MemberAddressError::Ipv4));"}],
+      "expect": [{"file": "verification/verus/w44_a03_steps/laws.rs", "function": "ipv4_stops_at_family", "category": "assertion failed"}]
+    },
+    "w44-a03-advertise-listener": {
+      "defect": "Advertise the native listener directly, bypassing endpoint checks.",
+      "mutate": [{"file": "verification/verus/w44_a03_steps/laws.rs", "find": "let result = advertisement(endpoint);", "replace": "let result = advertisement(native);"}],
+      "expect": [{"file": "verification/verus/w44_a03_steps/laws.rs", "function": "native_advertisement", "category": "assertion failed"}]
+    },
+    "w44-a03-suppress-name-fallback": {
+      "defect": "Treat a parse failure as an undialable literal instead of checking the name.",
+      "mutate": [{"file": "verification/verus/w44_a03_steps/laws.rs", "find": "let fallback = advertisement(failed);", "replace": "let fallback = advertisement::<()>(Err(MemberAddressError::NotEndpoint));"}],
+      "expect": [{"file": "verification/verus/w44_a03_steps/laws.rs", "function": "only_parse_failure_resolves", "category": "assertion failed"}]
+    },
     "w44-a03-listener": {
       "defect": "Reports a mapped address as native IPv4.",
       "mutate": [

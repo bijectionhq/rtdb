@@ -20,6 +20,21 @@
     "proof::secret_step::secret_field": "rust/crates/deploy-config/src/secret_step.rs"
   },
   "controls": {
+    "w44-a01-bypass-section": {
+      "defect": "Check the authentication section unconditionally even when visiting another section.",
+      "mutate": [{"file": "verification/verus/w44_a01_steps/laws.rs", "find": "let authn = is_authn(section);", "replace": "let authn = is_authn(\"authn\");"}],
+      "expect": [{"file": "verification/verus/w44_a01_steps/laws.rs", "function": "only_the_providers_own_secret_is_visited", "category": "assertion failed"}]
+    },
+    "w44-a01-reuse-root-provider": {
+      "defect": "Keep using the root provider after switching to OpenID Connect.",
+      "mutate": [{"file": "verification/verus/w44_a01_steps/laws.rs", "find": "let client = secret_field(\"!OpenIdConnect\", field);", "replace": "let client = secret_field(\"!SingleRootUser\", field);"}],
+      "expect": [{"file": "verification/verus/w44_a01_steps/laws.rs", "function": "changing_provider_excludes_the_previous_secret", "category": "assertion failed"}]
+    },
+    "w44-a01-reject-zero-digit": {
+      "defect": "Classify ASCII zero as a non-digit anywhere in an account number.",
+      "mutate": [{"file": "verification/verus/w44_a01_steps/laws.rs", "find": "bytes[at] < 48 || bytes[at] > 57", "replace": "bytes[at] <= 48 || bytes[at] > 57"}],
+      "expect": [{"file": "verification/verus/w44_a01_steps/laws.rs", "function": "a_non_digit_anywhere_excludes_an_account", "category": "postcondition not satisfied"}]
+    },
     "w44-a01-accounts-is-account-number": {
       "defect": "Accepts a twelve-byte account number when a byte is outside the decimal range.",
       "mutate": [
