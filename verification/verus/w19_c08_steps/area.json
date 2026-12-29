@@ -91,6 +91,81 @@
     "proof::laws::a_told_trouble_stays_told": "verification/verus/w19_c08_steps/laws.rs"
   },
   "controls": {
+    "w19_c08_forget_pause": {
+      "defect": "Clear the retry pause when rearming an unchanged deadline.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "owner_step::arm(first.0, first.1, at)", "replace": "owner_step::arm(first.0, None, at)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "expiry_pause_follows_the_earliest_deadline", "category": "assertion failed"}]
+    },
+    "w19_c08_count_as_rows": {
+      "defect": "Admit the row strategy for an index count.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "let count_plan = work_step::permits_strategy(Requirement::IndexCount,", "replace": "let count_plan = work_step::permits_strategy(Requirement::IndexRows,"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "an_executor_walks_one_kind_of_keys", "category": "assertion failed"}]
+    },
+    "w19_c08_unrestricted_fallback": {
+      "defect": "Treat exact fallback as a standalone exact ranking.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "work_step::precision(true, true, join, distance, fused, approx, vector)", "replace": "work_step::precision(true, false, join, distance, fused, approx, vector)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "only_mixed_rankings_go_both_ways", "category": "assertion failed"}]
+    },
+    "w19_c08_omit_right_rows": {
+      "defect": "Validate a join total without counting its right input.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "left, right, total, probes);", "replace": "left, 0, total, probes);"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "rows_add_up", "category": "assertion failed"}]
+    },
+    "w19_c08_invent_probe": {
+      "defect": "Credit a probe to a join that performed none.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "left, right, total, 0);", "replace": "left, right, total, 1);"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "rows_were_probed", "category": "assertion failed"}]
+    },
+    "w19_c08_lose_access": {
+      "defect": "Erase the original access tag when the required plan is missing.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "work_step::refused_access_step(access, false, plan.is_some()", "replace": "work_step::refused_access_step(0, false, plan.is_some()"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_checked_plan_cannot_be_a_refusal", "category": "assertion failed"}]
+    },
+    "w19_c08_skip_alignment": {
+      "defect": "Discard the alignment mask before rounding the address.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "ensures (arena_step::moved_up(address as int, mask as int) as u64) & mask == 0", "replace": "ensures (arena_step::moved_up(address as int, 0) as u64) & mask == 0"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_place_is_aligned", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_force_padding": {
+      "defect": "Require padding even when the next free byte is already aligned.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "capacity as int)->Some_0.0 >= used", "replace": "capacity as int)->Some_0.0 > used"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_value_lies_behind_the_used_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_charge_alignment": {
+      "defect": "Charge alignment bytes for a zero-sized layout.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "arena_step::counted(total, size)", "replace": "arena_step::counted(total, align)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_layout_without_storage_keeps_its_alignment_and_count", "category": "assertion failed"}]
+    },
+    "w19_c08_retry_full_size": {
+      "defect": "Use the refused chunk size as the minimum retry size.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "arena_step::retry_size(refused, wanted, needed)", "replace": "arena_step::retry_size(refused, wanted, wanted)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_smaller_chunk_still_fits", "category": "assertion failed"}]
+    },
+    "w19_c08_reverse_timer": {
+      "defect": "Measure elapsed time instead of time remaining until expiry.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "owner_step::micros_between(now, at)", "replace": "owner_step::micros_between(at, now)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "the_timer_fires_when_the_sweep_is_due", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_swap_clocks": {
+      "defect": "Exchange the keeper and local clocks when deciding to delay expiry.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "owner_step::held_back(next, through, now)", "replace": "owner_step::held_back(next, now, through)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "keepers_ahead_hold_nothing_back", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_double_entry": {
+      "defect": "Advance the group by two entries while charging for one.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "grouped_step::entries_bytes(count + 1, entry)", "replace": "grouped_step::entries_bytes(count + 2, entry)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "one_entry_adds_its_bytes", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_require_growth": {
+      "defect": "Require strict growth even at the maximum signed count.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "grouped_step::count_after(count) != count", "replace": "grouped_step::count_after(count) > count"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "an_input_changes_the_count", "category": "postcondition not satisfied"}]
+    },
+    "w19_c08_reset_duration": {
+      "defect": "Reset elapsed time on a continuing refusal that already crossed the reporting threshold.",
+      "mutate": [{"file": "verification/verus/w19_c08_steps/laws.rs", "find": "refused_open_step::told(says, Some(late), within)", "replace": "refused_open_step::told(says, Some(0), within)"}],
+      "expect": [{"file": "verification/verus/w19_c08_steps/laws.rs", "function": "a_told_trouble_stays_told", "category": "postcondition not satisfied"}]
+    },
     "query_work_alternatives_overflow": {
       "defect": "An unbounded rejected list reaches allocation.",
       "mutate": [

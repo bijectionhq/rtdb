@@ -75,6 +75,66 @@
     "proof::laws::an_extension_keeps_both_coordinates": "verification/verus/w21_c02_steps/laws.rs"
   },
   "controls": {
+    "w21_c02_lose_finite_end": {
+      "defect": "Expand a finite place boundary to the top of the space.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "let expanded = record_step::wide_end(last);", "replace": "let expanded = record_step::wide_end(None);"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "range_readback", "category": "assertion failed"}]
+    },
+    "w21_c02_cross_boundary": {
+      "defect": "Use membership in the next place to include its first cell in the preceding place.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "let reaches = left.contains(Cell::At(first));", "replace": "let reaches = right.contains(Cell::At(first));"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_place_ends_where_the_next_one_starts", "category": "assertion failed"}]
+    },
+    "w21_c02_check_home": {
+      "defect": "Check the home cell instead of the routed coordinate against the named range.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "let inside = range.contains(routed);", "replace": "let inside = range.contains(Cell::Home);"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_cell_lies_in_the_place_that_names_it", "category": "assertion failed"}]
+    },
+    "w21_c02_later_intersection_end": {
+      "defect": "Take the later endpoint for the intersection of overlapping ranges.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "if end_of(left.end) <= end_of(right.end)", "replace": "if end_of(left.end) >= end_of(right.end)"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "ranges_that_share_a_cell_cross", "category": "assertion failed"}]
+    },
+    "w21_c02_reverse_debt": {
+      "defect": "Compute outstanding bytes with the held and charged totals reversed.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "carriers_step::due(held, charged)", "replace": "carriers_step::due(charged, held)"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_paid_budget_covers_what_is_held", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_release_base": {
+      "defect": "Release the prior balance instead of the bytes added by the version.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "carriers_step::floored(carriers_step::capped(held, more), more)", "replace": "carriers_step::floored(carriers_step::capped(held, more), held)"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_version_let_go_gives_its_bytes_back", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_count_only_tail": {
+      "defect": "Check the local transaction index against only the added entries.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "record_step::names_held(local, more)", "replace": "record_step::names_held(local, (more - held) as nat)"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_longer_commit_still_holds_its_local_one", "category": "postcondition not satisfied"}]
+    },
+    "w21_c02_reuse_sequence": {
+      "defect": "Decode the lease duration from the turn sequence.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "let read_duration = record_step::positive_turn_field(duration);", "replace": "let read_duration = record_step::positive_turn_field(number);"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "redeemed_turn_fields_round_trip", "category": "assertion failed"}]
+    },
+    "w21_c02_clear_fault": {
+      "defect": "Clear the sticky error for a read through a position.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "let through = step::permit(Some(error));", "replace": "let through = step::permit::<u64>(None);"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_latched_fault_stays", "category": "assertion failed"}]
+    },
+    "w21_c02_retry_fork": {
+      "defect": "Allow the next read after latching equivocation.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "Recovery::Latch(_) => Some(equivocation), Recovery::Retry(_) => None", "replace": "Recovery::Latch(_) => None, Recovery::Retry(_) => Some(equivocation)"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "the_order_of_two_faults_does_not_matter", "category": "assertion failed"}]
+    },
+    "w21_c02_latch_plain": {
+      "defect": "Classify an ordinary retryable read failure as equivocation.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "Stop::Failed { equivocated: false, resume }", "replace": "Stop::Failed { equivocated: true, resume }"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "a_plain_failure_is_not_latched", "category": "assertion failed"}]
+    },
+    "w21_c02_swap_progress": {
+      "defect": "Swap position and epoch when retaining progress after a failed extension.",
+      "mutate": [{"file": "verification/verus/w21_c02_steps/laws.rs", "find": "Stop::Extension((at, epoch))", "replace": "Stop::Extension((epoch, at))"}],
+      "expect": [{"file": "verification/verus/w21_c02_steps/laws.rs", "function": "an_extension_keeps_both_coordinates", "category": "assertion failed"}]
+    },
     "w21_c02_placement_cells": {
       "defect": "The folded interval starts at zero regardless of the stored boundary.",
       "mutate": [{"file":"rust/crates/fold-persisted/src/history/placement_values/intervals.rs","find":"CellRange::wide(u128::from(start), end)","replace":"CellRange::wide(0, end)"}],
