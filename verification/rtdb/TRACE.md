@@ -1680,6 +1680,7 @@ The table says what is registered. A run record says what passed.
 | [`statement_choices`](../verus/statement_choices/area.json) | 24 | 18 | `rust/crates/session/src/connection/attached_connection/placement_step.rs`, `rust/crates/session/src/connection/control/show_step.rs`, `rust/crates/session/src/session_control/columns_step.rs`, `rust/crates/session/src/statement/prepared_result.rs`, `rust/crates/session/src/statement/rebind_step.rs`, `rust/crates/session/src/statement_read/arrow_step.rs` |
 | [`stepped_line`](../verus/stepped_line/area.json) | 14 | 11 | `rust/crates/fold-persisted/src/history/stepped_line.rs` |
 | [`stored_column_types`](../verus/stored_column_types/area.json) | 8 | 12 | `rust/crates/tx/src/family/column_types.rs`, `rust/crates/value/src/model/decimal_type.rs` |
+| [`stored_frame`](../verus/stored_frame/area.json) | 4 | 5 | `rust/crates/frame-evidence/src/stored_frame/record_step.rs` |
 | [`stored_key`](../verus/stored_key/area.json) | 5 | 5 | `rust/crates/keys/src/bucket/stored_key.rs` |
 | [`stored_keyring`](../verus/stored_keyring/area.json) | 15 | 8 | `rust/crates/keys/src/keyrings/keyring/stored.rs` |
 | [`stored_op`](../verus/stored_op/area.json) | 2 | 3 | `rust/crates/format/src/event/stored_op.rs` |

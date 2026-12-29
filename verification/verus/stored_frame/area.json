@@ -1,0 +1,106 @@
+{
+  "summary": "The body of a log record: the opening takes exactly its stated length, the ciphertext takes the rest, and only an opening that reads back as itself is written, within the room that its kind of frame has.",
+  "caller_sources": [
+    "rust/crates/frame-evidence/src/stored_frame.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::record_step::split_opening": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+    "proof::record_step::overhead_limit": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+    "proof::record_step::opening_length": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+    "proof::record_step::record_bytes": "rust/crates/frame-evidence/src/stored_frame/record_step.rs"
+  },
+  "controls": {
+    "a_record_without_ciphertext_is_refused": {
+      "defect": "The decoder refuses an opening followed by empty ciphertext.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "if length > body.len()",
+          "replace": "if length >= body.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "split_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_frame_has_the_ordinary_limit": {
+      "defect": "An idle witness is charged against the ordinary continuing header allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "else if idle { usize::MAX }",
+          "replace": "else if idle { continuing_limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "overhead_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_opening_is_refused": {
+      "defect": "The encoder rejects an opening that exactly fills its allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "opening <= limit - prefix",
+          "replace": "opening < limit - prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "opening_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_opening_that_does_not_read_back_is_written": {
+      "defect": "The encoder writes an opening that its own decoder reads as another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "if canonical && prefix <= limit",
+          "replace": "if prefix <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "opening_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_has_a_byte_too_many": {
+      "defect": "The encoder appends an extra byte to the ciphertext.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "find": "    bytes\n}",
+          "replace": "    bytes.push(0);\n    bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/stored_frame/record_step.rs",
+          "function": "record_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

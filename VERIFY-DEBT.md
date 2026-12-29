@@ -13581,3 +13581,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run the Verus areas `w19_c04_steps` and `w31_c06_steps` with their controls.
   - [ ] Run `cargo test --locked -p rtdb-query only_a_moving_total_has_a_boundary`.
   - [ ] Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/census.py`.
+- `test(verification): mount the layout of a stored frame in a Verus area` (unverified, 2026-12-29):
+  The four rules of `stored_frame/record_step.rs` in `rtdb-frame-evidence` were only in the in-place registry, and no in-place run of that crate is recorded. The area `stored_frame` requires them with five controls.
+  Nothing was compiled or proved, and `census.tsv` was not regenerated: it still counts the functions that `stored_frame.rs` had before `90b3f3ab3b`. The rows in `TRACE.md` and `contracts/verification.json` were written by hand.
+  - [ ] Run the Verus area `stored_frame` with its controls.
+  - [ ] Run `python3 verification/in_place.py rust/crates/frame-evidence --verify` and `--controls`.
+  - [ ] Run `cargo test --locked -p rtdb-frame-evidence stored_frame`.
+  - [ ] Run `python3 verification/rtdb/census.py`.

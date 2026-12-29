@@ -8312,6 +8312,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/stored_frame",
+      "status": "unproved"
+    },
+    {
       "id": "verus/stored_key",
       "status": "unproved"
     },

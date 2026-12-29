@@ -1,4 +1,6 @@
 //! The opening occupies exactly the declared prefix of the bytes after the record tag and length.
+//!
+//! `verification/verus/stored_frame` mounts this file and `rust/crates/frame-evidence` verifies it in place.
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
