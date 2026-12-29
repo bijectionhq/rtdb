@@ -67,6 +67,36 @@
     "proof::laws::decision_leaves_preserve_row_and_event_bytes": "verification/verus/w26_c08_steps/laws.rs"
   },
   "controls": {
+    "w26_c08_tokens_of_two_terms_commute": {
+      "defect": "Count the second term twice in the reverse traversal.",
+      "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "tally_step::tallied(held, Some(other)), Some(one)", "replace": "tally_step::tallied(held, Some(other)), Some(other)"}],
+      "expect": [{"file": "verification/verus/w26_c08_steps/laws.rs", "function": "tokens_of_two_terms_commute", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_a_token_never_lowers_a_count": {
+      "defect": "Require every token to increase even untouched or saturated counters.",
+      "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "held[term] <= tally_step::tallied(held, operand)[term]", "replace": "held[term] < tally_step::tallied(held, operand)[term]"}],
+      "expect": [{"file": "verification/verus/w26_c08_steps/laws.rs", "function": "a_token_never_lowers_a_count", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_the_active_prefix_counts_the_same_token": {
+      "defect": "Discard the operand by treating the active prefix as empty.",
+      "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "tally_step::selected(width, operand)", "replace": "tally_step::selected(0, operand)"}],
+      "expect": [{"file": "verification/verus/w26_c08_steps/laws.rs", "function": "the_active_prefix_counts_the_same_token", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_spans_of_two_rows_never_meet": {
+      "defect": "Require a gap between adjacent half-open row spans.",
+      "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "span(row, size).1 <= columns_step::span(later, size).0", "replace": "span(row, size).1 < columns_step::span(later, size).0"}],
+      "expect": [{"file": "verification/verus/w26_c08_steps/laws.rs", "function": "spans_of_two_rows_never_meet", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_a_repeated_cycle_has_answered": {
+      "defect": "Drop the failure signal before deciding whether the cycle can repeat.",
+      "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "failed ==> !driver_step::repeatable(driver_step::ended(cancelled, failed))", "replace": "failed ==> !driver_step::repeatable(driver_step::ended(cancelled, false))"}],
+      "expect": [{"file": "verification/verus/w26_c08_steps/laws.rs", "function": "a_repeated_cycle_has_answered", "category": "postcondition not satisfied"}]
+    },
+    "w26_c08_repeated_handoff_preserves_search_order": {
+      "defect": "Append a second copy of the search path during the handoff.",
+      "mutate": [{"file": "verification/verus/w26_c08_steps/laws.rs", "find": "ensures sql_preparation_step::same_names(a, c)", "replace": "ensures sql_preparation_step::same_names(a, c + c)"}],
+      "expect": [{"file": "verification/verus/w26_c08_steps/laws.rs", "function": "repeated_handoff_preserves_search_order", "category": "postcondition not satisfied"}]
+    },
     "inline_misses_an_operand": {
       "defect": "The inline counts ignore a token the vector counted.",
       "mutate": [

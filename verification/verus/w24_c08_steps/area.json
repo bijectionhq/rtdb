@@ -49,6 +49,41 @@
     "proof::laws::only_a_flush_reports_one": "verification/verus/w24_c08_steps/laws.rs"
   },
   "controls": {
+    "w24_c08_digits_name_one_number": {
+      "defect": "Transpose the two middle digits of the reconstructed number.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "ensures a == e, b == f, c == g, d == h", "replace": "ensures a == e, b == g, c == f, d == h"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "digits_name_one_number", "category": "postcondition not satisfied"}]
+    },
+    "w24_c08_a_limb_fills_two_digits": {
+      "defect": "Restrict a 64-bit limb to its lowest 32 bits.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "ensures third == 0, fourth == 0", "replace": "ensures second == 0, third == 0, fourth == 0"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "a_limb_fills_two_digits", "category": "postcondition not satisfied"}]
+    },
+    "w24_c08_a_scale_ignores_the_order": {
+      "defect": "Count the second component twice and omit the first in the reverse pass.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "vector::greater(vector::greater(held, other), one)", "replace": "vector::greater(vector::greater(held, other), other)"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "a_scale_ignores_the_order", "category": "postcondition not satisfied"}]
+    },
+    "w24_c08_only_zeros_have_no_scale": {
+      "defect": "Treat negative zero as a component with nonzero magnitude.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "held == 0 && (bits == 0 || bits == 0x8000_0000_0000_0000)", "replace": "held == 0 && bits == 0"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "only_zeros_have_no_scale", "category": "postcondition not satisfied"}]
+    },
+    "w24_c08_the_written_method_is_read": {
+      "defect": "Spell the uppercase index method IFV instead of IVF.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "seq![73u8, 86u8, 70u8]", "replace": "seq![73u8, 70u8, 86u8]"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "the_written_method_is_read", "category": "postcondition not satisfied"}]
+    },
+    "w24_c08_a_name_has_one_cut": {
+      "defect": "Include the slash in the cut on only one pass.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "ensures one == other", "replace": "ensures one == other + 1"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "a_name_has_one_cut", "category": "postcondition not satisfied"}]
+    },
+    "w24_c08_only_a_flush_reports_one": {
+      "defect": "Report a flush when the order carries no flush result.",
+      "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "!maintenance::flushes(None)", "replace": "maintenance::flushes(None)"}],
+      "expect": [{"file": "verification/verus/w24_c08_steps/laws.rs", "function": "only_a_flush_reports_one", "category": "postcondition not satisfied"}]
+    },
     "w24_c08_stale_direction": {
       "defect": "Judge direction before including the first nonzero component.",
       "mutate": [{"file": "verification/verus/w24_c08_steps/laws.rs", "find": "vector::has_direction(next)", "replace": "vector::has_direction(held)"}],

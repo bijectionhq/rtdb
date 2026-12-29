@@ -58,6 +58,46 @@
     "proof::laws::dropping_a_column_prevents_schema_reuse": "verification/verus/w23_c16_steps/laws.rs"
   },
   "controls": {
+    "w23_c16_the_final_page_has_room_for_one_gap": {
+      "defect": "Declare the final page complete with one gap still pending.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "!patch_step::done(false, 1)", "replace": "patch_step::done(false, 1)"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "the_final_page_has_room_for_one_gap", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_a_page_that_fits_can_hold_three_spans_per_row": {
+      "defect": "Budget only two spans for each patch row.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "slots as int == 3 * rows as int", "replace": "slots as int == 2 * rows as int"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "a_page_that_fits_can_hold_three_spans_per_row", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_an_early_retry_preserves_the_drain": {
+      "defect": "Forget the active drain when an early retry has no result.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "ensures reclamation_step::draining(result, prior)", "replace": "ensures reclamation_step::draining(result, false)"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "an_early_retry_preserves_the_drain", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_the_best_lower_bound_never_decreases": {
+      "defect": "Prefer the smaller covered lower bound.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "if covers && lower > held", "replace": "if covers && lower < held"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "the_best_lower_bound_never_decreases", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_empty_family_coverage_depends_only_on_the_end": {
+      "defect": "Accept a later observed end as evidence for an earlier end.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "== Some(end == observed)", "replace": "== Some(end <= observed)"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "empty_family_coverage_depends_only_on_the_end", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_an_inherited_incident_cannot_be_keyed_by_the_reader": {
+      "defect": "Attribute an inherited incident to the reader’s own key.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "!owed_erase_step::same_key(reader, ancestor)", "replace": "owed_erase_step::same_key(reader, ancestor)"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "an_inherited_incident_cannot_be_keyed_by_the_reader", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_a_join_witness_restores_an_unrequested_first_column": {
+      "defect": "Suppress the first column even when the join needs a witness.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "columns_step::witness(true, Some(first))", "replace": "columns_step::witness(false, Some(first))"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "a_join_witness_restores_an_unrequested_first_column", "category": "postcondition not satisfied"}]
+    },
+    "w23_c16_dropping_a_column_prevents_schema_reuse": {
+      "defect": "Compare the retained width with itself and permit reuse after a column drops.",
+      "mutate": [{"file": "verification/verus/w23_c16_steps/laws.rs", "find": "columns_step::same_width(kept, original)", "replace": "columns_step::same_width(kept, kept)"}],
+      "expect": [{"file": "verification/verus/w23_c16_steps/laws.rs", "function": "dropping_a_column_prevents_schema_reuse", "category": "postcondition not satisfied"}]
+    },
     "w23_c16_patch_parameter_bytes": {
       "defect": "Omits the conversion scratch space.",
       "mutate": [

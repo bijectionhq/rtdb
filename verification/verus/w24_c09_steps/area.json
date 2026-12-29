@@ -44,6 +44,41 @@
     "proof::laws::a_refusal_without_a_view_needs_no_grant": "verification/verus/w24_c09_steps/laws.rs"
   },
   "controls": {
+    "w24_c09_an_ordinal_names_one_operation": {
+      "defect": "Map the same refusal ordinal to consecutive operations.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "ensures one == other", "replace": "ensures one == other + 1"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "an_ordinal_names_one_operation", "category": "postcondition not satisfied"}]
+    },
+    "w24_c09_a_live_observation_keeps_its_build_admitted": {
+      "defect": "Demand an extra tick of validity even at the last live tick.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "upper + passed < lower + term", "replace": "upper + passed + 1 < lower + term"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "a_live_observation_keeps_its_build_admitted", "category": "postcondition not satisfied"}]
+    },
+    "w24_c09_a_slower_round_lives_no_longer": {
+      "defect": "Reverse the lifetime comparison for a slower keeper round.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "left(lower, slower, term) <= store_admission_step::left(lower, upper, term)", "replace": "left(lower, slower, term) >= store_admission_step::left(lower, upper, term)"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "a_slower_round_lives_no_longer", "category": "postcondition not satisfied"}]
+    },
+    "w24_c09_an_ended_observation_stays_ended": {
+      "defect": "Reinstate an expired observation as it ages.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "verdict(Some((admitted, older, life))) is Unobserved", "replace": "verdict(Some((admitted, older, life))) is Admitted"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "an_ended_observation_stays_ended", "category": "postcondition not satisfied"}]
+    },
+    "w24_c09_a_cell_without_a_record_admits": {
+      "defect": "Treat an absent record as an explicit exclusion.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "store_admission_step::admits(None)", "replace": "store_admission_step::admits(Some(false))"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "a_cell_without_a_record_admits", "category": "postcondition not satisfied"}]
+    },
+    "w24_c09_an_old_version_predates_later_definitions": {
+      "defect": "Substitute the first definition cut for the older version’s write position.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "ensures relation_types_step::predates(written, later)", "replace": "ensures relation_types_step::predates(Some(added), later)"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "an_old_version_predates_later_definitions", "category": "postcondition not satisfied"}]
+    },
+    "w24_c09_a_required_column_asks_no_position": {
+      "defect": "Apply optional backfill rules to the second required cell.",
+      "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "filled(true, empty, other, added)", "replace": "filled(false, empty, other, added)"}],
+      "expect": [{"file": "verification/verus/w24_c09_steps/laws.rs", "function": "a_required_column_asks_no_position", "category": "postcondition not satisfied"}]
+    },
     "w24_c09_undate_definition": {
       "defect": "Backfill an optional column at its own definition cut by forgetting the write position.",
       "mutate": [{"file": "verification/verus/w24_c09_steps/laws.rs", "find": "relation_types_step::is_filled(false, null, Some(added), added)", "replace": "relation_types_step::is_filled(false, null, None, added)"}],
