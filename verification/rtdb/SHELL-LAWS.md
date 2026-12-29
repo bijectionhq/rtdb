@@ -446,6 +446,21 @@ A contradictory tip or replay leaves a regression fault and clears the exact mir
 Receipt refresh refuses recovery, refreshes the erasure ledgers, compares the applied epoch with the seat generation and requires a log end matching the applied prefix.
 For a retained receipt the serving path checks current leadership and the other path checks the end at the prefix.
 
+## Parking at the applied head
+
+`durable-writes` follows the settled head through archive, root construction and storage before the writer asks its seat to park.
+`checkpoint-made` follows that position and the stored image digest through the seat to the log writer.
+The log writer accepts only a sealed reply with the same position and digest.
+An ambiguous reply withdraws the writer and cannot supply a successful park.
+
+`registered-retained-roots` binds admission to the serving epoch and head before the park.
+After the park the writer reads the installed root from the database log.
+Registration compares the admission and stored object with that root before accepting coverage.
+
+`terminal-successor` follows the restore cap from the version of the cut into the cell's standing edit.
+Suspension and erasure take the frame digest at that position.
+A move uses the standing and position observed after the park.
+
 ## Writer refresh before submission
 
 `adapter-erase` follows the optional committed packet through the ordered database and writer entry points.
