@@ -12480,6 +12480,41 @@
           "file": "rust/crates/blob/src/memory_step.rs",
           "find": "if released < retained { retained - released } else { 0 };\n",
           "replace": "if released < retained { retained } else { 0 };\n"
+        },
+        "blob_one_key_is_less_than_itself": {
+          "function": "rtdb_blob::key::order::object_keys_are_ordered",
+          "file": "rust/crates/blob/src/key/order.rs",
+          "find": "ensures\n        obeys_cmp::<ObjectKey>(),\n        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Equal)",
+          "replace": "ensures\n        obeys_cmp::<ObjectKey>(),\n        forall|a: ObjectKey, b: ObjectKey| (#[trigger] a.cmp_spec(&b) == Ordering::Less)",
+          "defect": "Orders a key before another key with the same bytes."
+        },
+        "blob_added_region_is_not_held": {
+          "function": "rtdb_blob::io_region::shared::one_more",
+          "file": "rust/crates/blob/src/io_region/shared.rs",
+          "find": "(holds(list, thing) || thing == one.leads_to()),",
+          "replace": "holds(list, thing),",
+          "defect": "Leaves the thing that was just added out of the list."
+        },
+        "blob_path_may_end_with_a_separator": {
+          "function": "rtdb_blob::key::path::combine",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "ensures name(dir.push(47u8) + suffix),",
+          "replace": "ensures name(dir.push(47u8)),",
+          "defect": "Takes a path that ends with its separator for a name."
+        },
+        "blob_relative_path_keeps_its_separator": {
+          "function": "rtdb_blob::key::path::relative",
+          "file": "rust/crates/blob/src/key/path.rs",
+          "find": "ensures normal(raw.skip(skip), true),",
+          "replace": "ensures normal(raw.skip(skip - 1), true),",
+          "defect": "Leaves the separator at the front of a relative path."
+        },
+        "blob_lease_label_is_too_long": {
+          "function": "rtdb_blob::key::space::FamilySpace::spelling",
+          "file": "rust/crates/blob/src/key/space.rs",
+          "find": "Self::Lease => 6nat",
+          "replace": "Self::Lease => 7nat",
+          "defect": "Counts one byte too many in the label of the leases."
         }
       },
       "left_out": {
@@ -13561,6 +13596,34 @@
           "find": "if points.is_empty() || points.len() > LEAF { return false; }",
           "replace": "if points.is_empty() || points.len() >= LEAF { return false; }",
           "defect": "Refuses a leaf with as many points as it may hold."
+        },
+        "bounds_one_bound_is_less_than_itself": {
+          "function": "rtdb_bounds::bound::bound_key::two_bounds",
+          "file": "rust/crates/bounds/src/bound/bound_key.rs",
+          "find": "ensures (bound_order(a, b) == Ordering::Equal) == one_bound(a, b),",
+          "replace": "ensures (bound_order(a, b) == Ordering::Less) == one_bound(a, b),",
+          "defect": "Orders a bound before itself."
+        },
+        "bounds_two_scopes_share_no_bytes": {
+          "function": "rtdb_bounds::bound::scope::scope_injects",
+          "file": "rust/crates/bounds/src/bound/scope.rs",
+          "find": "ensures (scope_of(a) == scope_of(b)) == (a == b),",
+          "replace": "ensures scope_of(a) != scope_of(b),",
+          "defect": "Tells two equal scopes apart."
+        },
+        "bounds_joined_span_loses_its_right_part": {
+          "function": "rtdb_bounds::bound::timeline::span::joined",
+          "file": "rust/crates/bounds/src/bound/timeline/span.rs",
+          "find": "net(left + right) == net(left) + net(right),",
+          "replace": "net(left + right) == net(left),",
+          "defect": "Leaves the changes of the right part out of a joined span."
+        },
+        "bounds_two_actors_share_their_bytes": {
+          "function": "rtdb_bounds::owner_counter::actor::actors_are_ordered",
+          "file": "rust/crates/bounds/src/owner_counter/actor.rs",
+          "find": "ensures\n        obeys_cmp::<CounterActor>(), obeys_cmp_concrete_eq::<CounterActor>(),\n        forall|a: CounterActor, b: CounterActor| #[trigger] a.bytes() == #[trigger] b.bytes() ==> a == b,",
+          "replace": "ensures\n        obeys_cmp::<CounterActor>(), obeys_cmp_concrete_eq::<CounterActor>(),\n        forall|a: CounterActor, b: CounterActor| #[trigger] a.bytes() == #[trigger] b.bytes() ==> a != b,",
+          "defect": "Takes an actor for another one with the same bytes."
         }
       }
     },
@@ -14784,6 +14847,27 @@
           "find": "ensures self.counted() ==> self.sound(),",
           "replace": "ensures self.sound(),",
           "defect": "Calls the lanes sound when their counts pass the limits."
+        },
+        "budget_moved_database_keeps_its_slots": {
+          "function": "rtdb_budget::qos::slots::others_stay",
+          "file": "rust/crates/budget/src/qos/slots.rs",
+          "find": "ensures\n        forall|other: DatabaseId| other != moved ==> #[trigger] held(after, other)",
+          "replace": "ensures\n        forall|other: DatabaseId| #[trigger] held(after, other)",
+          "defect": "Says that the database whose slots moved still holds what it held."
+        },
+        "budget_others_take_the_reserve": {
+          "function": "rtdb_budget::traffic_lane::lanes::Lanes::reserve_and_rest",
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "self.bounds().reserve() + self.bounds().others() == self.bounds().spec_total(),",
+          "replace": "self.bounds().others() == self.bounds().spec_total(),",
+          "defect": "Gives the interactive reserve to the other lanes."
+        },
+        "budget_last_byte_does_not_fit": {
+          "function": "rtdb_budget::workspace::meter::the_room_is_what_still_fits",
+          "file": "rust/crates/budget/src/workspace/meter.rs",
+          "find": "== (bytes <= beyond(limit, held)),",
+          "replace": "== (bytes < beyond(limit, held)),",
+          "defect": "Refuses a charge that takes exactly the room that is left."
         }
       },
       "left_out": {
@@ -36090,6 +36174,48 @@
           "file": "rust/crates/cow-tree/src/split_step.rs",
           "find": "    let pages = if pages <= 1 { 1 } else { pages };\n",
           "replace": "    let pages = if pages <= 1 { 2 } else { pages };\n"
+        },
+        "cow_tree_any_two_allocations_are_one": {
+          "function": "rtdb_cow_tree::cow_page::reference::one_allocation",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "image_spec(&a) == image_spec(&b) ==> a.database@ == b.database@ && a.sequence == b.sequence,",
+          "replace": "a.database@ == b.database@ && a.sequence == b.sequence,",
+          "defect": "Takes allocations with different images for one."
+        },
+        "cow_tree_reference_hides_what_follows": {
+          "function": "rtdb_cow_tree::cow_page::reference::one_width",
+          "file": "rust/crates/cow-tree/src/cow_page/reference.rs",
+          "find": "== ROOT_REF_FIXED_BYTES + rest.len(),",
+          "replace": "== ROOT_REF_FIXED_BYTES,",
+          "defect": "Leaves the bytes behind a reference out of the width."
+        },
+        "cow_tree_joined_page_is_filled": {
+          "function": "rtdb_cow_tree::split_step::join_keeps_full",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures side + other >= max / 2,",
+          "replace": "ensures side + other >= max,",
+          "defect": "Calls a joined page full when it is only half full."
+        },
+        "cow_tree_lift_saves_two_pages": {
+          "function": "rtdb_cow_tree::split_step::lift_shrinks",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures page_total(count, max) < count,",
+          "replace": "ensures page_total(count, max) < count - 1,",
+          "defect": "Says that a lift always saves more than one page."
+        },
+        "cow_tree_root_needs_no_page": {
+          "function": "rtdb_cow_tree::split_step::one_root_page",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures page_total(count, max) == 1,",
+          "replace": "ensures page_total(count, max) == 0,",
+          "defect": "Gives a small tree no root page."
+        },
+        "cow_tree_even_split_leaves_room": {
+          "function": "rtdb_cow_tree::split_step::rounded_up_covers",
+          "file": "rust/crates/cow-tree/src/split_step.rs",
+          "find": "ensures count <= rounded_up(count, pages) * pages,",
+          "replace": "ensures count < rounded_up(count, pages) * pages,",
+          "defect": "Claims a free place where the items fill their pages exactly."
         }
       }
     },
@@ -36910,6 +37036,27 @@
           "find": "digest@.take(16)); }\n    first\n}",
           "replace": "digest@.take(16)); }\n    [\n        two[0], two[1], two[2], two[3], one[0], one[1], one[2], one[3],\n        three[0], three[1], three[2], three[3], digest[12], digest[13], digest[14], digest[15],\n    ]\n}",
           "defect": "Changes the first two words of a digest."
+        },
+        "crypto_cbor_head_shows_zero": {
+          "function": "rtdb_crypto::cbor::a_head_shows_its_number",
+          "file": "rust/crates/crypto/src/cbor.rs",
+          "find": "ensures shown(kind, n, begun(kind, n, tail)),",
+          "replace": "ensures shown(kind, 0, begun(kind, n, tail)),",
+          "defect": "Reads zero from the head of every number."
+        },
+        "crypto_der_length_shows_zero": {
+          "function": "rtdb_crypto::der_step::a_length_shows_itself",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "ensures shown(n, measured(n, tail)),",
+          "replace": "ensures shown(0, measured(n, tail)),",
+          "defect": "Reads zero from every length."
+        },
+        "crypto_der_tail_is_dropped": {
+          "function": "rtdb_crypto::der_step::behind_the_tag",
+          "file": "rust/crates/crypto/src/der_step.rs",
+          "find": "== measured(content.len() as u32, content + tail),",
+          "replace": "== measured(content.len() as u32, content),",
+          "defect": "Drops the bytes that follow an item."
         }
       }
     },
@@ -44358,6 +44505,27 @@
           "find": "proof! { assert(one@ =~= other@); }\n    true\n",
           "replace": "proof! { assert(one@ =~= other@); }\n    false\n",
           "defect": "Answers that two equal digests are not the same."
+        },
+        "erase_ledger_cut_takes_one_more": {
+          "function": "rtdb_erase_ledger::masking_mark::decision::cut_is_exact",
+          "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
+          "find": "<= through <==> i < n),\n{",
+          "replace": "<= through <==> i <= n),\n{",
+          "defect": "Counts the first position after a cut as one before it."
+        },
+        "erase_ledger_cut_counts_one_more": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::before_a_cut",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "before(positions, at) == n,",
+          "replace": "before(positions, at) == n + 1,",
+          "defect": "Counts one more position before a cut than stands there."
+        },
+        "erase_ledger_missing_item_is_found": {
+          "function": "rtdb_erase_ledger::operations::missing",
+          "file": "rust/crates/erase-ledger/src/operations.rs",
+          "find": "ensures !b.unref().to_set().contains(*a[i]),",
+          "replace": "ensures b.unref().to_set().contains(*a[i]),",
+          "defect": "Finds an item in a list that passed over it."
         }
       }
     },
@@ -69729,6 +69897,48 @@
           "find": "Some(mark) => mark < version,",
           "replace": "Some(mark) => mark <= version,",
           "defect": "Counts the last published erase as one that was never published."
+        },
+        "gc_added_key_is_no_member": {
+          "function": "rtdb_gc::catalog_candidates::more",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "ensures member(s.insert(key), q) == (member(s, q) || same(q, key)),",
+          "replace": "ensures member(s.insert(key), q) == member(s, q),",
+          "defect": "Leaves the key that was just added out of the set."
+        },
+        "gc_equal_keys_differ_in_membership": {
+          "function": "rtdb_gc::catalog_candidates::congruent",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "ensures member(s, a) == member(s, b),",
+          "replace": "ensures member(s, a) ==> !member(s, b),",
+          "defect": "Finds only one of two keys that compare as equal."
+        },
+        "gc_added_candidate_takes_no_room": {
+          "function": "rtdb_gc::catalog_candidates::include",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "after@.len() <= before@.len() + 1,",
+          "replace": "after@.len() <= before@.len(),",
+          "defect": "Says that a new candidate does not make the set larger."
+        },
+        "gc_lookup_answers_the_opposite": {
+          "function": "rtdb_gc::catalog_candidates::checked",
+          "file": "rust/crates/gc/src/catalog_candidates.rs",
+          "find": "ensures result == member(keys@, *key),",
+          "replace": "ensures result != member(keys@, *key),",
+          "defect": "Reports a candidate that is there as missing."
+        },
+        "gc_retired_prefix_is_not_covered": {
+          "function": "rtdb_gc::coverage::certified::the_ranges_hold_what_is_certified",
+          "file": "rust/crates/gc/src/coverage/certified.rs",
+          "find": "== certifies(root, retired, packs, at),",
+          "replace": "== holds(packs, at),",
+          "defect": "Leaves the retired prefix out of what the ranges cover."
+        },
+        "gc_added_range_covers_nothing": {
+          "function": "rtdb_gc::coverage::gaps::one_more",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
+          "find": "ensures holds(ranges.push(range), at) == (holds(ranges, at) || within(range, at)),",
+          "replace": "ensures holds(ranges.push(range), at) == holds(ranges, at),",
+          "defect": "Leaves the range that was just added out of the coverage."
         }
       }
     },
@@ -110159,6 +110369,41 @@
           "file": "rust/crates/query-scan/src/iid_path/iid_path_step.rs",
           "find": "        Some(bounds) => bounds,\n        None",
           "replace": "        Some(_) => partition,\n        None"
+        },
+        "query_scan_earlier_end_holds_for_either": {
+          "function": "rtdb_query_scan::page_range::earlier_end",
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "== (!lex::before(one, id) && !lex::before(other, id)),",
+          "replace": "== (!lex::before(one, id) || !lex::before(other, id)),",
+          "defect": "Takes an id that only one of two upper ends admits."
+        },
+        "query_scan_later_end_holds_for_either": {
+          "function": "rtdb_query_scan::page_range::later_end",
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "== (!lex::before(id, one) && !lex::before(id, other)),",
+          "replace": "== (!lex::before(id, one) || !lex::before(id, other)),",
+          "defect": "Takes an id that only one of two lower ends admits."
+        },
+        "query_scan_last_skip_test_is_ignored": {
+          "function": "rtdb_query_scan::page_skip::one_more",
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "== (each_holds(tests, accepts) && holds(last, accepts)),",
+          "replace": "== each_holds(tests, accepts),",
+          "defect": "Passes a page without asking the last test."
+        },
+        "query_scan_taken_head_still_stands": {
+          "function": "rtdb_query_scan::row_heads::one_fewer_stands",
+          "file": "rust/crates/query-scan/src/row_heads.rs",
+          "find": "ensures standing_at(after, gone.rank.0) + 1 ==",
+          "replace": "ensures standing_at(after, gone.rank.0) ==",
+          "defect": "Counts a head that was taken as one that still stands."
+        },
+        "query_scan_third_part_is_not_counted": {
+          "function": "rtdb_query_scan::scan_counts::parts_add_in_any_order",
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "== saturated(first + saturated(second + third)),",
+          "replace": "== saturated(first + second),",
+          "defect": "Leaves the third part out of the total of a scan."
         }
       }
     },
@@ -113539,6 +113784,13 @@
           "find": "    bytes\n}",
           "replace": "    Vec::new()\n}",
           "defect": "Writes an empty token."
+        },
+        "read_token_empty_record_has_a_byte": {
+          "function": "rtdb_read_token::token_place::parts_stand",
+          "file": "rust/crates/read-token/src/token_place.rs",
+          "find": ".len() >= 56,",
+          "replace": ".len() >= 57,",
+          "defect": "Expects a record byte in a token whose record is empty."
         }
       }
     },
@@ -114522,6 +114774,27 @@
           "find": "since: self.since.earliest(other) }",
           "replace": "since: self.since }",
           "defect": "Forgets the other reading although it began earlier."
+        },
+        "reclaim_named_successors_are_lost": {
+          "function": "rtdb_reclaim::reach_walk::a_visit_is_taken",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "==> passed(visit, other, visited, frontier, on),",
+          "replace": "==> passed(visit, other, visited, frontier, Seq::empty()),",
+          "defect": "Forgets the successors that the last visit named."
+        },
+        "reclaim_pushed_id_was_there_before": {
+          "function": "rtdb_reclaim::reach_walk::lemma_push_keeps",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "items.push(pushed).contains(kept),",
+          "replace": "items.contains(kept),",
+          "defect": "Finds the pushed id in the list before the push."
+        },
+        "reclaim_fresh_walk_has_nothing_left": {
+          "function": "rtdb_reclaim::reach_walk::remaining_empty",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "ensures remaining(size, Seq::empty()) == size,",
+          "replace": "ensures remaining(size, Seq::empty()) == 0,",
+          "defect": "Calls a walk done that has seen no object."
         }
       }
     },
@@ -121980,6 +122253,20 @@
           "find": "Self::Even { count, .. } => *count,",
           "replace": "Self::Even { .. } => 0,",
           "defect": "Counts no pane in a range that is cut evenly."
+        },
+        "series_first_sample_is_after_its_start": {
+          "function": "rtdb_series::series_axis::offsets_rise",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "        0 <= offset_of(spacing, low) <= offset_of(spacing, high), low < high",
+          "replace": "        0 < offset_of(spacing, low) <= offset_of(spacing, high), low < high",
+          "defect": "Puts the first sample after the instant at which the axis starts."
+        },
+        "series_next_step_is_further_than_a_step": {
+          "function": "rtdb_series::series_axis::steps_rise",
+          "file": "rust/crates/series/src/series_axis.rs",
+          "find": "low < high ==> step * low + step <= step * high,",
+          "replace": "low < high ==> step * low + step < step * high,",
+          "defect": "Puts the next sample further away than one step."
         }
       }
     },
@@ -126739,6 +127026,34 @@
           "find": "is_in_word(text[at]) {\n        at += 1;\n    }\n    at\n",
           "replace": "is_in_word(text[at]) {\n        at += 1;\n    }\n    from + 1\n",
           "defect": "Ends every word behind its first letter."
+        },
+        "sql_ident_quoted_body_ends_before_the_text": {
+          "function": "rtdb_sql_ident::qualified::body_bounds",
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "read.1 <= text.len(),",
+          "replace": "read.1 < text.len(),",
+          "defect": "Expects text behind the closing quote."
+        },
+        "sql_ident_spaces_go_on_past_their_end": {
+          "function": "rtdb_sql_ident::qualified::spaces_end_unique",
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "out == spaces_end(bytes, from),",
+          "replace": "out < spaces_end(bytes, from),",
+          "defect": "Ends the spaces after the byte at which they stop."
+        },
+        "sql_ident_word_goes_on_past_its_end": {
+          "function": "rtdb_sql_ident::qualified::word_tail_unique",
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "out == word_tail_end(bytes, at),",
+          "replace": "out < word_tail_end(bytes, at),",
+          "defect": "Ends a word after the byte at which it stops."
+        },
+        "sql_ident_added_quote_is_not_escaped": {
+          "function": "rtdb_sql_ident::quoting::escaped_push",
+          "file": "rust/crates/sql-ident/src/quoting.rs",
+          "find": "ensures escaped(ident.push(byte)) == escaped(ident) + escape(byte),",
+          "replace": "ensures escaped(ident.push(byte)) == escaped(ident).push(byte),",
+          "defect": "Adds a quote to an identifier without its escape."
         }
       }
     },
@@ -136347,6 +136662,27 @@
           "find": "    not_before < before\n",
           "replace": "    not_before > before\n",
           "defect": "Accepts a window whose end comes before its start."
+        },
+        "submit_erasure_id_forgets_its_ordinal": {
+          "function": "rtdb_submit::submit::erasure::canonical",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
+          "find": "ensures wire(big_endian::value(id), operation(id)) == id,",
+          "replace": "ensures wire(big_endian::value(id), 0) == id,",
+          "defect": "Writes every erasure id with ordinal zero."
+        },
+        "submit_position_zero_is_an_erasure_id": {
+          "function": "rtdb_submit::submit::erasure::fields",
+          "file": "rust/crates/submit/src/submit/erasure.rs",
+          "find": "valid(wire(position, ordinal)) == (position > 0),",
+          "replace": "valid(wire(position, ordinal)),",
+          "defect": "Takes an erasure id with position zero."
+        },
+        "submit_every_round_is_an_erase": {
+          "function": "rtdb_submit::submit::sorts::sorts_agree",
+          "file": "rust/crates/submit/src/submit/sorts.rs",
+          "find": "answered(sort, Ask::Erase) ==> answered(sort, Ask::Round),",
+          "replace": "answered(sort, Ask::Round) ==> answered(sort, Ask::Erase),",
+          "defect": "Takes the settling of a counter for an erase."
         }
       },
       "features": [
@@ -150124,6 +150460,13 @@
           "find": "if key.is_under(directory) { Some(key) } else { None }",
           "replace": "if key.is_under(directory) { None } else { Some(key) }",
           "defect": "Returns the rows outside the requested subtree."
+        },
+        "unit_store_removed_link_is_still_there": {
+          "function": "rtdb_unit_store::lineage::chain::removed",
+          "file": "rust/crates/unit-store/src/lineage/chain.rs",
+          "find": "==> link == rest[at] || rest.remove(at).contains(link),",
+          "replace": "==> rest.remove(at).contains(link),",
+          "defect": "Finds the link that was removed in what is left."
         }
       }
     },
