@@ -18,8 +18,6 @@ pub enum Ask<F> {
     Arm { at: u64 },
     /// Add the publication or take up the standing one, and settle every stream of the subtree under it.
     Settle { at: u64 },
-    /// Check that the head still names the tenure that this publisher saw.
-    Stand,
     /// Publish the keys of the entry, raise the masking mark and read it.
     Mark { at: u64 },
     /// Remove the publication.
@@ -27,7 +25,7 @@ pub enum Ask<F> {
 }
 
 pub enum Told<F, E> {
-    /// The answer to [`Ask::Enter`], [`Ask::Arm`], [`Ask::Stand`] and [`Ask::Close`].
+    /// The answer to [`Ask::Enter`], [`Ask::Arm`] and [`Ask::Close`].
     Done,
     Settled(F),
     /// The mark that was read.
@@ -52,16 +50,13 @@ enum Stage<F> {
     Entering,
     Arming,
     Settling,
-    Standing(F),
     Marking(F),
     Closing { mark: u64 },
 }
 
-/// The publication of the erase at `at`, waiting for one answer. A publisher without a seat is `watched`: the database may
-/// have left the tenure that it saw.
+/// The publication of the erase at `at`, waiting for one answer.
 pub struct OwedRun<F> {
     at: u64,
-    watched: bool,
     stage: Stage<F>,
 }
 
@@ -72,7 +67,6 @@ verus! {
 
 pub ghost struct Goal {
     pub at: u64,
-    pub watched: bool,
 }
 
 // The facts about the database at hand. They have no definition, so whatever is proved holds for every history.
@@ -85,8 +79,6 @@ pub uninterp spec fn armed(at: u64) -> bool;
 pub uninterp spec fn settled(at: u64) -> bool;
 /// The publication is one of the erase at `at`.
 pub uninterp spec fn publishes<F>(publication: F, at: u64) -> bool;
-/// The head named the watched tenure after the subtree had settled.
-pub uninterp spec fn stood() -> bool;
 /// The masking mark was read at `mark`. It only rises.
 pub uninterp spec fn marked(mark: u64) -> bool;
 /// No publication of the erase at `at` stands.
@@ -94,7 +86,7 @@ pub uninterp spec fn released(at: u64) -> bool;
 
 /// A descendant that reads the mark from now on finds the entry, and no stream still decides without it.
 pub open spec fn may_mark(goal: Goal) -> bool {
-    entered(goal.at) && armed(goal.at) && settled(goal.at) && (goal.watched ==> stood())
+    entered(goal.at) && armed(goal.at) && settled(goal.at)
 }
 
 pub open spec fn answered<F, E>(ask: Ask<F>, told: Told<F, E>) -> bool {
@@ -103,7 +95,6 @@ pub open spec fn answered<F, E>(ask: Ask<F>, told: Told<F, E>) -> bool {
         (Ask::Enter { at }, Told::Done) => entered(at),
         (Ask::Arm { at }, Told::Done) => armed(at),
         (Ask::Settle { at }, Told::Settled(publication)) => settled(at) && publishes(publication, at),
-        (Ask::Stand, Told::Done) => stood(),
         (Ask::Mark { .. }, Told::Marked(mark)) => marked(mark),
         (Ask::Close(publication), Told::Done) => forall|at: u64| #[trigger] publishes(publication, at) ==> released(at),
         _ => false,
@@ -111,7 +102,7 @@ pub open spec fn answered<F, E>(ask: Ask<F>, told: Told<F, E>) -> bool {
 }
 
 impl<F> OwedRun<F> {
-    pub closed spec fn aim(self) -> Goal { Goal { at: self.at, watched: self.watched } }
+    pub closed spec fn aim(self) -> Goal { Goal { at: self.at } }
 
     /// The run waits for the answer to `ask`, and what `ask` stands on is known.
     pub closed spec fn asks(self, ask: Ask<F>) -> bool {
@@ -120,8 +111,6 @@ impl<F> OwedRun<F> {
             (Stage::Entering, Ask::Enter { at }) => at == goal.at,
             (Stage::Arming, Ask::Arm { at }) => at == goal.at && entered(at),
             (Stage::Settling, Ask::Settle { at }) => at == goal.at && entered(at) && armed(at),
-            (Stage::Standing(publication), Ask::Stand) =>
-                entered(goal.at) && armed(goal.at) && settled(goal.at) && publishes(publication, goal.at),
             (Stage::Marking(publication), Ask::Mark { at }) => at == goal.at && may_mark(goal) && publishes(publication, at),
             (Stage::Closing { mark }, Ask::Close(publication)) =>
                 goal.at <= mark && marked(mark) && publishes(publication, goal.at),
@@ -131,10 +120,9 @@ impl<F> OwedRun<F> {
 
     spec fn rest(self) -> (nat, nat) {
         (0, match self.stage {
-            Stage::Entering => 5,
-            Stage::Arming => 4,
-            Stage::Settling => 3,
-            Stage::Standing(_) => 2,
+            Stage::Entering => 4,
+            Stage::Arming => 3,
+            Stage::Settling => 2,
             Stage::Marking(_) => 1,
             Stage::Closing { .. } => 0,
         })
@@ -178,31 +166,26 @@ pub proof fn a_publication_stands_until_the_mark<F>(run: OwedRun<F>, publication
 
 /// Starts with the entry, whatever an earlier run left behind.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures leads::<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>, OwedRun<F>>(out, Goal { at, watched }),
+    ensures leads::<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>, OwedRun<F>>(out, Goal { at }),
 ))]
-pub fn begin<F, E>(at: u64, watched: bool) -> Step<F, E> {
-    Next::Ask(Ask::Enter { at }, OwedRun { at, watched, stage: Stage::Entering })
+pub fn begin<F, E>(at: u64) -> Step<F, E> {
+    Next::Ask(Ask::Enter { at }, OwedRun { at, stage: Stage::Entering })
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F, E> Plan<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>> for OwedRun<F> {
     fn step(self, answer: Told<F, E>) -> Step<F, E> {
-        let OwedRun { at, watched, stage } = self;
+        let OwedRun { at, stage } = self;
         match (stage, answer) {
-            (Stage::Entering, Told::Done) => Next::Ask(Ask::Arm { at }, OwedRun { at, watched, stage: Stage::Arming }),
-            (Stage::Arming, Told::Done) => Next::Ask(Ask::Settle { at }, OwedRun { at, watched, stage: Stage::Settling }),
+            (Stage::Entering, Told::Done) => Next::Ask(Ask::Arm { at }, OwedRun { at, stage: Stage::Arming }),
+            (Stage::Arming, Told::Done) => Next::Ask(Ask::Settle { at }, OwedRun { at, stage: Stage::Settling }),
             (Stage::Entering | Stage::Arming, Told::Failed(why)) => Next::Done(Err(Refusal::Unpublished(why))),
-            (Stage::Settling, Told::Settled(publication)) => if watched {
-                Next::Ask(Ask::Stand, OwedRun { at, watched, stage: Stage::Standing(publication) })
-            } else {
-                Next::Ask(Ask::Mark { at }, OwedRun { at, watched, stage: Stage::Marking(publication) })
-            },
-            (Stage::Standing(publication), Told::Done) =>
-                Next::Ask(Ask::Mark { at }, OwedRun { at, watched, stage: Stage::Marking(publication) }),
+            (Stage::Settling, Told::Settled(publication)) =>
+                Next::Ask(Ask::Mark { at }, OwedRun { at, stage: Stage::Marking(publication) }),
             (Stage::Marking(publication), Told::Marked(mark)) => if mark < at {
                 Next::Done(Err(Refusal::Behind))
             } else {
-                Next::Ask(Ask::Close(publication), OwedRun { at, watched, stage: Stage::Closing { mark } })
+                Next::Ask(Ask::Close(publication), OwedRun { at, stage: Stage::Closing { mark } })
             },
             (Stage::Closing { mark }, Told::Done) => Next::Done(Ok(mark)),
             (_, Told::Failed(why)) => Next::Done(Err(Refusal::Publishing(why))),

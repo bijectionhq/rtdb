@@ -11,15 +11,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Hot tenure stands only when the segment belongs to the log's database and matches the observed head.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out <==> (same_db && observed_matches),
-))]
-pub fn standing_tenure_matches(same_db: bool, observed_matches: bool) -> bool {
-    same_db && observed_matches
-}
-
 /// Choice between reusing a previous failure's retry deadline or acting immediately.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
@@ -215,32 +206,17 @@ pub(super) fn overdue_step<T>(reading: EraseReading<T>, closed: u64) -> Result<O
 /// Computes whether a database has pending floor collection work for its due report.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        root_moved ==> out,
-        !root_moved && !has_raised ==> !out,
-        !root_moved && has_raised && !has_seat ==> out,
-        !root_moved && has_raised && has_seat ==> (
-            out <==> (!head_observed || !has_retained_history || history_time_behind || collected_below_bound)
-        ),
+        out == (root_moved || (has_raised && match behind {
+            Some((time, collected)) => time || collected,
+            None => true,
+        })),
 ))]
-#[allow(clippy::too_many_arguments)]
-pub fn floor_collection_pending(
-    root_moved: bool,
-    has_raised: bool,
-    has_seat: bool,
-    head_observed: bool,
-    has_retained_history: bool,
-    history_time_behind: bool,
-    collected_below_bound: bool,
-) -> bool {
-    if root_moved {
-        true
-    } else if !has_raised {
-        false
-    } else if !has_seat || !head_observed || !has_retained_history {
-        true
-    } else {
-        history_time_behind || collected_below_bound
-    }
+pub fn floor_collection_pending(root_moved: bool, has_raised: bool, behind: Option<(bool, bool)>) -> bool {
+    if root_moved { return true; }
+    if !has_raised { return false; }
+    // Nobody could say what the cell has in force.
+    let Some((time, collected)) = behind else { return true };
+    time || collected
 }
 
 /// Whether a read masking mark already covers the owed erase at `position`.

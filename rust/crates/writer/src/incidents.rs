@@ -51,6 +51,10 @@ pub const ERASE_PARTS_STALLED_TOTAL: &str = "rtdb_erase_parts_stalled_total";
 /// the log above it, and each one that was refused because nothing else answers. The detail says which.
 pub const ROOT_OBJECT_DAMAGED_TOTAL: &str = "rtdb_root_object_damaged_total";
 
+/// Writers withdrawn because their log contradicts its own evidence: a record that does not open or bind, a proof that does not
+/// verify, or an end below one that was proven. The writer does not come back by itself.
+pub const LOG_CORRUPTED_TOTAL: &str = "rtdb_log_corrupted_total";
+
 /// Reports of a writer that keeps its seat and can not finish its recovery, so that its database takes no write: one at once
 /// where no later attempt succeeds by itself, or after a minute, and then one a minute while it lasts.
 pub const RECOVERY_REFUSED_TOTAL: &str = "rtdb_recovery_refused_total";

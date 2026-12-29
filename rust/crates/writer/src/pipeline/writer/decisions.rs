@@ -96,8 +96,7 @@ impl Resolution {
 struct FreshWrite {
     admission: Admission,
     buffers: Arc<BufferPool>,
-    opening: Option<Arc<rtdb_log::seat::Stand>>,
-    witnessed: rtdb_log::Witnessed,
+    witnessed: TimeWindow,
     write_features: &'static [&'static str],
     kernel: Request,
 }
@@ -137,90 +136,29 @@ impl DecisionInput<'_> {
     }
 }
 
-/// Only an ordered challenge issued after intake closed may cover later members.
-/// A prepared challenge belongs exclusively to the request that joined it.
+/// The answer of one round that the log was asked for after intake closed. It bounds every later member of the group.
 struct GroupTime {
-    stand: Arc<rtdb_log::seat::Stand>,
     epoch: WriterEpoch,
-    ordered: Option<rtdb_log::Witnessed>,
+    window: TimeWindow,
     census_moment: Timestamp,
 }
 
 impl GroupTime {
-    fn cached_sample(
-        sample: Option<&Self>, epoch: WriterEpoch, stand: &rtdb_log::seat::Stand, seat: &rtdb_log::segment_log::SeatedLog,
-    ) -> Result<Option<(rtdb_log::Witnessed, Timestamp)>> {
-        if !member_step::reusable_epoch(sample.map(|time| time.epoch.0), epoch.0) {
-            return Err(no_writer());
-        }
-        let cached = sample.and_then(|time| time.ordered.map(|witness| (time, witness)));
-        if let Some((time, witnessed)) = cached {
-            let coverage = stand.same_opening(&time.stand).then(|| witnessed.policy_floor().covers(seat.log.policy_floor()));
-            if member_step::current_witness(coverage) {
-                return Ok(Some((witnessed, time.census_moment)));
-            }
-        }
-        Ok(None)
-    }
-
-    async fn challenge(
-        database: &WriterCore, request: &GuardedWrite,
-        reservation: Option<(SpeculativeGeneration, rtdb_log::time::PreparedWitness)>,
-    ) -> Result<member_step::Challenge<rtdb_log::Witnessed>> {
-        let writer = database.seat.phase.serving().ok_or_else(no_writer)?;
-        let evidence = reservation.filter(|(generation, _)| {
-            member_step::may_consume(
-                *generation == writer.pipeline.generation(),
-                request.window.not_before.is_some(),
-                rtdb_tx::time_window::TimeWindow::of(request).not_before.is_some(),
-            )
-        }).and_then(|(_, stamp)| writer.keeper_time.consume(stamp));
-        let challenge = match evidence {
-            Some(witnessed) => {
-                tracing::debug!(target: "rtdb::writer::commit", consumed_witnesses = 1u64);
-                member_step::Challenge::Prepared(witnessed)
-            }
-            None => {
-                let clock = database.monotonic();
-                let start = clock.now();
-                let witnessed = database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
-                tracing::debug!(target: "rtdb::writer::commit", group_witness_us = (clock.now() - start).as_micros() as u64);
-                member_step::Challenge::Ordered(witnessed)
-            }
-        };
-        Ok(challenge)
-    }
-
     async fn acquire(
         sample: &mut Option<Self>, database: &WriterCore, request: &GuardedWrite, epoch: WriterEpoch,
-        prepared: Option<&mut Prefetched>,
-    ) -> Result<(rtdb_log::Witnessed, Timestamp)> {
-        // A reservation is spent on this attempt, including a cache hit,
-        // a refusal of the versions or a cancellation during the ordered challenge.
-        let reservation = prepared.and_then(|reads| {
-            reads.witness.take().map(|stamp| (reads.mark.generation, stamp))
-        });
-        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+    ) -> Result<(TimeWindow, Timestamp)> {
         database.require_live_seat()?;
-        let stand = seat.stand();
-        if let Some(current) = Self::cached_sample(sample.as_ref(), epoch, &stand, seat)? {
-            return Ok(current);
-        }
-        let challenge = Self::challenge(database, request, reservation).await?;
-        let (witnessed, ordered) = member_step::distribute(challenge);
-        let census_moment = match sample.as_ref() {
-            Some(time) => time.census_moment.max(witnessed.upper()),
-            None => database.census_moment_at(witnessed.upper())?,
-        };
+        if !member_step::reusable_epoch(sample.as_ref().map(|time| time.epoch.0), epoch.0) { return Err(no_writer()); }
+        if let Some(time) = sample.as_ref() { return Ok((time.window, time.census_moment)); }
+        let clock = database.monotonic();
+        let start = clock.now();
+        let window = database.write_view().write_witness(request).await?.ok_or_else(no_writer)?;
+        tracing::debug!(target: "rtdb::writer::commit", group_witness_us = (clock.now() - start).as_micros() as u64);
+        let census_moment = database.census_moment_at(window.upper())?;
         if database.authority()?.epoch != epoch { return Err(no_writer()); }
         database.require_live_seat()?;
-        if !member_step::current_witness(
-            seat.stand().same_opening(&stand).then(|| witnessed.policy_floor().covers(seat.log.policy_floor())),
-        ) {
-            return Err(no_writer());
-        }
-        *sample = Some(Self { stand, epoch, ordered, census_moment });
-        Ok((witnessed, census_moment))
+        *sample = Some(Self { epoch, window, census_moment });
+        Ok((window, census_moment))
     }
 }
 
@@ -246,8 +184,6 @@ struct GroupPass {
 
 impl GroupPass {
     fn miss(&mut self, repair: Option<Repair>) {
-        // A provisional ordered sample must not mask a later request's own witness.
-        self.clock.invalidate();
         self.decisions.push(GroupDecision::Missed(repair));
         self.missed = true;
     }
@@ -350,10 +286,8 @@ struct WaveGrants {
 
 impl DecisionInput<'_> {
     fn wave_eligible(&self) -> bool {
-        self.prefetched.as_ref().is_some_and(|prepared| decisions_w31_step::fits_wave(
-            prepared.witness.is_some(),
-            prepared.resolved.as_ref().is_some_and(|resolved| resolved.is_parallel_adapter_eligible()),
-        ))
+        self.prefetched.as_ref().and_then(|prepared| prepared.resolved.as_ref())
+            .is_some_and(|resolved| resolved.is_parallel_adapter_eligible())
     }
 
     fn wave_evidence(&self, basis: &WaveBasis) -> Option<(&Prefetched, &PreResolved)> {
@@ -422,31 +356,19 @@ struct GroupClock {
 }
 
 impl GroupClock {
-    /// Invalidates provisional group clock evidence so a missed member cannot mask a later member's witness.
-    fn invalidate(&mut self) {
-        self.time = None;
-    }
-
     async fn acquire_for_member(
         &mut self,
         database: &WriterCore,
         request: &GuardedWrite,
         epoch: WriterEpoch,
-        prepared: Option<&mut Prefetched>,
     ) -> Result<MemberClock> {
-        let (witnessed, census) =
-            GroupTime::acquire(&mut self.time, database, request, epoch, prepared).await?;
+        let (witnessed, census) = GroupTime::acquire(&mut self.time, database, request, epoch).await?;
         Ok(MemberClock {
-            now: witnessed.lower(),
+            now: witnessed.lower().timestamp(),
             ceiling: witnessed.upper(),
             census_moment: census.max(witnessed.upper()),
         })
     }
-}
-
-/// The version a database starts from when no certified cut holds it: its commits above that are its own.
-pub(super) fn inherited(meta: &rtdb_fold_persisted::history::DbHead) -> u64 {
-    meta.inherited_birth_version().map_or(0, |version| version.0)
 }
 
 impl WriteView<'_> {
@@ -455,39 +377,20 @@ impl WriteView<'_> {
     pub(in crate::pipeline) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
-        self.require_covered(request, 0)?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
     }
 
-    /// `ahead` counts the members of the same wave admitted before this one, which the pipeline does not hold yet.
     pub(super) fn admit_prepared(
-        &self, request: &GuardedWrite, prepared: Option<&Prefetched>, ahead: usize,
+        &self, request: &GuardedWrite, prepared: Option<&Prefetched>,
     ) -> Result<(Admission, bool)> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
-        self.require_covered(request, ahead)?;
         if let Some(resolved) = prepared.and_then(|prepared| prepared.resolved.as_ref())
             && let Some(bytes) = resolved.admission_bytes(request)
         {
             return Ok((self.reserve_unpublished(resolved.tables().iter(), bytes, Throttle::unless_erasing(request))?, true));
         }
         Ok((self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))?, false))
-    }
-
-    /// Refuses a write that would take the database further above its newest certified cut than the cell lets the loss of
-    /// its region cost ([`rtdb_log::uncovered`]). It counts versions, so the records that RTDB writes for itself count too.
-    /// An erasure passes: a legal duty does not wait for a recovery image.
-    fn require_covered(&self, request: &GuardedWrite, ahead: usize) -> Result<()> {
-        let coverage = self.database.db_log.seat().and_then(|seat| seat.log.region_coverage());
-        let Some((coverage, limit)) = coverage.and_then(|coverage| Some((coverage, coverage.limit?.get()))) else { return Ok(()) };
-        if matches!(transact_kind(request), RequestKind::Erasure) { return Ok(()); }
-        let writer = self.database.seat.phase.serving().ok_or_else(no_writer)?;
-        let head = writer.pipeline.predecessor().basis.version().0;
-        let covered = coverage.covered.unwrap_or_else(|| inherited(writer.pipeline.meta()));
-        if rtdb_log::uncovered::admits_uncovered(head, ahead as u64, covered, limit) { return Ok(()); }
-        Err(Anomaly::from_code(rtdb_log::errors::REGION_UNCOVERED, format!(
-            "The newest recovery image covers version {covered} and the head is at {head}: the loss of the region would cost more than the {limit} commits this cell allows",
-        )))
     }
 
     /// A family erase resolution is an erasure: a suspended database admits it, and an ordered park can resolve
@@ -653,7 +556,6 @@ impl Writes<'_> {
         let scope = order.authority();
         let admission = self.admit_fresh(request, premises).await?;
         let buffers = Arc::clone(&self.database.buffers);
-        let opening = self.database.db_log.seat().map(|seat| seat.stand());
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
         let kernel = self.fresh_kernel(request).await?;
@@ -667,7 +569,7 @@ impl Writes<'_> {
             )).await;
         }
         let fresh = FreshWrite {
-            admission, buffers, opening, witnessed: witnessed.ok_or_else(no_writer)?, write_features, kernel,
+            admission, buffers, witnessed: witnessed.ok_or_else(no_writer)?, write_features, kernel,
         };
         self.stage_witnessed(request, order, claims, prefetched, fresh).await
     }
@@ -676,15 +578,16 @@ impl Writes<'_> {
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, fresh: FreshWrite,
     ) -> Result<Planned> {
-        let FreshWrite { mut admission, buffers, opening, witnessed, write_features, kernel } = fresh;
+        let FreshWrite { mut admission, buffers, witnessed, write_features, kernel } = fresh;
         let scope = order.authority();
-        let now = witnessed.lower();
+        let now = witnessed.lower().timestamp();
         let writer_epoch = self.database.authority()?;
         let census_moment = Box::pin(self.fresh_census_moment(request, witnessed.upper())).await?;
         let answer_replays = Arc::new(rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory));
         let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
             .with_answer_replays(&answer_replays);
-        self.check_fresh_opening(opening, &witnessed)?;
+        self.database.require_live_seat()?;
+        if self.database.authority()? != writer_epoch { return Err(no_writer()); }
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.require_prefix()?.stream;
         let family_mask_read = self.database.family_hold_mask_read()?;
@@ -693,7 +596,7 @@ impl Writes<'_> {
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let reads = first_reads(&writer.pipeline, &head, &kernel, keys, prefetched, &mut admission)?;
         let context = rtdb_tx::decide::DecisionContext::for_write(
-            grant.frame().with_witnessed_lower(witnessed.lower()).with_witnessed_upper(witnessed.upper())
+            grant.frame().with_witnessed_lower(now).with_witnessed_upper(witnessed.upper())
                 .with_census_moment(census_moment), now,
             write_ctx.with_counter_epoch(writer_epoch.epoch));
         let (decision, admission) = resolve_reads(
@@ -753,17 +656,6 @@ impl Writes<'_> {
         }
     }
 
-    fn check_fresh_opening(&self, opening: Option<Arc<rtdb_log::seat::Stand>>, witnessed: &rtdb_log::Witnessed) -> Result<()> {
-        let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        self.database.require_live_seat()?;
-        if !decisions_w30_step::opening_stands(
-            opening.map(|stand| seat.stand().same_opening(&stand)), witnessed.policy_floor().covers(seat.log.policy_floor()),
-        ) {
-            return Err(no_writer());
-        }
-        Ok(())
-    }
-
     fn attach_fresh_metadata(&self, planned: &mut Planned, request: &GuardedWrite) {
         let Planned::Append(write) = planned else { return };
         if let Some(ticket) = request.ticket() && !self.database.is_suspended() {
@@ -780,7 +672,7 @@ impl Writes<'_> {
         &mut self,
         request: &GuardedWrite,
         scope: Option<WriteAuthority>,
-        witnessed: Option<rtdb_log::Witnessed>,
+        witnessed: Option<TimeWindow>,
         buffers: &Arc<BufferPool>,
         admission: Admission,
         answer_replays: &Arc<rtdb_tx::transact::answer_replay::AnswerReplays>,
@@ -788,7 +680,7 @@ impl Writes<'_> {
         write_ctx: rtdb_tx::decide::WriteContext<'_>,
     ) -> Result<Planned> {
         let now = match witnessed {
-            Some(time) => time.lower(),
+            Some(time) => time.lower().timestamp(),
             None if request.window.not_before.is_some() || request.retry_horizon().is_some() => self.database.keeper_time().await?.lower().timestamp(),
             None => self.database.durable_transactions()?.cut().system_time,
         };
@@ -891,11 +783,11 @@ impl Writes<'_> {
         let family_mask_read = pass.closure.as_ref().map_err(Clone::clone)?;
         let authority = order.authority();
         let features = pass.features;
-        let (admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref(), 0)?;
+        let (admission, request_matched) = self.database.write_view().admit_prepared(request, prefetched.as_ref())?;
         let writer_epoch = self.database.authority()?;
         let stream = self.database.require_prefix()?.stream;
         let member_clock = pass.clock.acquire_for_member(
-            self.database, request, writer_epoch.epoch, prefetched.as_mut(),
+            self.database, request, writer_epoch.epoch,
         ).await?;
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(member_clock.now))?;
         let kernel = enrich_group_request(self.database, request).await?;
@@ -1002,7 +894,7 @@ impl Writes<'_> {
     ) -> Result<Option<WaveWindow>> {
         let Some(first) = requests.first_mut() else { return Ok(None) };
         let member_clock = clock.acquire_for_member(
-            self.database, first.request, basis.writer_epoch.epoch, first.prefetched.as_mut(),
+            self.database, first.request, basis.writer_epoch.epoch,
         ).await?;
         let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
         let Some(room) = decisions_w29_step::wave_room(
@@ -1044,7 +936,7 @@ impl Writes<'_> {
             return Ok(None);
         }
         if self.database.check_local_turn(request, window.reservation_now)?.is_some() { return Ok(None); }
-        let (admission, request_matched) = self.database.write_view().admit_prepared(request, Some(prepared), prefix.candidates.len())?;
+        let (admission, request_matched) = self.database.write_view().admit_prepared(request, Some(prepared))?;
         if !request_matched { return Ok(None); }
         let Some(writer) = self.database.seat.phase.serving() else { return Ok(None) };
         window.fund_candidate(writer, input, prefix, prepared, resolved, admission, index)
@@ -1290,9 +1182,9 @@ fn first_reads(
 }
 
 /// The frame of a validation, which takes no position: its witness bounds it where it has one.
-fn validation_frame(witnessed: Option<rtdb_log::Witnessed>) -> Frame {
+fn validation_frame(witnessed: Option<TimeWindow>) -> Frame {
     witnessed.map_or(Frame::at(Version(0)), |time| Frame::at(Version(0))
-        .with_witnessed_lower(time.lower()).with_census_moment(time.upper()))
+        .with_witnessed_lower(time.lower().timestamp()).with_census_moment(time.upper()))
 }
 
 /// A speculative basis stands for a write, so an order that only validates may not name one.
@@ -1803,101 +1695,11 @@ pub(super) mod tests {
     use super::*;
     use crate::{pipeline::tests::put, test_support::{Cell, DATABASE}};
 
-    /// A cell whose newest cut covers `covered` of every database and lets a loss cost at most `limit` commits.
-    struct Shipped { covered: std::sync::Mutex<Option<u64>>, limit: u64 }
-
-    impl rtdb_domain::write_fence::CellWriteFence for Shipped {
-        fn check(&self, _: &rtdb_domain::names::CellName) -> futures::future::BoxFuture<'_, std::result::Result<(), rtdb_domain::write_fence::WriteRefusal>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> { None }
-
-        fn coverage(&self, _: Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> {
-            Some(rtdb_domain::write_fence::RegionCoverage {
-                covered: *self.covered.lock().unwrap(), open_erase: None, census_us: None, limit: std::num::NonZeroU64::new(self.limit),
-            })
-        }
-    }
-
     #[test]
     fn reads_prepared_at_the_cut_of_the_decision_count_once() {
         assert_eq!(evidence_charge(60, 70, true), 70, "the snapshot's charge holds the reads");
         assert_eq!(evidence_charge(60, 0, true), 60);
         assert_eq!(evidence_charge(60, 70, false), 60, "a later cut gave the snapshot's charge back");
-    }
-
-    #[tokio::test]
-    async fn a_write_waits_for_a_newer_recovery_image_once_a_loss_would_cost_the_limit() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut database = cell.writer(DATABASE, 1).await;
-        database.apply_transaction(&put(1, 1, "covered")).await.unwrap();
-        let version = |database: &WriterCore| database.head().cut().basis.version().0;
-        let shipped = Arc::new(Shipped { covered: std::sync::Mutex::new(Some(version(&database))), limit: 1 });
-        let mut seat = database.db_log.seat().unwrap().clone();
-        seat.log = seat.log.pool().with_cell_write_fence(shipped.clone()).database(DATABASE);
-        database.db_log = database.db_log.seated(seat);
-
-        let last = put(2, 2, "uncovered");
-        let receipt = database.apply_transaction(&last).await.unwrap();
-        let refused = database.apply_transaction(&put(3, 3, "too many")).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_log::errors::REGION_UNCOVERED);
-        assert_eq!(database.apply_transaction(&last).await.unwrap().basis, receipt.basis, "a retry of what was accepted is answered");
-
-        *shipped.covered.lock().unwrap() = Some(version(&database));
-        database.apply_transaction(&put(3, 3, "covered again")).await.unwrap();
-
-        *shipped.covered.lock().unwrap() = None;
-        let refused = database.apply_transaction(&put(4, 4, "never covered")).await.unwrap_err();
-        assert_eq!(refused.code, rtdb_log::errors::REGION_UNCOVERED, "a database in no image counts from its birth");
-        let view = database.write_view();
-        let erasing = GuardedWrite::adapter([4; 32], typed_submit(database.database_id(), 9, vec![super::super::transact_kind_tests::erase()], None));
-        view.require_covered(&erasing, 0).expect("an erasure waits for no image");
-        view.require_covered(&put(5, 5, "refused"), 0).unwrap_err();
-    }
-
-    #[tokio::test]
-    async fn a_wave_counts_the_members_admitted_before_each_one() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut database = cell.writer(DATABASE, 1).await;
-        let covered = database.head().cut().basis.version().0;
-        let mut seat = database.db_log.seat().unwrap().clone();
-        seat.log = seat.log.pool()
-            .with_cell_write_fence(Arc::new(Shipped { covered: std::sync::Mutex::new(Some(covered)), limit: 2 })).database(DATABASE);
-        database.db_log = database.db_log.seated(seat);
-        let view = database.write_view();
-        assert!(view.require_covered(&put(1, 1, "first"), 0).is_ok());
-        assert!(view.require_covered(&put(2, 2, "second"), 1).is_ok());
-        assert_eq!(view.require_covered(&put(3, 3, "third"), 2).unwrap_err().code, rtdb_log::errors::REGION_UNCOVERED);
-    }
-
-    #[tokio::test]
-    async fn a_hot_reader_can_ask_the_cell_for_time_without_accepting_writer_samples() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let writer = cell.writer(DATABASE, 1).await;
-        let sample = writer.db_log.seat().unwrap().prepare_witness().await.unwrap();
-        let reader = cell.reader(DATABASE).await;
-        assert!(reader.db_log.seat().unwrap().stand().installed_head.is_none());
-        let clock = reader.keeper_time_source().unwrap();
-        assert!(clock.consume(sample).is_none());
-        assert!(clock.witness().await.unwrap().is_online());
-    }
-
-    #[test]
-    fn only_a_current_ordered_round_can_supply_another_member() {
-        use member_step::{Challenge, current_witness, distribute, may_consume};
-        assert_eq!(distribute(Challenge::Prepared(17)), (17, None));
-        assert_eq!(distribute(Challenge::Ordered(23)), (23, Some(23)));
-        assert!(may_consume(true, false, false));
-        assert!(!may_consume(false, false, false));
-        assert!(!may_consume(true, true, false));
-        assert!(!may_consume(true, false, true));
-        assert!(current_witness(Some(true)));
-        assert!(!current_witness(Some(false)));
-        assert!(!current_witness(None));
     }
 
     #[tokio::test]
@@ -1908,84 +1710,16 @@ pub(super) mod tests {
         let epoch = writer.authority().unwrap().epoch;
         let mut group = None;
         cell.at(10_000);
-        let first = GroupTime::acquire(&mut group, &writer, &put(1, 1, "first"), epoch, None).await.unwrap();
+        let first = GroupTime::acquire(&mut group, &writer, &put(1, 1, "first"), epoch).await.unwrap();
         cell.at(20_000);
-        let second = GroupTime::acquire(&mut group, &writer, &put(2, 2, "second"), epoch, None).await.unwrap();
+        let second = GroupTime::acquire(&mut group, &writer, &put(2, 2, "second"), epoch).await.unwrap();
         assert_eq!(first.0, second.0);
-        assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1), None).await.is_err());
-        let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch, None).await.unwrap();
+        assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1)).await.is_err());
+        let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch).await.unwrap();
         assert!(next.0.upper() > first.0.upper());
         assert!(next.0.lower() > first.0.lower());
-        let seat = writer.db_log.seat().unwrap();
-        let wider = rtdb_domain::lapse::ClockBounds::new(3_000_000, 5_000_000, 500).unwrap();
-        seat.log.widen_policy_floor(wider);
-        let fresh = GroupTime::acquire(&mut group, &writer, &put(5, 5, "wider"), epoch, None).await.unwrap();
-        assert!(fresh.0.policy_floor().covers(wider));
-        seat.stand().mark_fenced();
-        assert!(GroupTime::acquire(&mut group, &writer, &put(6, 6, "revoked"), epoch, None).await.is_err());
-    }
-
-    #[tokio::test]
-    async fn prepared_time_rejects_another_seat_and_keeps_a_newer_lower_bound() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let writer = cell.writer(DATABASE, 1).await;
-        let seat = writer.db_log.seat().unwrap();
-        cell.at(10_000);
-        let foreign = seat.prepare_witness().await.unwrap();
-        let stale = seat.prepare_witness().await.unwrap();
-        let other = Cell::new();
-        other.create(DATABASE).await;
-        let second = other.writer(DATABASE, 1).await;
-        assert!(second.seat.phase.serving().unwrap().keeper_time.consume(foreign).is_none());
-        let keeper = &writer.seat.phase.serving().unwrap().log;
-        cell.at(20_000);
-        let newer = keeper.witness().await.unwrap();
-        let delivered = keeper.consume(stale).unwrap();
-        assert_eq!(delivered.lower(), newer.lower());
-        assert_eq!(delivered.upper(), newer.lower().max(Timestamp(
-            10_000 + i64::try_from(delivered.effective_bounds().max_behind_us).unwrap(),
-        )));
-    }
-
-    #[tokio::test]
-    async fn a_lower_bound_spends_the_reservation_but_requires_ordered_time() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap().epoch;
-        let mut request = put(1, 1, "reserved");
-        let mut reads = writer.writes().prefetch_at_snapshot(&request, &VerifiedClaims::default()).await.unwrap();
-        cell.at(10_000);
-        reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
-        request.window.not_before = Some(Timestamp(10_001));
-        cell.at(20_000);
-        let mut group = None;
-        let (ordered, _) = GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
-        assert_eq!(ordered.upper(), Timestamp(20_000 + i64::try_from(ordered.effective_bounds().max_behind_us).unwrap()));
-        assert!(reads.witness.is_none());
-        reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
-        GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
-        assert!(reads.witness.is_none());
-    }
-
-    #[tokio::test]
-    async fn prepared_time_belongs_to_one_request_and_cannot_seed_a_later_arrival() {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let mut writer = cell.writer(DATABASE, 1).await;
-        let epoch = writer.authority().unwrap().epoch;
-        let request = put(1, 1, "prepared");
-        let mut reads = writer.writes().prefetch_at_snapshot(&request, &VerifiedClaims::default()).await.unwrap();
-        cell.at(10_000);
-        reads.witness = Some(writer.db_log.seat().unwrap().prepare_witness().await.unwrap());
-        cell.at(20_000);
-        let mut group = None;
-        let (first, _) = GroupTime::acquire(&mut group, &writer, &request, epoch, Some(&mut reads)).await.unwrap();
-        assert!(reads.witness.is_none());
-        assert_eq!(first.upper(), Timestamp(10_000 + i64::try_from(first.effective_bounds().max_behind_us).unwrap()));
-        let (later, _) = GroupTime::acquire(&mut group, &writer, &put(2, 2, "later"), epoch, None).await.unwrap();
-        assert_eq!(later.lower(), Timestamp(20_000 - i64::try_from(later.effective_bounds().max_ahead_us).unwrap()));
+        writer.db_log.seat().unwrap().close();
+        assert!(GroupTime::acquire(&mut group, &writer, &put(5, 5, "revoked"), epoch).await.is_err());
     }
 
     #[tokio::test]

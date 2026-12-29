@@ -14,9 +14,9 @@ pub(super) struct Asked {
     pub(super) through: u64,
     /// The position the read has to see.
     pub(super) target: u64,
-    /// The seat writes the segment that the cut names.
-    pub(super) owns_segment: bool,
-    /// The seat, now or when the prefix was taken, saw a fence or an append without an answer.
+    /// The seat that published the prefix still writes, under a lease of the log.
+    pub(super) leads: bool,
+    /// The seat, now or when the prefix was taken, was closed or had an append without an answer.
     pub(super) doubted: bool,
     /// The decision over the prefix was not withdrawn.
     pub(super) live: bool,
@@ -71,7 +71,7 @@ pub(super) open spec fn after_masks_spec(answers_now: bool, closed: bool) -> boo
 impl Asked {
     /// Nothing speaks against the seat that published the prefix.
     pub(super) open spec fn stands(self) -> bool {
-        prefix_stands(self.owns_segment, self.doubted, self.live)
+        prefix_stands(self.leads, self.doubted, self.live)
     }
 
     /// The prefix holds every record that the read must see, and so every erase of the cut.
@@ -117,7 +117,7 @@ impl Asked {
             out is Later <==> self.stands() && self.in_flight && self.through < self.target,
     ))]
     pub(super) fn answers(self) -> Answers {
-        if !self.owns_segment || self.doubted || !self.live { return Answers::Never; }
+        if !self.leads || self.doubted || !self.live { return Answers::Never; }
         if self.through < self.target { return if self.in_flight { Answers::Later } else { Answers::Never }; }
         Answers::Now
     }
@@ -128,7 +128,7 @@ mod tests {
     use super::*;
 
     const AT_TARGET: Asked =
-        Asked { through: 7, target: 7, owns_segment: true, doubted: false, live: true, in_flight: false };
+        Asked { through: 7, target: 7, leads: true, doubted: false, live: true, in_flight: false };
 
     #[test]
     fn a_prefix_keeps_its_exact_end_and_neither_stand_can_clear_the_other() {
@@ -145,7 +145,7 @@ mod tests {
     fn only_an_undoubted_prefix_at_the_target_answers_now() {
         assert_eq!(AT_TARGET.answers(), Answers::Now);
         for doubted in [
-            Asked { owns_segment: false, ..AT_TARGET }, Asked { doubted: true, ..AT_TARGET }, Asked { live: false, ..AT_TARGET },
+            Asked { leads: false, ..AT_TARGET }, Asked { doubted: true, ..AT_TARGET }, Asked { live: false, ..AT_TARGET },
             Asked { target: 8, ..AT_TARGET },
         ] {
             assert_eq!(doubted.answers(), Answers::Never);

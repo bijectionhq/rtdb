@@ -53,6 +53,18 @@ struct InFlight {
     bytes: u64,
 }
 
+/// What one writer has in flight at most. A batch is sent only while both bounds have room, and one batch may pass the bytes.
+pub(super) struct AppendWindow {
+    pub(super) batches: usize,
+    pub(super) bytes: u64,
+}
+
+pub(super) const APPEND_WINDOW: AppendWindow = AppendWindow { batches: 8, bytes: 4 * rtdb_log::MAX_APPEND_BYTES as u64 };
+
+impl AppendWindow {
+    fn has_room(&self, batches: usize, bytes: u64) -> bool { batches < self.batches && bytes < self.bytes }
+}
+
 fn flight_bytes(flight: &VecDeque<InFlight>) -> u64 {
     flight.iter().map(|batch| batch.bytes).fold(0u64, u64::saturating_add)
 }
@@ -1053,17 +1065,15 @@ impl SideRefresh {
         let buffers = Arc::clone(&database.buffers);
         let memory = Arc::clone(&database.write_state.prefetch_memory);
         let features = database.write_view().write_features();
-        let seat = database.db_log.seat().cloned();
-        let Some(members) = std::num::NonZeroUsize::new(deferred.len()) else { return };
-        let remaining = members.get();
-        let cohort = RefreshCohort::new(seat, members);
+        let epoch = database.authority().ok().map(|held| held.epoch);
+        let remaining = deferred.len();
         let (send, batches) = mpsc::channel(remaining);
         let task = AbortOnDropHandle::new(rtdb_effects::task::spawn(async move {
             use futures::StreamExt;
             let mut prepared = futures::stream::iter(deferred.into_iter().map(|(mut work, partial)| {
-                let (snapshot, cohort, buffers, memory) = (&snapshot, &cohort, &buffers, &memory);
+                let (snapshot, buffers, memory) = (&snapshot, &buffers, &memory);
                 async move {
-                    work.prefetched = work.refresh(snapshot, cohort, partial, features, buffers, memory).await.ok();
+                    work.prefetched = work.refresh(snapshot, epoch, partial, features, buffers, memory).await.ok();
                     work.preparation = work.preparation.after_refresh(work.prefetched.is_some());
                     work
                 }

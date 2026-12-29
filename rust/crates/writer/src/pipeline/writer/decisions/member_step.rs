@@ -7,52 +7,6 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Only a challenge issued after intake closed may supply the next member.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: group_witness
-pub(super) enum Challenge<T> {
-    Prepared(T),
-    Ordered(T),
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
-
-// lean-link: group_witness = RTDB.Writer.AppendWitness.deliver
-pub(super) open spec fn distribute_spec<T>(challenge: Challenge<T>) -> (T, Option<T>) {
-    match challenge {
-        Challenge::Prepared(value) => (value, None),
-        Challenge::Ordered(value) => (value, Some(value)),
-    }
-}
-
-} // verus!
-
-/// The first answer is for this member. Only the second enters the group cache.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == distribute_spec(challenge)))]
-pub(super) fn distribute<T: Copy>(challenge: Challenge<T>) -> (T, Option<T>) {
-    match challenge {
-        Challenge::Prepared(stamp) => (stamp, None),
-        Challenge::Ordered(round) => (round, Some(round)),
-    }
-}
-
-/// A prepared stamp must still belong to this generation and neither window may require a lower bound.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (same_generation && !request_lower && !effective_lower),
-))]
-// lean-link: group_witness = RTDB.Writer.AppendWitness.MayConsume
-pub(super) fn may_consume(same_generation: bool, request_lower: bool, effective_lower: bool) -> bool {
-    same_generation && !(request_lower || effective_lower)
-}
-
-/// A changed opening has no coverage reading. Do not lock the new seat's policy for an old witness.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (coverage == Some(true))))]
-// lean-link: group_witness = RTDB.Writer.AppendWitness.Current
-pub(super) fn current_witness(coverage: Option<bool>) -> bool {
-    match coverage { Some(fits) => fits, None => false }
-}
-
 /// Whether reads prepared at a snapshot can be brought forward to the head. `read_at` is their position, `mark` the
 /// snapshot's, `same_cut` says that they were read at the head's cut, and `written` that a decision was staged since.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (read_at == mark && (written || same_cut))))]

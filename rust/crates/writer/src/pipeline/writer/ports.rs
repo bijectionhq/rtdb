@@ -2,17 +2,13 @@ use rtdb_value::error::public;
 use rtdb_erase_ledger::looked_up::OwnAnswers;
 use std::{sync::Arc, time::Duration};
 
-use rtdb_log::physical::{Checkpoint, Generation, HeadVersion, Lsn, Head, Versioned};
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage};
-use crate::recovery::{Withdrawn, Won};
+use rtdb_fold_persisted::{census::TableTotals, persisted::{history::{ForkFrom, RestorableRange}}, durable_roots::ColdImage, restorable_floor::RestorableFloor};
 use rtdb_catalog::Decision;
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, scoped_head::HeadObservation, sealed_frame::{CommittedTip, SealedFrame},
-    writer_seal::WriterSeal};
+use rtdb_log::{CommittedPacket, DurableRoot, Generation, RtdbLog, StorageRefusal, Writer};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState, PinClass};
-use rtdb_domain::region_answer::RegionServed;
 use rtdb_frame_evidence::commit_proof::CommitRequirement;
 use rtdb_tx::publication::{Part, PartKey, PublicationId, StoredPartBody};
 use rtdb_submit::submit::HistoryWindow;
@@ -20,7 +16,7 @@ use rtdb_storage_encoding::coord::TerminalCut;
 use rtdb_fold_persisted::obligations::Disposition;
 use rtdb_history::attachment::due::{DueSet, ReportPosition};
 use {
-    rtdb_submit::submit::{AdapterHandoff, AdapterWriter},
+    {crate::pipeline::adapter_submit::AdapterHandoff, rtdb_submit::submit::AdapterWriter},
     rtdb_storage_encoding::coord::{TimedCut as Cut, Version, WriterEpoch},
     rtdb_value::timestamp::Timestamp,
 };
@@ -28,10 +24,10 @@ use {
 use super::*;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ports_step;
-use super::super::flush::{ForkScan, JobCheckpoint, JobRootImage, MaterializedFork, SegmentScan};
+use super::super::flush::{ForkScan, JobCheckpoint, JobRootImage, MaterializedFork, PreparedTrim, TrimPlan};
 use crate::{
-    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, RecordedRestore, Restored,
-    Roll, SeatGrant,
+    ColdParked, Drained, ChildBasis, PinnedRoot, Narrowing, RecordedRestore, Restored,
+    Opened, SeatGrant,
 };
 use rtdb_writer_index::publication::directory::StagedPart;
 
@@ -43,9 +39,9 @@ pub(super) enum WriterControl {
     UploadsHeld { expires: u64, reply: Reply<bool> },
     PublicationBasis(Reply<PublicationBasis>),
         RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
-    ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<Lsn> },
-    CertifyReadIndex { cut: rtdb_log::FreshCut, scope: Option<rtdb_query::sections::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
-    PlannedHead { cut: rtdb_log::FreshCut, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
+    ConfirmRead { end: Lsn, reply: Reply<Lsn> },
+    CertifyReadIndex { end: Lsn, scope: Option<rtdb_query::sections::read::ReadIndexScope>, reply: Reply<super::super::ReadIndex> },
+    PlannedHead { end: Lsn, reply: Reply<(HeadState, rtdb_fold_core::erasure::LedgerMark)> },
     Leased(LeasedRead),
     TxStatus { key: rtdb_domain::retry_identity::RetryIdentity, reply: Reply<Receipt> },
     TxStatusAt {
@@ -62,25 +58,21 @@ pub(super) enum WriterControl {
     AssignFollower { owner: Arc<()>, reply: Reply<super::super::FollowerSeed> },
     EraseInflight {
         held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-        reply: Reply<(Arc<DbHead>, Option<Timestamp>, Option<Arc<dyn rtdb_log::RtdbLog>>)>,
+        reply: Reply<(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>)>,
     },
-    TimeSource(Reply<Arc<dyn rtdb_log::RtdbLog>>),
+    TimeSource(Reply<Arc<dyn RtdbLog>>),
     AdapterWriter(Reply<AdapterWriter>),
-    AdapterTipSeal(Reply<Option<CommittedTip>>),
-    ReopenAdapterFrame { receipt: Receipt, requirement: CommitRequirement, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
-    ExactSeal { position: u64, reply: Reply<Option<WriterSeal>> },
-    AdapterCutEvidence { position: u64, reply: Reply<Option<rtdb_log::sealed_frame::SealedFrame>> },
-    ReadCutOpening { position: u64, parked: Option<Box<DatabaseLog>>, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
+    AdapterTipSeal(Reply<Option<CommittedPacket>>),
+    ReopenAdapterFrame { receipt: Receipt, requirement: CommitRequirement, reply: Reply<Option<CommittedPacket>> },
+    AdapterCutEvidence { position: u64, reply: Reply<Option<CommittedPacket>> },
+    ReadCutOpening { position: u64, reply: Reply<Option<crate::cut_evidence::CutOpening>> },
     PositionHolder { position: u64, reply: Reply<crate::cut_evidence::PositionHolder> },
-    BirthsFrom { issuer: rtdb_storage_encoding::coord::DatabaseId, reply: Reply<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> },
+    BirthsFrom { issuer: rtdb_storage_encoding::coord::DatabaseId, reply: Reply<Option<Vec<CommittedPacket>>> },
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, class: PinClass, terms: rtdb_history::history_pin::PinTerms, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
-    ObserveHead(Reply<()>),
-    Roll(Reply<Roll>),
-    SealParked { parked: ColdParked, standing: Option<crate::ParkControl>, reply: Reply<Versioned<Head>> },
     RestoreCapTime { version: Version, reply: Reply<Option<Timestamp>> },
     SetHistoryWindow { window: Duration, reply: Reply<()> },
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
@@ -93,41 +85,26 @@ pub(super) enum WriterControl {
     DueReport { disposition: Disposition, reply: Reply<(ReportPosition, DueSet)> },
     ReclaimKeys(Reply<()>),
     ReplaceDamagedRoot { damaged: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>, reply: Reply<()> },
-    SettledHead(Reply<Option<SealedFrame>>),
+    SettledHead(Reply<Option<CommittedPacket>>),
     PinTime { name: String, time: Timestamp, expires: Timestamp, reply: Reply<HistoryPinState> },
     ReleasePin { name: String, reply: Reply<()> },
     RefusePinRequest { transaction_key: Vec<u8>, reply: Reply<bool> },
-    Look { log: Box<DatabaseLog>, head: Box<Versioned<Head>>, reply: Reply<crate::recovery::Way> },
-    OpenWriter { won: Box<Won>, reply: Reply<Version> },
-    OpenWriterWithGrant { won: Box<Won>, grant: SeatGrant, reply: Reply<Version> },
+    Look(Reply<()>),
+    OpenWriter { writer: Writer, reply: Reply<Opened> },
+    OpenWriterWithGrant { writer: Writer, grant: SeatGrant, reply: Reply<Opened> },
     SeatGrant(Reply<SeatGrant>),
-    CommittedTenure { epoch: WriterEpoch, through: Lsn, reply: Reply<(Generation, Checkpoint)> },
+    CommittedTenure { epoch: WriterEpoch, through: Lsn, reply: Reply<(Generation, CommittedPacket)> },
     Restrict { narrowing: Narrowing, reply: Reply<Drained> },
-    /// Answers once no equivocation is being recorded, since the writer records one before it goes on.
-    SettleEquivocation(Reply<()>),
-    ReadFresh { probe: FreshProbe, reply: Reply<()> },
     Refresh(Reply<()>),
     LoadBirthRoot(Reply<()>),
     LoadNewestRoot(Reply<()>),
-    DropParkedHistory { log: DatabaseLog, seal: Checkpoint, reply: Reply<()> },
+    DropParkedHistory { log: Arc<dyn RtdbLog>, seal: DurableRoot, reply: Reply<()> },
     PendingLineageMasks(Reply<bool>),
     ColdForkPoint { child: Uuid, from: ForkFrom, reply: Reply<ChildBasis> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
-    ForkLost { log: Arc<dyn rtdb_log::RtdbLog>, durable: rtdb_log::DurableRoot, child: Uuid, birth_time: Timestamp, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
-    ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
-    RecordedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
-    RestoreColdCut {
-        standing: Option<crate::JudgedStanding>,
-        log: DatabaseLog,
-        to: TerminalCut,
-        expected: HeadVersion,
-        scope: RestoreScopeChange,
-        reply: Reply<(Versioned<Head>, Option<RecordedRestore>)>,
-    },
-    SettleStandingRestore { log: DatabaseLog, standing: Option<crate::JudgedStanding>, reply: Reply<Option<RecordedRestore>> },
-    GiveUpLostRestore { log: DatabaseLog, evidence: rtdb_log::physical::LossEvidence, reply: Reply<bool> },
-    GiveUpRefusedRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<bool> },
-    RestoreCold { log: DatabaseLog, time: Timestamp, expected: HeadVersion, reply: Reply<(Versioned<Head>, Restored)> },
+    ForkLost { log: Arc<dyn RtdbLog>, durable: DurableRoot, child: Uuid, birth_time: Timestamp, terms: rtdb_history::lineage::BirthTerms, reply: Reply<ColdImage> },
+    ResolveRestoreTime { time: Timestamp, reply: Reply<TerminalCut> },
+    RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     TableTotalsAt { time: Option<Timestamp>, reply: Reply<(TableTotals, Timestamp)> },
     ConfirmRecordedMasks { recorded: u64, reply: Reply<bool> },
     RetentionFloor { witnessed: Option<rtdb_domain::lapse::WitnessedLower>, reply: Reply<RestorableFloor> },
@@ -166,7 +143,7 @@ pub(super) enum AfterCutControl {
         require_turn_support: bool,
         /// The closed units that the publication looked up in its earlier rounds.
         looked_up: Arc<OwnAnswers>,
-        reply: super::asked::Deciding<Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>>,
+        reply: super::asked::Deciding<Reply<(Receipt, Option<CommittedPacket>)>>,
     },
     AbandonParts {
         admission: PublicationAdmission,
@@ -175,8 +152,8 @@ pub(super) enum AfterCutControl {
         reply: Reply<u64>,
     },
     AdapterHandoff { from_epoch: Option<u64>, reply: Reply<AdapterHandoff> },
-    Withdraw(Reply<Option<Withdrawn>>),
-    ParkCold { certify: Option<Arc<dyn crate::CertifyPark>>, reply: Reply<ColdParked> },
+    Withdraw(Reply<()>),
+    ParkCold(Reply<ColdParked>),
     ForkImage {
         child: Uuid,
         from: ForkFrom,
@@ -188,11 +165,12 @@ pub(super) enum AfterCutControl {
     PinForkRoot { time: Timestamp, reply: Reply<PinnedRoot> },
     RetainedRoot { at: Option<u64>, reply: Reply<(u64, [u8; 32])> },
     RestoreTo { time: Timestamp, reply: Reply<Restored> },
+    RestoreCut { to: TerminalCut, scope: RestoreScopeChange, reply: Reply<RecordedRestore> },
     ForkScan(Reply<Option<ForkScan>>),
     MaterializeFork(Box<MaterializedFork>, Reply<()>),
     JobCheckpoint(Reply<Option<JobCheckpoint>>),
-    InstallJobRoot(Box<JobRootImage>, Reply<Option<(AppendAuthority, SegmentScan)>>),
-    DropJobSegments(AppendAuthority, Box<SegmentEvidence>, Reply<()>),
+    InstallJobRoot(Box<JobRootImage>, Reply<Option<(AppendAuthority, TrimPlan)>>),
+    TrimJobLog(AppendAuthority, Box<PreparedTrim>, Reply<()>),
 }
 
 /// A linearizable read confirmed under the serving writer's head lease instead of a fresh Logkeeper round.
@@ -269,7 +247,6 @@ impl WriterControl {
         let Some(ctrl) = self.exec_refresh_and_roots(db, status).await else { return };
         let Some(ctrl) = ctrl.exec_fork_births(db, status).await else { return };
         let Some(ctrl) = ctrl.exec_restore_queries(db, status).await else { return };
-        let Some(ctrl) = ctrl.exec_restore_mutations(db, status).await else { return };
         ctrl.exec_census_and_retention(db, status).await;
     }
 
@@ -303,23 +280,23 @@ impl WriterControl {
 
     async fn exec_planned_and_status(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ConfirmRead { cut, reply } => {
-                let result = db.seat_lifecycle().confirm_cut(cut).await.map(|read| Lsn(read.through()));
+            Self::ConfirmRead { end, reply } => {
+                let result = db.seat_lifecycle().confirm_end(end).await.map(|read| Lsn(read.through()));
                 finish(db, status, reply, result);
             }
             Self::Leased(read) => read.execute(db, status).await,
-            Self::CertifyReadIndex { cut, scope, reply } => {
-                let result = db.seat_lifecycle().certify_read_index(cut, scope).await;
+            Self::CertifyReadIndex { end, scope, reply } => {
+                let result = db.seat_lifecycle().certify_read_index(end, scope).await;
                 finish(db, status, reply, result);
             }
-            Self::PlannedHead { cut, reply } => {
+            Self::PlannedHead { end, reply } => {
                 let database = db;
                 let result = async {
                     if !matches!(database.role(), Role::Writer(_)) {
                         return Err(no_writer());
                     }
                     let mut seat = database.seat_lifecycle();
-                    let read = seat.confirm_cut(cut).await?;
+                    let read = seat.confirm_end(end).await?;
                     seat.confirmed_head(read)
                 }.await;
                 finish(database, status, reply, result);
@@ -367,7 +344,7 @@ impl WriterControl {
 
     async fn exec_erase_inflight(
         db: &mut WriterCore, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn rtdb_log::RtdbLog>)> {
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>)> {
         db.refresh_for_delivery().await?;
         let head = db.applied_head()?;
         let own = head.erases_since(held, restore)?;
@@ -411,35 +388,18 @@ impl WriterControl {
         None
     }
 
-    async fn exec_read_cut_opening(
-        db: &mut WriterCore, position: u64, parked: Option<Box<DatabaseLog>>,
-    ) -> Result<Option<crate::cut_evidence::CutOpening>> {
-        let view = db.write_view();
-        match ports_step::cut_opening_source(parked.is_some()) {
-            ports_step::CutOpeningSource::Parked => match &parked {
-                Some(log) => view.read_parked_cut_opening(position, log).await,
-                None => view.read_cut_opening(position).await,
-            },
-            ports_step::CutOpeningSource::Live => view.read_cut_opening(position).await,
-        }
-    }
-
     async fn exec_adapter_seals(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::ReopenAdapterFrame { receipt, requirement, reply } => {
                 let result = db.write_view().reopen_adapter_frame(&receipt, requirement).await.map_err(Anomaly::from);
                 finish(db, status, reply, result);
             }
-            Self::ExactSeal { position, reply } => {
-                let result = db.write_view().exact_seal(position).await;
-                finish(db, status, reply, result);
-            }
             Self::AdapterCutEvidence { position, reply } => {
                 let result = db.write_view().adapter_cut_evidence(position).await;
                 finish(db, status, reply, result);
             }
-            Self::ReadCutOpening { position, parked, reply } => {
-                let result = Self::exec_read_cut_opening(db, position, parked).await;
+            Self::ReadCutOpening { position, reply } => {
+                let result = db.write_view().read_cut_opening(position).await;
                 finish(db, status, reply, result);
             }
             Self::PositionHolder { position, reply } => {
@@ -478,15 +438,6 @@ impl WriterControl {
     async fn exec_erasure_and_seat_ops(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
             Self::ReadMasks(reply) => { let r = db.erasure().read_masks().await; finish(db, status, reply, r); }
-            Self::ObserveHead(reply) => { let r = db.seat_status().observe_head().await; finish(db, status, reply, r); }
-            Self::Roll(reply) => {
-                let result = db.seat_lifecycle().roll().await;
-                finish(db, status, reply, result);
-            }
-            Self::SealParked { parked, standing, reply } => {
-                let r = db.seat_lifecycle().seal_parked_under(parked, standing).await;
-                finish(db, status, reply, r);
-            }
             Self::RestoreCapTime { version, reply } => {
                 let result = db.fork_history().restore_cap_time(version).await;
                 finish(db, status, reply, result);
@@ -537,7 +488,7 @@ impl WriterControl {
                 let r = db.erasure_work().replace_damaged_root(damaged).await;
                 finish(db, status, reply, r);
             }
-            Self::SettledHead(reply) => { let r = db.write_view().settled_frame().await; finish(db, status, reply, r); }
+            Self::SettledHead(reply) => { let r = db.write_view().settled_packet().await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -564,10 +515,10 @@ impl WriterControl {
                 let r = db.forks().refuse_pin_request(&transaction_key).await;
                 finish(db, status, reply, r);
             }
-            Self::Look { log, head, reply } => { let r = db.seat_lifecycle().look(*log, *head).await; finish(db, status, reply, r); }
-            Self::OpenWriter { won, reply } => { let r = db.seat_lifecycle().open_writer(*won).await; finish(db, status, reply, r); }
-            Self::OpenWriterWithGrant { won, grant, reply } => {
-                let r = db.seat_lifecycle().open_writer_with_grant(*won, grant).await;
+            Self::Look(reply) => { let r = db.seat_lifecycle().look().await; finish(db, status, reply, r); }
+            Self::OpenWriter { writer, reply } => { let r = db.seat_lifecycle().open_writer(writer).await; finish(db, status, reply, r); }
+            Self::OpenWriterWithGrant { writer, grant, reply } => {
+                let r = db.seat_lifecycle().open_writer_with_grant(writer, grant).await;
                 finish(db, status, reply, r);
             }
             other => return Some(other),
@@ -587,11 +538,6 @@ impl WriterControl {
                 finish(db, status, reply, r);
             }
             Self::Restrict { narrowing, reply } => { let r = db.seat_lifecycle().restrict(narrowing); finish(db, status, reply, r); }
-            Self::SettleEquivocation(reply) => finish(db, status, reply, Ok(())),
-            Self::ReadFresh { probe, reply } => {
-                db.seat_lifecycle().read_fresh(probe);
-                finish(db, status, reply, Ok(()));
-            }
             other => return Some(other),
         }
         None
@@ -603,7 +549,7 @@ impl WriterControl {
             Self::LoadBirthRoot(reply) => { let r = db.forks().load_birth_root().await; finish(db, status, reply, r); }
             Self::LoadNewestRoot(reply) => { let r = db.forks().load_newest_root().await; finish(db, status, reply, r); }
             Self::DropParkedHistory { log, seal, reply } => {
-                let r = db.write_view().drop_parked_history(&log, &seal).await;
+                let r = db.write_view().drop_parked_history(log.as_ref(), &seal).await;
                 finish(db, status, reply, r);
             }
             Self::PendingLineageMasks(reply) => { let r = db.pending_lineage_masks().await; finish(db, status, reply, r); }
@@ -633,39 +579,12 @@ impl WriterControl {
 
     async fn exec_restore_queries(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
         match self {
-            Self::ResolveRestoreTime { log, observed, time, reply } => {
-                let r = db.fork_history().resolve_restore_time(&log, &observed, time).await;
+            Self::ResolveRestoreTime { time, reply } => {
+                let r = db.fork_history().resolve_restore_time(time).await;
                 finish(db, status, reply, r);
             }
-            Self::RecordedRestore { log, retry, reply } => {
-                let r = db.fork_history().visible_restore(&log, retry).await;
-                finish(db, status, reply, r);
-            }
-            Self::RestoreColdCut { log, to, expected, scope, standing, reply } => {
-                let result = db.forks().restore_cold_cut(&log, to, expected, scope, standing).await;
-                finish(db, status, reply, result);
-            }
-            other => return Some(other),
-        }
-        None
-    }
-
-    async fn exec_restore_mutations(self, db: &mut WriterCore, status: &Observations) -> Option<Self> {
-        match self {
-            Self::SettleStandingRestore { log, standing, reply } => {
-                let r = db.forks().settle_standing_restore(&log, standing).await;
-                finish(db, status, reply, r);
-            }
-            Self::GiveUpLostRestore { log, evidence, reply } => {
-                let r = db.forks().give_up_lost_restore(&log, &evidence).await;
-                finish(db, status, reply, r);
-            }
-            Self::GiveUpRefusedRestore { log, retry, reply } => {
-                let r = db.forks().give_up_refused_restore(&log, retry).await;
-                finish(db, status, reply, r);
-            }
-            Self::RestoreCold { log, time, expected, reply } => {
-                let r = db.forks().restore_cold(&log, time, expected).await;
+            Self::RecordedRestore { retry, reply } => {
+                let r = db.fork_history().recorded_restore(retry).await;
                 finish(db, status, reply, r);
             }
             other => return Some(other),
@@ -713,7 +632,7 @@ impl AfterCutControl {
                 let result = async {
                     let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, require_turn_support, Some(looked_up)).await?;
                     // The publication seals its receipt as a typed submit's (SHARD-v2 R37).
-                    db.write_view().submit_seal(receipt, requirement).await.map_err(Anomaly::from)
+                    db.write_view().submit_packet(receipt, requirement).await.map_err(Anomaly::from)
                 }.await;
                 finish(db, status, reply.into_reply(), result);
             }
@@ -746,9 +665,9 @@ impl AfterCutControl {
                 let r = db.seat_lifecycle().adapter_handoff(from_epoch).await;
                 finish(db, status, reply, r);
             }
-            Self::Withdraw(reply) => { let r = Ok(db.seat_lifecycle().withdraw().await); finish(db, status, reply, r); }
-            Self::ParkCold { certify, reply } => {
-                let r = db.seat_lifecycle().park_cold_with(certify.as_deref()).await;
+            Self::Withdraw(reply) => { db.seat_lifecycle().withdraw().await; finish(db, status, reply, Ok(())); }
+            Self::ParkCold(reply) => {
+                let r = db.seat_lifecycle().park_cold().await;
                 finish(db, status, reply, r);
             }
             Self::ForkImage { child, from, window, terms, reply } => {
@@ -766,6 +685,7 @@ impl AfterCutControl {
             Self::PinForkRoot { time, reply } => { let r = db.forks().fork_point(time).await; finish(db, status, reply, r); }
             Self::RetainedRoot { at, reply } => { let r = db.forks().retained_root(at).await; finish(db, status, reply, r); }
             Self::RestoreTo { time, reply } => { let r = db.forks().restore_to(time).await; finish(db, status, reply, r); }
+            Self::RestoreCut { to, scope, reply } => { let r = db.forks().restore_cut(to, scope).await; finish(db, status, reply, r); }
             other => return Some(other),
         }
         None
@@ -776,8 +696,8 @@ impl AfterCutControl {
             Self::ForkScan(reply) => send_reply(reply, db.flush_writer().fork_scan()),
             Self::MaterializeFork(prepared, reply) => { let r = db.flush_writer().materialize_fork(*prepared).await; finish(db, status, reply, r); }
             Self::JobCheckpoint(reply) => { let r = db.flush_writer().job_checkpoint().await; finish(db, status, reply, r); }
-            Self::DropJobSegments(epoch, evidence, reply) => {
-                let r = db.flush_writer().drop_prepared_segments(epoch, *evidence).await;
+            Self::TrimJobLog(epoch, prepared, reply) => {
+                let r = db.flush_writer().trim_prepared(epoch, *prepared).await;
                 finish(db, status, reply, r);
             }
             Self::InstallJobRoot(image, reply) => { let r = db.flush_writer().install_job_root(*image).await; finish(db, status, reply, r); }
@@ -812,7 +732,7 @@ impl WriterHandle {
     pub async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope,
-    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(Receipt, Option<CommittedPacket>)> {
         self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default()).await
     }
 
@@ -823,7 +743,7 @@ impl WriterHandle {
     pub async fn publish_publication_ordered(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
-    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(Receipt, Option<CommittedPacket>)> {
         self.publish_publication_with_requirement(admission, CommitRequirement::Standard, id, manifest, tail, within, visibility, turn, false).await
     }
 
@@ -833,7 +753,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, requirement: CommitRequirement, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionScope, turn: rtdb_tx_contract::reservation::Turn,
         require_turn_support: bool,
-    ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+    ) -> Result<(Receipt, Option<CommittedPacket>)> {
         let mut reordering = super::Reordering::new(super::reorder_caller_end(within, admission.grant));
         let looked_up = Arc::new(OwnAnswers::new(&self.memory));
         loop {
@@ -937,7 +857,7 @@ impl WriterHandle {
         let (served, log, catalogs, retention) = self.capture_answer_custody(|core| {
             Ok((core.require_prefix()?.served(), core.db_log.clone(), core.catalogs().clone(), core.options.adapter_receipt_retention))
         }).await?;
-        served.differences(&log, &catalogs, retention).await
+        served.differences(log.log().as_ref(), log.codec(), &catalogs, retention).await
     }
 
     pub async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> {
@@ -988,12 +908,12 @@ impl WriterHandle {
 
     pub async fn erase_inflight(
         &self, held: rtdb_storage_encoding::coord::Cut, restore: Option<Version>,
-    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn rtdb_log::RtdbLog>)> {
+    ) -> Result<(Arc<DbHead>, Option<Timestamp>, Arc<dyn RtdbLog>)> {
         self.call_control(|reply| WriterControl::EraseInflight { held, restore, reply }).await
     }
 
     /// Captures the log's verified clock; the keeper round runs on the caller's task.
-    pub async fn keeper_time(&self) -> Result<Arc<dyn rtdb_log::RtdbLog>> {
+    pub async fn keeper_time(&self) -> Result<Arc<dyn RtdbLog>> {
         self.call_control(WriterControl::TimeSource).await
     }
 
@@ -1005,36 +925,21 @@ impl WriterHandle {
         self.call_after_cut(|reply| AfterCutControl::AdapterHandoff { from_epoch, reply }).await
     }
 
-    pub async fn adapter_tip_seal(&self) -> Result<Option<CommittedTip>> {
+    pub async fn adapter_tip_seal(&self) -> Result<Option<CommittedPacket>> {
         self.call_control(WriterControl::AdapterTipSeal).await
     }
 
     /// Opens a retained Home decision after comparing the nominated receipt with the durable row.
-    pub async fn reopen_adapter_frame(&self, receipt: Receipt, requirement: CommitRequirement) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    pub async fn reopen_adapter_frame(&self, receipt: Receipt, requirement: CommitRequirement) -> Result<Option<CommittedPacket>> {
         self.call_control(|reply| WriterControl::ReopenAdapterFrame { receipt, requirement, reply }).await
     }
 
-    pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        self.call_control(|reply| WriterControl::ExactSeal { position, reply }).await
-    }
-
-    pub async fn adapter_exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        Ok(self.adapter_cut_evidence(position).await?.map(|frame| frame.witness))
-    }
-
-    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+    pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<CommittedPacket>> {
         self.call_control(|reply| WriterControl::AdapterCutEvidence { position, reply }).await
     }
 
     pub async fn read_cut_opening(&self, position: u64) -> Result<Option<crate::cut_evidence::CutOpening>> {
-        self.call_control(|reply| WriterControl::ReadCutOpening { position, parked: None, reply }).await
-    }
-
-    pub async fn read_parked_cut_opening(
-        &self, position: u64, log: &DatabaseLog,
-    ) -> Result<Option<crate::cut_evidence::CutOpening>> {
-        let parked = Some(Box::new(log.clone()));
-        self.call_control(|reply| WriterControl::ReadCutOpening { position, parked, reply }).await
+        self.call_control(|reply| WriterControl::ReadCutOpening { position, reply }).await
     }
 
     /// Whose line held `position` of this database's history ([`crate::cut_evidence::PositionHolder`]).
@@ -1043,7 +948,7 @@ impl WriterHandle {
     }
 
     /// The signed births that lead from this database to its ancestor `issuer`, the nearest first. `None` where one is gone.
-    pub async fn births_from(&self, issuer: rtdb_storage_encoding::coord::DatabaseId) -> Result<Option<Vec<rtdb_log::sealed_frame::SealedBirth>>> {
+    pub async fn births_from(&self, issuer: rtdb_storage_encoding::coord::DatabaseId) -> Result<Option<Vec<CommittedPacket>>> {
         self.call_control(|reply| WriterControl::BirthsFrom { issuer, reply }).await
     }
 
@@ -1065,37 +970,9 @@ impl WriterHandle {
         self.call_control(WriterControl::EraseSite).await
     }
 
-    /// What the loss of the region would cost this database now. `None` while no writer serves here, and in a cell that
-    /// ships no recovery image, where a loss costs everything.
-    pub fn region_exposure(&self) -> Option<RegionExposure> {
-        let snapshot = self.snapshot.borrow().clone()?;
-        let coverage = snapshot.seat.log.region_coverage()?;
-        let (covered, census_us) = coverage.recoverable();
-        let covered = covered.unwrap_or_else(|| super::decisions::inherited(snapshot.decision.acknowledged_meta()));
-        Some(RegionExposure {
-            versions: ports_step::region_exposure_versions(snapshot.decision.acknowledged_cut().basis.version().0, covered),
-            census_us,
-        })
-    }
-
-    /// Refuses every answer of a cell that another region replaced or may have replaced ([`rtdb_log::DatabaseLog::require_region`]).
-    /// A database opened at no head register is in no cell.
-    pub fn require_region(&self) -> Result<RegionServed> {
-        let register = self.register.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        rtdb_log::DatabaseLog::require_region(register.as_ref())
-    }
-
     /// Reads the masking marks in force for a captured read or its release, including this database's own ledger.
     /// While the writer serves a live snapshot, refreshes on the caller's task without queueing a write barrier.
-    /// A cell that was replaced has no masks in force: the replacement orders erases that no ledger here shows.
-    /// So the masks come with the evidence that the region still answers, which clears one answer checked against them.
-    pub async fn read_masks(&self) -> Result<(std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>, RegionServed)> {
-        let masks = self.committed_masks().await?;
-        let region = self.require_region()?;
-        Ok((masks, region))
-    }
-
-    async fn committed_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
+    pub async fn read_masks(&self) -> Result<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>> {
         let closed = self.input.is_closed();
         let snapshot = if closed { None } else { self.snapshot.borrow().clone() };
         let is_live = snapshot.as_ref().is_some_and(|s| s.decision.is_live());
@@ -1109,15 +986,13 @@ impl WriterHandle {
         self.call_control(WriterControl::ReadMasks).await
     }
 
-    /// Reads the floor in force now from the head register this database was opened or seated at (`CutView` CV1).
-    /// Every seat opened at a head has one, whether it writes, follows or only reads; a database opened at none refuses
-    /// `rtdb/floor-unread` rather than admitting every cut.
+    /// Reads the floor in force now from what the cell records of this database (`CutView` CV1), on the caller's task.
     pub async fn read_floor_in_force(&self) -> Result<u64> {
-        let register = self.register.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        let register = register.ok_or_else(|| Anomaly::from_code(
-            crate::errors::FLOOR_UNREAD, "A database opened at no head register has no floor in force to admit a cut under",
+        let database = uuid::Uuid::from_bytes(self.database_id);
+        let standing = self.standings.read(database).await.map_err(StorageRefusal::anomaly)?.ok_or_else(|| Anomaly::from_code(
+            crate::errors::FLOOR_UNREAD, "The cell has no record of the database, so no floor in force admits a cut",
         ))?;
-        super::super::flush::history_floor_in_force(&register).await
+        Ok(super::super::floor_of(&standing).position)
     }
 
     /// The writer's latest locally published durable head, without a Logkeeper quorum round.
@@ -1133,8 +1008,7 @@ impl WriterHandle {
             return None;
         }
         let snapshot = self.snapshot.borrow().clone()?;
-        let stand = snapshot.seat.stand();
-        if !ports_step::local_head_stand_ok(snapshot.committed.is_some(), stand.fence_seen(), stand.unknown_seen()) {
+        if !ports_step::local_head_stand_ok(snapshot.committed.is_some(), snapshot.seat.closed(), snapshot.seat.unsettled()) {
             return None;
         }
         let head = self.exact_mirror().probe(Basis::new(self.database_id, 0))?.head;
@@ -1152,33 +1026,10 @@ impl WriterHandle {
         Some(self.exact_mirror().probe(Basis::new(self.database_id, 0))?.head.meta.admitted_schemas().clone())
     }
 
-    pub async fn observe_head(&self) -> Result<()> {
-        self.call_control(WriterControl::ObserveHead).await
-    }
+    /// Withdraws the writer, and answers once every append in flight has.
+    pub async fn withdraw(&self) -> Result<()> { self.call_after_cut(AfterCutControl::Withdraw).await }
 
-    pub async fn roll(&self) -> Result<Roll> {
-        self.call_control(WriterControl::Roll).await
-    }
-
-    pub async fn withdraw(&self) -> Result<Option<Withdrawn>> {
-        self.call_after_cut(AfterCutControl::Withdraw).await
-    }
-
-    pub async fn park_cold(&self) -> Result<ColdParked> {
-        self.park_cold_with(None).await
-    }
-
-    pub async fn park_cold_with(&self, certify: Option<Arc<dyn crate::CertifyPark>>) -> Result<ColdParked> {
-        self.call_after_cut(|reply| AfterCutControl::ParkCold { certify, reply }).await
-    }
-
-    pub async fn seal_parked(&self, parked: ColdParked) -> Result<Versioned<Head>> {
-        self.seal_parked_under(parked, None).await
-    }
-
-    pub async fn seal_parked_under(&self, parked: ColdParked, standing: Option<crate::ParkControl>) -> Result<Versioned<Head>> {
-        self.call_control(|reply| WriterControl::SealParked { parked, standing, reply }).await
-    }
+    pub async fn park_cold(&self) -> Result<ColdParked> { self.call_after_cut(AfterCutControl::ParkCold).await }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn fork_image(
@@ -1246,8 +1097,8 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ReplaceDamagedRoot { damaged, reply }).await
     }
 
-    /// The frame at the head this writer settled, under the exact seal of its batch.
-    pub async fn settled_head(&self) -> Result<Option<SealedFrame>> {
+    /// The committed packet that ends at the head this writer settled.
+    pub async fn settled_head(&self) -> Result<Option<CommittedPacket>> {
         self.call_control(WriterControl::SettledHead).await
     }
 
@@ -1288,6 +1139,11 @@ impl WriterHandle {
         self.call_after_cut(|reply| AfterCutControl::RestoreTo { time, reply }).await
     }
 
+    /// Restores to the exact cut `to`, for a caller that names the restore with the retry key of `scope`.
+    pub async fn restore_cut(&self, to: TerminalCut, scope: RestoreScopeChange) -> Result<RecordedRestore> {
+        self.call_after_cut(|reply| AfterCutControl::RestoreCut { to, scope, reply }).await
+    }
+
     pub async fn accept_job(&self, request: JobRequest, reply_job: JobReply) -> Result<Option<Decision>> {
         let root = request.root;
         let Some(request) = super::super::flush::prepare_job(&request, reply_job)? else { return Ok(None) };
@@ -1326,60 +1182,37 @@ impl WriterHandle {
         if let Some(checkpoint) = self.call_after_cut(AfterCutControl::JobCheckpoint).await? {
             let image = checkpoint.prepare().await?;
             let installed = self.call_after_cut(|reply| AfterCutControl::InstallJobRoot(Box::new(image), reply)).await?;
-            if let Some((epoch, scan)) = installed {
-                let evidence = scan.prepare().await?;
-                self.call_after_cut(|reply| AfterCutControl::DropJobSegments(epoch, Box::new(evidence), reply)).await?;
+            if let Some((epoch, plan)) = installed {
+                let prepared = plan.prepare().await?;
+                self.call_after_cut(|reply| AfterCutControl::TrimJobLog(epoch, Box::new(prepared), reply)).await?;
             }
         }
         Ok(())
     }
 
-    /// Reads what a writer over `head` would open from, before a seal replaces `head`. The same handle then opens that
-    /// writer from what it read.
-    pub async fn look(&self, log: DatabaseLog, head: Versioned<Head>) -> Result<crate::recovery::Way> {
-        self.call_control(|reply| WriterControl::Look { log: Box::new(log), head: Box::new(head), reply }).await
+    /// Reads what a writer would open from before its takeover. The same handle then opens that writer from what it read.
+    pub async fn look(&self) -> Result<()> { self.call_control(WriterControl::Look).await }
+
+    pub async fn open_writer(&self, writer: Writer) -> Result<Opened> {
+        self.call_control(|reply| WriterControl::OpenWriter { writer, reply }).await
     }
 
-    pub async fn open_writer(&self, won: Won) -> Result<Version> {
-        self.call_control(|reply| WriterControl::OpenWriter { won: Box::new(won), reply }).await
-    }
-
-    pub async fn open_writer_with_grant(&self, won: Won, grant: SeatGrant) -> Result<Version> {
-        self.call_control(|reply| WriterControl::OpenWriterWithGrant { won: Box::new(won), grant, reply }).await
+    pub async fn open_writer_with_grant(&self, writer: Writer, grant: SeatGrant) -> Result<Opened> {
+        self.call_control(|reply| WriterControl::OpenWriterWithGrant { writer, grant, reply }).await
     }
 
     pub async fn seat_grant(&self) -> Result<SeatGrant> {
         self.call_control(WriterControl::SeatGrant).await
     }
 
-    /// The generation of the writer and its committed checkpoint at `through`, only while this actor holds the requested
-    /// writer epoch and `through` ends a batch of its segment. The checkpoint names no root.
-    pub async fn committed_tenure(&self, epoch: WriterEpoch, through: Lsn) -> Result<(Generation, Checkpoint)> {
+    /// The present generation of the writer's hold and the packet that ends at `through`, only while this actor holds the
+    /// tenure `epoch` and committed that packet in it.
+    pub async fn committed_tenure(&self, epoch: WriterEpoch, through: Lsn) -> Result<(Generation, CommittedPacket)> {
         self.call_control(|reply| WriterControl::CommittedTenure { epoch, through, reply }).await
     }
 
     pub async fn restrict(&self, narrowing: Narrowing) -> Result<Drained> {
         self.call_control(|reply| WriterControl::Restrict { narrowing, reply }).await
-    }
-
-    /// Takes the equivocation this writer withdrew over, once it is recorded or refused by the recorder. A caller that is
-    /// dropped while it waits takes nothing. A writer that has ended still gives the report it left.
-    pub async fn take_equivocation(&self) -> Result<Option<EquivocationReport>> {
-        let settled = self.call_control(WriterControl::SettleEquivocation).await;
-        let report = self.equivocation.take();
-        match ports_step::equivocation_disposition(report.is_some(), settled.is_ok()) {
-            ports_step::EquivocationDisposition::ReturnReport => Ok(report),
-            ports_step::EquivocationDisposition::ReturnNone => Ok(None),
-            ports_step::EquivocationDisposition::ReturnErr => settled.map(|()| None),
-        }
-    }
-
-    /// Takes that report without waiting, for a caller that gives the writer up and can wait for nothing. It may say that
-    /// the incident is not recorded while the recorder still works on it: recording it again writes the same evidence.
-    pub fn take_equivocation_now(&self) -> Option<EquivocationReport> { self.equivocation.take() }
-
-    pub async fn read_fresh(&self, probe: FreshProbe) -> Result<()> {
-        self.call_control(|reply| WriterControl::ReadFresh { probe, reply }).await
     }
 
     pub async fn refresh(&self) -> Result<()> {
@@ -1394,8 +1227,7 @@ impl WriterHandle {
         self.call_control(WriterControl::LoadNewestRoot).await
     }
 
-    pub async fn drop_parked_history(&self, log: &DatabaseLog, seal: &Checkpoint) -> Result<()> {
-        let (log, seal) = (log.clone(), seal.clone());
+    pub async fn drop_parked_history(&self, log: Arc<dyn RtdbLog>, seal: DurableRoot) -> Result<()> {
         self.call_control(|reply| WriterControl::DropParkedHistory { log, seal, reply }).await
     }
 
@@ -1425,68 +1257,31 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::SharedBirth { child, origin, window, terms, reply }).await
     }
 
-    /// The declared-loss successor born on the newest authenticated checkpoint.
+    /// The successor of a declared loss, born on the root that the lost log had installed.
     pub async fn fork_lost(
-        &self, log: Arc<dyn rtdb_log::RtdbLog>, durable: &rtdb_log::DurableRoot, child: Uuid, birth_time: Timestamp,
+        &self, log: Arc<dyn RtdbLog>, durable: &DurableRoot, child: Uuid, birth_time: Timestamp,
         terms: rtdb_history::lineage::BirthTerms,
     ) -> Result<ColdImage> {
         let durable = durable.clone();
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, terms, reply }).await
     }
 
-    pub async fn resolve_restore_time(&self, log: &DatabaseLog, observed: HeadObservation, time: Timestamp) -> Result<TerminalCut> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::ResolveRestoreTime { log, observed, time, reply }).await
+    pub async fn resolve_restore_time(&self, time: Timestamp) -> Result<TerminalCut> {
+        self.call_control(|reply| WriterControl::ResolveRestoreTime { time, reply }).await
     }
 
-    /// The restore that `retry` recorded, if the head of `log`'s database shows it.
-    pub async fn recorded_restore(&self, log: DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
-        self.call_control(|reply| WriterControl::RecordedRestore { log, retry, reply }).await
-    }
-
-    pub async fn restore_cold_cut(
-        &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
-        standing: Option<crate::JudgedStanding>,
-    ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, standing, reply }).await
-    }
-
-    /// Ends the restore that another caller left pending on the parked head of `log`'s database, and answers the rewind it
-    /// finished. `None` leaves the head without a pending restore too.
-    pub async fn settle_standing_restore(&self, log: &DatabaseLog, standing: Option<crate::JudgedStanding>) -> Result<Option<RecordedRestore>> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::SettleStandingRestore { log, standing, reply }).await
-    }
-
-    /// Gives up the pending restore whose own segment lost its keepers under `evidence` ([`Forks::give_up_lost_restore`]).
-    pub async fn give_up_lost_restore(&self, log: &DatabaseLog, evidence: rtdb_log::physical::LossEvidence) -> Result<bool> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::GiveUpLostRestore { log, evidence, reply }).await
-    }
-
-    /// Gives up the restore `retry`, which was refused for good ([`Forks::give_up_refused_restore`]).
-    pub async fn give_up_refused_restore(&self, log: &DatabaseLog, retry: [u8; 32]) -> Result<bool> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::GiveUpRefusedRestore { log, retry, reply }).await
-    }
-
-    pub async fn restore_cold(
-        &self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion,
-    ) -> Result<(Versioned<Head>, Restored)> {
-        let log = log.clone();
-        self.call_control(|reply| WriterControl::RestoreCold { log, time, expected, reply }).await
+    /// The restore that `retry` recorded, if this database's history holds it.
+    pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
+        self.call_control(|reply| WriterControl::RecordedRestore { retry, reply }).await
     }
 
     pub async fn table_totals_at(&self, time: Option<Timestamp>) -> Result<(TableTotals, Timestamp)> {
         self.call_control(|reply| WriterControl::TableTotalsAt { time, reply }).await
     }
 
-    /// The evidence that clears an answer read at the recorded head, or `None` where an erase is ahead of its masks.
-    pub async fn confirm_recorded_masks(&self, recorded: u64) -> Result<Option<RegionServed>> {
-        let confirmed = self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await?;
-        let region = self.require_region()?;
-        Ok(confirmed.then_some(region))
+    /// Whether an answer read at the recorded head stands: no erase is ahead of its masks.
+    pub async fn confirm_recorded_masks(&self, recorded: u64) -> Result<bool> {
+        self.call_control(|reply| WriterControl::ConfirmRecordedMasks { recorded, reply }).await
     }
 
     pub async fn retention_floor(&self, witnessed: Option<rtdb_domain::lapse::WitnessedLower>) -> Result<RestorableFloor> {
@@ -1603,8 +1398,7 @@ mod local_head_tests {
             let restored = first.forks().restore_to(below).await.unwrap();
             assert!(restored.cap < erased.system_time, "the restore goes below the erase");
             if parked {
-                let cold = first.seat_lifecycle().park_cold().await.unwrap();
-                first.seat_lifecycle().seal_parked(cold).await.unwrap();
+                first.seat_lifecycle().park_cold().await.unwrap();
             }
             drop(first);
 

@@ -16,13 +16,14 @@ use rtdb_storage_encoding::coord::Version;
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result};
 
 use futures::StreamExt;
+use std::sync::Arc;
 use rtdb_tx::{log_entry::{commits_beyond_erasure, commits_beyond_erasure_to_an_older_server}, record_codec::{OpeningPurpose, RecordCodec}};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_frontier;
 use read_frontier::{Park, Release, Scan, SuspendedReading};
 
-use super::{admission::Admission, WriterCore, writer::WriteView, seat::SeatLifecycle};
+use super::{WriterAdmission, WriterCore, writer::WriteView, seat::SeatLifecycle};
 
 /// Whether every server that can seat a database here counts the lapse of a turn and the expiry of staging releases as erasure.
 ///

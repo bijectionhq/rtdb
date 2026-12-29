@@ -53,15 +53,14 @@ impl WriterCore {
     /// Compare staged allocations with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
     pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
         let authority = self.flush_read().settled_authority()?.ok_or_else(no_writer)?;
-        let _ = self.flush_read().policy_head(authority).await?;
+        self.db_log.seat().ok_or_else(no_writer)?.require_current().await.map_err(rtdb_log::StorageRefusal::anomaly)?;
         let time = Arc::clone(self.log());
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
         retire_unheld_payloads(&self.store, self.options.database, authority.epoch.0, self.options.units.lineage(), &root, &time).await
     }
 
-    /// [`Self::retire_staged_payload_keys`] for a writerless recovery whose state is exactly the sealed end below the
-    /// tenure `hot`: the payloads an earlier writer claimed that the sealed root does not hold. `hot`'s own writer
-    /// retires the same set before it serves, and a payload it claims itself is left alone.
+    /// [`Self::retire_staged_payload_keys`] for a state that no writer serves: the payloads that a writer below the tenure `hot`
+    /// claimed and the applied root does not hold. A payload that `hot`'s own writer claims is left alone.
     pub(in crate::pipeline) async fn retire_staged_payload_keys_below(
         &self, hot: super::super::AppendAuthority, time: &std::sync::Arc<dyn rtdb_log::RtdbLog>,
     ) -> Result<()> {
@@ -434,8 +433,7 @@ impl WriterCore {
         if publication_flow_step::retire_releases_skipped(self.leaves_lapses(), has_ledger, settled) {
             return Ok(());
         }
-        let log = &self.db_log.seat().ok_or_else(no_writer)?.log;
-        let floor = super::super::flush::history_floor_in_force(log).await?;
+        let floor = self.floor_in_force().await?.position;
         let pages = self.publication_pages().await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let Some(edit) = directory.retire_releases_before(meta, floor, self.publication_release_retention()?, BATCH).await? else {

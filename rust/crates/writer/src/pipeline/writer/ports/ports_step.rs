@@ -17,15 +17,6 @@ pub enum ForkBirthKind {
     Shared,
 }
 
-/// Whether `WriterControl::ReadCutOpening` reads from a parked log or the live writer view.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub enum CutOpeningSource {
-    Parked,
-    Live,
-}
-
 /// Whether `WriterHandle::local_committed_head` passes its channel and writer-status gate.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
@@ -38,10 +29,10 @@ pub fn local_head_status_ok(input_closed: bool, is_writer: bool, has_failure: bo
 /// Whether `WriterHandle::local_committed_head` passes its committed-snapshot and clean-stand gate.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
     ensures
-        ok == (has_committed && !fence_seen && !unknown_seen),
+        ok == (has_committed && !closed && !unsettled),
 ))]
-pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {
-    has_committed && !fence_seen && !unknown_seen
+pub fn local_head_stand_ok(has_committed: bool, closed: bool, unsettled: bool) -> bool {
+    has_committed && !closed && !unsettled
 }
 
 /// Whether the mirror head position covers both the local restorable floor and acknowledged cut.
@@ -70,16 +61,6 @@ pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: 
 ))]
 pub fn fork_birth_kind(has_selection: bool) -> ForkBirthKind {
     if has_selection { ForkBirthKind::Filtered } else { ForkBirthKind::Shared }
-}
-
-/// Selects parked vs live cut-opening read path for `WriterControl::ReadCutOpening`.
-#[cfg_attr(verus_keep_ghost, verus_spec(src =>
-    ensures
-        has_parked_log ==> (src is Parked),
-        !has_parked_log ==> (src is Live),
-))]
-pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {
-    if has_parked_log { CutOpeningSource::Parked } else { CutOpeningSource::Live }
 }
 
 /// Whether `DueReport` skips reading erases, reads cleanly, or logs a warning before reporting.

@@ -63,7 +63,7 @@ use decisions::resolve_prefetched;
 pub(in crate::pipeline) use decisions::fewer_rows;
 use duty_step::{Swept, Told};
 use maintenance_authority::MaintenancePermit;
-use stages::{AppliedGroup, LoggedGroup};
+use stages::LoggedGroup;
 pub(in crate::pipeline) use stages::Unsent;
 pub(in crate::pipeline) use stages::answer::{AcknowledgedEnd, Answer};
 use submission::burst;
@@ -123,7 +123,6 @@ use {rtdb_history::SectionFamily, rtdb_frame_evidence::frame_header::FrameCoordi
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_value::error::AfterApply;
 
-use rtdb_tx::log_entry::RecordLog;
 use rtdb_tx::request::{FamilyResolution, Request, RequestKind};
 use rtdb_index::generation::{RouterGeneration, RouterGenerationId, RouterGenerationState, RouterRetirement};
 use rtdb_tx::typed::routers::{RouterCalibrationCommit, RouterChange, RouterCommit};
@@ -143,7 +142,7 @@ use upkeep_step::{Gap, cuts_again, takes_write};
 use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PreparedTrim, PublicationBasis, ROOT_ATTEMPTS, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
-    Entry, LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
+    LogAppend, LogBudget, AppendAuthority, WriterCore, Parked, Role,
     Speculation, Uuid, missing_receipt,
     sequencer,
 };

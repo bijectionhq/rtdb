@@ -1,5 +1,5 @@
 use rtdb_unit_store::unit_store::UnitStore;
-use crate::{applied_watch::AppliedWatch, home_log::HomeLog};
+use crate::{applied_watch::AppliedWatch, home_log::{HomeLog, LogSeat}};
 use rtdb_log::errors::no_writer;
 use crate::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
@@ -871,6 +871,9 @@ impl WriterCore {
             raised
         });
     }
+
+    /// The line that the versions of the applied prefix go on from.
+    pub(crate) fn version_line(&self) -> Result<FrameCoordinates> { Ok(self.require_prefix()?.stream) }
 
     /// What the cell records of this database.
     pub(crate) async fn standing(&self) -> Result<DatabaseStanding> {

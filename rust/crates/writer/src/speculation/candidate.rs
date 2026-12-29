@@ -6,7 +6,7 @@
 
 use super::*;
 use rtdb_format_keys::log_record::ContinuingRecord;
-use rtdb_log::segment_log::{CapturedFrame, Entry, PreparedFrame};
+use rtdb_tx::{log_entry::CapturedFrame, record_codec::{Entry, PreparedFrame}};
 use rtdb_tx::replay::RecordedDecision;
 
 use candidate_step::Fenced;

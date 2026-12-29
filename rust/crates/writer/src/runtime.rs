@@ -8,18 +8,13 @@ mod runtime_step;
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_log::physical::{Head, Lsn};
 use rtdb_fold_persisted::{
-    durable_roots::{ColdImage, ColdRoot, StoredRoots, birth_object},
-    history::{DbHead, evidence::live_frame},
+    durable_roots::ColdImage,
+    history::DbHead,
     persisted::history::ForkFrom,
 };
-use {rtdb_frame_evidence::frame_header::FrameCoordinates};
-use rtdb_log::{DatabaseLog, log_error, scoped_head::HeadObservation, sealed_frame::SignedHomeBoundary};
-use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_tx::floor::FloorRaise;
-use rtdb_reclaim_ledger::seal_archive::Archive;
-use rtdb_storage_encoding::coord::Version;
+use rtdb_storage_encoding::coord::{Lsn, Version};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -140,12 +135,9 @@ impl BaseCapabilities {
     }
 }
 
-pub enum ForkRequest<'a> {
-    Position {
-        log: &'a DatabaseLog,
-        observed: &'a HeadObservation,
-        version: Version,
-    },
+pub enum ForkRequest {
+    /// Asks which position of this database's own log holds `version`.
+    Position { version: Version },
     Certified,
 }
 
@@ -175,31 +167,12 @@ pub trait LifecyclePipeline: Send + Sync {
     async fn park(&self) -> Result<Parked>;
     async fn raise_floor(&self, requested: Version) -> Result<FloorRaise>;
     async fn restore(&self, time: Timestamp) -> Result<Restored>;
-    async fn fork(&self, request: ForkRequest<'_>) -> Result<Lsn>;
+    async fn fork(&self, request: ForkRequest) -> Result<Lsn>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
 }
 
 #[async_trait]
-pub trait FloorFrameRead: Send + Sync {
-    async fn floor_frame(
-        &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<SignedHomeBoundary>>;
-}
-
-/// The seal-only reader also serves evidence endpoints that open no database.
-pub struct VerifiedFloorFrames;
-
-#[async_trait]
-impl FloorFrameRead for VerifiedFloorFrames {
-    async fn floor_frame(
-        &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<SignedHomeBoundary>> {
-        search_floor_frame(log, head, archive, version).await
-    }
-}
-
-#[async_trait]
-pub trait ReadPipeline: FloorFrameRead {
+pub trait ReadPipeline: Send + Sync {
     async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier>;
 }
 
@@ -217,11 +190,11 @@ impl LifecyclePipeline for BasePipeline {
         self.0.restore_to(time).await
     }
 
-    async fn fork(&self, request: ForkRequest<'_>) -> Result<Lsn> {
-        let ForkRequest::Position { log, observed, version, .. } = request else {
+    async fn fork(&self, request: ForkRequest) -> Result<Lsn> {
+        let ForkRequest::Position { version } = request else {
             return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "An aligned runtime cannot compose a certified fork"));
         };
-        let stream = aligned_fork_stream(log, observed, self.0.buffers().object_store()).await?;
+        let stream = self.0.capture_answer_custody(|core| core.version_line()).await?;
         stream.own_lsn(version)
     }
 
@@ -252,72 +225,6 @@ impl ReadPipeline for BasePipeline {
     async fn applied_frontier(&self) -> Result<rtdb_fold_persisted::AppliedFrontier> { self.0.applied_frontier().await }
 }
 
-#[async_trait]
-impl FloorFrameRead for BasePipeline {
-    async fn floor_frame(
-        &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<SignedHomeBoundary>> {
-        VerifiedFloorFrames.floor_frame(log, head, archive, version).await
-    }
-}
-
-fn unreadable_stream() -> Anomaly {
-    Anomaly::from_code(crate::errors::STREAM_COORDINATES, "The parent's stream map is unreadable; retry")
-}
-
-/// The line that a database on `root` goes on from.
-fn root_line(root: ColdRoot) -> Result<FrameCoordinates> { root.version_line().map_err(|_| unreadable_stream()) }
-
-async fn aligned_fork_stream(log: &DatabaseLog, observed: &HeadObservation, store: &UnitStore) -> Result<FrameCoordinates> {
-    let head = &observed.head.value;
-    if let Some(image) = StoredRoots(store).image_of_head(&log.db, &observed.head).await? {
-        return root_line(image.decode()?);
-    }
-    let Some(segment) = head.segment() else { return Ok(FrameCoordinates::default()) };
-    let newest = log.segments().query(&segment).await.map_err(log_error)?.commit;
-    if crate::pipeline::adapter_submit::submit_step::is_unwritten(newest.0, segment.genesis.base.0) {
-        // A writer that woke and committed nothing. The signed birth fixes the line of the database for good.
-        if let Some(birth) = observed.birth(&log.db).map_err(log_error)? { return birth.version_line(log.facts()); }
-        // The first writer of the database signs its birth with its first commit, and an open head names no root. The root
-        // that the database was born on was stored before its head, and its kind says where the versions start.
-        let born = birth_object(store, log.database()).await?.ok_or_else(unreadable_stream)?;
-        return root_line(born.decode()?);
-    }
-    let page = log.segments().read(&segment, newest, 1).await.map_err(log_error)?;
-    let proof = rtdb_log::segment_log::commitment::verify_opening(&segment, &page, newest, log.verifier.now().replication())?;
-    let header = &proof.opening().header;
-    if header.requires_extension() {
-        return Err(Anomaly::from_code(rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED,
-            "The aligned fork path cannot open an extension frame"));
-    }
-    header.coordinates()?.require_aligned()
-}
-
-/// Evidence-only clients can resolve a floor even when the protected suffix is unavailable.
-/// The already installed fact registry interprets each seal-verified frame arm.
-async fn search_floor_frame(
-    log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-) -> Result<Option<SignedHomeBoundary>> {
-    let value = &head.head.value;
-    let mut through = value.recorded();
-    if matches!(value, Head::Open { .. }) {
-        let seal = log.latest_seal_from(head).await.map_err(log_error)?;
-        through = Lsn(runtime_step::boundary_limit(through.0, seal.map(|seal| seal.last.0)));
-        if let Some(frame) = rtdb_log::sealed_frame::find_home_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
-            live_frame(log, head, at)
-        }).await? {
-            return Ok(Some(frame));
-        }
-    }
-    match archive {
-        Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?.and_then(|boundary| {
-            let same = rtdb_log::log_address::names(&boundary.frame().witness.genesis.log_ref, &log.db);
-            runtime_step::in_database(same, boundary)
-        })),
-        None => Ok(None),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,20 +235,6 @@ mod tests {
     use rtdb_format_keys::log_record::{Record, reservation::ReservationRecord};
     use rtdb_history::admission::SchemaAdmitted;
     use rtdb_storage_encoding::schema::Schema;
-
-    #[test]
-    fn a_sealed_search_keeps_one_limit_and_accepts_only_its_database() {
-        assert_eq!(runtime_step::boundary_limit(8, None), 8);
-        assert_eq!(runtime_step::boundary_limit(8, Some(0)), 0);
-        assert_eq!(runtime_step::boundary_limit(8, Some(12)), 12);
-        let db = [1u8; 16];
-        for i in 0..16 {
-            let mut other = db;
-            other[i] = 2;
-            assert_eq!(runtime_step::in_database(runtime_step::same_database(&db, &other), 7), None);
-        }
-        assert_eq!(runtime_step::in_database(runtime_step::same_database(&db, &db), 7), Some(7));
-    }
 
     #[test]
     fn only_a_placed_catalog_family_is_refused_at_selection() {

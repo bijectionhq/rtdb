@@ -13,7 +13,6 @@ use std::sync::{Arc, Weak};
 
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{live::StagedWrite, history::DbHead, persisted::{FootprintIndex, ReadFootprint, ReadKey, ReadSet, prefetch, prefetch_from}};
-use rtdb_log::segment_log::SegmentLog;
 use rtdb_store::register::Db;
 use rtdb_catalog::{Admission, StagingRoom};
 use rtdb_unit_store::cache::BufferPool;
@@ -823,7 +822,7 @@ impl SpeculativeHead {
 
     /// Bind exactly the pending prefix, leaving its keys in flight through installation and evidence publication.
     pub(crate) fn apply_staged_group(
-        &self, state: &mut Committed, log: &SegmentLog,
+        &self, state: &mut Committed, log: &dyn rtdb_log::RtdbLog, codec: &rtdb_tx::record_codec::RecordCodec,
         writes: &mut [crate::acknowledged::Frame<Append>],
     ) -> Result<Option<Vec<Receipt>>> {
         if self.durable.cut() != state.transactions.cut()
@@ -834,7 +833,7 @@ impl SpeculativeHead {
         let Some(mut frames) = promotion::pair(&self.in_flight, writes, InFlight::opening) else {
             return Ok(None);
         };
-        state.apply_staged_group(log, &mut frames)
+        state.apply_staged_group(log, codec, &mut frames)
     }
 
     /// The committed fold applied every frame in this transaction group.

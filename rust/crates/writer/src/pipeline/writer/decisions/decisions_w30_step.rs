@@ -15,16 +15,6 @@ pub(super) fn may_keep_interests(store: bool, timer: bool, seat: bool, placed: b
     store && timer && seat && !placed
 }
 
-/// Whether the witness of a serial decision still stands: the seat has the `same` opening as before the round, and the witness
-/// `covers` the policy floor.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> same == Some(true) && covers))]
-pub(super) fn opening_stands(same: Option<bool>, covers: bool) -> bool {
-    match same {
-        Some(same) => same && covers,
-        None => false,
-    }
-}
-
 /// Whether a member may take the decision that was prepared for it: neither a turn nor an enriched request changes its premises.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !turn && !enriched))]
 pub(super) fn takes_prepared(turn: bool, enriched: bool) -> bool {

@@ -4,84 +4,20 @@ use rtdb_value::error::public;
 use rtdb_storage_encoding::coord::HOME_OWNER;
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use rtdb_log::physical::{Head, Cause, Lsn};
+use rtdb_storage_encoding::coord::Lsn;
 use rtdb_erase_ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks};
-use rtdb_catalog::Admission;
-use rtdb_fold_persisted::{durable_roots::{ColdImage, ColdRoot, StoredRoots, object_at, retained::RegisteredRetainedRoot}};
-use crate::recovery::walk_for_read;
-use rtdb_log::{
-    DatabaseLog, FreshCut, FreshProbe,
-    seat::Seat,
-    segment_log::{SeatedLog, SegmentLog},
-};
-use rtdb_tx::{
-    replay::{Committed, ReplayError},
-};
-use rtdb_format_keys::log_record::scope::{FreezeAttempt};
-use rtdb_unit_store::{lineage, lineage::fork_fence, lineage::fork_fence::Closes, lineage::fork_fence::FenceInstance, lineage::fork_fence::ForkFence, lineage::fork_fence::FenceGate, lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState, lineage::fork_fence::FenceMarks, lineage::fork_fence::RestoreParty, lineage::fork_fence::SlotRecord, birth_records::lineage_of};
-use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
-use rtdb_storage_encoding::{coord::WriterEpoch, key_id::KeyId};
-use rtdb_value::error::{Kind, NotFoundKind, Result};
+use rtdb_log::{RtdbLog, State, StorageRefusal};
+use rtdb_unit_store::{lineage, lineage::fork_fence, lineage::fork_fence::Closes, lineage::fork_fence::FenceInstance, lineage::fork_fence::ForkFence, lineage::fork_fence::FenceGate, lineage::fork_fence::FenceLease, lineage::fork_fence::FenceLeaseState, lineage::fork_fence::FenceMarks, lineage::fork_fence::RestoreParty};
+use rtdb_unit_store::unit_store::UnitStore;
+use rtdb_value::error::Result;
 use uuid::Uuid;
 
-use crate::erasure::hold::hold_step::CutPair;
 use crate::pipeline::{AppendAuthority, WriterCore};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_step;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod hold_w41_step;
-use hold_w41_step::HeadState;
-
-/// Passive reader for family fence settlement.
-#[derive(Clone)]
-pub struct FamilyCapture {
-    frames: &'static dyn rtdb_frame_evidence::frame_facts::FrameFacts,
-    records: &'static dyn rtdb_format_keys::log_record::RecordFacts,
-    database: Uuid,
-    store: Arc<UnitStore>,
-    domain_objects: Arc<UnitStore>,
-    catalogs: rtdb_tx::replay::ReplayCatalogs,
-    monotonic: Arc<dyn bijection_effects::Monotonic>,
-    record_keys: crate::DomainRecordKeys,
-    domain: String,
-    units: LineageStore,
-    adapter_receipt_retention: Duration,
-    masking_marks: Option<MaskingMarks>,
-    buffers: Arc<BufferPool>,
-    /// The pool's due set, through which a stalled stream's takeover is requested (§2.10-H.19 G6).
-    due_reporter: Option<Arc<dyn rtdb_fold_persisted::obligations::DueReporter>>,
-    /// The issuer's log: each family member's log is its sibling.
-    log: Option<DatabaseLog>,
-    erasure_reader: Arc<ErasureReader>,
-    hold_lease: Duration,
-}
 
 impl WriterCore {
-    pub fn family_capture(&self) -> FamilyCapture {
-        FamilyCapture {
-            frames: self.db_log.facts(),
-            records: self.db_log.record_facts(),
-            database: self.options.database,
-            store: Arc::clone(&self.store),
-            domain_objects: Arc::clone(&self.options.domain_objects),
-            catalogs: self.catalogs.clone(),
-            monotonic: Arc::clone(&self.options.monotonic),
-            record_keys: self.options.record_keys.clone(),
-            domain: self.options.domain.clone(),
-            units: self.options.units.clone(),
-            adapter_receipt_retention: self.options.adapter_receipt_retention,
-            masking_marks: self.options.masking_marks.clone(),
-            buffers: Arc::clone(&self.buffers),
-            due_reporter: self.options.due_reporter.clone(),
-            log: self.db_log.seat().map(|seat| seat.log.clone())
-                .or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log().clone()))
-                .or_else(|| self.seat.register.clone()),
-            erasure_reader: Arc::clone(&self.erasure_reader),
-            hold_lease: self.options.hold_lease,
-        }
-    }
-
     /// Every ledger of the chain as the decision's closure read it (§2.10-H.17.2(1), H.19 G8).
     pub(in crate::pipeline) fn family_hold_mask_read(&self) -> Result<rtdb_fold_core::erasure::LedgerMark> {
         Ok(self.erasure_reader.require_reading()?.mark().clone())
@@ -253,18 +189,12 @@ impl RestoreHoldParty {
     }
 }
 
-impl FamilyCapture {
-    async fn parked_root(&self, log: &DatabaseLog, parked: &Head) -> Result<ColdImage> {
-        let cut = parked.cut().ok_or_else(fork_fence::fenced)?;
-        StoredRoots(self.store.as_ref()).image(&log.db, cut).await?.ok_or_else(fork_fence::fenced)
-    }
-
+impl WriterCore {
     /// H.16, H.15.2: settles every stream of each strict descendant of `issuer` for `instance`, found by one registry
     /// walk after the instance was added (H.19 G7). The issuer's own streams are never in its own worklist (H.19 G2).
-    pub async fn settle_subtree(&self, issuer: Uuid, instance: &FenceInstance) -> Result<()> {
-        let store = self.store.as_ref();
-        let family = Uuid::from_bytes(self.units.lineage().0);
-        let log = self.log.as_ref().ok_or_else(rtdb_log::errors::no_writer)?;
+    pub(super) async fn settle_subtree(&self, issuer: Uuid, instance: &FenceInstance) -> Result<()> {
+        let (store, takeover) = (self.store.as_ref(), StreamTakeover::Wake(self.options.due_reporter.as_deref()));
+        let monotonic = self.monotonic();
         let mut visited = BTreeSet::new();
         let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();
         while let Some(member) = pending.pop() {
@@ -272,70 +202,13 @@ impl FamilyCapture {
                 continue;
             }
             pending.extend(lineage::children(store, member).await?);
-            let sibling = family_member_address(log.sibling(member)).await?;
-            let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-            let settled = settle_stream(store, family, issuer, instance, &sibling, self.hold_lease, takeover, self.monotonic.as_ref()).await?;
-            // A pending rewind's fenced segment, an ended log: no stream of the member appends.
-            let SettledStream::Head { head, epoch, through } = settled else { continue };
-            if !hold_w41_step::is_read(head_state(&head)) {
-                continue;
-            }
-            self.read_settled_member(sibling, family, head, epoch, through).await?;
+            settle_stream(
+                store, self.family_lineage(), issuer, instance, member, self.log().as_ref(), self.options.hold_lease, takeover,
+                monotonic.as_ref(),
+            ).await?;
         }
         Ok(())
     }
-
-    async fn read_settled_member(
-        &self, log: DatabaseLog, family: Uuid, head: Head, epoch: u64, through: Lsn,
-    ) -> Result<Committed> {
-        let member = log.database();
-        let (image, reader) = match &head {
-            Head::Sealed { .. } => (self.parked_root(&log, &head).await?, None),
-            Head::Open { .. } => {
-                let segment = head.segment().ok_or_else(fork_fence::fenced)?;
-                let (image, tail) = walk_for_read(&log, self.store.as_ref(), &segment).await?;
-                let monotonic = Arc::clone(&self.monotonic);
-                let reader = SegmentLog::new(member, log.verifier.now().replication(), self.frames, self.records)
-                    .with_record_protection(Arc::new(
-                        self.record_keys.protection(member, family),
-                    ))
-                    .seated(SeatedLog {
-                        log,
-                        writer: Arc::new(Seat::reading(segment, tail, move || {
-                            monotonic.now().into_std()
-                        })),
-                        epoch: WriterEpoch(epoch),
-                        witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
-                    });
-                (image, Some(reader))
-            }
-            Head::Ended { .. } => return Err(fork_fence::fenced()),
-        };
-        let mut state = Committed::from_cold(
-            member,
-            &self.catalogs,
-            self.adapter_receipt_retention,
-            &image.opened()?,
-        )
-        .await?;
-        if let Some(log) = reader.as_ref() {
-            let replayed = Committed::read_through(
-                log, &self.catalogs, self.adapter_receipt_retention, through, Some(state),
-            ).await;
-            state = replayed.map_err(ReplayError::into_anomaly)?;
-        }
-        if state.head != through {
-            return Err(fork_fence::fenced());
-        }
-        Ok(state)
-    }
-}
-
-async fn family_member_address(log: DatabaseLog) -> Result<DatabaseLog> {
-    let observed = log.head().await.map_err(rtdb_log::log_error)?;
-    log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-    let pool = rtdb_log::log_address::pool_id(&observed.owner)?;
-    log.routed_to(pool).map_err(rtdb_log::log_error)
 }
 
 /// Each strict ancestor's published masking mark and, once it moved, its ledger's closures (H.19 G8).
@@ -389,7 +262,7 @@ pub fn hold_arm_wait(interval: Duration) -> Duration {
 }
 
 /// What a takeover adds to a settle's bound (H.19 G6): X8 for the stalled tenure's last frames, and one seat failover,
-/// which a successor's seal and its first lease open complete within 2·L.
+/// which a successor's takeover and its first lease open complete within 2·L.
 pub fn hold_takeover_wait(interval: Duration) -> Duration {
     interval.saturating_mul(2) + crate::erasure::HOLD_XACT_WAIT
 }
@@ -398,7 +271,7 @@ pub fn hold_takeover_wait(interval: Duration) -> Duration {
 #[derive(Clone, Copy)]
 pub enum StreamTakeover<'a> {
     /// A due of the member's pool asks the member's live writer to bring its lease up to date, and seats a successor over a
-    /// writer that is gone, whose seal fences the old tenure in Logkeeper.
+    /// writer that is gone, whose takeover fences the old tenure in the log.
     /// Without a due reporter the settle waits out its bound.
     Wake(Option<&'a dyn rtdb_fold_persisted::obligations::DueReporter>),
 }
@@ -409,32 +282,18 @@ fn takeover_blocked() -> rtdb_value::error::Anomaly {
         "A family member's stream outlived its hold lease and no successor seat took it over (TakeoverBlocked)")
 }
 
-/// A stream settled for an instance (HG3′).
-pub enum SettledStream {
-    /// No version of the instance's held units lands on the stream above `through`, the fresh keeper cut of `head`.
-    Head { head: Head, epoch: u64, through: Lsn },
-    /// The parked predecessor of a settled private rewind. Its retained
-    /// root supplies the capture for either outcome (H.19 G11).
-    PrivateRewind { base: Head },
-}
-
-fn head_state(head: &Head) -> HeadState {
-    match head {
-        Head::Open { .. } => HeadState::Open,
-        Head::Sealed { .. } => HeadState::Sealed,
-        Head::Ended { .. } => HeadState::Ended,
-    }
-}
-
-/// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the keeper cut.
-/// Settled iff (a) no lease, (b) `Ended` through its last, (c) `Open` having seen a generation at or after the
-/// instance's add, through its sent extent, or (d) a newer tenure, a parked or ended head, or a fenced private
-/// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
+/// HG3′ (H.1.2, H.8, H.19 G1, G11): the instance is already in the slot, so the lease is read before the log.
+/// Settled iff the log rests, which is parked, closed or lost, or its writer's lease settles it at the end that the log has
+/// then: (a) no lease, (b) `Ended` through its last, or (c) `Open` having seen a generation at or after the instance's add,
+/// through its sent extent. Never by age: past `HOLD_ARM_WAIT` the settle cannot complete.
+///
+/// A higher epoch of the log is no evidence. A log that rolls gets one under the same writer, which still sends under the
+/// lease it had. A successor shows itself through the lease that it opens.
+#[allow(clippy::too_many_arguments)]
 pub async fn settle_stream(
-    store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
+    store: &UnitStore, family: Uuid, asker: Uuid, instance: &FenceInstance, member: Uuid, log: &dyn RtdbLog, interval: Duration,
     takeover: StreamTakeover<'_>, monotonic: &dyn bijection_effects::Monotonic,
-) -> Result<SettledStream> {
-    let probe = FreshProbe::new(log.clone());
+) -> Result<()> {
     let started = monotonic.now();
     let arm_by = started.saturating_add(hold_arm_wait(interval));
     let give_up = started.saturating_add(hold_arm_wait(interval) + hold_takeover_wait(interval));
@@ -442,48 +301,26 @@ pub async fn settle_stream(
         let mut pause = None;
         let mut taken_over = false;
         loop {
-            let lease = FenceLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);
-            let (observed, WriterEpoch(epoch)) = match log.head_with_epoch().await {
-                Ok(head) => head,
-                Err(Cause::Busy) => {
-                    if let Some(base) = log.settle_private_rewind().await? {
-                        return Ok(SettledStream::PrivateRewind { base });
-                    }
-                    let next = fork_fence::fence_poll(pause);
-                    pause = Some(next);
-                    monotonic.sleep(next).await;
-                    continue;
-                }
-                Err(error) => return Err(rtdb_log::log_error(error)),
+            let lease = FenceLease::read(store, family, member).await?.map(|(lease, _)| lease);
+            let rests = match log.state(member.into()).await.map_err(StorageRefusal::anomaly)? {
+                Some(State::Parked { .. } | State::Closed { .. } | State::Lost { .. }) => true,
+                Some(State::Writing(_)) => false,
+                // The birth of the member did not reach the log yet, or never will.
+                None => return Err(fork_fence::fenced()),
             };
-            log.check_head(&observed.value).map_err(rtdb_log::log_error)?;
-            if hold_w41_step::settles_alone(head_state(&observed.value)) {
-                let through = observed.value.recorded();
-                return Ok(SettledStream::Head { head: observed.value, epoch, through });
-            }
-            let fresh = probe.cut().await?;
-            let through = fresh.position();
-            let pair = match (&observed.value, fresh) {
-                (Head::Sealed { cut, .. }, FreshCut::Cold { .. }) => CutPair::Cold(cut.through.0, through.0),
-                (head @ Head::Open { .. }, FreshCut::Hot { segment, .. }) =>
-                    CutPair::Hot(head.segment().map(|own| own.id.0), segment.0),
-                (Head::Sealed { .. }, FreshCut::Hot { .. }) | (Head::Open { .. }, FreshCut::Cold { .. })
-                | (Head::Ended { .. }, _) => CutPair::Changed,
+            let covered = !rests && {
+                let end = log.tip(member.into()).await.map_err(StorageRefusal::anomaly)?;
+                FenceLease::settles(lease.as_ref(), instance, end)
             };
-            if hold_step::stream_settles(
-                pair, log.scoped_heads().is_some(), lease.map(|held| held.epoch), epoch,
-                FenceLease::settles(lease.as_ref(), instance, rtdb_storage_encoding::coord::Lsn(through.0)),
-            ) {
-                return Ok(SettledStream::Head { head: observed.value, epoch, through });
-            }
-            // H.19 G6: a lease of this tenure that outlived `HOLD_ARM_WAIT` is never settled by its age. Its live writer
-            // brings it up to date, or a successor's seal settles the stream by (d).
+            if hold_step::stream_settles(rests, covered) { return Ok(()); }
+            // H.19 G6: a lease that outlived `HOLD_ARM_WAIT` is never settled by its age. Its live writer brings it up to
+            // date, or a successor opens its own.
             if !taken_over && monotonic.now() >= arm_by
                 && lease.is_some_and(|lease| matches!(lease.state, FenceLeaseState::Open { .. } | FenceLeaseState::Opening { .. }))
             {
                 taken_over = true;
                 if let StreamTakeover::Wake(Some(reporter)) = takeover {
-                    reporter.arm_hold_takeover(log.database(), asker).await?;
+                    reporter.arm_hold_takeover(member, asker).await?;
                 }
             }
             let next = fork_fence::fence_poll(pause);

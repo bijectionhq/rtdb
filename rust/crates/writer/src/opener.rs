@@ -418,10 +418,12 @@ impl DatabaseOpener {
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
         };
-        let protection = options.record_keys.protection(db_id, founder);
-        let codec = rtdb_tx::record_codec::RecordCodec::new(db_id, self.frame_facts(), self.interpreters.records)
-            .with_record_protection(Arc::new(protection));
-        WriterCore::open(options, HomeLog::new(Arc::clone(&self.log), codec))
+        WriterCore::open(options, HomeLog::new(Arc::clone(&self.log), self.record_codec(db_id, founder)))
+    }
+
+    fn record_codec(&self, database: Uuid, founder: Uuid) -> rtdb_tx::record_codec::RecordCodec {
+        rtdb_tx::record_codec::RecordCodec::new(database, self.frame_facts(), self.interpreters.records)
+            .with_record_protection(Arc::new(self.record_keys().protection(database, founder)))
     }
 
     /// The log that the databases of the domain are on.
@@ -828,8 +830,8 @@ mod tests {
 /// Owns the private read seat for the duration of a durable log scan.
 pub struct ReplayReader(WriterCore);
 
-impl AsRef<SegmentLog> for ReplayReader {
-    fn as_ref(&self) -> &SegmentLog { self.0.segment_log() }
+impl AsRef<dyn RtdbLog> for ReplayReader {
+    fn as_ref(&self) -> &(dyn RtdbLog + 'static) { self.0.log().as_ref() }
 }
 
 #[async_trait::async_trait]
@@ -848,24 +850,27 @@ impl rtdb_tx::replay::source::ReplaySource for DatabaseOpener {
         }
     }
 
-    fn check_replay_base(&self, log: &rtdb_log::DatabaseLog, image: &rtdb_fold_persisted::durable_roots::ColdImage) -> Result<()> {
-        crate::recovery::check_replay_base(log, image)
+    fn check_replay_base(&self, installed: &rtdb_log::DurableRoot, image: &rtdb_fold_persisted::durable_roots::ColdImage) -> Result<()> {
+        if image.through == installed.cursor().through() && image.digest() == installed.digest() { return Ok(()); }
+        Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The root object is not the one that the log has installed"))
     }
 
-    async fn open_reader(
-        &self, log: rtdb_log::DatabaseLog, head: rtdb_log::physical::Versioned<rtdb_log::physical::Head>,
-    ) -> Result<ReplayReader> {
-        self.reader_state_at_head(log, head, self.store()).await.map(ReplayReader)
+    async fn open_reader(&self, database: Uuid, _through: rtdb_storage_encoding::coord::Lsn) -> Result<ReplayReader> {
+        self.reader_state(database).await.map(ReplayReader)
     }
 
     async fn object_names(&self, database: Uuid) -> Result<rtdb_keys::lineage::ObjectNameKey> {
         DatabaseOpener::object_names(self, database).await
     }
 
-    fn decode_entry_sections(
-        &self, log: &rtdb_log::segment_log::SegmentLog, at: rtdb_storage_encoding::coord::Lsn, bytes: &[u8],
-    ) -> Result<rtdb_history::Entry> {
-        use rtdb_tx::log_entry::RecordLog as _;
-        log.decode(at, bytes).map(|entry| entry.sections)
+    async fn open_record(
+        &self, at: rtdb_storage_encoding::coord::Lsn, frame: &rtdb_log::Frame,
+    ) -> Result<rtdb_tx::replay::source::OpenedRecord> {
+        let database = Uuid::from_bytes(frame.cut.database().into_bytes());
+        let founder = birth_records::lineage_of(self.store.as_ref(), database).await?;
+        let codec = self.record_codec(database, founder);
+        let image = codec.open_for_image(at, frame).await?.ok_or_else(|| Anomaly::gone("The key of a record of the log was erased"))?;
+        let entry = codec.decode_image(at, &image)?.entry;
+        Ok(rtdb_tx::replay::source::OpenedRecord { system_time: entry.system_time(), sections: entry.sections, image })
     }
 }

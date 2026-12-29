@@ -31,7 +31,7 @@ pub(crate) enum TerminalRead {
 }
 
 /// What a writer opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opened {
     /// The generation that the takeover won. Its epoch names the tenure.
     pub generation: Generation,
@@ -40,6 +40,10 @@ pub struct Opened {
     /// The last position that the writer applied when it opened.
     pub through: Lsn,
     pub version: Version,
+    /// The end of the log after the takeover, before the writer appended.
+    pub found: Lsn,
+    /// The packet of the genesis, if this open appended it.
+    pub birth: Option<CommittedPacket>,
 }
 
 /// Keep the selected frontier with the decoded root. A park may have
@@ -596,6 +600,7 @@ impl SeatLifecycle<'_> {
         let LoadedHead { state, ledgers_preloaded, restore_time_fence, opening } = self.read_head(lease, prewarmed_root.as_ref()).await?;
         let opening = self.install_opening(lease, state, ledgers_preloaded, opening).await?;
         let first = self.first_record(lease).await?;
+        let bears = first.is_some();
         let (writer_epoch, opened) = (lease.writer_epoch, lease.root.through);
         // Finish the park that this writer woke from, before it has append authority.
         self.database.flush_writer().give_up_parked(writer_epoch).await?;
@@ -611,9 +616,11 @@ impl SeatLifecycle<'_> {
         self.database.bound_reclaim.restart();
         self.database.bound_seed.restart();
         self.database.seat.writer_opening = opening;
+        let birth = if bears { self.database.write_view().applied_packet(Lsn(lease.through.0.saturating_add(1))).await? } else { None };
         let state = self.database.require_prefix()?;
         Ok(Opened {
             generation: lease.seat.won(), root_through: opened, through: state.head, version: state.stream.version(state.head)?,
+            found: lease.through, birth,
         })
     }
 
