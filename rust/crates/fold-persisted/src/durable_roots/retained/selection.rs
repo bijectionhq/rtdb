@@ -42,6 +42,7 @@ pub(super) proof fn meet_iff(a: Selection, b: Selection, image: [u8; 32])
         intersection(a, a) == Some(a),
 {}
 
+#[verifier::opaque]
 pub(super) open spec fn accumulated(items: Seq<Selection>) -> Option<Selection>
     decreases items.len(),
 {
@@ -60,6 +61,7 @@ pub(super) proof fn recheck(items: Seq<Selection>, image: [u8; 32])
             (forall|i: int| 0 <= i < items.len() ==> #[trigger] selects(Some(items[i]), image)),
     decreases items.len(),
 {
+    reveal(accumulated);
     if items.len() > 0 {
         let prior = items.drop_last();
         recheck(prior, image);

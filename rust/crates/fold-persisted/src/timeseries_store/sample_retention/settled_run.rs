@@ -86,6 +86,7 @@ pub(super) struct Run<T> {
 verus! {
 
 /// What a block holds for `start`, in its order.
+#[verifier::opaque]
 pub(super) open spec fn written<T>(block: Seq<(i64, T)>, start: i64) -> Seq<T>
     decreases block.len(),
 {
@@ -123,6 +124,7 @@ proof fn an_absent_start_is_not_written<T>(block: Seq<(i64, T)>, start: i64)
     ensures written(block, start) == Seq::<T>::empty(),
     decreases block.len(),
 {
+    reveal(written);
     if block.len() > 0 {
         let rest = block.drop_first();
         assert forall|i: int| 0 <= i < rest.len() implies (#[trigger] rest[i]).0 != start by {
@@ -227,6 +229,7 @@ impl<T> Run<T> {
             assert(whole.skip(whole.len() as int) =~= Seq::<(i64, T)>::empty());
             assert forall|start: i64| #[trigger] kept(self.held@, start)
                 == kept(old(self).view(), start) + written(whole.skip(whole.len() as int), start) by {
+                reveal(written);
                 assert(kept(old(self).view(), start) + Seq::<T>::empty() =~= kept(old(self).view(), start));
             }
         }
@@ -267,6 +270,7 @@ impl<T> Run<T> {
                 assert(!first.contains_key(whole[at].0));
                 assert(self.held@ == before.insert(start, sample));
                 assert forall|other: i64| #[trigger] kept(self.held@, other) == kept(first, other) + written(more, other) by {
+                    reveal(written);
                     assert(kept(before, other) == kept(first, other) + written(rest, other));
                     if other == start {
                         assert(kept(self.held@, other) =~= kept(first, other) + written(more, other));

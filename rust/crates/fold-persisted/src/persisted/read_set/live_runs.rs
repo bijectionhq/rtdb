@@ -49,6 +49,7 @@ pub open spec fn behind<'k, L: Iterator<Item = LiveKey<'k>>>(head: Option<LiveKe
     match head { Some(head) => seq![head] + IteratorSpec::remaining(&run), None => Seq::empty() }
 }
 
+#[verifier::opaque]
 pub open spec fn total(count: nat, each: spec_fn(int) -> nat) -> nat
     decreases count,
 {
@@ -62,6 +63,7 @@ proof fn one_part_changes_a_total(count: nat, before: spec_fn(int) -> nat, after
         !(0 <= at < count) ==> total(count, after) == total(count, before),
     decreases count,
 {
+    reveal(total);
     if count > 0 {
         one_part_changes_a_total((count - 1) as nat, before, after, at);
         if at != count - 1 { assert(after(count - 1) == before(count - 1)); }

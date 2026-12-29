@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "find": "fn new(most_bytes: usize) -> Self { Self { most_bytes, pages: 0, bytes: 0 } }",
-          "replace": "fn new(most_bytes: usize) -> Self { Self { most_bytes, pages: 1, bytes: 0 } }"
+          "find": "Self { most_bytes, pages: 0, bytes: 0 }",
+          "replace": "Self { most_bytes, pages: 1, bytes: 0 }"
         }
       ],
       "expect": [

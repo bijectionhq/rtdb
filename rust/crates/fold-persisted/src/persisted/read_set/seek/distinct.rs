@@ -14,6 +14,7 @@ pub(super) open spec fn equates<T, Same: Fn(&T, &T) -> bool>(same: Same) -> bool
 }
 
 /// The number of the run of equal items that the place `at` of `order` lies in. The first run is number zero.
+#[verifier::opaque]
 pub(super) open spec fn run<T>(items: Seq<T>, order: Seq<usize>, at: int) -> nat
     decreases at,
 {
@@ -70,7 +71,7 @@ pub(super) fn distinct<T: Copy, Same: Fn(&T, &T) -> bool>(items: &[T], order: &[
         #[cfg(verus_keep_ghost)]
         proof! {
             if at > 0 { assert(before[run(items@, order@, at - 1) as int] == items@[order@[at - 1] as int]); }
-            assert(run(items@, order@, at as int) == if repeats { held - 1 } else { held as int });
+            assert(run(items@, order@, at as int) == if repeats { held - 1 } else { held as int }) by { reveal(run); }
             assert forall|i: int| 0 <= i <= at implies #[trigger] run(items@, order@, i) < out@.len()
                 && out@[run(items@, order@, i) as int] == items@[order@[i] as int] by {
                 if i < at { assert(run(items@, order@, i) < before.len()); }

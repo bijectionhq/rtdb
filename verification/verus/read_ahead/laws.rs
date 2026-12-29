@@ -23,6 +23,7 @@ pub fn two_pages_fit_and_go(window: usize, most: usize, left: usize, first: usiz
     assert(ahead.holds(seq![first]));
     let Some(two) = ahead.start(window, left, second) else { return false; };
     proof {
+        reveal(total);
         assert(seq![first].drop_last() =~= Seq::<usize>::empty());
         assert(total(Seq::<usize>::empty()) == 0);
         assert(total(seq![first]) == first);

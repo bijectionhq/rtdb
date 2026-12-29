@@ -36,6 +36,7 @@ pub open spec fn starts(pages: nat, held: nat, window: nat, most: nat, left: nat
 }
 
 /// What the pages in flight hold together.
+#[verifier::opaque]
 pub open spec fn total(sizes: Seq<usize>) -> nat
     decreases sizes.len(),
 {
@@ -48,6 +49,7 @@ pub proof fn first_ends(sizes: Seq<usize>)
     ensures total(sizes) == sizes[0] as nat + total(sizes.drop_first()),
     decreases sizes.len(),
 {
+    reveal(total);
     let rest = sizes.drop_first();
     if sizes.len() == 1 {
         assert(sizes.drop_last() =~= Seq::<usize>::empty());
@@ -78,7 +80,11 @@ impl ReadAhead {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ReadAhead {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.holds(Seq::empty()), out.most() == most_bytes))]
-    pub(crate) fn new(most_bytes: usize) -> Self { Self { most_bytes, pages: 0, bytes: 0 } }
+    pub(crate) fn new(most_bytes: usize) -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(total(Seq::<usize>::empty()) == 0) by { reveal(total); } }
+        Self { most_bytes, pages: 0, bytes: 0 }
+    }
 
     /// Whether the window has a place for another page.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -101,6 +107,7 @@ impl ReadAhead {
         proof! {
             assert forall|sizes: Seq<usize>| #[trigger] self.holds(sizes) implies
                 total(sizes.push(bytes)) == self.bytes + bytes && (self.pages == 0 ==> self.bytes == 0) by {
+                reveal(total);
                 assert(sizes.push(bytes).drop_last() =~= sizes);
             }
         }
@@ -130,6 +137,8 @@ impl ReadAhead {
         proof! {
             assert forall|sizes: Seq<usize>| #[trigger] self.holds(sizes) && sizes.len() > 0 && sizes[0] == page.size()
                 implies self.bytes == page.size() + total(sizes.drop_first()) by { first_ends(sizes); }
+            assert forall|sizes: Seq<usize>| #[trigger] self.holds(sizes) && sizes.len() > 0 && sizes.last() == page.size()
+                implies self.bytes == page.size() + total(sizes.drop_last()) by { reveal(total); }
         }
         self.pages = self.pages.saturating_sub(1);
         self.bytes = self.bytes.saturating_sub(page.bytes);

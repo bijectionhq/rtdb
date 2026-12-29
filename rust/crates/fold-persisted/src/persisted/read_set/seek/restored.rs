@@ -101,6 +101,7 @@ where Same: Fn(&I, &I) -> bool, Copied: Fn(&mut S, &T) -> Result<T, E>, Miss: Fn
         let more = at > 0 && same(&items[order[at - 1]], &item);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(run);
             if at == 0 {
                 assert(number == 0);
             } else {
