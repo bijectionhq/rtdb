@@ -2,6 +2,7 @@
   "summary": "The pending deque stays strictly ordered across arbitrary staging, withheld applications, retirement and withdrawal. The queue owns a retry index equal to precisely its distinct pending namespace and ledger-word pairs. Duplicate refusal precedes non-advancing order. Batch and metadata edits preserve the complete slot sequence and cuts. Each decision holds its record and the rows staged from it as one value, formed only by the staging call, and a settlement that rewrites the receipt ends those rows. One indexed boundary lookup selects exactly the eligible prefix. Its timed cut determines the conflict position, signed live-index key and physical receipt origin. Grouped promotion reads the timed cut from the receipt after comparing staged metadata and both predecessor projections. Under pending ownership this recovers the discarded cut and signed live-index key exactly. Each confirmed frame binds the complete request and retry slot to its waiter. Replays, reservation guards and transient adapter answers are excluded from staging and original-frame release. Directly check the native Receipt, typed Evidence variants and original-at-cut test. Payloads copied through without inspection have separate opaque carriers. A lookup consumes its original receipt and sets the replay flag while preserving every other field. Distinct originals stay distinct, repeated replay is idempotent and no replay is eligible at any new cut. A deterministic retirement projection commutes with replay and preserves request locality. Serial and sparse dispatch inspect the typed receipt directly. They agree after any earlier requests on a valid batch. Malformed batches and exhausted cursors withhold every reply. A sparse cursor consists of the pending receipt sequence and the gap before its first member. This state is the exact quotient for all finite key probes. A fixed one-row family needs one code per possible gap, with a 64-bit worst case on the standalone selector's signed input range. The applied writer checks every pending predecessor and owner against the returned receipts, with exact first-failure attribution. The same replacement supplies the observed endpoint and becomes the entire durable state on success. Any failure leaves both the durable state and the pending queue intact. Typed projections of the heads, staged write and batch, and equality of nested receipt values are parameters. Retry slots are ordered by namespace presence, then namespace bytes, then the complete ledger word. The native PartialEq, PartialOrd and Ord implementations induce exactly slot equality and satisfy the ordered collection laws. Anchored serial adoption passes each original pending entry and preceding result to the next callback. It checks every returned receipt at its slot and cut before any retirement. Success installs the last result and frees exactly the eligible prefix. A failed callback or mismatched owner preserves the entire durable state and queue. The original state copy follows the supplied Clone contract. The transaction fold is a callback. For one successful-empty-reply observation at every requested version the optional front position is the exact quotient. After a successful anchored acknowledgement precisely the later slots remain pending. A second acknowledgement returns an empty success exactly when no original position lies above the first bound and at or below the second one. Repeating an earlier bound leaves the queue and state unchanged. An applied answer has one maker. It takes the released group, which only the log's settlement of the records sealed from the judged entries, the ordered publication stages and the writer's own acknowledged end form. It carries the database, interval and epoch of that group, so an answer from it names that database. A decision that appended nothing is answered only in the same database at or below that end. A promoted group installs, for every frame and not only the last one, the staged rows of the decision whose exact sections that acknowledged frame carries.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/park.rs",
+    "rust/crates/writer/src/witnessed_time.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs",
     "rust/crates/writer/src/pipeline/writer/stages.rs",
     "rust/crates/writer/src/pipeline/writer/submission.rs",
@@ -133,10 +134,9 @@
     "proof::seat_split": "verification/verus/retained_watch_ack/proof.rs",
     "proof::occupancy::SeatEpochs::fresh": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatEpochs::occupy": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "proof::occupancy::move_keeps_writer": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "proof::occupancy::fence_follows": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::residency_release": "verification/verus/retained_watch_ack/proof.rs",
     "proof::one_record": "verification/verus/retained_watch_ack/proof.rs",
     "proof::input_entries_use_one_writer_epoch_and_contiguous_positions": "verification/verus/retained_watch_ack/proof.rs",
@@ -253,8 +253,6 @@
     "proof::cut_action::checkpoint_sees_no_concurrent_change": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::cut_action::CutPhase::next": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
     "proof::cut_action::checkpoint_follows_files": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
-    "proof::witness_time::may_probe": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-    "proof::witness_time::receipt_absent": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
     "proof::phase::Phase::vacate": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::take_out": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "proof::phase::Phase::put_back": "rust/crates/writer/src/pipeline/seat/phase.rs",
@@ -263,7 +261,13 @@
     "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::order::Queue::last_decided": "rust/crates/writer/src/speculation/order.rs",
     "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs",
-    "proof::witness_time::open_for_preparation": "rust/crates/writer/src/pipeline/writer/witness_time.rs"
+    "proof::witnessed_time_step::advances": "rust/crates/writer/src/witnessed_time_step.rs",
+    "proof::witnessed_time_step::can_fold": "rust/crates/writer/src/witnessed_time_step.rs",
+    "proof::witnessed_time_step::committed": "rust/crates/writer/src/witnessed_time_step.rs",
+    "proof::witnessed_time_step::after_reseal": "rust/crates/writer/src/witnessed_time_step.rs",
+    "proof::witnessed_time_step::after_withdrawal": "rust/crates/writer/src/witnessed_time_step.rs",
+    "proof::witnessed_time_step::recorded_floor": "rust/crates/writer/src/witnessed_time_step.rs",
+    "proof::witnessed_time_step::still_pending": "rust/crates/writer/src/witnessed_time_step.rs"
   },
   "controls": {
     "archive_omits_requested_end": {
@@ -329,6 +333,40 @@
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
           "function": "a_reply_names_the_cut_that_its_evidence_states",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "witness_reuses_sample": {
+      "defect": "Treat an equal sample as a new lower bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "sample > bound",
+          "replace": "sample >= bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_drops_first_witness": {
+      "defect": "Drop a witness at the first committed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "Some(at) => from <= at && at <= through",
+          "replace": "Some(at) => from < at && at <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "committed",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4394,53 +4432,53 @@
         }
       ]
     },
-    "move_keeps_writer_after_unknown_fence": {
-      "defect": "A writer stays on a segment that a sent fence may close.",
+    "vacated_seat_keeps_writer": {
+      "defect": "Treat a seat with no writer as held.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "find": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed | FenceSent::Confirmed => false,\n",
-          "replace": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed => held,\n        FenceSent::Confirmed => false,\n"
+          "find": "Self::HandedOff | Self::Vacated => false,",
+          "replace": "Self::HandedOff | Self::Vacated => true,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "function": "move_keeps_writer",
+          "function": "holds",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "move_hands_over_another_history": {
-      "defect": "A move hands over a fence whose end the writer applied under another history.",
+    "handoff_releases_residency": {
+      "defect": "Release a residency still redirecting to its successor.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "find": "    applied < fenced || applied == fenced && named\n}\n",
-          "replace": "    applied <= fenced\n}\n"
+          "find": "Self::HandedOff => false,",
+          "replace": "Self::HandedOff => true,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "function": "fence_follows",
+          "function": "releases",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "move_loses_writer_without_a_fence": {
-      "defect": "A move that sent no fence withdraws its writer.",
+    "occupied_seat_loses_epoch": {
+      "defect": "Forget the epoch of an occupied seat.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "find": "        FenceSent::NotSent => held,\n        FenceSent::Unconfirmed | FenceSent::Confirmed => false,\n",
-          "replace": "        FenceSent::NotSent => false,\n        FenceSent::Unconfirmed | FenceSent::Confirmed => false,\n"
+          "find": "Self::Occupied(held) => Some(held.0),",
+          "replace": "Self::Occupied(_) => None,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "function": "move_keeps_writer",
+          "function": "epoch",
           "category": "postcondition not satisfied"
         }
       ]
@@ -4954,11 +4992,12 @@
       ]
     },
     "refuse_an_indefinite_append": {
+      "defect": "Report a possibly held append as unsent.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/failure.rs",
-          "find": "            Self::Unsent | Self::Expired | Self::Absent => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold | Self::Reserving => WriteState::MaybeHeld,",
-          "replace": "            Self::Unsent | Self::Expired | Self::Absent | Self::Indefinite => WriteState::NotSent,\n            Self::MayHold | Self::Reserving => WriteState::MaybeHeld,"
+          "find": "Self::Unsent | Self::Absent => WriteState::NotSent,\n            Self::Indefinite | Self::MayHold => WriteState::MaybeHeld,",
+          "replace": "Self::Unsent | Self::Absent | Self::Indefinite => WriteState::NotSent,\n            Self::MayHold => WriteState::MaybeHeld,"
         }
       ],
       "expect": [
@@ -5884,19 +5923,87 @@
         }
       ]
     },
-    "preparation_outside_window": {
-      "defect": "An absent horizon permits preparation even when the window is closed.",
+    "fold_into_other_position": {
+      "defect": "Fold the witness into an unrelated carrier.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-          "find": "open_window && !has_horizon",
-          "replace": "!has_horizon"
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "Some(position) => position == at",
+          "replace": "Some(position) => position != at"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
-          "function": "open_for_preparation",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "can_fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keep_resealed_carrier": {
+      "defect": "Keep a carrier after its entry was resealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "Some(position) if position == at => None",
+          "replace": "Some(position) if position == at => carrier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "after_reseal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "choose_older_recorded_floor": {
+      "defect": "Allow the lower bound to regress after replay.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "if a < b { head } else { replayed }",
+          "replace": "if a < b { replayed } else { head }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "recorded_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "repeat_recorded_bound": {
+      "defect": "Leave an already recorded bound pending.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "Some(bound) => bound < pending",
+          "replace": "Some(bound) => bound <= pending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "still_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "withdrawal_keeps_a_future_witness": {
+      "defect": "Keep an uncommitted witness beyond the recovered head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "Some(position) if position > head => None",
+          "replace": "Some(position) if position > head => carrier"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "function": "after_withdrawal",
           "category": "postcondition not satisfied"
         }
       ]

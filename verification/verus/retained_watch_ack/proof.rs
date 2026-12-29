@@ -168,9 +168,6 @@ mod publish_order;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/stages/answer.rs"]
 mod answer;
 use answer::Answer;
-#[path = "../../../rust/crates/writer/src/pipeline/seat/recovery_cause.rs"]
-mod recovery_cause;
-use recovery_cause::RecoveryCause;
 #[path = "../../../rust/crates/value/src/outcome.rs"]
 pub mod outcome;
 #[path = "../../../rust/crates/value/src/ending.rs"]
@@ -186,9 +183,9 @@ use phase::{SeatEvent, SeatModel, ack_step, seat_fresh, seat_step};
 // How a submission meets the flush cut in flight is checked verbatim (`CutAction::classify` ensures `cut_action`).
 #[path = "../../../rust/crates/writer/src/pipeline/writer/cut_action.rs"]
 mod cut_action;
-// When the round of a write may begin before the write is ordered (`may_probe`, `receipt_absent`).
-#[path = "../../../rust/crates/writer/src/pipeline/writer/witness_time.rs"]
-mod witness_time;
+// A recorded witness follows its carrier through commitment, resealing and withdrawal.
+#[path = "../../../rust/crates/writer/src/witnessed_time_step.rs"]
+mod witnessed_time_step;
 #[path = "../../../rust/crates/writer/src/submitted.rs"]
 mod pipeline;
 type Append = pipeline::Append<speculation::HeadDecision>;
