@@ -3,7 +3,6 @@
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
     "rust/crates/cell/src/agent/residency.rs",
-    "rust/crates/erasure/src/passes/erasure/expiry_names.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs"
   ],
   "flags": [
@@ -27,6 +26,16 @@
     "proof::laws::more_places_never_count_less": "verification/verus/w34_c09_steps/laws.rs"
   },
   "controls": {
+    "include_erase_boundary": {
+      "defect": "Include the last published position among unnamed erases.",
+      "mutate": [{"file": "verification/verus/w34_c09_steps/laws.rs", "find": "(mark, rooted), start), at > start", "replace": "(mark, rooted), start), at >= start"}],
+      "expect": [{"file": "verification/verus/w34_c09_steps/laws.rs", "function": "an_unnamed_erase_is_above_mark_and_root", "category": "postcondition not satisfied"}]
+    },
+    "reverse_place_order": {
+      "defect": "Reverse the comparison of the two clamped place counts.",
+      "mutate": [{"file": "verification/verus/w34_c09_steps/laws.rs", "find": "ensures less <= more", "replace": "ensures more <= less"}],
+      "expect": [{"file": "verification/verus/w34_c09_steps/laws.rs", "function": "more_places_never_count_less", "category": "postcondition not satisfied"}]
+    },
     "w34_c09_residency_place_count": {
       "defect": "More places than can be counted count as none.",
       "mutate": [

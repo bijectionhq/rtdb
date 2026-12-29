@@ -1,4 +1,4 @@
-//! Composition laws for the pages of a walk, the bounds of a lost erase and the places of a node.
+//! Composition laws for the bounds of a lost erase and the places of a node.
 
 use crate::{owed_erase_w34_step as owed, residency_w34_step as seat};
 use vstd::prelude::*;

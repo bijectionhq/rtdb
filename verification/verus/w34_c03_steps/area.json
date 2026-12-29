@@ -1,8 +1,7 @@
 {
   "summary": "Pure decisions for the cuts, turns and pages of an observation.",
   "caller_sources": [
-    "rust/crates/history/src/replication/observation.rs",
-    "rust/crates/cell/src/lifecycle/seats/fork.rs"
+    "rust/crates/history/src/replication/observation.rs"
   ],
   "flags": [
     "--edition",
@@ -36,6 +35,46 @@
     "proof::laws::a_collected_predecessor_is_not_retained": "verification/verus/w34_c03_steps/laws.rs"
   },
   "controls": {
+    "reuse_initial_budget": {
+      "defect": "Charge the second amount against the original budget.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "rest(left, other) is Some", "replace": "rest(remaining, other) is Some"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "charges_add_up", "category": "postcondition not satisfied"}]
+    },
+    "empty_selection_for_whole_place": {
+      "defect": "Interpret a whole place as an explicit selection of no rows.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "ensures asked(same_place, None)", "replace": "ensures asked(same_place, Some(false))"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "a_whole_place_asks_for_each_named_row", "category": "postcondition not satisfied"}]
+    },
+    "reverse_turn_times": {
+      "defect": "Swap the times of the predecessor and the next turn.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "followed(last, last_time, position, time, position, same_ancestry)", "replace": "followed(last, time, position, last_time, position, same_ancestry)"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "a_turn_continues_its_predecessor", "category": "postcondition not satisfied"}]
+    },
+    "skip_second_turn": {
+      "defect": "Accept any later tip as the second consecutive turn.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "turn_after(next, next_time, last, last_time)", "replace": "followed(next, next_time, last, last_time, next, false)"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "two_turns_leave_no_gap", "category": "postcondition not satisfied"}]
+    },
+    "drop_intermediate_ancestry": {
+      "defect": "Allow the second link to reuse a cut without checking its ancestry.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "followed(two, two_time, three, three_time, minimum, again)", "replace": "followed(two, two_time, three, three_time, minimum, true)"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "following_is_transitive", "category": "postcondition not satisfied"}]
+    },
+    "substitute_head_time": {
+      "defect": "Replace the reported time with the head time when checking the target.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "reached(position, time, head, head, head_time)", "replace": "reached(position, head_time, head, head, head_time)"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "the_head_reaches_itself", "category": "postcondition not satisfied"}]
+    },
+    "suggest_before_predecessor": {
+      "defect": "Check only the upper bound of a suggested target.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "short_of(through, position, target)", "replace": "through < target"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "a_suggested_target_can_be_resumed", "category": "postcondition not satisfied"}]
+    },
+    "collect_at_floor": {
+      "defect": "Treat the floor itself as a collected predecessor.",
+      "mutate": [{"file": "verification/verus/w34_c03_steps/laws.rs", "find": "requires collected(floor, position, head)", "replace": "requires position <= floor <= head"}],
+      "expect": [{"file": "verification/verus/w34_c03_steps/laws.rs", "function": "a_collected_predecessor_is_not_retained", "category": "postcondition not satisfied"}]
+    },
     "w34_c03_observation_left": {
       "defect": "Refuses the charge that takes all that is left.",
       "mutate": [
