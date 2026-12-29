@@ -1573,7 +1573,6 @@ rust/crates/adapter-services/src/admin/commands/evidence.rs	encode_reply	shell	E
 rust/crates/adapter-services/src/admin/commands/evidence.rs	incident	shell	Encodes the quarantine status, bound and accepted successor under the matching wire variant.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	owed	shell	Projects the erase debts, named rows, ranges and relatives into wire collections.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	owed_erase	shell	Collects named erasures and propagates any failed UUID or range decode.
-rust/crates/adapter-services/src/admin/commands/evidence.rs	quarantine	shell	Decodes the tagged incident with a required accepted bound and fixed-width successor.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	range	shell	Copies interval bounds and the attestation or successor into the proof field.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	unread	shell	Copies the disposed intervals, ranges and UUIDs into the reply.
 rust/crates/adapter-services/src/admin/commands/evidence.rs	unreadable	shell	Reads the proof variant and decodes declared successors through uuid.
@@ -1809,7 +1808,6 @@ rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs	wire_horizons	sh
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	apply_told	shell	Uses FeedPoint::covers to skip an already delivered change and forwards the rest to apply_head.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	held_point	shell	projects optional protobuf cursor fields into held_version and head_progress and packs the resulting feed point
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	settle_head	shell	combines the HeadReads overdue and progress verdicts with observe_head and forwards non-transient application refusals
-rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs	told_point	shell	Combines the feed head version with head_progress over its recorded position and optional seal.
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	begin	shell	takes one locked snapshot of pages and cursors, selecting live databases with followed_database and unproved cursors with needs_proof
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	deliver_head	shell	reserves memory and delivers changes at the held position
 rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs	feed_end_refusal	shell	Reports an exhausted keeper as unavailable and routes other faults through feed_reason, refused_feed or the read anomaly.
@@ -1954,7 +1952,6 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fresh_receipt_key	shel
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	fresh_uuid	shell	Draws UUID bytes from the desk entropy port and maps its failure to entropy_failed.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	installed	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	kept_evidence	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	new	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	now_millis	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	of	shell	names the acts of a caller by whether a capability was admitted
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	packet	shell	Decodes copied packet bytes and forwards the storage anomaly.
@@ -1974,12 +1971,10 @@ rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_own_order	shel
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	require_reach_or_own_order	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_cut_proof	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	restore_imported_birth	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	salt_wire	shell	Copies the audience salt bytes into the reply.
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	scope_proto	shell	puts each value in the field that names it
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	sender	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	serving	shell	reads the serving head and names its scope
 rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	told_cut	shell	Hosted lifecycle proto translation and desk IO wrapper delegating authorization, replay, and rendering decisions to hosted_step, reach_step, verb_step, and suspension_step
-rust/crates/adapter-services/src/cell/lifecycle/hosted.rs	wire	shell	Copies the database UUID bytes into the reply.
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	begin	shell	orders the suspension and reads its fence
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	cut	shell	reads a cut from its message
 rust/crates/adapter-services/src/cell/lifecycle/in_place.rs	follow	shell	names the head that in_place_w40_step::followed chooses
@@ -2414,7 +2409,6 @@ rust/crates/adapter-services/src/protocol/fields.rs	reserved_uuid	shell	refuses 
 rust/crates/adapter-services/src/protocol/fields.rs	retry_identity	shell	passes the call on with its own arguments; open callees: retry_key_from_wire (adapter-api/src/typed/submit.rs)
 rust/crates/adapter-services/src/protocol/fields.rs	retry_key	shell	fields_step::retry_key_sized decides
 rust/crates/adapter-services/src/protocol/fields.rs	seal_kind	shell	Projects the requested kind and the offered seal with its inline genesis length to seal_kind_admitted.
-rust/crates/adapter-services/src/protocol/fields.rs	sealed	shell	passes over evidence that is not there
 rust/crates/adapter-services/src/protocol/fields.rs	sealed_at	shell	opens the frame at the cut, or judges the seal alone where no frame is given
 rust/crates/adapter-services/src/protocol/fields.rs	serving_scope_reply	shell	fields_step::both_named decides
 rust/crates/adapter-services/src/protocol/fields.rs	table	shell	fields_step::both_named decides
@@ -2544,7 +2538,6 @@ rust/crates/adapter-services/src/protocol/pages.rs	project_typed_changes	shell	p
 rust/crates/adapter-services/src/protocol/pages.rs	query_work	shell	copies the counters of the work to the wire
 rust/crates/adapter-services/src/protocol/pages.rs	read_cut	shell	passes the call on with its own arguments; open callees: timed_cut_to_wire (this file)
 rust/crates/adapter-services/src/protocol/pages.rs	requires_certificate	shell	Looks up the version frame and forwards its header extension requirement or the cut refusal.
-rust/crates/adapter-services/src/protocol/pages.rs	restore_marker	shell	Projects the expired restore into the shared wire encoder.
 rust/crates/adapter-services/src/protocol/pages.rs	row_item_bytes_refusal	shell	builds the refusal of one row that is too large
 rust/crates/adapter-services/src/protocol/pages.rs	same_delivery	shell	compares the positions of two deliveries
 rust/crates/adapter-services/src/protocol/pages.rs	seal_unavailable	shell	Attaches the requested cut to the seal refusal.
@@ -2570,7 +2563,6 @@ rust/crates/adapter-services/src/protocol/requirement.rs	judge_requirements	shel
 rust/crates/adapter-services/src/protocol/requirement.rs	require	shell	Hands a name, whether the release has it and the offer to judge, and renders a refusal as the corresponding RPC status
 rust/crates/adapter-services/src/protocol/requirement.rs	require_data_features	shell	Uses the Data callee and the listener offer for each required name
 rust/crates/adapter-services/src/protocol/requirement.rs	require_known_features	shell	Uses the non-Data callee and no listener offer for each required name
-rust/crates/adapter-services/src/protocol/seal_evidence.rs	at	shell	Projects the verified opening position.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	batch_end	shell	Checks batch_admissible and returns the end reported by writer verification.
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	birth_evidence	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
 rust/crates/adapter-services/src/protocol/seal_evidence.rs	birth_evidence_bytes	shell	Wire seal-evidence proto decoding and cryptographic verification shell delegating continuity, birth, and floor decisions to seal_evidence_step and chain_page
@@ -5039,15 +5031,12 @@ rust/crates/cell/src/agent/residency.rs	active_holding_matches	shell	thin reside
 rust/crates/cell/src/agent/residency.rs	active_scope_matches	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	adaptive_idle_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	admit	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	after_in_place_roll	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	after_reseated_roll	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	appended	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	arm_maintenance_due	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	attach_holding	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	await_park	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	carry_out	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	check	shell	passes head and holding observations through held_seat_serves and maps a missing head through checked_head
-rust/crates/cell/src/agent/residency.rs	chores_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	cover_failures	shell	one atomic load; open callees: load (this file)
 rust/crates/cell/src/agent/residency.rs	cover_rolled	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	departed_wake	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5070,7 +5059,6 @@ rust/crates/cell/src/agent/residency.rs	holding_still_seated	shell	thin residenc
 rust/crates/cell/src/agent/residency.rs	home_receipt_work	shell	reads the receipt work of the newest root
 rust/crates/cell/src/agent/residency.rs	invite_row_expiry	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	key_seat	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	keys_work	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	load	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	maintain_activate_index	shell	Submits activation through the held writer and maps activate_stage_outcome to retirement, retry or refusal.
 rust/crates/cell/src/agent/residency.rs	maintain_held	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5082,7 +5070,6 @@ rust/crates/cell/src/agent/residency.rs	may_hold_now	shell	thin residency orches
 rust/crates/cell/src/agent/residency.rs	nanos	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	nanos_from	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	needs_job_report	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	needs_reseal_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	new	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	next_deadline	shell	asks the holdings for their next due time; open callees: next_due (cell/src/residency.rs)
 rust/crates/cell/src/agent/residency.rs	not_held	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5107,13 +5094,11 @@ rust/crates/cell/src/agent/residency.rs	remote_writer	shell	thin residency orche
 rust/crates/cell/src/agent/residency.rs	require_active_writer	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	require_in_tenure	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	rescheduled	shell	waits for the notification
-rust/crates/cell/src/agent/residency.rs	reseal_for	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	retire_expired_index_stage	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	run_hold_close	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	schedule_next_visit	shell	Rechecks seat identity under the lock and schedules next_visit, notifying the timer if needed.
 rust/crates/cell/src/agent/residency.rs	seal_handoff	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	seat_and_serve	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
-rust/crates/cell/src/agent/residency.rs	seats_in_key_doubt	shell	copies the epochs and segments of the seats that in_key_doubt lists, under the lock; open callees: in_key_doubt (cell/src/residency.rs)
 rust/crates/cell/src/agent/residency.rs	serve_seated	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	serve_unparked	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
 rust/crates/cell/src/agent/residency.rs	serve_woken	shell	thin residency orchestration wrapper delegating pure decisions to residency_step
@@ -5214,7 +5199,6 @@ rust/crates/cell/src/control.rs	handle	shell	thin control wrapper delegating pur
 rust/crates/cell/src/control.rs	handle_birth_or_policy	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	handle_route_claim_or_rotate	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
 rust/crates/cell/src/control.rs	handle_route_or_disposal	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
-rust/crates/cell/src/control.rs	head	shell	reads the head that the record of the pool places
 rust/crates/cell/src/control.rs	is_own	shell	compares the node and the instance of the leader with its own
 rust/crates/cell/src/control.rs	leader	shell	takes the first member that ranks for the journal of the pool
 rust/crates/cell/src/control.rs	load_reserved_placed	shell	thin control wrapper delegating pure dispatch, maintenance, retirement, and route-claim decisions to control_step
@@ -5362,21 +5346,16 @@ rust/crates/cell/src/databases.rs	retains_terminal_root	shell	Reads the terminal
 rust/crates/cell/src/databases.rs	worker_peers	shell	resolve_workers decides at the time of the wall clock; open callees: resolve_workers (cell-membership/src/membership.rs), wall_millis (cell-registers/src/timing.rs)
 rust/crates/cell/src/databases.rs	worker_unreachable	shell	Formats the transport failure with the worker-unreachable anomaly.
 rust/crates/cell/src/databases.rs	workers	shell	names the node of each worker peer
-rust/crates/cell/src/databases.rs	writer_database	shell	passes the id to the opener
 rust/crates/cell/src/decide.rs	at	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	check_loss_evidence	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	deserialize	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	from_operator	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	is_complete	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
-rust/crates/cell/src/decide.rs	keepers	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
-rust/crates/cell/src/decide.rs	loss	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	loss_decided	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	loss_superseded	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
-rust/crates/cell/src/decide.rs	lost	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	not_lost	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	place	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	serialize	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
-rust/crates/cell/src/decide.rs	stage	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	successor_unrecorded	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	tag	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
 rust/crates/cell/src/decide.rs	wake	shell	thin orchestration/IO shell delegating pure decisions to decide_step and verified kernels
@@ -5400,15 +5379,12 @@ rust/crates/cell/src/disposal.rs	fire_register_disposal	shell	obtains the claime
 rust/crates/cell/src/disposal.rs	forget_disposed_dues	shell	clears only the database markers that end with disposal
 rust/crates/cell/src/disposal.rs	forget_disposed_registers	shell	clears the disposed seals and markers while retaining the disposal timer
 rust/crates/cell/src/disposal.rs	forget_name_route	shell	forgets the sampled route before removing its name binding
-rust/crates/cell/src/disposal.rs	forgotten	shell	reads terminal then name absence as needed and passes both observations to already_forgotten
-rust/crates/cell/src/disposal.rs	head	shell	reads the placed slot, passes through unborn fences and fetches selected drop evidence for a dropped head of the owning group
 rust/crates/cell/src/disposal.rs	keep_late_birth	shell	checks the unbound timer before arming late birth
 rust/crates/cell/src/disposal.rs	name_cleanup	shell	projects route and name identity into the cleanup decision
 rust/crates/cell/src/disposal.rs	names_as_its_own	shell	reads the name and passes its binding to still_names
 rust/crates/cell/src/disposal.rs	new	shell	assembles the disposal service from its handles
 rust/crates/cell/src/disposal.rs	page_unfinished_drop	shell	pages collection with the recorded deadline or an unknown deadline
 rust/crates/cell/src/disposal.rs	publish	shell	rereads the selected end before forwarding erasure publication
-rust/crates/cell/src/disposal.rs	published_held_tail	shell	Reads the selected drop when required and certifies the held tail only if publication_allows_walk permits it.
 rust/crates/cell/src/disposal.rs	record_disposed_end	shell	Records an unborn reservation or the selected end and admitted audience before birth removal.
 rust/crates/cell/src/disposal.rs	release_disposed_route	shell	Forgets only this pool’s stamped route and import reservation.
 rust/crates/cell/src/disposal.rs	remove_disposed_binding	shell	Removes the binding and its dues before deleting its name index entry.
@@ -5420,7 +5396,6 @@ rust/crates/cell/src/floor_evidence.rs	birth_packet	shell	Reads a kept or archiv
 rust/crates/cell/src/floor_evidence.rs	born_empty	shell	Loads the durable image and submits its cursor and basis to is_empty_image.
 rust/crates/cell/src/floor_evidence.rs	floor_unavailable	shell	constructs SEAL_UNAVAILABLE for missing floor evidence
 rust/crates/cell/src/floor_evidence.rs	raised_floor	shell	Looks up the retained raise at its recorded version and frame and reports missing evidence.
-rust/crates/cell/src/floor_evidence.rs	recorded_floor	shell	Copies the retained position and timestamp.
 rust/crates/cell/src/floor_evidence.rs	restorable_floor	shell	Reads a raised floor first. With no raise, birth_evidence_step selects the packet or requests evidence of an empty image.
 rust/crates/cell/src/floor_evidence.rs	stated_birth	shell	Reads the first frame from the packet or nonempty log and calls birth_in.
 rust/crates/cell/src/followers.rs	active	shell	followers_step::follows and counted decide what is kept and counted
@@ -5451,16 +5426,11 @@ rust/crates/cell/src/followers.rs	resident	shell	followers_step::follows decides
 rust/crates/cell/src/followers.rs	subscribe	shell	subscribes once to the feed of the database
 rust/crates/cell/src/followers.rs	subscriber_count	shell	asks the feed for its count
 rust/crates/cell/src/followers.rs	suspended	shell	Checks the live standing with require_unquarantined and is_suspended.
-rust/crates/cell/src/fresh.rs	new	shell	creates the empty probe map and its mutex
-rust/crates/cell/src/fresh.rs	of	shell	holds the map lock across weak upgrades, retention and probe installation
 rust/crates/cell/src/handoff.rs	activate_after_fence	shell	shuts down on failed activation and reports only the fenced delta
 rust/crates/cell/src/handoff.rs	activate_writer	shell	opens only after validating the fence and reobserves writer authority and applied position
-rust/crates/cell/src/handoff.rs	check_successor	shell	passes the installed head and both predecessor bounds to the successor rule
 rust/crates/cell/src/handoff.rs	default	shell	supplies the configured pre-warm limits
 rust/crates/cell/src/handoff.rs	discard_for	shell	drops a staged seat only for a matching origin
 rust/crates/cell/src/handoff.rs	execute	shell	warms the target and invokes cutover after the cancellation check
-rust/crates/cell/src/handoff.rs	from_read	shell	maps the selected read failure to the pre-warm abort
-rust/crates/cell/src/handoff.rs	installed_fence	shell	checks the log identity and reads the installed predecessor cut after checking succession
 rust/crates/cell/src/handoff.rs	into_anomaly	shell	renders the pre-warm abort as a typed anomaly
 rust/crates/cell/src/handoff.rs	is_writer	shell	reads the role of the staged handle
 rust/crates/cell/src/handoff.rs	matches_origin	shell	compares log identity and observed head through the handoff rules
@@ -5493,7 +5463,6 @@ rust/crates/cell/src/head_access.rs	open_owner_archive	shell	thin orchestration/
 rust/crates/cell/src/head_access.rs	open_owner_feed_archive	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	open_sealed_changes	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	owner_feed_binding	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
-rust/crates/cell/src/head_access.rs	page	shell	Delegates the page to stored seal history with the bound log and the supplied start, upper bound and limit.
 rust/crates/cell/src/head_access.rs	pool_envelope	shell	reads the optional pool publication through PoolEnvelopeSource::read
 rust/crates/cell/src/head_access.rs	pool_feed	shell	thin orchestration/IO shell delegating pure decisions to head_access_step and verified kernels
 rust/crates/cell/src/head_access.rs	read	shell	passes the call to head_evidence::read
@@ -5566,14 +5535,12 @@ rust/crates/cell/src/head_evidence.rs	departure_kind	shell	Renders the verified 
 rust/crates/cell/src/head_evidence.rs	drop_kept	shell	is_recorded_drop decides over the recorded end
 rust/crates/cell/src/head_evidence.rs	ended	shell	tells_end and told decide; the shell reads the loss
 rust/crates/cell/src/head_evidence.rs	headless	shell	gone_answer decides; the shell reads the birth record
-rust/crates/cell/src/head_evidence.rs	life	shell	reads the birth and the last restore of a head without an End
 rust/crates/cell/src/head_evidence.rs	loss_read_of	shell	maps the stage of a recorded loss
 rust/crates/cell/src/head_evidence.rs	lost	shell	copies the ids of the loss
 rust/crates/cell/src/head_evidence.rs	name_read_of	shell	reads what the name serves; head_evidence_w33_step::bound_to decides
 rust/crates/cell/src/head_evidence.rs	name_refusal	shell	name_standing and told decide; the shell reads the records that they ask for
 rust/crates/cell/src/head_evidence.rs	observe	shell	observes the head once; check_head decides
 rust/crates/cell/src/head_evidence.rs	of_end	shell	maps each recorded end to what is told
-rust/crates/cell/src/head_evidence.rs	parked	shell	reads the checkpoint of a parked head and asks for its exact seal before its own evidence
 rust/crates/cell/src/head_evidence.rs	local_kind	shell	Projects log placement into the confirmed response and reads the kept seal only for a parked log.
 rust/crates/cell/src/head_evidence.rs	read	shell	Routes the observed end and departure through head_read_step before checking scope and reading local evidence.
 rust/crates/cell/src/head_evidence.rs	require_scope	shell	require_not_moving and require_reader_scope decide; the shell compares the pool between them
@@ -5586,8 +5553,6 @@ rust/crates/cell/src/kept_seal.rs	read	shell	reads the named evidence and decode
 rust/crates/cell/src/lib.rs	fresh_uuid	shell	draws one id
 rust/crates/cell/src/lifecycle.rs	default	shell	constructs the default bind and awake durations
 rust/crates/cell/src/lifecycle.rs	dispatch_unavailable	shell	constructs NO_NODE for a lifecycle deadline
-rust/crates/cell/src/lifecycle/acts.rs	apply_seal_again	shell	passes the call to apply_seal; keeps no look
-rust/crates/cell/src/lifecycle/acts.rs	basis	shell	acts_step::settles_first decides; names the basis
 rust/crates/cell/src/lifecycle/acts.rs	bracketed	shell	stores the parts of a covered plan
 rust/crates/cell/src/lifecycle/acts.rs	drop_projections	shell	lists the records that each kind of drop evidence owes
 rust/crates/cell/src/lifecycle/acts.rs	effects	shell	maps each seal operation to the verified release, projection and report decision
@@ -5595,14 +5560,12 @@ rust/crates/cell/src/lifecycle/acts.rs	ends	shell	lists the seals that end a dat
 rust/crates/cell/src/lifecycle/acts.rs	execute_seal_plan	shell	takes the turn of the database and passes the plan on; open callees: tenancy (cell/src/residency.rs), execute_seal_plan_locked (this file)
 rust/crates/cell/src/lifecycle/acts.rs	execute_seal_plan_locked	shell	brackets the head seal with cover and completion and releases tenancy as directed by the seal effects
 rust/crates/cell/src/lifecycle/acts.rs	expected	shell	reads the tenure that the fence target names
-rust/crates/cell/src/lifecycle/acts.rs	fence	shell	names the fence target without its tenure
 rust/crates/cell/src/lifecycle/acts.rs	finish_seal	shell	projects the selected drop and writes the exact report before hygiene according to the seal effects
 rust/crates/cell/src/lifecycle/acts.rs	for_drop	shell	stores the parts of a drop plan
 rust/crates/cell/src/lifecycle/acts.rs	from	shell	wraps or unwraps the error
 rust/crates/cell/src/lifecycle/acts.rs	left_this_pool	shell	terminal_step::left_this_pool_error decides; reads the four facts of the error that it takes
 rust/crates/cell/src/lifecycle/acts.rs	new	shell	stores the ports
 rust/crates/cell/src/lifecycle/acts.rs	of	shell	keeps whether the write error is definite, as the write error says it
-rust/crates/cell/src/lifecycle/acts.rs	record_equivocation_quarantine	shell	writes the evidence and the quarantine unless the report says that they are recorded, then settles the incident and releases the tenancy, in that order
 rust/crates/cell/src/lifecycle/acts.rs	release_sealed_tenancy	shell	releases the held writer, if there is one, before the tenancy is marked released
 rust/crates/cell/src/lifecycle/acts.rs	seal_peer_terminal	shell	passes the evidence to seal_terminal; open callees: seal_terminal (cell/src/lifecycle/acts/terminal.rs)
 rust/crates/cell/src/lifecycle/acts.rs	seal_terminal_for_caller	shell	runs seal_terminal as a started act; open callees: for_caller (cell/src/lifecycle/started.rs), seal_terminal (cell/src/lifecycle/acts/terminal.rs)
@@ -5666,11 +5629,9 @@ rust/crates/cell/src/lifecycle/acts/parking.rs	park_unserved_locked	shell	Sample
 rust/crates/cell/src/lifecycle/acts/reads.rs	ending	shell	maps a terminal decision to the input of reads_step::end_can_be_forked
 rust/crates/cell/src/lifecycle/acts/reads.rs	fork_end	shell	reads the end of a fork and completes a loss whose shared cut nobody recorded
 rust/crates/cell/src/lifecycle/acts/reads.rs	fork_point	shell	reads the frontier under the turn; reads_step::end_can_be_forked decides over an ended head
-rust/crates/cell/src/lifecycle/acts/reads.rs	fork_told	shell	reads the places that can tell of a fork in the order that reads_step::next_trace gives
 rust/crates/cell/src/lifecycle/acts/reads.rs	read	shell	dispatches parameterized reads and passes database views to the holding node
 rust/crates/cell/src/lifecycle/acts/reads.rs	read_database	shell	dispatches database queries and selects the head plan through the read rule
 rust/crates/cell/src/lifecycle/acts/reads.rs	read_for_caller	shell	runs a read under the right of its caller, and one that can seat a writer as a started act; open callees: read (this file)
-rust/crates/cell/src/lifecycle/acts/reads.rs	read_head	shell	follows the head plan and settles the hidden restore before reading suspension
 rust/crates/cell/src/lifecycle/acts/reads.rs	read_verified_terminal_evidence	shell	reads the kept evidence and refuses it unless its digest is that of the head
 rust/crates/cell/src/lifecycle/acts/reads.rs	replay_act	shell	carries out one act of replay_run, which decides, and maps its answer; open callees: fork_end, fork_told (this file)
 rust/crates/cell/src/lifecycle/acts/reads.rs	replay_fork	shell	drives replay_run, which decides, and maps what was heard to the answer; open callees: replay_act (this file)
@@ -5690,9 +5651,7 @@ rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_answer	shell	Projects
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_error	shell	Maps each plan refusal to its typed lifecycle anomaly
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restored_by	shell	reads the receipt under the key and takes its marker position in the order that restore-receipt-coordinates checks
 rust/crates/cell/src/lifecycle/acts/restoration.rs	seal	shell	builds the restore seal of the judged head and maps its outcome to the answer that restore_run reads
-rust/crates/cell/src/lifecycle/acts/restoration.rs	settle_hidden_restore	shell	Acquires the turn for a busy standing read and delegates settlement
 rust/crates/cell/src/lifecycle/acts/restoration.rs	weigh	shell	Translates each refusal for the restore statement to judge with refused_for_good.
-rust/crates/cell/src/lifecycle/acts/suspension.rs	complete_act	shell	one seal of the completed standing
 rust/crates/cell/src/lifecycle/acts/suspension.rs	completed_order	shell	reads the completed Resume of an order from the head
 rust/crates/cell/src/lifecycle/acts/suspension.rs	conclude_resume	shell	reports, and releases the writer whose report failed
 rust/crates/cell/src/lifecycle/acts/suspension.rs	confirms_resume	shell	compares the receipt; suspension_step::receipt_tells decides
@@ -5708,7 +5667,6 @@ rust/crates/cell/src/lifecycle/acts/suspension.rs	resume_unsettled	shell	names o
 rust/crates/cell/src/lifecycle/acts/suspension.rs	retain_completed_resume	shell	reads and finishes the receipt; suspension_step::is_forgotten judges a missing one
 rust/crates/cell/src/lifecycle/acts/suspension.rs	seal_resume	shell	drives resume_run, which decides
 rust/crates/cell/src/lifecycle/acts/suspension.rs	seal_withdrawal	shell	one seal, and whether it landed
-rust/crates/cell/src/lifecycle/acts/suspension.rs	seated_version	shell	projects the version of a head with a writer
 rust/crates/cell/src/lifecycle/acts/suspension.rs	settle_left	shell	ends a restore and a Resume; another node may have finished it
 rust/crates/cell/src/lifecycle/acts/suspension.rs	settle_left_resume	shell	finishes the pending Resume under the turn and parks its writer
 rust/crates/cell/src/lifecycle/acts/suspension.rs	settle_or_withdraw	shell	settles, or withdraws where that failed
@@ -5750,14 +5708,12 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_act	shell	Dispatches the lo
 rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_onto	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_outcome	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_seal_pending	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 0 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	loss_standing	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	map_clear_end	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	map_loss_unfinished	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	map_unbound_end	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 7 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	name_unbound_head	shell	Returns the observed view if the pending birth could not take its name.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	observe_unbound	shell	Reads the record, caller, loss, head or time requested by the unbound run.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	owes_loss_finish	shell	reads the standing of the loss and the birth record of the lost database; terminal_w29_step::owes_loss_finish decides
-rust/crates/cell/src/lifecycle/acts/terminal.rs	prove_drop_base	shell	Reads the base under a lost restore and preserves the original failure unless the evidence was refused.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	read_import_stands	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 4 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	read_live_import_stands	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 5 <= 8)
 rust/crates/cell/src/lifecycle/acts/terminal.rs	record_terminal_evidence	shell	writes the evidence once; another record reopens the head
@@ -5775,7 +5731,6 @@ rust/crates/cell/src/lifecycle/acts/terminal.rs	terminal_unsettled	shell	thin wr
 rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_act	shell	Carries out the action selected by terminal_w50_step under the held tenancy.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_head	shell	Maps the observed standing through head_state and preserves gone and unreadable heads separately.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	unbound_owner	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 7 <= 8)
-rust/crates/cell/src/lifecycle/acts/terminal.rs	unproven_drop	shell	Attaches the unproven read and its operator message to the failed restore.
 rust/crates/cell/src/lifecycle/acts/terminal.rs	wake_cleared	shell	thin wrapper delegating pure decisions to verified terminal_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/acts/verbs.rs	act	shell	dispatch_act decides; a terminal seal that it names is carried out; open callees: dispatch_act (this file), seal_terminal (cell/src/lifecycle/acts/terminal.rs)
 rust/crates/cell/src/lifecycle/acts/verbs.rs	act_within	shell	Executes the terminal order selected by for_caller with its original budget.
@@ -5808,11 +5763,7 @@ rust/crates/cell/src/lifecycle/acts/wake.rs	release_seat	shell	releases under th
 rust/crates/cell/src/lifecycle/acts/wake.rs	release_stale	shell	runs the hygiene between two settlements
 rust/crates/cell/src/lifecycle/acts/wake.rs	report_seat	shell	reports, and releases the writer whose report failed
 rust/crates/cell/src/lifecycle/acts/wake.rs	retain_writer	shell	Carries out Keep or Resume and samples the writer again after hygiene.
-rust/crates/cell/src/lifecycle/acts/wake.rs	roll	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), roll_locked (this file)
-rust/crates/cell/src/lifecycle/acts/wake.rs	roll_locked	shell	settles an incident before and after the roll
-rust/crates/cell/src/lifecycle/acts/wake.rs	roll_seat	shell	rolls under the turn where turn_step::still_holds says so
 rust/crates/cell/src/lifecycle/acts/wake.rs	tell_seat	shell	reports the dues of the seat
-rust/crates/cell/src/lifecycle/acts/wake.rs	wait_for_seat	shell	Sleeps for the delay that wake_run supplied.
 rust/crates/cell/src/lifecycle/acts/wake.rs	wake	shell	takes the turn of the database after admit_wake, which decides; open callees: tenancy (cell/src/residency.rs), admit_wake (cell/src/residency.rs), wake_locked (this file)
 rust/crates/cell/src/lifecycle/acts/wake.rs	wake_act	shell	Dispatches wake_run actions under the database turn.
 rust/crates/cell/src/lifecycle/acts/wake.rs	wake_from_head	shell	drives wake_run, which decides
@@ -5946,11 +5897,6 @@ rust/crates/cell/src/lifecycle/desk/refused.rs	unrecorded	shell	maps the attempt
 rust/crates/cell/src/lifecycle/desk/refused.rs	without_pool_database	shell	redacts the anomaly while concealed preserves key evidence
 rust/crates/cell/src/lifecycle/equivocation.rs	record	shell	Runs each try inside the budget and does what equivocation_step::judged says of it.
 rust/crates/cell/src/lifecycle/equivocation.rs	refusal	shell	Gives the last error, or that no node answered.
-rust/crates/cell/src/lifecycle/incident.rs	continues_held	shell	asks the certificate of the head whether it continues the held batch
-rust/crates/cell/src/lifecycle/incident.rs	contradicts	shell	names the refusals of a fence that cannot lie on one history
-rust/crates/cell/src/lifecycle/incident.rs	excludes_dispute	shell	decodes the incident by incident_step::recorded and leaves the answer to dispute::excludes
-rust/crates/cell/src/lifecycle/incident.rs	left_at	shell	reads the certified end from a hot genesis or from a checkpoint that incident_step::parks_segment admits
-rust/crates/cell/src/lifecycle/incident.rs	report_contradicted_fence	shell	logs the incident of a contradicted fence
 rust/crates/cell/src/lifecycle/key_holder.rs	key_holder	shell	checks the admitted chain, tenant member and revocation before constructing an owner and rejects a capability passed as an account
 rust/crates/cell/src/lifecycle/key_holder.rs	of	shell	constructs a stable selector through from_member and copies only an admitted chain for a capability, or the exact local or OIDC account
 rust/crates/cell/src/lifecycle/key_holder.rs	require_covered	shell	passes covers_database on the binding database and feed to may_bind and maps refusal to birth_not_admitted
@@ -5960,29 +5906,14 @@ rust/crates/cell/src/lifecycle/ledger_loss.rs	inherited	shell	walks parent recor
 rust/crates/cell/src/lifecycle/ledger_loss.rs	lost_entry	shell	reads local loss before inherited ledgers and returns the first refusal selected by ledger_loss_step
 rust/crates/cell/src/lifecycle/ledger_loss.rs	refusal	shell	runs the unread check only after the loss check answers none, as required by terminal-successor
 rust/crates/cell/src/lifecycle/ledger_loss.rs	unread_entry	shell	reads local and inherited ledgers in order and stops at the first unread entry
-rust/crates/cell/src/lifecycle/move_fence.rs	carries_out	shell	compares three fields for same_order
-rust/crates/cell/src/lifecycle/move_fence.rs	corrupted	shell	tells the one refusal of a control that is not of its head
-rust/crates/cell/src/lifecycle/move_fence.rs	encode	shell	writes the record as JSON
-rust/crates/cell/src/lifecycle/move_fence.rs	id	shell	asks move_id about its database and authority; open callees: move_id (this file)
-rust/crates/cell/src/lifecycle/move_fence.rs	move_id	shell	hashes a prepared fork and takes the id that id_bytes cuts from the digest; a route names its own id
-rust/crates/cell/src/lifecycle/move_fence.rs	names	shell	names_move decides over the ids; open callees: id (this file)
-rust/crates/cell/src/lifecycle/move_fence.rs	open	shell	reads the selected control once; names, stands_on, phase and move_fence_step::may_amend decide in this order; open callees: names, stands_on, phase (this file)
-rust/crates/cell/src/lifecycle/move_fence.rs	phase	shell	move_step decides over the names and versions of one observed head
-rust/crates/cell/src/lifecycle/move_fence.rs	require_order	shell	same_order decides; names the standing move in its refusal; open callees: carries_out, id (this file)
-rust/crates/cell/src/lifecycle/move_fence.rs	same_selection	shell	same_choice decides over the fields of both controls; open callees: carries_out (this file)
-rust/crates/cell/src/lifecycle/move_fence.rs	selected_digest	shell	takes the digest that the control states, or that of the Move that the head annex selects
-rust/crates/cell/src/lifecycle/move_fence.rs	stands_on	shell	follows, may_move and same_cut decide over one observed head
 rust/crates/cell/src/lifecycle/node_heads.rs	admit_loss	shell	passes the call to the seats, which decide; open callees: admit_loss (cell/src/lifecycle/seats/loss.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	append_history_window	shell	passes the call to the seats; open callees: append_history_window (cell/src/lifecycle/seats.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	apply_disposition	shell	Forwards terminal, restore and loss operations after their required checks.
 rust/crates/cell/src/lifecycle/node_heads.rs	apply_seal	shell	Forwards standing writes and dispatches remaining seal operations.
-rust/crates/cell/src/lifecycle/node_heads.rs	apply_seal_again	shell	passes a seat to the seats, and every other order to apply_seal
 rust/crates/cell/src/lifecycle/node_heads.rs	apply_writer_seal	shell	Routes writer and movement operations to the owning seat or head.
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_lost_collection	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unborn_disposal	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unbound_birth	shell	passes the call to the seats; open callees: arm_unbound_birth (cell/src/lifecycle/seats/birth.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	base_under_lost_restore	shell	passes the call to the heads and takes three parts of the answer
-rust/crates/cell/src/lifecycle/node_heads.rs	basis_view	shell	node_heads_step::reads_basis decides whether the basis of the restore is read
 rust/crates/cell/src/lifecycle/node_heads.rs	birth	shell	passes the call to the seats, and reports a refusal to the database that was to be replaced
 rust/crates/cell/src/lifecycle/node_heads.rs	birth_began	shell	passes the call to the seats; open callees: birth_began (cell/src/lifecycle/seats/birth.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	birth_evidence	shell	passes the call to the seats; open callees: birth_evidence (cell/src/head_evidence.rs)
@@ -5996,19 +5927,15 @@ rust/crates/cell/src/lifecycle/node_heads.rs	fork_birth	shell	passes the call to
 rust/crates/cell/src/lifecycle/node_heads.rs	fork_id_spent	shell	asks the lineage and then the slot of the id
 rust/crates/cell/src/lifecycle/node_heads.rs	fork_time	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	forks_no_more	shell	passes the call to the seats; open callees: forks_no_more (cell/src/lifecycle/seats/fork.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	give_up_lost_restore	shell	passes the call to the seats; open callees: give_up_lost_restore (cell/src/lifecycle/seats/restore.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	give_up_refused_restore	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	head_view	shell	reads the head and copies its fields; reports a refusal
 rust/crates/cell/src/lifecycle/node_heads.rs	hot_drop_permit	shell	Reads durable park and end evidence for after_failed_park.
-rust/crates/cell/src/lifecycle/node_heads.rs	install_quarantine_successor	shell	passes the call to the seats; open callees: install_quarantine_successor (cell/src/lifecycle/seats/quarantine.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	is_fenced_unborn	shell	reads one variant of the birth slot
 rust/crates/cell/src/lifecycle/node_heads.rs	is_unopened	shell	passes the call to the seats, which decide; open callees: is_unopened (cell/src/lifecycle/seats/parking.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	kept_seal	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	locate	shell	passes the call to the seats; open callees: locate (cell/src/lifecycle/seats.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	loss_predecessor	shell	passes the call to the seats; open callees: loss_predecessor (cell/src/lifecycle/seats.rs or cell/src/lifecycle/seats/birth.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	loss_successor_status	shell	passes the call to the heads; open callees: loss_successor_status (cell/src/lifecycle/pool_heads.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	lost_erases	shell	reads the two flags of the database
-rust/crates/cell/src/lifecycle/node_heads.rs	names_fork	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	owed_counters	shell	asks the heads and the seats for the owed counters; seats::can_pass judges the error
 rust/crates/cell/src/lifecycle/node_heads.rs	park_for_drop	shell	Parks at the selected revision and uses after_park for the final counter read.
 rust/crates/cell/src/lifecycle/node_heads.rs	parked_for_restore	shell	node_heads_w41_step::stands_at decides; parks a head that this node writes and passes any other to parked_version
@@ -6027,7 +5954,6 @@ rust/crates/cell/src/lifecycle/node_heads.rs	restore_points	shell	passes the cal
 rust/crates/cell/src/lifecycle/node_heads.rs	resume_cut	shell	refuses with the refusal of the ledger, and otherwise passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	retire_abandoned_unborn	shell	passes the call to the heads; open callees: retire_abandoned_unborn (cell/src/lifecycle/pool_heads.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	retire_moved_dues	shell	opens the log of the destination and passes the call to the seats; open callees: retire_moved_dues (cell/src/lifecycle/seats/movement.rs), destination (cell/src/lifecycle/region_recovery.rs or cell/src/lifecycle/region_recovery/partner.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	roll	shell	passes the call to the seats; open callees: roll (cell/src/lifecycle/seats/wake.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	run_hygiene	shell	passes the call to the seats; open callees: hygiene (cell/src/lifecycle/seats.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	seal_drop	shell	Uses before_mark before relying on a suspension and reports the successor due before sealing.
 rust/crates/cell/src/lifecycle/node_heads.rs	selected_drop	shell	passes the call to the heads
@@ -6036,7 +5962,6 @@ rust/crates/cell/src/lifecycle/node_heads.rs	settle_standing_restore	shell	passe
 rust/crates/cell/src/lifecycle/node_heads.rs	signed_source	shell	node_heads_step::never_signed and the lineage decide whether the seats are asked
 rust/crates/cell/src/lifecycle/node_heads.rs	surviving_cut	shell	passes the call to the seats; open callees: surviving_cut (cell/src/lifecycle/seats/loss.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	terminal_cut_seal	shell	passes the call to the seats; open callees: terminal_cut_seal (cell/src/lifecycle/seats/fork.rs)
-rust/crates/cell/src/lifecycle/node_heads.rs	verify_fork_log_cut	shell	passes the call to the seats, which decide
 rust/crates/cell/src/lifecycle/node_heads.rs	verify_quarantine_bound	shell	passes the call to the seats, which decide; open callees: verify_quarantine_bound (cell/src/lifecycle/seats/quarantine.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	woken	shell	tells the seats of an open that passed or was refused
 rust/crates/cell/src/lifecycle/node_heads.rs	written_elsewhere	shell	names one refusal
@@ -6054,9 +5979,7 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	settle	shell	Maps application, conf
 rust/crates/cell/src/lifecycle/pool_heads.rs	take_over	shell	Takes the log and reads its tip.
 rust/crates/cell/src/lifecycle/pool_heads.rs	terminal_evidence	shell	Reads the predecessor evidence and checks terminal_binding and terminal_retention_consistent.
 rust/crates/cell/src/lifecycle/pool_heads.rs	unborn	shell	Formats the unknown database refusal.
-rust/crates/cell/src/lifecycle/seats/evidence.rs	cut	shell	Projects the end into a parked cut and delegates to suspended_at.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	frame_at	shell	Reads a record selected by has_record from the archive or the log.
-rust/crates/cell/src/lifecycle/seats/evidence.rs	history	shell	Binds seal history to the opener store and domain.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	keep_receipt	shell	Keeps the matching last append or the parked receipt under the current writer epoch.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	kept_packet	shell	Verifies the archived packet selected by is_of_end or rebuilds it from the named receipt.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	no_receipt	shell	Constructs the fixed terminal evidence refusal.
@@ -6065,7 +5988,6 @@ rust/crates/cell/src/lifecycle/seats/evidence.rs	parked_receipt	shell	Uses has_r
 rust/crates/cell/src/lifecycle/seats/evidence.rs	proven_packet	shell	Reads frames covered by the opened receipt and verifies the rebuilt packet.
 rust/crates/cell/src/lifecycle/seats/evidence.rs	suspension_cut	shell	Delegates receipt sufficiency to cut_proven before constructing the suspension cut.
 rust/crates/cell/src/lifecycle/seats/movement.rs	log_at	shell	Projects backend states to the corresponding move locations.
-rust/crates/cell/src/lifecycle/seats/movement.rs	move_conflict	shell	Wraps the detail with the typed move conflict.
 rust/crates/cell/src/lifecycle/seats/movement.rs	observe_in	shell	Reads the destination observation and maps absence to no_head.
 rust/crates/cell/src/lifecycle/seats/movement.rs	order_of	shell	Copies the move guard endpoints, authority and cut.
 rust/crates/cell/src/lifecycle/seats/movement.rs	park_as_it_was	shell	Reads the durable root and tip and asks is_as_parked before parking.
@@ -6084,7 +6006,6 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	parked_record	shell	Reads the en
 rust/crates/cell/src/lifecycle/seats/parking.rs	record_end	shell	Keeps the receipt and assembles the evidence for commit_park and the obligations from arms_pass.
 rust/crates/cell/src/lifecycle/seats/parking.rs	require_park_retry	shell	Passes the writer epoch match, purpose and standing comparison to retry_end.
 rust/crates/cell/src/lifecycle/seats/parking.rs	stands	shell	Checks end_recorded before decoding any required successor standing.
-rust/crates/cell/src/lifecycle/seats/parking.rs	successor_of	shell	Delegates revision exhaustion to next_u64.
 rust/crates/cell/src/lifecycle/seats/wake.rs	attempt_seat	shell	Converts register answers to revisions using applied_revision and carries uncertain answers to the reread.
 rust/crates/cell/src/lifecycle/seats/wake.rs	close_fresh	shell	Closes the fresh seat at its opened epoch.
 rust/crates/cell/src/lifecycle/seats/wake.rs	fault_of	shell	Builds incident evidence for the log codes accepted by quarantine_fault.
@@ -6092,7 +6013,6 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	install	shell	Records the seat and 
 rust/crates/cell/src/lifecycle/seats/wake.rs	record_seat	shell	Rereads after inconclusive writes and follows after_write and remaining_retries.
 rust/crates/cell/src/lifecycle/seats/wake.rs	release_withdrawn	shell	Releases the seat and arms its successor only when occupancy releases the held epoch.
 rust/crates/cell/src/lifecycle/seats/wake.rs	require_in_pool	shell	Returns the recorded departure refusal when Observed::left holds.
-rust/crates/cell/src/lifecycle/seats/wake.rs	sealed	shell	Copies the seat revision, position and epoch into the sealed outcome.
 rust/crates/cell/src/lifecycle/seats/wake.rs	send_seat	shell	Dispatches Serve and Resume to their respective standing writes.
 rust/crates/cell/src/lifecycle/seats/wake.rs	settled_seat	shell	Translates after_write into a revision, retry or refusal with the original error when available.
 rust/crates/cell/src/lifecycle/seats/wake.rs	take	shell	Obtains write admission before taking the log.
@@ -6129,8 +6049,6 @@ rust/crates/cell/src/lifecycle/pool_heads.rs	head_moved	shell	thin head-register
 rust/crates/cell/src/lifecycle/pool_heads.rs	is_over	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	judge_drop	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	judge_incident	shell	Applies incident_stands and incident_quarantine_unseated_resume, then uses mark_position_step even when the faulty log cannot answer.
-rust/crates/cell/src/lifecycle/pool_heads.rs	last_masking	shell	reads the annex of a parked head, in a text that terminal-successor locks
-rust/crates/cell/src/lifecycle/pool_heads.rs	log	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	loss_successor_status	shell	Reads the predecessor and follows its named successor, loss_can_land or predecessor_gone, propagating other refusals.
 rust/crates/cell/src/lifecycle/pool_heads.rs	needs_empty_epoch	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
 rust/crates/cell/src/lifecycle/pool_heads.rs	never_opens	shell	thin head-register wrapper delegating pure terminal, drop, and resume checks to pool_heads_step
@@ -6189,7 +6107,6 @@ rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	reserve	shell	takes a 
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	reusable	shell	finds the bucket of the cut and asks `check_live`
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	reusable_park	shell	reads the parked cut of the head and keeps one that `reaches_floor` and `reusable` accept
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	rotation_due	shell	asks `takes_over` for each live bucket
-rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	routed	shell	takes the log of routed_pool
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	routed_pool	shell	reads the route of a database and opens its log in that pool
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	stands	shell	passes the ended head or the unborn record to `still_stands`
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	uncertifiable	shell	builds the refusal text of each case
@@ -6369,7 +6286,6 @@ rust/crates/cell/src/lifecycle/seats.rs	held	shell	gives back the seat that the 
 rust/crates/cell/src/lifecycle/seats.rs	hygiene	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 7 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	line_at	shell	hands the object store of its opener to observed_line
 rust/crates/cell/src/lifecycle/seats.rs	locate	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 4 <= 8)
-rust/crates/cell/src/lifecycle/seats.rs	log	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	names_tenure	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	new	shell	thin wrapper delegating pure decisions to verified seats_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats.rs	node	shell	reads the name of the node
@@ -6413,7 +6329,6 @@ rust/crates/cell/src/lifecycle/seats/birth.rs	bear_head	shell	bears the head, an
 rust/crates/cell/src/lifecycle/seats/birth.rs	birth	shell	drives bear_run; birth_step::records_loss_cut decides on the cut of a loss
 rust/crates/cell/src/lifecycle/seats/birth.rs	birth_began	shell	asks lineage, secrets and root in turn whether anything was written
 rust/crates/cell/src/lifecycle/seats/birth.rs	birth_evidence	shell	encodes the signed birth of the head
-rust/crates/cell/src/lifecycle/seats/birth.rs	birth_origin	shell	birth_step::succeeds_loss decides what a lineage parent is; else the imported root names it
 rust/crates/cell/src/lifecycle/seats/birth.rs	bore_nothing	shell	names each end of bear_run that bore nothing
 rust/crates/cell/src/lifecycle/seats/birth.rs	born	shell	arms the deadlines of a succession and projects the head
 rust/crates/cell/src/lifecycle/seats/birth.rs	clear_unbound_birth	shell	clears one timer; one that stays finds nothing to do
@@ -6430,37 +6345,17 @@ rust/crates/cell/src/lifecycle/seats/birth.rs	stands_at_birth	shell	writes the s
 rust/crates/cell/src/lifecycle/seats/birth.rs	told	shell	hands an answer or its refusal back with the edge
 rust/crates/cell/src/lifecycle/seats/birth.rs	write_birth	shell	writes the image that the plan names
 rust/crates/cell/src/lifecycle/seats/fork.rs	abort_fork_edge	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 5 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	archived_cut	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	arm_fork_edge	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 5 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	check_moving_fork_parent	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	cleanup_at	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 0 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	cut_frame_at_observation	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 1 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	cut_seal_at_observation	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 2 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	cut_seal_for	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 1 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	cut_time_at	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 1 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	evidence_mismatch	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	fold_fork_birth	shell	folds the birth through the reader state of the child
 rust/crates/cell/src/lifecycle/seats/fork.rs	fork_birth	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	fork_root	shell	Reads the head and the admitted parent, then stages the image; fork_parent_uses_fixed_head picks the source.
 rust/crates/cell/src/lifecycle/seats/fork.rs	fork_time	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 1 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	forkable_parent	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 6 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	forks_no_more	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 2 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	kept_fork_seal	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	lineage_spent	shell	reads the lineage register of the database and asks it whether a birth is refused
-rust/crates/cell/src/lifecycle/seats/fork.rs	names_fork	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 0 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	open_fork_reader	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 4 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	open_fork_runtime	shell	opens the reader through open_fork_reader and a runtime over it; open callees: open_fork_reader (this file)
-rust/crates/cell/src/lifecycle/seats/fork.rs	ordinary_fork_image	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 4 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	parked_seal_at	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 8 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	registered_fork_image	shell	RegisteredForkBirth::require_image decides; open callees: require_image (fold-persisted/src/durable_roots/retained.rs)
 rust/crates/cell/src/lifecycle/seats/fork.rs	require_fork_parent	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 8 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	require_sealed_cut	shell	Compares the seal of the parent with that of the order and checks both signatures.
-rust/crates/cell/src/lifecycle/seats/fork.rs	retained_terminal_cut	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 6 <= 8)
 rust/crates/cell/src/lifecycle/seats/fork.rs	settle_fork_edge	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 6 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	terminal_cut_seal	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 8 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	terminal_fork_seal	shell	Opens the kept, terminal or parked seal of an ended parent; seal_proves_cut admits the terminal one.
-rust/crates/cell/src/lifecycle/seats/fork.rs	verify_fork_log_cut	shell	thin wrapper delegating pure decisions to verified fork_step and domain helpers (score 0 <= 8)
-rust/crates/cell/src/lifecycle/seats/fork.rs	verify_fork_log_cut_at	shell	Reads the seal and the time of a cut from the log and asks cut_time_agrees about the time.
 rust/crates/cell/src/lifecycle/seats/loss.rs	admit_loss	shell	reads the head; decide::loss and loss_step::holds_version decide
 rust/crates/cell/src/lifecycle/seats/loss.rs	declare_lost	shell	reserves the order, ends the log and records the end; loss_step::holds_version and loss_step::is_reserved decide
 rust/crates/cell/src/lifecycle/seats/loss.rs	end_lost_log	shell	declares the loss and checks its proof; loss_step::ends_at_cut decides over the proved cursor
@@ -6469,30 +6364,14 @@ rust/crates/cell/src/lifecycle/seats/loss.rs	mismatched	shell	builds one anomaly
 rust/crates/cell/src/lifecycle/seats/loss.rs	reserve_order	shell	reads the open log and its root; loss_step::ends_at_cut decides, and the reservation is written over the exact standing
 rust/crates/cell/src/lifecycle/seats/loss.rs	surviving_cut	shell	reads the shared cut from the lineage register and the birth root of the successor
 rust/crates/cell/src/lifecycle/seats/movement.rs	adopt	shell	opens the fence of the checked source head, checks both logs by movement_w29_step::moves_between and drives adopt_run
-rust/crates/cell/src/lifecycle/seats/movement.rs	adopt_act	shell	Performs guarded source and destination reads and adoption effects
-rust/crates/cell/src/lifecycle/seats/movement.rs	adoption_answer	shell	maps the end of adopt_run to the seal outcome or its typed anomaly
-rust/crates/cell/src/lifecycle/seats/movement.rs	cut_of	shell	Packs the fenced head coordinates into the seal outcome
 rust/crates/cell/src/lifecycle/seats/movement.rs	fence_for_move	shell	fences the held or named seat and releases it unless the fence was refused, as membership and operator-authority check
-rust/crates/cell/src/lifecycle/seats/movement.rs	fence_leaving	shell	builds the fence of the parked head and commits it at the version that was read
-rust/crates/cell/src/lifecycle/seats/movement.rs	is_resuming	shell	names one state of a standing
-rust/crates/cell/src/lifecycle/seats/movement.rs	landing	shell	Reads the selected Move control and adapts keeper settlement to movement_step
 rust/crates/cell/src/lifecycle/seats/movement.rs	leave_act	shell	carries out one act of leave_run, which orders them
 rust/crates/cell/src/lifecycle/seats/movement.rs	leave_refusal	shell	maps each end of leave_run without a fence to its typed anomaly
-rust/crates/cell/src/lifecycle/seats/movement.rs	move_membership	shell	Performs guarded source and destination reads and adoption effects
-rust/crates/cell/src/lifecycle/seats/movement.rs	moved_standing	shell	Applies the PoolMove standing transition and binds the prepared fork on publication.
-rust/crates/cell/src/lifecycle/seats/movement.rs	place_of	shell	movement_w41_step::found_at decides; names the place for leave_run
 rust/crates/cell/src/lifecycle/seats/movement.rs	prepare_pool_move	shell	drives leave_run over the guarded source log
-rust/crates/cell/src/lifecycle/seats/movement.rs	prove_adoption	shell	Performs guarded source and destination reads and adoption effects
-rust/crates/cell/src/lifecycle/seats/movement.rs	read_leaving	shell	reads the fence that the head selects and has it compared with the order
-rust/crates/cell/src/lifecycle/seats/movement.rs	read_retiring_move	shell	Checks the move guard and destination pool, opens the selected fence and validates its recorded order.
 rust/crates/cell/src/lifecycle/seats/movement.rs	require_hold_drained	shell	Reads the issuer slot and refuses outstanding hold instances
 rust/crates/cell/src/lifecycle/seats/movement.rs	read_retirement	shell	Checks the move guard and passes the selected order and destination log observation to retire_selection_step.
 rust/crates/cell/src/lifecycle/seats/movement.rs	retire_act	shell	Carries out retire_run requests and passes the complete standing read to retire_seen_step after a disputed release.
 rust/crates/cell/src/lifecycle/seats/movement.rs	retire_moved_dues	shell	Drives the guarded leave and retirement protocols and translates their answers
-rust/crates/cell/src/lifecycle/seats/movement.rs	retiring_move_gone	shell	Projects head and control read failures to unknown and passes the observed move identity to move_gone.
-rust/crates/cell/src/lifecycle/seats/movement.rs	selected_control	shell	Reads the selected Move control and adapts keeper settlement to movement_step
-rust/crates/cell/src/lifecycle/seats/movement.rs	serving_tenure	shell	reads the held seat and the head and asks movement_w29_step::tenure_stands
-rust/crates/cell/src/lifecycle/seats/movement.rs	settlement_read	shell	Maps the keeper settlement variants to the movement_step input
 rust/crates/cell/src/lifecycle/seats/movement.rs	stage_moved_dues	shell	Loads the adopted checkpoint and stages its open deadline roots
 rust/crates/cell/src/lifecycle/seats/parking.rs	arm_maintenance	shell	arms one maintenance due
 rust/crates/cell/src/lifecycle/seats/parking.rs	arm_suspended_pass	shell	arms the pass and logs a failure
@@ -6503,14 +6382,9 @@ rust/crates/cell/src/lifecycle/seats/parking.rs	park_for	shell	park_run decides;
 rust/crates/cell/src/lifecycle/seats/parking.rs	ready_to_park	shell	Checks the named writer through park_tenure_step and the controlled standing through tenure::authorizes after transient_end selects the purpose.
 rust/crates/cell/src/lifecycle/seats/parking.rs	report_parked	shell	arms_pass decides; reports the due work of the parked head
 rust/crates/cell/src/lifecycle/seats/parking.rs	require_suspendable_writer	shell	suspend_writer_step decides; words the refusals
-rust/crates/cell/src/lifecycle/seats/parking.rs	sealed	shell	names the version and the recorded position of the head and the writer epoch; open callees: recorded (cell/src/lifecycle/region_recovery/installer.rs)
 rust/crates/cell/src/lifecycle/seats/parking.rs	write_suspension	shell	Compares the standing once and uses suspension_readback_step on conflict or lost reply to confirm, refresh the tag or refuse.
 rust/crates/cell/src/lifecycle/seats/parking.rs	suspend_parked	shell	Builds the suspension at each successor revision and arms a pass only when write_suspension confirms the revision.
-rust/crates/cell/src/lifecycle/seats/quarantine.rs	corrupt	shell	constructs QUARANTINE_EVIDENCE for malformed evidence
-rust/crates/cell/src/lifecycle/seats/quarantine.rs	install_quarantine_successor	shell	Dispatches the installation plan and checks the chosen head against the exact held certificate.
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	outside_bound	shell	reports the database and through position in QUARANTINE_OUTSIDE_BOUND
-rust/crates/cell/src/lifecycle/seats/quarantine.rs	quarantined	shell	decodes the evidence and maps seal, log and acknowledged-bound decisions to refusals
-rust/crates/cell/src/lifecycle/seats/quarantine.rs	roll_quarantined	shell	Keeps open votes, submits the counted recovery and checks the returned successor with follows.
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	verify_quarantine_bound	shell	Uses bound to take the log when required, then passes the applied position and fenced tip to verified_bound_step.
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	advice	shell	looks up the text of the code; may_pass decides for every other
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	declaring	shell	tells_loss decides
@@ -6523,41 +6397,21 @@ rust/crates/cell/src/lifecycle/seats/refused_open.rs	opening	shell	may_pass and 
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	report_refused_fork	shell	passes the refusal on with the clock
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	report_refused_loss	shell	passes the refusal on with the clock
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	report_refused_open	shell	passes the refusal on with the clock
-rust/crates/cell/src/lifecycle/seats/refused_open.rs	report_rolled	shell	passes the roll on with the clock
-rust/crates/cell/src/lifecycle/seats/refused_open.rs	rolling	shell	after_roll decides
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	says	shell	says_of decides over three lists of codes and the kind
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	tell	shell	tells a refusal once in each period
 rust/crates/cell/src/lifecycle/seats/refused_open.rs	tried	shell	times the tries at a database
-rust/crates/cell/src/lifecycle/seats/restore.rs	answer	shell	one read or one write for each ask; settle_run and answer_run decide
-rust/crates/cell/src/lifecycle/seats/restore.rs	answer_behind_standing	shell	one read or one write for each ask behind the standing; settle_run decides
-rust/crates/cell/src/lifecycle/seats/restore.rs	astray	shell	one fixed refusal
 rust/crates/cell/src/lifecycle/seats/restore.rs	checked_restore_root	shell	one decode and one lookup of the retained root
-rust/crates/cell/src/lifecycle/seats/restore.rs	give_up_lost_restore	shell	maps the verdict of the log to its refusals
 rust/crates/cell/src/lifecycle/seats/restore.rs	give_up_refused_restore	shell	one call of the writer
-rust/crates/cell/src/lifecycle/seats/restore.rs	kept_seal	shell	passes the database log and optional digest to kept_seal::read
-rust/crates/cell/src/lifecycle/seats/restore.rs	observed	shell	reads the observed head, or refuses a step out of place
-rust/crates/cell/src/lifecycle/seats/restore.rs	open_restore_head	shell	reads one head; decide::place and restore_step::source decide
-rust/crates/cell/src/lifecycle/seats/restore.rs	order	shell	reads the admitted order, or refuses a step out of place
-rust/crates/cell/src/lifecycle/seats/restore.rs	read_head	shell	reads one head and copies its version
-rust/crates/cell/src/lifecycle/seats/restore.rs	read_rewind	shell	reads one recorded restore
-rust/crates/cell/src/lifecycle/seats/restore.rs	read_time	shell	reads the time of the cut into the order
 rust/crates/cell/src/lifecycle/seats/restore.rs	recorded_restore	shell	drives answer_run and hands its answer to a receipt
-rust/crates/cell/src/lifecycle/seats/restore.rs	require_restore_standing	shell	reads the standing; restore_step::admits_restore decides
 rust/crates/cell/src/lifecycle/seats/restore.rs	resolve_restore_time	shell	repeats the read of the head as restore_step::TimeStand says
 rust/crates/cell/src/lifecycle/seats/restore.rs	restore	shell	builds the order and copies the outcome; settle_run decides
-rust/crates/cell/src/lifecycle/seats/restore.rs	restore_basis	shell	reads one head and copies its view
 rust/crates/cell/src/lifecycle/seats/restore.rs	restore_frontier	shell	reads one frontier; restore_step::source names the reader
 rust/crates/cell/src/lifecycle/seats/restore.rs	restore_points	shell	writer_for decides the seat; the points of its writer are copied; open callees: writer_for (cell/src/lifecycle/seats.rs)
-rust/crates/cell/src/lifecycle/seats/restore.rs	restored_standing	shell	copies the standing that follows a restore
 rust/crates/cell/src/lifecycle/seats/restore.rs	resume_cut	shell	reads the parked head; restore_step decides whether it still stands, keeps its seal and may resume
 rust/crates/cell/src/lifecycle/seats/restore.rs	rewound_receipt	shell	copies one receipt, or refuses a record without its evidence
-rust/crates/cell/src/lifecycle/seats/restore.rs	settle	shell	drives settle_run over its port
 rust/crates/cell/src/lifecycle/seats/restore.rs	settle_restore_time	shell	one mark or one fence, as restore_step::settling decides
 rust/crates/cell/src/lifecycle/seats/restore.rs	settle_standing_restore	shell	passes the job on
-rust/crates/cell/src/lifecycle/seats/restore.rs	source	shell	projects a head for restore_step::source
 rust/crates/cell/src/lifecycle/seats/restore.rs	time_not_settled	shell	one fixed refusal
-rust/crates/cell/src/lifecycle/seats/restore.rs	unsettled	shell	words each refusal of settle_run
-rust/crates/cell/src/lifecycle/seats/restore.rs	write	shell	one restore write under the marked refusals of the writer
 rust/crates/cell/src/lifecycle/seats/terminal.rs	can_pass	shell	Passes FailedRead finality to can_retry.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	counters_pending	shell	Constructs the typed outstanding counter refusal.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	counters_unread	shell	Retains the original refusal and adds the abandonment instructions.
@@ -6565,14 +6419,11 @@ rust/crates/cell/src/lifecycle/seats/terminal.rs	owed_counters	shell	Reads the e
 rust/crates/cell/src/lifecycle/seats/terminal.rs	published_branch	shell	follows the route of the child to its head and its birth
 rust/crates/cell/src/lifecycle/seats/terminal.rs	published_pool	shell	reads the binding and the route; terminal_w34_step::is_visible and routed decide
 rust/crates/cell/src/lifecycle/seats/terminal.rs	require_parked_home_history	shell	Opens only the Cold head admitted by parked_revision and reports the reader's full-history answer.
-rust/crates/cell/src/lifecycle/seats/terminal.rs	served_head	shell	reads the checked head and its standing; terminal_w34_step::may_serve decides
 rust/crates/cell/src/lifecycle/seats/terminal.rs	signed_branch	shell	opens the signed birth; terminal_w34_step::branch_between decides
-rust/crates/cell/src/lifecycle/seats/terminal.rs	terminal_cut_at	shell	Translates the observed frame position and passes the cut only when witnessed admits the logical version.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	verify_published_successor	shell	Checks the domain birth with forks_at and the signed published branch with published_at.
 rust/crates/cell/src/lifecycle/seats/terminal.rs	verify_terminal_children	shell	Reads the recorded cut and applies fork_version before checking the scoped or restored time.
 rust/crates/cell/src/lifecycle/seats/wake.rs	arm_next_writer	shell	arms_next of the verified seating_step decides; a due that is not armed is logged
 rust/crates/cell/src/lifecycle/seats/wake.rs	look	shell	opens the database and reads the way below the head
-rust/crates/cell/src/lifecycle/seats/wake.rs	open	shell	opens_on and continues_parked decide; picks the way in by the head before
 rust/crates/cell/src/lifecycle/seats/wake.rs	owed_here	shell	reads the head; owes_writer decides
 rust/crates/cell/src/lifecycle/seats/wake.rs	owes_writer	shell	owes_seat of the verified seating_step decides
 rust/crates/cell/src/lifecycle/seats/wake.rs	report_damaged_root	shell	tells one incident of a damaged root
@@ -6678,7 +6529,6 @@ rust/crates/cell/src/maintenance/due_queue.rs	kind_tag	shell	thin due-queue orch
 rust/crates/cell/src/maintenance/due_queue.rs	later_expiry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	left_dues	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	marker_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	marker_deadline	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	markers_of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
 rust/crates/cell/src/maintenance/due_queue.rs	meet_arm	shell	Supplies claim, expiry and timing observations to signals_owed_work, brings_forward, marks_claim and meeting, then stores the selected name.
@@ -7101,7 +6951,6 @@ rust/crates/cell/src/residency.rs	held	shell	thin wrapper delegating pure decisi
 rust/crates/cell/src/residency.rs	held_count	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 2 <= 8)
 rust/crates/cell/src/residency.rs	held_databases	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	idle_tighten_target	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 5 <= 8)
-rust/crates/cell/src/residency.rs	in_key_doubt	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 3 <= 8)
 rust/crates/cell/src/residency.rs	into_anomaly	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/residency.rs	into_anomaly_with	shell	words the overload that overload names; open callees: overload (this file)
 rust/crates/cell/src/residency.rs	is_left	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 1 <= 8)
@@ -7109,7 +6958,6 @@ rust/crates/cell/src/residency.rs	leave	shell	thin wrapper delegating pure decis
 rust/crates/cell/src/residency.rs	left	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/residency.rs	lock_turn	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/residency.rs	lru_idle_victims	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 4 <= 8)
-rust/crates/cell/src/residency.rs	needs_reseal	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 1 <= 8)
 rust/crates/cell/src/residency.rs	new	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/residency.rs	next_due	shell	thin wrapper delegating pure decisions to verified residency_step and domain helpers (score 0 <= 8)
 rust/crates/cell/src/residency.rs	occupancy	shell	gives back the occupancy that the writer of the seat reports
@@ -7147,9 +6995,7 @@ rust/crates/cell/src/seal_history.rs	version_at	shell	Reads the cut version from
 rust/crates/cell/src/seal_history.rs	walk_restores	shell	follows RestoreWalk and serves only head_restore hits directly before passing each signed opening to take
 rust/crates/cell/src/seat.rs	advance_idle_owner_time	shell	passes the call to the writer; open callees: advance_idle_owner_time (cell/src/head_access.rs)
 rust/crates/cell/src/seat.rs	advance_receipt_witness	shell	passes the call to the writer
-rust/crates/cell/src/seat.rs	apply_jobs	shell	executes the stop action selected by the seat step
 rust/crates/cell/src/seat.rs	bind_maintenance	shell	binds a cancellation token after writer admission
-rust/crates/cell/src/seat.rs	close	shell	stops supervised jobs before dispatching the selected writer operation
 rust/crates/cell/src/seat.rs	end	shell	stops the tasks and then ends the writer; open callees: stop_tasks (database/src/lib.rs)
 rust/crates/cell/src/seat.rs	new	shell	opens the database handle over the shared writer and allocates its runtime slot
 rust/crates/cell/src/seat.rs	no_writer	shell	constructs NO_WRITER for a missing epoch
@@ -9169,7 +9015,6 @@ rust/crates/crypto/src/evidence.rs	invalid_attestation	shell	Constructs the SIGN
 rust/crates/crypto/src/evidence.rs	new	shell	PoolSignerSlot delegates to checked. PoolSigner binds the supplied version to the provider key from the seed.
 rust/crates/crypto/src/evidence.rs	sign	shell	Forwards the message to SigningKey::sign.
 rust/crates/crypto/src/evidence.rs	sign_cose	shell	Forwards the message to SigningKey::sign_cose.
-rust/crates/crypto/src/evidence.rs	valid	shell	Passes the version and provider algorithm to evidence_step::valid_slot.
 rust/crates/crypto/src/evidence.rs	verify_at	shell	Checks slot validity before Signed::verify and maps a failed evidence_step::current check to the signature anomaly.
 rust/crates/crypto/src/keyed_hmac.rs	begin	shell	Calls HmacSha256::context to start an independent stream under the supplied key.
 rust/crates/crypto/src/keyed_hmac.rs	end	shell	Consumes HmacSha256Context and returns its sign result unchanged.
@@ -9240,7 +9085,6 @@ rust/crates/crypto/src/symmetric.rs	seal_in_place_append_tag	shell	thin FFI wrap
 rust/crates/crypto/src/symmetric.rs	sign	shell	thin FFI wrapper over aws-lc-rs HMAC-SHA256 sign
 rust/crates/crypto/src/symmetric.rs	update	shell	thin FFI wrapper updating aws-lc-rs HMAC-SHA256 streaming context
 rust/crates/crypto/src/symmetric.rs	verify	shell	subtle compares the finished HMAC-SHA256 tag in constant time
-rust/crates/database/src/adapter.rs	adapter_answer	shell	Projects the receipt fields into the adapter result, preserving the reservation guard.
 rust/crates/database/src/adapter.rs	adapter_cut_evidence	shell	asks the followed replica for the frame of one position where there is one, else the writer
 rust/crates/database/src/adapter.rs	adapter_handoff	shell	passes the call to the writer
 rust/crates/database/src/adapter.rs	adapter_scope	shell	asks the reader about the epoch and the pool where there is one, else the writer
@@ -9255,7 +9099,6 @@ rust/crates/database/src/adapter.rs	committed_tip	shell	Forwards the committed t
 rust/crates/database/src/adapter.rs	entry_answer	shell	asks whether the entry holds the ordinal; adapter_step::is_recorded decides
 rust/crates/database/src/adapter.rs	entry_state	shell	reads the live status of an entry, and once more what is kept where that fails
 rust/crates/database/src/adapter.rs	erase_status	shell	reads the live status; adapter_step::teller decides who else answers for the position
-rust/crates/database/src/adapter.rs	erasure_records	shell	Borrows the erase site store, domain, database and masking marks for ErasureRecords.
 rust/crates/database/src/adapter.rs	inherited_erase	shell	reads the records of the issuer and its births; kept_state gives the state
 rust/crates/database/src/adapter.rs	kept_state	shell	reads what the records keep of one position and passes each kind of answer on
 rust/crates/database/src/adapter.rs	last_word	shell	Returns the retired state when answers accepts the requested ordinal.
@@ -9390,7 +9233,6 @@ rust/crates/database/src/replica.rs	answer_at	shell	thin orchestration/IO shell 
 rust/crates/database/src/replica.rs	applied	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	applied_frontier	shell	takes the frontier of the head that head gives; open callees: head (this file)
 rust/crates/database/src/replica.rs	at	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/replica.rs	behind	shell	Attaches the requested and applied positions to the fixed BASIS_AHEAD refusal.
 rust/crates/database/src/replica.rs	catch_up	shell	Uses pushed_step to propagate regression and falls through to a fresh head read only after a recoverable push failure or no eligible push.
 rust/crates/database/src/replica.rs	claim_lapsed	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	coalesced_push_recv	shell	Maps burst_lag to the skipped count or delivers the latest batch.
@@ -9406,7 +9248,6 @@ rust/crates/database/src/replica.rs	is_written	shell	Projects the log query into
 rust/crates/database/src/replica.rs	keep	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	let_go	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	new	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/replica.rs	none	shell	Constructs the unloaded head at position zero without an opening or fault.
 rust/crates/database/src/replica.rs	of	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	progress	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	promote	shell	sends one command and waits for its reply
@@ -9497,7 +9338,6 @@ rust/crates/database/src/serving.rs	feed_router_places	shell	passes the position
 rust/crates/database/src/serving.rs	feed_window	shell	Combines the ordering position and captured cut with feed_frontier and checks FeedWait and premise_reached before advancing the watched window.
 rust/crates/database/src/serving.rs	finish_block	shell	passes the call to the handle; open callees: finish_block (database/src/lib.rs)
 rust/crates/database/src/serving.rs	inherited_erase_status	shell	thin serving wrapper delegating pure decisions to serving_step
-rust/crates/database/src/serving.rs	inherited_page_end	shell	Passes the inherited birth version and cursor to page_end_at_birth.
 rust/crates/database/src/serving.rs	into_outcome	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	into_read	shell	thin serving wrapper delegating pure decisions to serving_step
 rust/crates/database/src/serving.rs	is_writer	shell	thin serving wrapper delegating pure decisions to serving_step
@@ -13801,7 +13641,6 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	s
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint after owned_by.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest	shell	Reads the register in publication_order and returns the first object accepted by carried.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried.
-rust/crates/fold-persisted/src/durable_roots/publication/published.rs	still_published	shell	Passes publication_query to the register and delegates the lookup result to registered_cut.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	trim_evidence	shell	Wraps the checkpoint selected by trim_checkpoint with its catalog.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	at_cut	shell	Passes database and position to ends_at before narrowing the selection to the object digest.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved
@@ -19353,7 +19192,6 @@ rust/crates/history/src/attachment/due.rs	from	shell	projects erase evidence thr
 rust/crates/history/src/attachment/due.rs	from_iter	shell	collects entries in key order using DuePurpose::key, merge_entry and DuePurpose::join
 rust/crates/history/src/attachment/due.rs	is_cover	shell	passes the projected seal number to due_step::cover
 rust/crates/history/src/attachment/due.rs	join	shell	chains the two entry streams in stored-first order for from_iter
-rust/crates/history/src/attachment/due.rs	rank	shell	passes the writer epoch and head version in order to due_step::report_rank
 rust/crates/history/src/attachment/due.rs	scope_job	shell	converts the hold_close_scope verdict into the hold-close payload or its wire error
 rust/crates/history/src/attachment/due.rs	seal_number	shell	projects each report stage to the arguments of due_step::seal_position
 rust/crates/history/src/attachment/due.rs	sealed_lsn	shell	wraps each present seal number in the typed physical LSN
@@ -19799,7 +19637,6 @@ rust/crates/host/src/process.rs	open_claims	shell	opens the claims with the read
 rust/crates/host/src/process.rs	open_domain	shell	opens the units with the caches and incidents that are configured
 rust/crates/host/src/process.rs	open_read	shell	admit_database decides; narrows the scope and opens the cut view
 rust/crates/host/src/process.rs	peer	shell	hands the stream to accept_pool_relay; open callees: accept_pool_relay (grpc/src/server.rs)
-rust/crates/host/src/process.rs	place	shell	copies the cell and pool from the same scoped log into PoolPlace
 rust/crates/host/src/process.rs	policy_for	shell	Checks the cell with serves_policy before requesting the specified versions from the policy cache.
 rust/crates/host/src/process.rs	pool_readers	shell	dials the pool for a stateless reader; a host without servers refuses one
 rust/crates/host/src/process.rs	reader	shell	the admission of the pool reads, the governor and PoolReadDemand::place decide
@@ -35222,14 +35059,12 @@ rust/crates/cell-registers/src/records/database_standing.rs	pending_loss	shell	b
 rust/crates/cell-registers/src/records/database_standing.rs	read_standing	shell	Reads the tagged standing and passes each present record to check for address, decoding and evidence validation.
 rust/crates/cell-registers/src/records/database_standing.rs	reserve_loss	shell	database_standing_step::may_reserve decides; writes the reservation over the exact row that was read, after its end proved possible
 rust/crates/cell-registers/src/records/database_standing.rs	standing	shell	decodes the body of the record
-rust/crates/cell/src/observed_line.rs	birth_root_line	shell	reads the line that each kind of root states
 rust/crates/cell/src/observed_line.rs	head_line_kind	shell	names the kind of a head for observed_line_source
 rust/crates/cell/src/observed_line.rs	observed_line	shell	observed_line_step::observed_line_source decides which evidence is read; reads that one
 rust/crates/cell/src/lifecycle/birth_head.rs	is_newborn	shell	projects the end and the root of a parked head; birth_head_step::stands_at_birth decides
 rust/crates/cell/src/lifecycle/birth_head.rs	is_untouched	shell	decodes the standing; birth_head_step::is_unspent decides
 rust/crates/cell/src/lifecycle/region_recovery/messages.rs	from	shell	names each founder bound as the peer channel does
 rust/crates/cell/src/lifecycle/region_recovery/types.rs	key	shell	names the register of the birth
-rust/crates/cell/src/stored_seal_history.rs	archive	shell	opens the history archive for this store, domain, database and current replication policy
 rust/crates/identity/src/anchors.rs	parse	shell	hands the PEM to the parser and maps its error
 rust/crates/identity/src/anchors.rs	verifier	shell	has_anchor of the verified trust_step decides; PeerChainVerifier::new builds the verifier
 rust/crates/identity/src/urn.rs	put	shell	named_once of the verified urn_step decides; then stores the value
@@ -36987,7 +36822,6 @@ rust/crates/writer/src/exact_mirror.rs	projected	shell	initializes the reader pr
 rust/crates/writer/src/home_log.rs	admits_answer	shell	Rechecks the fence and records withheld_end and after_refusal under the seat lock.
 rust/crates/writer/src/home_log.rs	drop	shell	Updates the send count and applies closed_after_send under the seat lock before waking waiters.
 rust/crates/writer/src/home_log.rs	fresh_end	shell	Joins state and tip reads and maps terminal log states to Gone.
-rust/crates/writer/src/home_log.rs	in_doubt	shell	Reads the outstanding sends and verdict obligations under one lock for in_doubt.
 rust/crates/writer/src/home_log.rs	landed	shell	Awaits the append reply and reports a dropped sender as an unknown landing.
 rust/crates/writer/src/home_log.rs	led_now	shell	Uses the lease or rechecks the seat with require_current and maps ends_writer refusals to no_writer.
 rust/crates/writer/src/home_log.rs	observe	shell	Dispatches backend outcomes, records the latest commit via advances_last and inserts unresolved claims at the before_claim boundary.
@@ -37181,7 +37015,6 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	arm_collection	shell	stores one 
 rust/crates/writer/src/pipeline/cut_evidence.rs	behind_ancestors	shell	birth_at decides which record is read; projects the point of an imported birth
 rust/crates/writer/src/pipeline/cut_evidence.rs	birth	shell	Reads the resident birth packet or falls back to the birth archive.
 rust/crates/writer/src/pipeline/cut_evidence.rs	births_from	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
-rust/crates/writer/src/pipeline/cut_evidence.rs	born_above	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	cut_lsn	shell	thin cut-evidence wrapper delegating birth-copy, pack-window, and frame-cache decisions to evidence_step
 rust/crates/writer/src/pipeline/cut_evidence.rs	cut_opening	shell	Uses born_above to select local packet lookup or inherited birth evidence.
 rust/crates/writer/src/pipeline/cut_evidence.rs	cut_packet	shell	Checks within_head, reads the packet and validates its frame with Cut::is_at.
@@ -37206,7 +37039,6 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	trim_history	shell	refuses a bas
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	admit_aligned_frame	shell	authenticates the opening and reads the continuing version and clock through AlignedFacts
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	aligned_frame	shell	Loads a certificate frame and delegates opening and clock checks to admit_aligned_frame.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	aligned_header	shell	Decodes the frame and uses page_header before reading its clock.
-rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	candidate	shell	Projects the version, tells_time and undone status for picks.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	certify	shell	selected_window and applied_top decide what is asked; asks for the frame and its witness and verifies the page
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	collected_before	shell	Reads the standing and passes its optional collection boundary to collection_floor.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	home_certificate_frame	shell	Checks below_floor and looks up the aligned frame in memory or the archive.
@@ -37215,7 +37047,6 @@ rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	latest_home_certifi
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	newest_packet	shell	Tries the requested position and then the last indexed pack bounded by applied_top.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	page_frame	shell	shows_time_alone decides whether a later time is sought; single_log_page_cut gives the cut otherwise
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	page_witness	shell	judges_itself decides whether the record of the page proves its time; asks for another record otherwise
-rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	single_log_page_cut	shell	Maps the page_cut decision back into a version.
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	single_log_scope_owner	shell	Projects window overlap and the optional hint into accepts_owner.
 rust/crates/writer/src/pipeline/erasure.rs	admit_erase_ancestry	shell	erasure_step::ancestry_probe_needed decides; thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
 rust/crates/writer/src/pipeline/erasure.rs	all_ancestors_ended	shell	thin writer erasure orchestration shell delegating closure/overdue/due-report decisions to erasure_step
@@ -37539,7 +37370,6 @@ rust/crates/writer/src/pipeline/flush/root_size.rs	growing	shell	Formats each se
 rust/crates/writer/src/pipeline/flush/root_size.rs	history_remedy	shell	Formats the history floor guidance with the permanent erase qualification.
 rust/crates/writer/src/pipeline/flush/root_size.rs	remedy	shell	Selects the operator guidance for the reported root section.
 rust/crates/writer/src/pipeline/flush/root_size.rs	told	shell	Publishes section sizes and reports a nonempty diagnostic without changing the write result.
-rust/crates/writer/src/pipeline/fork.rs	basis	shell	names the parent of the child as the basis of its root
 rust/crates/writer/src/pipeline/fork.rs	basis_request	shell	fork_step::bitemporal_cut decides; one arm for each form of the request
 rust/crates/writer/src/pipeline/fork.rs	child_depth	shell	fork_step::child_depth decides; words the overflow
 rust/crates/writer/src/pipeline/fork.rs	child_root	shell	passes the call on with its own arguments
@@ -37597,9 +37427,6 @@ rust/crates/writer/src/pipeline/fresh.rs	database_id	shell	projects the identity
 rust/crates/writer/src/pipeline/fresh.rs	read_index_at	shell	rechecks append authority and the confirmed prefix before resolving the position through the stream
 rust/crates/writer/src/pipeline/fresh.rs	reader_confirmation	shell	passes ready and retained heads separately to confirm_reader with the round and database
 rust/crates/writer/src/pipeline/fresh.rs	settle_confirmed_read	shell	chooses the writer or the reader side by the phase of the seat
-rust/crates/writer/src/pipeline/kept_evidence.rs	evidence_has_room	shell	packs::evidence_has_room decides over the measured bytes and the quota of the log
-rust/crates/writer/src/pipeline/kept_evidence.rs	evidence_unmeasured	shell	stock_step::owes_measure decides; reads whether the log has a quota, the stock and its room
-rust/crates/writer/src/pipeline/kept_evidence.rs	floor_raised	shell	Forwards only a successfully decoded floor to raised under the stock lock. A missing or unreadable floor leaves the measurement unchanged
 rust/crates/writer/src/pipeline/kept_evidence.rs	get	shell	Reads the shared erasure reserve count with a relaxed atomic load
 rust/crates/writer/src/pipeline/kept_evidence.rs	measure_evidence	shell	Uses can_measure to start a single archive scan and installs successful measurements through measured under the stock lock.
 rust/crates/writer/src/pipeline/kept_evidence.rs	set	shell	Stores the append authority’s erasure reserve count with a relaxed atomic store
@@ -37634,13 +37461,11 @@ rust/crates/writer/src/pipeline/lineage_masks.rs	text_corrections	shell	encodes 
 rust/crates/writer/src/pipeline/lineage_masks.rs	unapplied_lineage_masks	shell	lists the foreign ledgers by issuer_rank and keeps those with an unreflected erase
 rust/crates/writer/src/pipeline/log_pressure.rs	bytes_below	shell	answers the count that relief_step::cached_below still finds good, else counts again and keeps the count
 rust/crates/writer/src/pipeline/log_pressure.rs	due	shell	uses the stored tick selected by repeated, otherwise the caller's current tick
-rust/crates/writer/src/pipeline/log_pressure.rs	facts	shell	Copies five load facts and computes three byte comparisons with reaches_due and has_share.
 rust/crates/writer/src/pipeline/log_pressure.rs	log_load	shell	gathers the facts of the load from the seat and the prefix; the relief_step rules compare the bytes and end the pressure
 rust/crates/writer/src/pipeline/log_pressure.rs	log_relief	shell	gathers the load of a settled prefix and marks the step that log_pressure_w33_step::asked_step chooses
 rust/crates/writer/src/pipeline/log_pressure.rs	next_relief	shell	reads the quiet deadline and relief mark, applies quiet_probe_goes and schedules the selected step
 rust/crates/writer/src/pipeline/log_pressure.rs	note_log_pressure	shell	keeps the first head and size at which an append was refused, and says whether that is news
 rust/crates/writer/src/pipeline/log_pressure.rs	ran	shell	records the pause chosen by next_pause and the saturating tick deadline
-rust/crates/writer/src/pipeline/log_pressure.rs	relief	shell	relief_step::projected_relief decides over the facts of the load
 rust/crates/writer/src/pipeline/log_pressure.rs	repeated	shell	projects the stored and current segment, floor, root and step equality for retry_run to select the previous run
 rust/crates/writer/src/pipeline/outgrown_text.rs	report_outgrown_text	shell	Reports the tables selected by outgrown once per writer using the insertion result of the incident set.
 rust/crates/writer/src/pipeline/park.rs	committed_tenure	shell	joins the generation of the seat and its committed checkpoint
@@ -37889,7 +37714,6 @@ rust/crates/writer/src/pipeline/writer.rs	end_by_panic	shell	thin channel plumbi
 rust/crates/writer/src/pipeline/writer.rs	end_idle_hold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	end_relief	shell	records how a relief act ended and recovers the writer where it failed
 rust/crates/writer/src/pipeline/writer.rs	ensure_horizon_published	shell	thin async I/O orchestration shell
-rust/crates/writer/src/pipeline/writer.rs	exact_mirror	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	expire_page	shell	passes values on without a branch of its own
 rust/crates/writer/src/pipeline/writer.rs	fail	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	finish_applied_erase	shell	thin async I/O orchestration shell
@@ -38111,7 +37935,6 @@ rust/crates/writer/src/pipeline/writer/append.rs	send	shell	Reseals stale groups
 rust/crates/writer/src/pipeline/writer/append.rs	still_owned	shell	Obtains fresh settlement evidence, applies publish_order::owned and checks that the seat is still live.
 rust/crates/writer/src/pipeline/writer/append.rs	try_promotion	shell	Forwards the live pipeline to apply_staged_group only when publish_order::promotes admits the prefix and witness evidence.
 rust/crates/writer/src/pipeline/writer/append.rs	withdraw_on_failure	shell	Withdraws the removed occupant once on failure while preserving the original refusal.
-rust/crates/writer/src/pipeline/writer/append.rs	witnessed_lower	shell	coordinates writer authority, log preparation and expiry invitations
 rust/crates/writer/src/pipeline/writer/confirmed.rs	answers	shell	Projects the hot cut and both stands into doubted and Asked::answers. Supplies the decided and applied versions to in_flight. A cold cut has no serving segment.
 rust/crates/writer/src/pipeline/writer/confirmed.rs	capture	shell	Forwards the ready head and notice debt to captured_through and keeps its exact end only with a seat and durable capture_basis
 rust/crates/writer/src/pipeline/writer/decisions.rs	acknowledge_serial_erase	shell	Retires staged keys and synchronizes the ledger and mirror before acknowledgement.
@@ -38388,7 +38211,6 @@ rust/crates/writer/src/pipeline/writer/publication.rs	stage_stored_part	shell	St
 rust/crates/writer/src/pipeline/writer/publication.rs	stage_within_room	shell	Validates the part under its lease, checks write access through check_stage_rights and installs the directory edit before retiring replaced payload keys.
 rust/crates/writer/src/pipeline/writer/record_sections.rs	claimed	shell	Maps the database and epoch checked by PublishableNow::append_by to the claimed value and optional Timestamp, or ROOT_OVERTAKEN
 rust/crates/writer/src/pipeline/writer/record_sections.rs	files	shell	Forwards each file entry with the deadline returned by claimed
-rust/crates/writer/src/pipeline/writer/record_sections.rs	into_beacon	shell	builds a Beacon entry from the sections and the epoch
 rust/crates/writer/src/pipeline/writer/record_sections.rs	plain	shell	Projects Entry::any_in over SectionFamily::names_stored_objects into RECORD_NAMES_UNSTORED or the unchanged entry
 rust/crates/writer/src/pipeline/writer/record_sections.rs	root	shell	Binds AdmittedRoot::record_at to the exact claimed object by equality, serializes it and forwards the claim deadline
 rust/crates/writer/src/pipeline/writer/recovery.rs	advice	shell	recovery_step::advised decides; one text for each answer
