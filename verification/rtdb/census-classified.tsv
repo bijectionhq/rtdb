@@ -10298,6 +10298,7 @@ rust/crates/embedded/src/engine.rs	check_readable	shell	Maps a missing generatio
 rust/crates/embedded/src/engine.rs	check_table_versions	shell	Passes the version selected by table_check_version to the table index.
 rust/crates/embedded/src/engine.rs	decide	shell	Installs the successor only when prepare returns Append and returns its evidence.
 rust/crates/embedded/src/engine.rs	dispatch_write	shell	Copies WriteTimes into the frame and context, loads missing reads for dispatch_request and records a successor only for a prepared decision.
+rust/crates/embedded/src/engine.rs	erase_pending	shell	Looks up the erase position, delegates to database::erase_pending and maps a missing identity to an invalid request.
 rust/crates/embedded/src/engine.rs	evaluate	shell	Executes the captured typed read with the admission and sealing work selected by witness_work.
 rust/crates/embedded/src/engine.rs	get	shell	Returns the local material only for generation_matches.
 rust/crates/embedded/src/engine.rs	hide_erased	shell	Applies the notice selected by at_head to the current lineage, rebases the head and records the mask at that position.

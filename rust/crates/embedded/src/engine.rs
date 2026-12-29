@@ -383,10 +383,10 @@ impl Engine {
 
 impl Engine {
     pub(crate) fn erase_pending(&self, id: &[u8; 16]) -> Result<bool> {
-        let Some(cut) = self.erases.get(id) else {
-            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity"));
-        };
-        Ok(cut.basis.position() > self.checkpoint_floor.0)
+        let position = self.erases.get(id).map(|cut| cut.basis.position());
+        crate::database::erase_pending(position, self.checkpoint_floor.0).ok_or_else(|| {
+            Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
+        })
     }
 
     fn message(&self, position: u64, public: Digest, body: &[u8]) -> Vec<u8> {

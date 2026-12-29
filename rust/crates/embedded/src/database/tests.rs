@@ -116,6 +116,15 @@ fn an_erase_needs_a_known_position_and_an_inclusive_checkpoint_floor() {
 }
 
 #[test]
+fn an_unknown_erase_is_refused_even_at_genesis() {
+    use rtdb_value::error::{IncorrectKind, Kind};
+    let parent = tempfile::tempdir().unwrap();
+    let database = Standalone::open_local(parent.path().join("db"), config()).unwrap();
+    let error = database.is_erase_pending(&[7; 16]).unwrap().unwrap_err();
+    assert!(matches!(error.kind, Kind::Incorrect(IncorrectKind::Invalid)));
+}
+
+#[test]
 fn a_reopened_database_has_every_decision_and_its_receipts() {
     let parent = tempfile::tempdir().unwrap();
     let path = parent.path().join("db");

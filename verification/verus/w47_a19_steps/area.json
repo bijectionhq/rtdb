@@ -58,6 +58,23 @@
         }
       ]
     },
+    "w47-a19-erase-below-floor": {
+      "defect": "Reopens completed erases when a checkpoint passes their position.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "find": "Some(at) => Some(at > floor),",
+          "replace": "Some(at) => Some(at != floor),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/database/database_w47_step.rs",
+          "function": "erase_pending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w47-a19-unknown-erase": {
       "defect": "Reports a missing erase identity as completed.",
       "mutate": [

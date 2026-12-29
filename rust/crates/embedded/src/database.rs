@@ -24,7 +24,7 @@ mod database_w40_step;
 mod database_w47_step;
 use database_w33_step::Opening;
 use database_w40_step::{Settlement, failed};
-use database_w47_step::erase_pending;
+pub(crate) use database_w47_step::erase_pending;
 
 /// Separates the name that a key gives its database from every other hash of the key.
 const NAMED_BY_KEY: &[u8] = b"rtdb/embedded/database-id/v1";
@@ -424,12 +424,7 @@ impl Standalone {
 
     /// Whether local maintenance still owes work. An embedded store cannot attest destruction.
     pub fn is_erase_pending(&self, id: &[u8; 16]) -> io::Result<Result<bool, Anomaly>> {
-        let snapshot = self.snapshot()?;
-        let position = snapshot.erases.get(id).map(|cut| cut.basis.position());
-        Ok(erase_pending(position, snapshot.checkpoint_floor.0).ok_or_else(|| {
-            use rtdb_value::error::{IncorrectKind, Kind};
-            Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Unknown erasure identity")
-        }))
+        Ok(self.snapshot()?.erase_pending(id))
     }
 
     /// Random bytes of the host.
