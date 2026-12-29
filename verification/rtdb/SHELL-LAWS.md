@@ -451,6 +451,12 @@ When the writer appended nothing, the cell can use an earlier receipt or an arch
 Certification reads the parked log again and pairs its digest and checked root with a verified packet ending there.
 When showing a parked head, the cell opens the receipt for the observed database and position only if the writer epoch matches.
 
+The `suspension` shell follows the selected serving revision through both routes to a suspended standing.
+For a parked log, the cell compares against the prior standing and rereads it after an uncertain reply.
+It can retry under the same seat with the new revision's successor.
+For a writing log, the cell checks tenure, parks the seat and records the end and suspension in one standing write.
+Both routes require a receipt unless the physical position and logical version are both zero.
+
 ## Planned writer handoff and uncertain outcomes
 
 A planned move hands the successor a standing revision and the previous writer's identity.
