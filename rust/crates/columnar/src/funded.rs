@@ -1,5 +1,3 @@
-#![allow(unsafe_code)]
-
 use std::fmt::{self, Debug, Formatter};
 use std::panic::RefUnwindSafe;
 use std::ptr::NonNull;
@@ -28,6 +26,18 @@ use crate::{charge_step, funded_step, raw_cell::Raw};
 #[repr(C, align(64))]
 #[derive(Clone, Copy)]
 pub struct AlignedBlock64(pub [u8; 64]);
+
+impl AlignedBlock64 {
+    #[allow(unsafe_code)]
+    pub(crate) fn prefix_mut(blocks: &mut [Self], len: usize) -> &mut [u8] {
+        const _: () = assert!(size_of::<AlignedBlock64>() == 64);
+        let initialized = std::mem::size_of_val(blocks);
+        // SAFETY: Each repr(C) block consists of 64 initialized bytes without padding.
+        // The exclusive slice covers one allocation and every byte pattern is valid.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(blocks.as_mut_ptr().cast::<u8>(), initialized) };
+        bytes.split_at_mut(len).0
+    }
+}
 
 /// Typed custody payload carried alongside a [`FundedAllocation`] (for example, a read permit
 /// or ciphertext/plaintext view). Requiring `RefUnwindSafe` avoids `AssertUnwindSafe` wrappers.
@@ -82,6 +92,7 @@ impl FundedAllocation {
 
     /// As [`Self::from_vec`], attaching typed custody to the frozen allocation.
     #[allow(clippy::expect_used, reason = "The allocation of a vector is never null, and this one holds elements.")]
+    #[allow(unsafe_code)]
     pub fn from_vec_with_custody<T>(
         vec: FundedVec<T>,
         custody: Option<Arc<dyn FundedCustody>>,
@@ -114,6 +125,7 @@ impl FundedAllocation {
     /// Arrow [`Buffer`] of `byte_len` bytes and its sole [`FundedAllocation`] owner without copying.
     /// Empty lengths release the vector immediately and return an aligned empty buffer with no owner.
     #[allow(clippy::expect_used, reason = "The allocation of a vector is never null, and this one holds elements.")]
+    #[allow(unsafe_code)]
     pub fn from_aligned_blocks(
         blocks: FundedVec<AlignedBlock64>,
         byte_len: usize,
@@ -145,6 +157,7 @@ impl FundedAllocation {
 
     /// Adopts an existing Arrow [`Buffer`] under a pre-drawn [`MemoryReservation`] (for example from a
     /// bounded kernel output or transport/FFI admission) without copying. Zero-capacity buffers carry no owner.
+    #[allow(unsafe_code)]
     pub fn adopt_buffer(
         buffer: &Buffer,
         reservation: Arc<MemoryReservation>,
@@ -192,6 +205,7 @@ impl FundedAllocation {
 
     /// Wraps `buffer` (which must be retained by `owner`) as a custom Arrow [`Buffer`] sharing `owner`.
     /// Zero-capacity buffers are returned unchanged without attaching an owner.
+    #[allow(unsafe_code)]
     pub(crate) fn wrap_slice(owner: &Arc<Self>, buffer: &Buffer) -> Buffer {
         if !funded_step::buffer_has_backing(buffer.capacity()) {
             return buffer.clone();
@@ -974,6 +988,7 @@ fn data_has_nonempty_buffer(data: &ArrayData) -> bool {
         || data.child_data().iter().any(data_has_nonempty_buffer)
 }
 
+#[allow(unsafe_code)]
 pub(crate) fn rewrap_array_data(
     data: ArrayData,
     wrap: &mut impl FnMut(&Buffer) -> Buffer,
@@ -1023,4 +1038,25 @@ pub(crate) fn check_slice(offset: usize, length: usize, total: usize) -> Result<
 
 pub(crate) fn builder_overflow() -> Anomaly {
     Anomaly::from_code(rtdb_budget::errors::RTDB_ALLOCATION_OVERFLOW, "Arrow builder offset or size exceeds limit")
+}
+
+#[cfg(test)]
+mod aligned_block_tests {
+    use super::AlignedBlock64;
+
+    #[test]
+    fn a_partial_final_block_exposes_only_the_requested_bytes() {
+        let mut blocks = [AlignedBlock64([0; 64]); 2];
+        AlignedBlock64::prefix_mut(&mut blocks, 65).fill(7);
+        assert_eq!(blocks[0].0, [7; 64]);
+        assert_eq!(blocks[1].0[0], 7);
+        assert_eq!(&blocks[1].0[1..], &[0; 63]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn a_prefix_cannot_extend_past_the_borrowed_blocks() {
+        let mut blocks = [AlignedBlock64([0; 64]); 2];
+        let _ = AlignedBlock64::prefix_mut(&mut blocks[..1], 65);
+    }
 }

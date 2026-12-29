@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -62,7 +64,6 @@ impl FundedIpcAllocator {
 }
 
 impl BufferAllocator for FundedIpcAllocator {
-    #[allow(unsafe_code)]
     fn allocate_aligned(
         &mut self,
         len: usize,
@@ -91,10 +92,7 @@ impl BufferAllocator for FundedIpcAllocator {
                 ));
             }
         };
-        // SAFETY: `blocks` holds a whole number of initialized `AlignedBlock64([0u8; 64])` elements
-        // with no padding, and `64 * blocks_for(len) >= len`.
-        let dst = unsafe { std::slice::from_raw_parts_mut(blocks.as_mut_ptr().cast::<u8>(), len) };
-        init(dst)?;
+        init(AlignedBlock64::prefix_mut(&mut blocks, len))?;
         let (buffer, owner) =
             FundedAllocation::from_aligned_blocks(blocks, len, self.custody.clone());
         if let Some(owner) = owner {
@@ -124,7 +122,6 @@ pub fn fund_ipc_body(
 
 /// Copies `bytes` into a 64-byte aligned `BudgetAlloc`-backed IPC body buffer and returns its
 /// [`FundedAllocation`] owner.
-#[allow(unsafe_code)]
 pub fn copy_into_funded_ipc_body(
     bytes: &[u8],
     budget: &Arc<MemoryBudget>,
@@ -134,10 +131,7 @@ pub fn copy_into_funded_ipc_body(
         return Ok((Buffer::from(MutableBuffer::new(0)), None));
     }
     let mut blocks = zeroed_blocks(budget, charge_step::blocks_for(bytes.len()))?;
-    // SAFETY: `blocks` holds a whole number of initialized `AlignedBlock64([0u8; 64])` elements
-    // with no padding, and `64 * blocks_for(bytes.len()) >= bytes.len()`.
-    let dst = unsafe { std::slice::from_raw_parts_mut(blocks.as_mut_ptr().cast::<u8>(), bytes.len()) };
-    dst.copy_from_slice(bytes);
+    AlignedBlock64::prefix_mut(&mut blocks, bytes.len()).copy_from_slice(bytes);
     Ok(FundedAllocation::from_aligned_blocks(blocks, bytes.len(), custody))
 }
 
