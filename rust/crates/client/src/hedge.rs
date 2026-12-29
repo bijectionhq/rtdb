@@ -272,11 +272,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn only_a_late_answer_is_asked_for_twice() {
+    async fn only_a_late_read_is_copied_and_the_original_wins_both_ties() {
         let hedges = funded();
         assert_eq!(raced(&hedges, (5, Ok(1)), (0, Ok(2))).await, (Ok(1), 1));
         assert_eq!(raced(&hedges, (500, Ok(1)), (1, Ok(2))).await, (Ok(2), 2));
         assert_eq!(raced(&hedges, (30, Ok(1)), (500, Ok(2))).await, (Ok(1), 2));
+
+        for pending_once in [false, true] {
+            let events = std::cell::RefCell::new(Vec::new());
+            let answer = hedges.exchange(
+                &TestClock,
+                |_| std::future::ready(()),
+                |copy| async move {
+                    if pending_once && copy == Copied::First { tokio::task::yield_now().await; }
+                    copy
+                },
+                |_| Answer::Served,
+                |event| events.borrow_mut().push(event),
+            ).await;
+            assert_eq!(answer, Copied::First);
+            let expected = if pending_once { vec![HedgeEvent::Fired, HedgeEvent::Dropped(Copied::Second)] } else { vec![] };
+            assert_eq!(events.into_inner(), expected);
+        }
         assert_eq!(hedges.0.lock().in_flight, 0);
     }
 

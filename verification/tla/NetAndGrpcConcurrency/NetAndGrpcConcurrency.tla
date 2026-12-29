@@ -38,6 +38,31 @@ CallStates == {"idle", "admitted", "streaming", "ready", "fenced", "done"}
 ActiveConns == Cardinality({c \in Conns : connState[c] \in {"handshaking", "open", "closing"}})
 ActiveCalls == Cardinality({r \in Calls : callState[r] \in {"admitted", "streaming", "ready", "fenced"}})
 
+\* client/hedge.rs, Hedges::exchange. Times name polls, not wall-clock instants.
+\* The original is polled before the timer and again before a fired copy.
+\* A transient answer defers to the other copy only if both were sent.
+Exchange(first, due, permit, second, transient) ==
+  IF first <= due \/ ~permit
+  THEN [sent |-> 1, winner |-> "first", finished |-> first]
+  ELSE LET early == IF first <= second THEN "first" ELSE "second"
+           other == IF early = "first" THEN "second" ELSE "first"
+           winner == IF early \in transient THEN other ELSE early
+       IN [sent |-> 2, winner |-> winner, finished |-> IF winner = "first" THEN first ELSE second]
+
+\* Three poll positions cover every ordering and tie among the three events.
+\* The second reply can be ready as soon as the copy is sent.
+HedgedReadOrder ==
+  \A first, due \in 0..2, permit \in BOOLEAN, transient \in SUBSET {"first", "second"} :
+    \A second \in due..2 :
+      LET read == Exchange(first, due, permit, second, transient)
+      IN /\ (read.sent = 2) <=> (permit /\ due < first)
+         /\ read.sent = 1 => (read.winner = "first" /\ read.finished = first)
+         /\ read.sent = 2 =>
+              /\ (read.winner = "second") <=>
+                   (IF second < first THEN "second" \notin transient ELSE "first" \in transient)
+              /\ read.finished >= due
+              /\ read.finished = (IF read.winner = "first" THEN first ELSE second)
+
 TypeOK ==
   /\ connState \in [Conns -> ConnStates]
   /\ peerExpired \in [Conns -> BOOLEAN]

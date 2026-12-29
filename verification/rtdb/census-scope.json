@@ -719,7 +719,8 @@
       "test": "rust/crates/client/src/feed/shared.rs::a_silent_opening_breaks_the_feed_at_its_deadline"
     },
     "rust/crates/client/src/hedge.rs::exchange": {
-      "test": "rust/crates/client/src/hedge.rs::only_a_late_answer_is_asked_for_twice"
+      "model": "NetAndGrpcConcurrency",
+      "test": "rust/crates/client/src/hedge.rs::only_a_late_read_is_copied_and_the_original_wins_both_ties"
     },
     "rust/crates/client/src/hedge.rs::submit": {
       "test": "rust/crates/client/src/hedge.rs::a_prompt_submission_needs_no_copy_and_a_refused_copy_waits_for_the_original"
