@@ -50337,6 +50337,9 @@
       "features": [
         "key-home"
       ],
+      "in_part": [
+        "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
+      ],
       "areas_only": [
         "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
         "rust/crates/fold-persisted/src/census/held.rs",
@@ -50681,6 +50684,8 @@
         "rtdb_fold_persisted::durable_roots::publication::files::files_step::read32": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
         "rtdb_fold_persisted::durable_roots::publication::files::files_step::read64": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
         "rtdb_fold_persisted::durable_roots::publication::files::files_step::space_words": "rust/crates/fold-persisted/src/durable_roots/publication/files_step.rs",
+        "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::cut": "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
+        "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::still_published": "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
         "rtdb_fold_persisted::durable_roots::publication::stored::Name::same": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
         "rtdb_fold_persisted::durable_roots::publication::stored::PublishableNow::append_by": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
         "rtdb_fold_persisted::durable_roots::publication::stored::Stored::expires": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
@@ -52658,6 +52663,18 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
           "find": "pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {\n    ((through, catalog), image)\n}",
           "replace": "pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {\n    ((through, *image), image)\n}"
+        },
+        "fold_persisted_published_cut": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::cut",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
+          "find": "ensures *out == self.selected()",
+          "replace": "ensures *out != self.selected()"
+        },
+        "fold_persisted_still_published": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::published::PublishedCut::still_published",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
+          "find": "register.published_image(root, image)",
+          "replace": "register.published_image(root, &self.catalog)"
         },
         "fold_persisted_registered_cut": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::registered_cut",

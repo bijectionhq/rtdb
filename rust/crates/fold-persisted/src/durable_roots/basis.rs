@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 /// One root of one database: where its image ends in the log of that database, and the digest of its reference bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootCut {
     pub database: Uuid,
     pub through: Lsn,
