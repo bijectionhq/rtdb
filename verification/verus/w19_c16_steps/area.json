@@ -4,6 +4,7 @@
     "rust/crates/geometry/src/offset.rs",
     "rust/crates/plan/src/physical.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs",
+    "rust/crates/unit-store/src/lineage/fork_fence.rs",
     "rust/crates/index/src/derive.rs",
     "rust/crates/writer/src/runtime.rs"
   ],
@@ -15,6 +16,16 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::refinement_advances_or_has_reached_the_cap": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::subdivision_stops_at_the_depth_bound": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::first_lost_after_a_durable_mark_is_unpublished": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::folded_expiry_takes_priority_over_sliced_storage": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::two_routers_for_the_same_generation_agree": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::a_child_without_overrides_inherits_the_chosen_window": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::laws::followed_reader_wins_even_with_an_installed_base": "verification/verus/w19_c16_steps/laws.rs",
+    "proof::drain_step::leaves_slot": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+    "proof::drain_step::settled": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs",
+    "proof::laws::an_unrecorded_hold_stays_in_the_closed_slot": "verification/verus/w19_c16_steps/laws.rs",
     "proof::offset_step::valid_distance": "rust/crates/geometry/src/offset_step.rs",
     "proof::offset_step::unchanged": "rust/crates/geometry/src/offset_step.rs",
     "proof::offset_step::turn_size": "rust/crates/geometry/src/offset_step.rs",
@@ -69,6 +80,56 @@
     "proof::physical_step::mark_name_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "decision_substitutes_for_handoff": {
+      "defect": "A decision lets an instance leave the slot without a recorded handoff.",
+      "mutate": [{"file":"rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs","find":"{ closed && hold.handed }","replace":"{ closed && (hold.handed || hold.decided) }"}],
+      "expect": [{"file":"rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs","function":"leaves_slot","category":"postcondition not satisfied"}]
+    },
+    "settlement_reopens_empty_slot": {
+      "defect": "An empty slot reopens to new instances after settlement.",
+      "mutate": [{"file":"rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs","find":"stands: part.stands && stays, closed: true","replace":"stands: part.stands && stays, closed: stays"}],
+      "expect": [{"file":"rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs","function":"settled","category":"postcondition not satisfied"}]
+    },
+    "refine_at_cap": {
+      "defect": "Refinement continues at exactly 65536 stations.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"is None <==> needed >= 65536","replace":"is None <==> needed > 65536"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"refinement_advances_or_has_reached_the_cap","category":"postcondition not satisfied"}]
+    },
+    "stop_one_level_early": {
+      "defect": "Subdivision must stop at depth 29 even when another split is allowed.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"requires depth == 29","replace":"requires depth == 28"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"subdivision_stops_at_the_depth_bound","category":"postcondition not satisfied"}]
+    },
+    "suffix_starts_at_mark": {
+      "defect": "The first lost position includes the durable mark itself.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"owed_erase_step::suffix_start(Some(at))","replace":"at"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"first_lost_after_a_durable_mark_is_unpublished","category":"postcondition not satisfied"}]
+    },
+    "folded_expiry_uses_slices": {
+      "defect": "A folded expiry follows the ordered slice policy.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"derive_step::sliced(specialized, true)) is Present","replace":"derive_step::sliced(specialized, true)) is Slices"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"folded_expiry_takes_priority_over_sliced_storage","category":"postcondition not satisfied"}]
+    },
+    "router_validates_itself": {
+      "defect": "The second router checks its own generation against itself.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"scope_matches(true, true, other, generation)","replace":"scope_matches(true, true, other, other)"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"two_routers_for_the_same_generation_agree","category":"postcondition not satisfied"}]
+    },
+    "child_skips_parent_override": {
+      "defect": "The child falls back to the original window despite an intervening override.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"window_for(None, runtime_step::window_for(requested, parent))","replace":"window_for(None, parent)"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"a_child_without_overrides_inherits_the_chosen_window","category":"postcondition not satisfied"}]
+    },
+    "prior_reader_masks_followed_reader": {
+      "defect": "A prior reader takes precedence over the newly followed reader.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"reader_for(Some(reader), runtime_step::reader_for(prior, base))","replace":"reader_for(prior, runtime_step::reader_for(Some(reader), base))"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"followed_reader_wins_even_with_an_installed_base","category":"postcondition not satisfied"}]
+    },
+    "closed_slot_drops_unrecorded_hold": {
+      "defect": "Settlement drops a standing hold before its handoff is recorded.",
+      "mutate": [{"file":"verification/verus/w19_c16_steps/laws.rs","find":"drain_step::settled(before, !leaves)","replace":"drain_step::settled(before, leaves)"}],
+      "expect": [{"file":"verification/verus/w19_c16_steps/laws.rs","function":"an_unrecorded_hold_stays_in_the_closed_slot","category":"assertion failed"}]
+    },
     "prefer_the_base_to_the_followed_reader": {
       "defect": "Select the base reader even after binding the followed services.",
       "mutate": [

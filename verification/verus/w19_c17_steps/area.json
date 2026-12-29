@@ -17,6 +17,13 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::funded_stream_covers_every_field": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::a_wait_kept_for_its_owner_still_has_a_live_entry": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::a_successful_retry_clears_the_alarm": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::initial_jitter_is_at_most_half_the_retry_spread": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::a_start_cannot_rewind_the_lane": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::admitted_bytes_fit_after_reservations": "verification/verus/w19_c17_steps/laws.rs",
+    "proof::laws::birth_and_release_are_exclusive": "verification/verus/w19_c17_steps/laws.rs",
     "proof::io_lane_step::QueueLoad::incoming": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::QueueLoad::including": "rust/crates/blob/src/io_lane_step.rs",
     "proof::io_lane_step::QueueLoad::admits": "rust/crates/blob/src/io_lane_step.rs",
@@ -97,6 +104,51 @@
     "proof::partner_step::stands_on_birth_root": "rust/crates/cell/src/lifecycle/region_recovery/partner_step.rs"
   },
   "controls": {
+    "replacement_checks_image_twice": {
+      "defect": "The replacement checks the image database twice and never checks the cut database.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"whole_source_spec(source, image, replacement, point)","replace":"whole_source_spec(source, image, replacement, image)"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"the_replacement_keeps_its_source_and_family","category":"postcondition not satisfied"}]
+    },
+    "replacement_reuses_cut_for_family": {
+      "defect": "Agreement on the cut substitutes for agreement on the lineage.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"bound, cut, family, since, cut_time,","replace":"bound, cut, cut, since, cut_time,"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"the_replacement_keeps_its_source_and_family","category":"postcondition not satisfied"}]
+    },
+    "fund_stream_without_schema": {
+      "defect": "The stream budget omits its schema charge.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"parameter_charge(arrays as int, previous + arrow_step::field_charge(fields as int))","replace":"parameter_charge(arrays as int, previous as int)"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"funded_stream_covers_every_field","category":"postcondition not satisfied"}]
+    },
+    "pending_ignores_waiting": {
+      "defect": "A live owner retains a wait that has already ended.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"pending(owner, live, waiting)","replace":"pending(owner, live, true)"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"a_wait_kept_for_its_owner_still_has_a_live_entry","category":"postcondition not satisfied"}]
+    },
+    "success_keeps_one_failure": {
+      "defect": "A successful retry leaves one failure on the alarm counter.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"alarm(0, overdue)","replace":"alarm(1, overdue)"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"a_successful_retry_clears_the_alarm","category":"postcondition not satisfied"}]
+    },
+    "initial_jitter_uses_retry_range": {
+      "defect": "Renewal uses the full retry spread.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"2 * jitter_step::renewal_span(span)","replace":"2 * jitter_step::retry_span(span)"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"initial_jitter_is_at_most_half_the_retry_spread","category":"postcondition not satisfied"}]
+    },
+    "start_ignores_finish": {
+      "defect": "The lane can start before its prior work finishes.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"io_lane_step::later(clock, io_lane_step::later(finish, arrival)) >= finish","replace":"io_lane_step::later(clock, arrival) >= finish"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"a_start_cannot_rewind_the_lane","category":"postcondition not satisfied"}]
+    },
+    "admit_against_full_limit": {
+      "defect": "Admission spends bytes that have already been reserved.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"io_lane_step::left(limit as int, reserved as int) as u64","replace":"limit"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"admitted_bytes_fit_after_reservations","category":"postcondition not satisfied"}]
+    },
+    "release_uses_fresh_state": {
+      "defect": "Release checks the unspent state regardless of the actual birth.",
+      "mutate": [{"file":"verification/verus/w19_c17_steps/laws.rs","find":"partner_step::permitted(spent, true)","replace":"partner_step::permitted(false, true)"}],
+      "expect": [{"file":"verification/verus/w19_c17_steps/laws.rs","function":"birth_and_release_are_exclusive","category":"postcondition not satisfied"}]
+    },
     "blob_lane_free_arrival": {
       "defect": "Leaves the incoming request out of the deployment count.",
       "mutate": [

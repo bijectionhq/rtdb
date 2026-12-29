@@ -1,5 +1,13 @@
 #![feature(proc_macro_hygiene)]
 
+extern crate self as rtdb_storage_encoding;
+#[path = "../../../rust/crates/storage-encoding/src/algebra/join.rs"]
+mod join;
+pub mod algebra {
+    pub(crate) use crate::join;
+}
+#[path = "../../../rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"]
+mod drain_step;
 #[path = "../../../rust/crates/geometry/src/offset_step.rs"]
 mod offset_step;
 #[path = "../../../rust/crates/plan/src/access_step.rs"]

@@ -1,7 +1,7 @@
 //! Composition of the production decisions at their boundary cases.
 
 use vstd::prelude::*;
-use crate::{derive_step, offset_step, owed_erase_step, physical_step, runtime_step};
+use crate::{derive_step, drain_step, offset_step, owed_erase_step, physical_step, runtime_step};
 
 verus! {
 
@@ -45,10 +45,12 @@ proof fn first_lost_after_a_durable_mark_is_unpublished(at: u64)
 {
 }
 
-proof fn an_empty_hold_record_still_requires_a_slot_check(born: bool, standing: bool)
-    requires owed_erase_step::waits_on_slot(born, standing),
-    ensures owed_erase_step::action(Some(false)) is CheckSlot, born, standing,
-{
+fn an_unrecorded_hold_stays_in_the_closed_slot(told: bool, decided: bool) {
+    let hold = drain_step::HoldRecord { told, handed: false, decided };
+    let leaves = drain_step::leaves_slot(true, hold);
+    let before = drain_step::SlotPart { stands: true, closed: false };
+    let after = drain_step::settled(before, !leaves);
+    assert(after.closed && after.stands);
 }
 
 proof fn folded_expiry_takes_priority_over_sliced_storage(specialized: bool)

@@ -6,16 +6,16 @@ use vstd::prelude::*;
 verus! {
 
 proof fn the_replacement_keeps_its_source_and_family(
-    source: u128, image: u128, replacement: u128, point: u128, filtered: bool,
-    bound: bool, cut: bool, family: bool, since: i64, cut_time: i64, ledger: bool,
+    source: u128, image: u128, replacement: u128, point: u128,
+    bound: bool, cut: bool, family: bool, since: i64, cut_time: i64,
 )
     requires partner_step::birth_check_spec(
-        partner_step::whole_source_spec(source, image, replacement, point, filtered),
-        bound, cut, family, since, cut_time, ledger,
+        partner_step::whole_source_spec(source, image, replacement, point),
+        bound, cut, family, since, cut_time,
     ) is Admit,
     ensures
-        source == image, source == point, replacement != 0, replacement != source, !filtered,
-        bound, cut, family, since == cut_time, !ledger,
+        source == image, source == point, replacement != 0, replacement != source,
+        bound, cut, family, since == cut_time,
 {
 }
 
