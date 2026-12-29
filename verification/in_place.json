@@ -57691,6 +57691,223 @@
           "find": "if count == 0 || count > i64::MAX as u64",
           "replace": "if count == 0 || count >= i64::MAX as u64"
         },
+        "witness_keeps_weaker_bound": {
+          "function": "rtdb_fold_persisted::witness::HeadWitness::witness",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "if prior.0 >= lo.0 { return; }",
+          "replace": "if prior.0 <= lo.0 { return; }",
+          "defect": "Retain the earlier bound when a later one arrives."
+        },
+        "witness_rejects_equal_bound": {
+          "function": "rtdb_fold_persisted::witness::HeadWitness::covers",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "(Some(next), Some(prior)) => prior.0 <= next.0",
+          "replace": "(Some(next), Some(prior)) => prior.0 < next.0",
+          "defect": "Reject a replacement head with the same bound."
+        },
+        "witness_owes_current_bound": {
+          "function": "rtdb_fold_persisted::witness::HeadWitness::owes",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "if self.covers(held) { None } else { held.0 }",
+          "replace": "if self.covers(held) { None } else { self.0 }",
+          "defect": "Return the current bound when the stronger held bound is owed."
+        },
+        "witness_persists_zero": {
+          "function": "rtdb_fold_persisted::witness::HeadWitness::persisted",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "match self.0 {\n            None => None,\n            Some(t) => Some(t.0),",
+          "replace": "match self.0 {\n            None => Some(0),\n            Some(t) => Some(t.0),",
+          "defect": "Persist an absent bound as time zero."
+        },
+        "witness_reopens_without_bound": {
+          "function": "rtdb_fold_persisted::witness::reopened",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "Some(t) => Some(Timestamp(t)),",
+          "replace": "Some(_) => None,",
+          "defect": "Discard a stored bound when reopening the head."
+        },
+        "witness_inherits_only_observation": {
+          "function": "rtdb_fold_persisted::witness::inherited_bound",
+          "file": "rust/crates/fold-persisted/src/witness.rs",
+          "find": "if let Some(lo) = observed { bound.witness(lo); }",
+          "replace": "if let Some(lo) = observed { bound = HeadWitness(Some(lo)); }",
+          "defect": "Lose the source bound when the observed time is earlier."
+        },
+        "read_caps_hide_late_erase": {
+          "function": "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::admits",
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "if change.erase || (positioned && timed)",
+          "replace": "if positioned && timed",
+          "defect": "Hide an unstaged erase above the read caps."
+        },
+        "read_caps_raise_position": {
+          "function": "rtdb_fold_persisted::snapshot::read_caps::ReadCaps::lowered",
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "if held.0 < position.0 { held } else { position }",
+          "replace": "if held.0 > position.0 { held } else { position }",
+          "defect": "Keep the higher of two position limits."
+        },
+        "read_caps_exclude_floor": {
+          "function": "rtdb_fold_persisted::snapshot::read_caps::check_time",
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "if cap.0 < floor.0 { return Err(OutOfHistory::BelowFloor); }",
+          "replace": "if cap.0 <= floor.0 { return Err(OutOfHistory::BelowFloor); }",
+          "defect": "Refuse a read exactly at the history floor."
+        },
+        "shown_rows_stage_at_cut": {
+          "function": "rtdb_fold_persisted::snapshot::drops::shown::ShownRows::admits",
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+          "find": "line.shows(if header.system_from.0 > cut.0",
+          "replace": "line.shows(if header.system_from.0 >= cut.0",
+          "defect": "Treat a positionless row at the cut as a later staged write."
+        },
+        "shown_rows_exclude_current_generation": {
+          "function": "rtdb_fold_persisted::snapshot::drops::shown::ShownRows::all_since",
+          "file": "rust/crates/fold-persisted/src/snapshot/drops/shown.rs",
+          "find": "line.dropped || generation <= line.generation",
+          "replace": "line.dropped || generation < line.generation",
+          "defect": "Reject the index for the visible generation."
+        },
+        "named_cut_head_is_ahead": {
+          "function": "rtdb_fold_persisted::named_cut::place",
+          "file": "rust/crates/fold-persisted/src/named_cut.rs",
+          "find": "if head.version.0 < named.version.0 { Place::Ahead }",
+          "replace": "if head.version.0 <= named.version.0 { Place::Ahead }",
+          "defect": "Classify the head itself as ahead."
+        },
+        "named_cut_limits_head_lookup": {
+          "function": "rtdb_fold_persisted::named_cut::reads_at",
+          "file": "rust/crates/fold-persisted/src/named_cut.rs",
+          "find": "Cut::new(named.database_id(), u64::MAX)",
+          "replace": "Cut::new(named.database_id(), head.position())",
+          "defect": "Hide installed definitions above the head version during a head lookup."
+        },
+        "row_cut_excludes_last_position": {
+          "function": "rtdb_fold_persisted::persisted::row_at_cut::within",
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "Some(at) => at <= position, None => true",
+          "replace": "Some(at) => at < position, None => true",
+          "defect": "Exclude a version at the last included position."
+        },
+        "row_cut_zero_is_damaged": {
+          "function": "rtdb_fold_persisted::persisted::row_at_cut::placed",
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "Some(at) if at < 0 => return Place::Damaged",
+          "replace": "Some(at) if at <= 0 => return Place::Damaged",
+          "defect": "Treat transaction position zero as damaged."
+        },
+        "row_cut_skips_file_only_row": {
+          "function": "rtdb_fold_persisted::persisted::row_at_cut::answer",
+          "file": "rust/crates/fold-persisted/src/persisted/row_at_cut.rs",
+          "find": "if filed && live { Answer::Live }",
+          "replace": "if filed || live { Answer::Live }",
+          "defect": "Defer a selected file row to the live index even when absent there."
+        },
+        "first_ids_force_zero_limit": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::FirstIds::new",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "Self { wanted, held: Vec::new() }",
+          "replace": "Self { wanted: 0, held: Vec::new() }",
+          "defect": "Start with no slots even when IDs were requested."
+        },
+        "first_ids_count_equal": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::FirstIds::below",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "if self.held[middle] < id",
+          "replace": "if self.held[middle] <= id",
+          "defect": "Count an equal ID among the smaller IDs."
+        },
+        "first_ids_pass_last_held": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::FirstIds::passes",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "self.held[count - 1] < id",
+          "replace": "self.held[count - 1] <= id",
+          "defect": "Pass over the largest retained ID as though it were beyond the set."
+        },
+        "first_ids_accept_successor": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::FirstIds::holds",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "place < self.held.len() && self.held[place] == id",
+          "replace": "place < self.held.len() && self.held[place] >= id",
+          "defect": "Report membership when only a larger ID is present."
+        },
+        "first_ids_freeze_full_set": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::FirstIds::take",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "if full { self.held.pop(); }",
+          "replace": "if full { return; }",
+          "defect": "Ignore a smaller ID that should displace the largest retained ID."
+        },
+        "first_ids_drop_result": {
+          "function": "rtdb_fold_persisted::persisted::first_ids::FirstIds::into_ids",
+          "file": "rust/crates/fold-persisted/src/persisted/first_ids.rs",
+          "find": "fn into_ids(self) -> Vec<u128> { self.held }",
+          "replace": "fn into_ids(self) -> Vec<u128> { Vec::new() }",
+          "defect": "Return an empty result after retaining IDs."
+        },
+        "page_routes_accept_short_count": {
+          "function": "rtdb_fold_persisted::persisted::page_routes::leads_to_every_row",
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Some(sum) => sum == recorded",
+          "replace": "Some(sum) => sum <= recorded",
+          "defect": "Accept a leaf total below the recorded row count."
+        },
+        "page_routes_refuse_known_route": {
+          "function": "rtdb_fold_persisted::persisted::page_routes::Routes::for_reader",
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Routes::To(routed) => Some(routed), Routes::Unknown => None",
+          "replace": "Routes::To(_) => None, Routes::Unknown => None",
+          "defect": "Refuse a reader even when the route is known."
+        },
+        "page_routes_erase_skips_unknown": {
+          "function": "rtdb_fold_persisted::persisted::page_routes::Routes::for_erase",
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "Routes::Unknown => every_page(count)",
+          "replace": "Routes::Unknown => every_page(0)",
+          "defect": "Skip all pages on erase when routing is unknown."
+        },
+        "page_routes_repeat_first_page": {
+          "function": "rtdb_fold_persisted::persisted::page_routes::every_page",
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "pages.push(page);",
+          "replace": "pages.push(0);",
+          "defect": "Repeat page zero instead of enumerating each page."
+        },
+        "point_evidence_orders_equal_prints": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::rank",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "\n    if *left < *right { Ordering::Less }",
+          "replace": "\n    if *left <= *right { Ordering::Less }",
+          "defect": "Rank equal fingerprints as strictly increasing."
+        },
+        "point_evidence_starts_complete": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::Gathered::of",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "prints: Vec::with_capacity(rows), missing: Some(rows)",
+          "replace": "prints: Vec::with_capacity(rows), missing: Some(0)",
+          "defect": "Start with no missing fingerprints for a nonempty page."
+        },
+        "point_evidence_never_decrements": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::Gathered::add",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "if missing > 0 { Some(missing - 1) }",
+          "replace": "if missing > 0 { Some(missing) }",
+          "defect": "Leave the missing count unchanged after seeing a row."
+        },
+        "point_evidence_one_short": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::Gathered::complete",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "Some(missing) => if missing != 0 { return None; }",
+          "replace": "Some(missing) => if missing > 1 { return None; }",
+          "defect": "Publish evidence with one fingerprint still missing."
+        },
+        "point_evidence_denies_match": {
+          "function": "rtdb_fold_persisted::persisted::point_evidence::Complete::lacks",
+          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "find": "low == self.prints.len() || self.prints[low] != print",
+          "replace": "low == self.prints.len() || self.prints[low] == print",
+          "defect": "Report a matching fingerprint as absent."
+        },
         "a_collision_excludes_a_point": {
           "function": "rtdb_fold_persisted::persisted::point_evidence::Complete::excludes",
           "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
