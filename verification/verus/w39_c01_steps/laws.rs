@@ -1,4 +1,4 @@
-//! Composition laws for the decisions of joins, series checkpoints, views and series reads.
+//! Composition laws for the decisions of series catalogs, series checkpoints, views and series reads.
 
 use crate::{arrow_w39_step, series_catalog_step, step, values_step, view_step};
 use vstd::prelude::*;

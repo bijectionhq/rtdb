@@ -1,7 +1,7 @@
 //! Composition of the production decisions at their boundary cases.
 
 use vstd::prelude::*;
-use crate::{derive_step, movement_step, offset_step, owed_erase_step, physical_step, runtime_step};
+use crate::{derive_step, offset_step, owed_erase_step, physical_step, runtime_step};
 
 verus! {
 
