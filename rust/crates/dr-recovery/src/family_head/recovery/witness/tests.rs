@@ -907,6 +907,25 @@ async fn the_source_lineage_opens_only_behind_a_settled_fence_on_a_live_bucket()
 }
 
 #[test]
+fn tenure_covers_both_endpoints_only_in_the_stated_epoch() {
+    use super::record_step::tenure_holds;
+
+    assert!(tenure_holds(4, 4, 11, 20, 11));
+    assert!(tenure_holds(4, 4, 11, 20, 20));
+    assert!(!tenure_holds(4, 4, 11, 20, 10));
+    assert!(!tenure_holds(4, 4, 11, 20, 21));
+    assert!(!tenure_holds(4, 5, 11, 20, 15));
+}
+
+#[test]
+fn accepted_signers_share_only_their_common_cut() {
+    use super::record_step::tenure_intersection;
+
+    assert_eq!(tenure_intersection((11, 21), (20, 26)), (20, 21));
+    assert_eq!(tenure_intersection((20, 26), (11, 21)), (20, 21));
+}
+
+#[test]
 fn tenure_needs_the_entire_database_id_in_its_own_domain() {
     use super::record_step::tenure_named;
     let database = (1u128 << 100) | 9;

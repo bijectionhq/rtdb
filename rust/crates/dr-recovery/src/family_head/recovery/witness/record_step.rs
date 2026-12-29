@@ -400,6 +400,25 @@ pub fn bucket_floor(held: Option<u64>, floor: u64) -> PageStep {
     }
 }
 
+/// A statement covers both endpoints, but only for the writer epoch it names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (stated == requested && first <= cut && cut <= through),
+))]
+pub(super) fn tenure_holds(stated: u64, requested: u64, first: u64, through: u64, cut: u64) -> bool {
+    stated == requested && first <= cut && cut <= through
+}
+
+/// Keep exactly the half-open span shared by the accepted signers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (if held.0 >= next.0 { held.0 } else { next.0 }),
+    out.1 == (if held.1 <= next.1 { held.1 } else { next.1 }),
+))]
+pub(super) fn tenure_intersection(held: (u64, u64), next: (u64, u64)) -> (u64, u64) {
+    let start = if held.0 < next.0 { next.0 } else { held.0 };
+    let end = if held.1 > next.1 { next.1 } else { held.1 };
+    (start, end)
+}
+
 /// Admit exactly one complete statement with an ordered tenure interval.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (if finished && base <= through { Some(statement) } else { None }),

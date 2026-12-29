@@ -10,6 +10,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::record_step::tenure_holds": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+    "proof::record_step::tenure_intersection": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::statement_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::same_exposure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
     "proof::record_step::check_tenure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
@@ -52,6 +54,91 @@
     "proof::laws::an_acknowledgement_cannot_close_a_pending_preparation": "verification/verus/witness_record/laws.rs"
   },
   "controls": {
+    "tenure_wrong_epoch": {
+      "defect": "Accept a cut from another writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    stated == requested && first <= cut && cut <= through",
+          "replace": "    first <= cut && cut <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_before_first": {
+      "defect": "Accept a cut before the first frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    stated == requested && first <= cut && cut <= through",
+          "replace": "    stated == requested && cut <= through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_excludes_last": {
+      "defect": "Exclude the final committed frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    stated == requested && first <= cut && cut <= through",
+          "replace": "    stated == requested && first <= cut && cut < through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_widens_start": {
+      "defect": "Use the earlier start when combining signers.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "let start = if held.0 < next.0",
+          "replace": "let start = if held.0 > next.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tenure_widens_end": {
+      "defect": "Use the later end when combining signers.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "let end = if held.1 > next.1",
+          "replace": "let end = if held.1 < next.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "function": "tenure_intersection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "trailing_tenure_statement": {
       "defect": "Accept trailing bytes after a writer tenure statement.",
       "mutate": [

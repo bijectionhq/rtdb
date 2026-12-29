@@ -10051,16 +10051,16 @@ rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	require_do
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	source_lineage	shell	the witness requires the settled grant, admitted reader and live bucket before dispatch, and each regional reader checks the domain before reading the founder
 rust/crates/dr-recovery/src/family_head/recovery/witness/authority.rs	tenure	shell	passes the call on
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	check	shell	compares the stated domain, database, epoch and positions and maps the verdict of check_tenure
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	committed	shell	verifies the packet against the log before passing it to of_verified
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	decode_cbor	shell	reads each field in the order in which they are written and refuses an inverted span
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	encode_cbor	shell	writes the fields of the statement in one order
-rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	holds	shell	one range test
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	kept	shell	opens the statement with an accepted key and checks it against the cut
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	new	shell	assembles the accepted public keys or the reader
+rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	of_verified	shell	reads the first frame epoch as NonZeroU64 and binds the packet positions and digest to the statement
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	open	shell	the statement of the first accepted key whose signature verifies
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	record	shell	checks the statement and that readers accept the signer, then one signature and one witness write
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	signer	shell	returns the fixed key home refusal because a tenure reader holds no signer
 rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	tenure	shell	reads the exact witness key and joins the statements of the accepted keys
-rust/crates/dr-recovery/src/family_head/recovery/witness/tenure.rs	verified	shell	asks Logkeeper to verify the committed checkpoint and refuses another hold
 rust/crates/dr-recovery/src/memory.rs	regional_key_home	shell	builds the two regions of a test key home and opens each service over them
 rust/crates/effects/src/act.rs	ask	shell	stores the stop request in the shared atomic flag
 rust/crates/effects/src/act.rs	drop	shell	releases one waiting count when a watch is present

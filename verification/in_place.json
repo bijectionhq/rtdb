@@ -41338,6 +41338,8 @@
         "rtdb_dr_recovery::family_head::recovery::witness::authority_step::still_current": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::gives_up": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::exposure_slot::naming": "rust/crates/dr-recovery/src/family_head/recovery/witness/exposure_slot.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+        "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_intersection": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::after_advance": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
         "rtdb_dr_recovery::family_head::recovery::witness::record_step::bucket_closure": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
@@ -41385,6 +41387,41 @@
         "rtdb_dr_recovery::family_head::retired_floor::retirement_evidence": "rust/crates/dr-recovery/src/family_head/retired_floor.rs"
       },
       "controls": {
+        "tenure_wrong_epoch": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    stated == requested && first <= cut && cut <= through",
+          "replace": "    first <= cut && cut <= through",
+          "defect": "Accept a cut from another writer epoch."
+        },
+        "tenure_before_first": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    stated == requested && first <= cut && cut <= through",
+          "replace": "    stated == requested && cut <= through",
+          "defect": "Accept a cut before the first frame."
+        },
+        "tenure_excludes_last": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_holds",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "    stated == requested && first <= cut && cut <= through",
+          "replace": "    stated == requested && first <= cut && cut < through",
+          "defect": "Exclude the final committed frame."
+        },
+        "tenure_widens_start": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_intersection",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "let start = if held.0 < next.0",
+          "replace": "let start = if held.0 > next.0",
+          "defect": "Use the earlier start when combining signers."
+        },
+        "tenure_widens_end": {
+          "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::tenure_intersection",
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",
+          "find": "let end = if held.1 > next.1",
+          "replace": "let end = if held.1 < next.1",
+          "defect": "Use the later end when combining signers."
+        },
         "trailing_tenure_statement": {
           "function": "rtdb_dr_recovery::family_head::recovery::witness::record_step::statement_step",
           "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs",

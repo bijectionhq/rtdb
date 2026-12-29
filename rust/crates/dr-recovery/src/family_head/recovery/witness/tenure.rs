@@ -72,12 +72,11 @@ impl TenureStatement {
 
     pub fn epoch(&self) -> NonZeroU64 { self.epoch }
 
-    fn holds(&self, position: u64) -> bool { (self.first..=self.through).contains(&position) }
-
     /// Refuses a statement that is not about `through` of `epoch` of `database` in `domain`.
     fn check(&self, domain: &str, database: Uuid, epoch: NonZeroU64, through: u64) -> Result<()> {
         match record_step::check_tenure(
-            self.domain == domain, self.database.as_u128(), database.as_u128(), self.epoch == epoch && self.holds(through),
+            self.domain == domain, self.database.as_u128(), database.as_u128(),
+            record_step::tenure_holds(self.epoch.get(), epoch.get(), self.first, self.through, through),
         ) {
             record_step::TenureCheck::Foreign => Err(fault("The writer tenure names another database")),
             record_step::TenureCheck::Outside => Err(fault("The certified cut lies outside the stated writer tenure")),
@@ -197,8 +196,9 @@ impl WriterTenures for PoolTenures {
             match &mut proven {
                 // Every statement here holds the cut, so what they agree on holds it too.
                 Some(tenure) => {
-                    tenure.start = tenure.start.max(statement.first);
-                    tenure.end = tenure.end.min(end);
+                    (tenure.start, tenure.end) = record_step::tenure_intersection(
+                        (tenure.start, tenure.end), (statement.first, end),
+                    );
                     tenure.signers.push(key.clone());
                 }
                 None => proven = Some(Tenure {

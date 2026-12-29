@@ -6,11 +6,12 @@ use vstd::prelude::*;
 verus! {
 
 fn the_keeper_end_is_exclusive_in_recovery(same_domain: bool, proven: u128, requested: u128,
-    base: u64, through: u64, cut: u64, end: u64)
+    stated: u64, epoch: u64, base: u64, through: u64, cut: u64, end: u64)
     requires end as int == through as int + 1,
 {
-    let result = record_step::check_tenure(same_domain, proven, requested, base <= cut && cut <= through);
-    assert((result is Covered) <==> (same_domain && proven == requested && base <= cut && cut < end));
+    let holds = record_step::tenure_holds(stated, epoch, base, through, cut);
+    let result = record_step::check_tenure(same_domain, proven, requested, holds);
+    assert((result is Covered) <==> (same_domain && proven == requested && stated == epoch && base <= cut && cut < end));
     if !same_domain || proven != requested {
         assert(result is Foreign);
     }
