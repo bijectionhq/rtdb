@@ -38,6 +38,36 @@
     "proof::laws::a_told_outcome_was_recorded": "verification/verus/w29_c05_steps/laws.rs"
   },
   "controls": {
+    "accept_conflicting_marks": {
+      "defect": "Accept a pool marked both closed and draining.",
+      "mutate": [{"file": "verification/verus/w29_c05_steps/laws.rs", "find": "routes::marked(closed, draining, first) is None", "replace": "routes::marked(closed, draining, first) is Some"}],
+      "expect": [{"file": "verification/verus/w29_c05_steps/laws.rs", "function": "no_page_marks_its_pool_twice", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_page_mark": {
+      "defect": "Apply the first page marking rules to continuation pages.",
+      "mutate": [{"file": "verification/verus/w29_c05_steps/laws.rs", "find": "routes::marked(closed, draining, false)", "replace": "routes::marked(closed, draining, true)"}],
+      "expect": [{"file": "verification/verus/w29_c05_steps/laws.rs", "function": "a_later_page_marks_nothing", "category": "postcondition not satisfied"}]
+    },
+    "resume_at_unrelated_position": {
+      "defect": "Allow a nonempty token to resume at any position.",
+      "mutate": [{"file": "verification/verus/w29_c05_steps/laws.rs", "find": "routes::resumes(Some((other, false)), position) ==> other == position", "replace": "routes::resumes(Some((other, false)), position)"}],
+      "expect": [{"file": "verification/verus/w29_c05_steps/laws.rs", "function": "a_listing_goes_on_where_it_began", "category": "postcondition not satisfied"}]
+    },
+    "reserve_at_destination": {
+      "defect": "Attribute reservation to the destination.",
+      "mutate": [{"file": "verification/verus/w29_c05_steps/laws.rs", "find": "!routes::at_destination(routes::MoveStep::Reserved)", "replace": "routes::at_destination(routes::MoveStep::Reserved)"}],
+      "expect": [{"file": "verification/verus/w29_c05_steps/laws.rs", "function": "each_end_tells_its_own_steps", "category": "postcondition not satisfied"}]
+    },
+    "foreign_receipt_absent": {
+      "defect": "Report a foreign receipt as missing.",
+      "mutate": [{"file": "verification/verus/w29_c05_steps/laws.rs", "find": "told::says(Some((false, outcome, planned))) is Conflicts", "replace": "told::says(Some((false, outcome, planned))) is Absent"}],
+      "expect": [{"file": "verification/verus/w29_c05_steps/laws.rs", "function": "a_receipt_of_another_request_tells_only_a_conflict", "category": "postcondition not satisfied"}]
+    },
+    "skip_request_identity": {
+      "defect": "Assume the request matches before reading the recorded outcome.",
+      "mutate": [{"file": "verification/verus/w29_c05_steps/laws.rs", "find": "told::says(Some((same, recorded, planned)))", "replace": "told::says(Some((true, recorded, planned)))"}],
+      "expect": [{"file": "verification/verus/w29_c05_steps/laws.rs", "function": "a_told_outcome_was_recorded", "category": "postcondition not satisfied"}]
+    },
     "w29_c05_routes_names_database": {
       "defect": "Takes the nil id for a database.",
       "mutate": [

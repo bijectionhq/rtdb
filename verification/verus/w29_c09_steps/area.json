@@ -41,6 +41,21 @@
     "proof::laws::a_repeated_leaf_is_never_refused": "verification/verus/w29_c09_steps/laws.rs"
   },
   "controls": {
+    "reverse_preserves_order": {
+      "defect": "Keep the comparison direction when exchanging unequal lengths.",
+      "mutate": [{"file": "verification/verus/w29_c09_steps/laws.rs", "find": "lengths(right, left) == Ordering::Greater", "replace": "lengths(right, left) == Ordering::Less"}],
+      "expect": [{"file": "verification/verus/w29_c09_steps/laws.rs", "function": "a_length_order_turns_with_its_sides", "category": "postcondition not satisfied"}]
+    },
+    "strict_transitive_order": {
+      "defect": "Infer strict ordering through two non-strict comparisons.",
+      "mutate": [{"file": "verification/verus/w29_c09_steps/laws.rs", "find": "ensures lengths(one, third) != Ordering::Greater", "replace": "ensures lengths(one, third) == Ordering::Less"}],
+      "expect": [{"file": "verification/verus/w29_c09_steps/laws.rs", "function": "a_length_order_carries_over", "category": "postcondition not satisfied"}]
+    },
+    "ring_start_compares_strictly": {
+      "defect": "Require the first minimum to rank strictly below even the same start.",
+      "mutate": [{"file": "verification/verus/w29_c09_steps/laws.rs", "find": "assert(rank(items[one]) <= rank(items[other]));", "replace": "assert(rank(items[one]) < rank(items[other]));"}],
+      "expect": [{"file": "verification/verus/w29_c09_steps/laws.rs", "function": "a_ring_has_one_start", "category": "assertion failed"}]
+    },
     "w29_c09_order_by_length": {
       "defect": "Puts the shorter of two runs last.",
       "mutate": [

@@ -29,6 +29,26 @@
     "proof::laws::a_short_offset_has_one_byte": "verification/verus/w29_c10_steps/laws.rs"
   },
   "controls": {
+    "midnight_needs_full_clock": {
+      "defect": "Require a full clock after the end-of-day code.",
+      "mutate": [{"file": "verification/verus/w29_c10_steps/laws.rs", "find": "!(tzdb_w29_step::clock_follows(tzdb_w29_step::time_of(bits))", "replace": "!(!tzdb_w29_step::clock_follows(tzdb_w29_step::time_of(bits))"}],
+      "expect": [{"file": "verification/verus/w29_c10_steps/laws.rs", "function": "a_rule_has_one_clock", "category": "postcondition not satisfied"}]
+    },
+    "exclude_lowest_day": {
+      "defect": "Exclude the day encoded by a zero day field.",
+      "mutate": [{"file": "verification/verus/w29_c10_steps/laws.rs", "find": "-32 <= tzdb_w29_step::day_of(bits) <= 31", "replace": "-32 < tzdb_w29_step::day_of(bits) <= 31"}],
+      "expect": [{"file": "verification/verus/w29_c10_steps/laws.rs", "function": "every_word_has_a_stored_day", "category": "postcondition not satisfied"}]
+    },
+    "relative_wall_offset_extended": {
+      "defect": "Read a full trailing wall offset for relative code two.",
+      "mutate": [{"file": "verification/verus/w29_c10_steps/laws.rs", "find": "tzdb_w29_step::after_of(bits) > 2", "replace": "tzdb_w29_step::after_of(bits) >= 2"}],
+      "expect": [{"file": "verification/verus/w29_c10_steps/laws.rs", "function": "each_wall_code_is_of_two_bits", "category": "postcondition not satisfied"}]
+    },
+    "offset_sign_only": {
+      "defect": "Identify short offsets by their sign alone.",
+      "mutate": [{"file": "verification/verus/w29_c10_steps/laws.rs", "find": "tzdb_w29_step::signed(one) == tzdb_w29_step::signed(other)", "replace": "(tzdb_w29_step::signed(one) < 0) == (tzdb_w29_step::signed(other) < 0)"}],
+      "expect": [{"file": "verification/verus/w29_c10_steps/laws.rs", "function": "a_short_offset_has_one_byte", "category": "postcondition not satisfied"}]
+    },
     "w29_c10_tzdb_rule_fields": {
       "defect": "Reads the time of a rule from four of its five bits.",
       "mutate": [

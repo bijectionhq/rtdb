@@ -41,6 +41,31 @@
     "proof::laws::writes_that_agree_have_one_source": "verification/verus/w29_c18_steps/laws.rs"
   },
   "controls": {
+    "containment_preserves_both_boxes": {
+      "defect": "Treat the contained operand as always retaining its box.",
+      "mutate": [{"file": "verification/verus/w29_c18_steps/laws.rs", "find": "evaluation_w29_step::keeps_box(false, pair, true)", "replace": "evaluation_w29_step::keeps_box(true, pair, true)"}],
+      "expect": [{"file": "verification/verus/w29_c18_steps/laws.rs", "function": "a_containment_is_exact_on_both_sides_only_in_a_pair", "category": "postcondition not satisfied"}]
+    },
+    "sum_uses_meridian_flag": {
+      "defect": "Choose planar summation by meridian alignment.",
+      "mutate": [{"file": "verification/verus/w29_c18_steps/laws.rs", "find": "measure_w29_step::direct_rule(true, cartesian)", "replace": "measure_w29_step::direct_rule(true, along_meridians)"}],
+      "expect": [{"file": "verification/verus/w29_c18_steps/laws.rs", "function": "both_sums_are_exact_on_the_same_frames", "category": "postcondition not satisfied"}]
+    },
+    "compare_bound_presence": {
+      "defect": "Compare lowered bounds only by whether they are explicit.",
+      "mutate": [{"file": "verification/verus/w29_c18_steps/laws.rs", "find": "lower_step::literal(one, resolved_at) == lower_step::literal(other, resolved_at)", "replace": "(lower_step::literal(one, resolved_at) is Some) == (lower_step::literal(other, resolved_at) is Some)"}],
+      "expect": [{"file": "verification/verus/w29_c18_steps/laws.rs", "function": "lowering_keeps_bounds_apart", "category": "postcondition not satisfied"}]
+    },
+    "freshness_suffices": {
+      "defect": "Grant full visibility to fresh but incomplete evidence.",
+      "mutate": [{"file": "verification/verus/w29_c18_steps/laws.rs", "find": "pressure_w29_step::Sight::Every <==> fresh && complete", "replace": "pressure_w29_step::Sight::Every <==> fresh"}],
+      "expect": [{"file": "verification/verus/w29_c18_steps/laws.rs", "function": "better_evidence_shows_no_less", "category": "postcondition not satisfied"}]
+    },
+    "assume_common_source": {
+      "defect": "Skip the source comparison when checking distinct writes.",
+      "mutate": [{"file": "verification/verus/w29_c18_steps/laws.rs", "find": "Origins::Apart { same_log, same_source, same_ordinal }", "replace": "Origins::Apart { same_log, same_source: true, same_ordinal }"}],
+      "expect": [{"file": "verification/verus/w29_c18_steps/laws.rs", "function": "writes_that_agree_have_one_source", "category": "postcondition not satisfied"}]
+    },
     "w29_c18_evaluation_operand_shape": {
       "defect": "Reads an operand with a point as a box.",
       "mutate": [

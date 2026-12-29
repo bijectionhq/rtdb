@@ -66,6 +66,41 @@
     "proof::laws::a_size_never_reads_as_negative": "verification/verus/w29_c20_steps/laws.rs"
   },
   "controls": {
+    "coincident_ordinates_are_zero": {
+      "defect": "Treat the common coordinate of coincident points as zero.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "ensures form::one_number(x, z), form::one_number(z, x)", "replace": "ensures form::one_number(x, 0.0f64), form::one_number(z, x)"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "one_place_is_one_through_another", "category": "postcondition not satisfied"}]
+    },
+    "cap_preserves_strict_growth": {
+      "defect": "Require every increase in answer size to increase the reservation even at the cap.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "form::capped(size) <= form::capped(larger)", "replace": "size < larger ==> form::capped(size) < form::capped(larger)"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "a_larger_answer_reserves_no_less", "category": "postcondition not satisfied"}]
+    },
+    "ring_bytes_never_saturate": {
+      "defect": "Require distinct vertex counts to reserve different byte counts after saturation.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "assert(small <= large);", "replace": "assert(fewer < more ==> small < large);"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "fewer_positions_reserve_no_more", "category": "assertion failed"}]
+    },
+    "reverse_deviation_comparison": {
+      "defect": "Compare the budget against the deviation in reverse order.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "bounds::exceeds(deviation, budget)", "replace": "bounds::exceeds(budget, deviation)"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "no_bound_is_exceeded_by_any_deviation", "category": "assertion failed"}]
+    },
+    "symbol_loses_text": {
+      "defect": "Drop the spelling when wrapping a symbol.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "Wrapper::Symbol, Some(text), list, value", "replace": "Wrapper::Symbol, None, list, value"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "a_name_keeps_its_text", "category": "postcondition not satisfied"}]
+    },
+    "tagged_keyword": {
+      "defect": "Classify a keyword as a nameless tagged value.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "requires wrapper is Set || wrapper is VectorType", "replace": "requires wrapper is Set || wrapper is Keyword"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "a_tagged_value_is_no_name", "category": "postcondition not satisfied"}]
+    },
+    "product_limb_is_padding": {
+      "defect": "Require the highest input limb to be zero as if it were padding.",
+      "mutate": [{"file": "verification/verus/w29_c20_steps/laws.rs", "find": "assert(size@[5] == 0);", "replace": "assert(size@[3] == 0);"}],
+      "expect": [{"file": "verification/verus/w29_c20_steps/laws.rs", "function": "a_size_never_reads_as_negative", "category": "assertion failed"}]
+    },
     "w29_c20_construction_is_same_place": {
       "defect": "Takes two positions on one meridian for one.",
       "mutate": [

@@ -21,6 +21,21 @@
     "proof::laws::an_unreadable_mode_is_not_off": "verification/verus/w29_c19_steps/laws.rs"
   },
   "controls": {
+    "reset_keeps_first_setting": {
+      "defect": "Reset to the first override instead of the opening value.",
+      "mutate": [{"file": "verification/verus/w29_c19_steps/laws.rs", "find": "settings::chosen(None, opened) == opened", "replace": "settings::chosen(None, first) == opened"}],
+      "expect": [{"file": "verification/verus/w29_c19_steps/laws.rs", "function": "a_reset_undoes_every_set", "category": "postcondition not satisfied"}]
+    },
+    "standing_setting_wins": {
+      "defect": "Give the standing value priority over an explicit setting.",
+      "mutate": [{"file": "verification/verus/w29_c19_steps/laws.rs", "find": "given is Some ==> settings::chosen_or(given, stands) == given", "replace": "given is Some ==> settings::chosen_or(stands, given) == given"}],
+      "expect": [{"file": "verification/verus/w29_c19_steps/laws.rs", "function": "a_given_value_is_never_lost", "category": "postcondition not satisfied"}]
+    },
+    "invalid_mode_means_off": {
+      "defect": "Decode an unreadable access mode as an explicit off setting.",
+      "mutate": [{"file": "verification/verus/w29_c19_steps/laws.rs", "find": "settings::default_of(None, on) is None", "replace": "settings::default_of(None, on) == Some(None::<T>)"}],
+      "expect": [{"file": "verification/verus/w29_c19_steps/laws.rs", "function": "an_unreadable_mode_is_not_off", "category": "postcondition not satisfied"}]
+    },
     "w29_c19_settings_stated": {
       "defect": "Keeps the setting that stands though a value was given.",
       "mutate": [
