@@ -5421,3 +5421,122 @@ pub(super) fn isolated_member(
 ) -> bool {
     saved_size == prior_size && saved == before && live == expected
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if cut < len { len - cut } else { 0int }),
+))]
+pub(super) fn suffix_length(len: usize, cut: usize) -> usize {
+    if cut >= len { 0 } else { len - cut }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut <= len && (forward is Some) == (cut < len) && forward == reversed),
+))]
+pub(super) fn reflected_cut(len: usize, cut: usize, forward: Option<u32>, reversed: Option<u32>) -> bool {
+    if cut > len { return false; }
+    forward == reversed && forward.is_some() == (cut != len)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (below + above + (if present { 1int } else { 0int }) == total),
+))]
+pub(super) fn rank_partition(total: usize, below: usize, above: usize, present: bool) -> bool {
+    if below > total { return false; }
+    let rest = total - below;
+    if present { rest > 0 && above == rest - 1 } else { above == rest }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (value != 8),
+))]
+pub(super) fn endpoint_filter(value: u32) -> bool {
+    value != 8
+}
+
+// In the endpoint fixture, zero is below the scan and the row at one fails the filter.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (found == (if high == u32::MAX && low < high && largest is Some {
+        Some((u32::MAX, largest->Some_0))
+    } else { None })),
+))]
+pub(super) fn filtered_endpoint(low: u32, high: u32, largest: Option<u32>, found: Option<(u32, u32)>) -> bool {
+    if low >= high || high != u32::MAX { return found.is_none(); }
+    found == replacement(u32::MAX, largest)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hit is Some { last == hit && hit->Some_0 >= target }
+        else { last is None || last->Some_0 < target }),
+))]
+pub(super) fn threshold_stop(target: i32, hit: Option<i32>, last: Option<i32>) -> bool {
+    match last {
+        None => hit.is_none(),
+        Some(key) if key < target => hit.is_none(),
+        Some(_) => hit == last,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits == (if through_count > excluded { through_count - excluded } else { 0int })),
+))]
+pub(super) fn time_rank_distance(through_count: usize, excluded: usize, hits: usize) -> bool {
+    if excluded >= through_count { hits == 0 } else { hits == through_count - excluded }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == Some(8u32) && second is None && remaining == 0),
+))]
+pub(super) fn reused_alias_take(first: Option<u32>, second: Option<u32>, remaining: usize) -> bool {
+    remaining == 0 && first == Some(8) && second.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && !repeated && !highest && size == 0),
+))]
+pub(super) fn final_tag_take(removed: bool, repeated: bool, highest: bool, size: usize) -> bool {
+    size == 0 && removed && !highest && !repeated
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (common + live_only == live && common + saved_only == saved),
+))]
+pub(super) fn fork_overlap(live: usize, saved: usize, live_only: usize, saved_only: usize, common: usize) -> bool {
+    common <= live && common <= saved && live_only == live - common && saved_only == saved - common
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == other_first && last == other_last && (first is Some) == (last is Some)
+        && (first is Some && last is Some ==> first->Some_0 <= last->Some_0)),
+))]
+pub(super) fn same_extremes(
+    first: Option<u32>, last: Option<u32>, other_first: Option<u32>, other_last: Option<u32>,
+) -> bool {
+    if first != other_first || last != other_last { return false; }
+    match (first, last) {
+        (Some(low), Some(high)) => low <= high,
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first is Some && first->Some_0.1 % 2 == 1 { odd == first }
+        else if second is Some && second->Some_0.1 % 2 == 1 { first is Some && odd == second }
+        else if second is None { odd is None }
+        else { first is Some && (odd is None || second->Some_0.0 < odd->Some_0.0) }),
+))]
+pub(super) fn odd_prefix(
+    first: Option<(u32, u32)>, second: Option<(u32, u32)>, odd: Option<(u32, u32)>,
+) -> bool {
+    let value = match first {
+        Some((_, v)) => v,
+        None => return second.is_none() && odd.is_none(),
+    };
+    if value % 2 == 1 { return odd == first; }
+    let (key, next) = match second {
+        Some(row) => row,
+        None => return odd.is_none(),
+    };
+    if next % 2 == 1 { return odd == second; }
+    match odd { Some((later, _)) => key < later, None => true }
+}
