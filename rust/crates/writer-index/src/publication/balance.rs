@@ -14,7 +14,7 @@ pub(super) enum Refusal {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn available(used: u64, limit: u64) -> int {
+pub open spec fn available(used: u64, limit: u64) -> int {
     if used < limit { limit - used } else { 0int }
 }
 

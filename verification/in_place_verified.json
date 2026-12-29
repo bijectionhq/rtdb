@@ -24700,6 +24700,67 @@
         }
       }
     },
+    "rust/crates/writer-index": {
+      "source": "5d7a27796933b420905a4667befebc4071f9fe4bff1cb674754efdee166a38bb",
+      "functions": {
+        "rust/crates/writer-index/src/index_stages/registry_step.rs": {
+          "15": "rtdb_writer_index::index_stages::registry_step::registry_needed"
+        },
+        "rust/crates/writer-index/src/publication/balance.rs": {
+          "62": "rtdb_writer_index::publication::balance::permits",
+          "76": "rtdb_writer_index::publication::balance::revise",
+          "89": "rtdb_writer_index::publication::balance::retire"
+        },
+        "rust/crates/writer-index/src/publication/directory_step.rs": {
+          "28": "rtdb_writer_index::publication::directory_step::part_name_len_valid",
+          "37": "rtdb_writer_index::publication::directory_step::release_slot_prefix_tag",
+          "46": "rtdb_writer_index::publication::directory_step::release_slot_named_bytes",
+          "56": "rtdb_writer_index::publication::directory_step::release_scan_end_len",
+          "68": "rtdb_writer_index::publication::directory_step::release_disposition_is_abandon",
+          "78": "rtdb_writer_index::publication::directory_step::release_retirement_key_len",
+          "87": "rtdb_writer_index::publication::directory_step::retirement_limit_positive",
+          "97": "rtdb_writer_index::publication::directory_step::publish_body_bytes_step",
+          "107": "rtdb_writer_index::publication::directory_step::publish_memory_reserve_bytes",
+          "117": "rtdb_writer_index::publication::directory_step::restore_released_step",
+          "126": "rtdb_writer_index::publication::directory_step::restore_balance_matches",
+          "135": "rtdb_writer_index::publication::directory_step::retirement_primary_offset_valid",
+          "144": "rtdb_writer_index::publication::directory_step::release_fact_nonzero",
+          "153": "rtdb_writer_index::publication::directory_step::directory_holds_parts",
+          "166": "rtdb_writer_index::publication::directory_step::release_disposition_ordinal"
+        },
+        "rust/crates/writer-index/src/publication/stock.rs": {
+          "31": "rtdb_writer_index::publication::stock::part_charge"
+        },
+        "rust/crates/writer-index/src/publication_flow_step.rs": {
+          "20": "rtdb_writer_index::publication_flow_step::payload_page_needs_root_load",
+          "29": "rtdb_writer_index::publication_flow_step::publication_holds_payloads",
+          "39": "rtdb_writer_index::publication_flow_step::fenced_epoch_below",
+          "48": "rtdb_writer_index::publication_flow_step::erased_units_empty",
+          "57": "rtdb_writer_index::publication_flow_step::discard_released_any",
+          "66": "rtdb_writer_index::publication_flow_step::discard_over_skipped",
+          "75": "rtdb_writer_index::publication_flow_step::restore_edit_needs_finish",
+          "84": "rtdb_writer_index::publication_flow_step::install_stage_retire_on_erased",
+          "93": "rtdb_writer_index::publication_flow_step::retire_releases_skipped",
+          "106": "rtdb_writer_index::publication_flow_step::publication_key_len_valid",
+          "115": "rtdb_writer_index::publication_flow_step::publication_database_matches",
+          "125": "rtdb_writer_index::publication_flow_step::publication_order_decision_time",
+          "134": "rtdb_writer_index::publication_flow_step::commit_staging_root_noop",
+          "143": "rtdb_writer_index::publication_flow_step::earlier_decision_is_writer",
+          "148": "rtdb_writer_index::publication_flow_step::attach_stage_lineage",
+          "153": "rtdb_writer_index::publication_flow_step::check_stage_rights"
+        },
+        "rust/crates/writer-index/src/publication_step.rs": {
+          "27": "rtdb_writer_index::publication_step::lets_payload_go",
+          "32": "rtdb_writer_index::publication_step::may_lease",
+          "36": "rtdb_writer_index::publication_step::within_longest",
+          "46": "rtdb_writer_index::publication_step::lapse",
+          "64": "rtdb_writer_index::publication_step::closed_for",
+          "97": "rtdb_writer_index::publication_step::key_answer",
+          "107": "rtdb_writer_index::publication_step::release_stands",
+          "112": "rtdb_writer_index::publication_step::is_over"
+        }
+      }
+    },
     "rust/crates/writer-retention": {
       "source": "41069b83558f505510f9295b09c448a5792e17840d2499d321fecef3e8099000",
       "functions": {
