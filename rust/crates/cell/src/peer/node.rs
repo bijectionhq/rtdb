@@ -54,13 +54,34 @@ impl AdapterSession {
     }
 }
 
+/// Retains the attachment until the peer reply or the replacement's final standing check.
+#[async_trait::async_trait]
+pub trait WriterHold: Send + Sync {
+    async fn require_active_writer(
+        &self, scope: &rtdb_cell_registers::records::ServingScope, observed: &crate::observed::Observed,
+    ) -> Result<()>;
+}
+
+pub type HeldVerdict = (peer::Verdict, Option<Box<dyn WriterHold>>);
+
+#[async_trait::async_trait]
+pub trait NodeServingPort: Send + Sync {
+    fn acts(&self) -> &Arc<crate::lifecycle::acts::LifecycleActs>;
+    fn seats(&self) -> &Arc<crate::lifecycle::seats::Seats>;
+    fn right_until(&self, deadline: bijection_effects::Tick) -> rtdb_cell_membership::dispatch::DispatchBudget;
+    async fn wake_demand(&self, db: DatabaseId) -> Result<HeldVerdict>;
+    async fn seal_handoff(&self, db: DatabaseId, version: u64, last_writer: [u8; 32]) -> Result<HeldVerdict>;
+    async fn prove_keys(&self, asked: &peer::ProbeKeys, asker: [u8; 32]) -> Result<()>;
+    async fn refresh_park_recovery(&self, db: rtdb_store::register::Db, version: u64) -> Result<()>;
+}
+
 /// Narrow node-facing port implemented by [`crate::agent::Agent`] for admitted peer dispatch.
 #[async_trait::async_trait]
 pub trait PeerNode: Send + Sync {
     fn pool(&self) -> &Pool;
     fn seats(&self) -> &Arc<crate::lifecycle::seats::Seats>;
     fn acts(&self) -> &Arc<crate::lifecycle::acts::LifecycleActs>;
-    fn residency(&self) -> &crate::agent::residency::NodeServing;
+    fn residency(&self) -> &dyn NodeServingPort;
     async fn admits_pool_node(&self, peer: &Certified) -> Result<bool>;
     async fn maintain_here(
         &self, db: rtdb_store::register::Db, work: &crate::maintenance::due_types::MaintenanceWork, claimant: &NodeId,
@@ -200,7 +221,7 @@ impl Handler for NodeHandler {
 impl NodeHandler {
     async fn answer(
         &self, request: Request, peer: &Certified, deadline: bijection_effects::Tick,
-    ) -> Result<(Answer, Option<crate::agent::residency::InUse>)> {
+    ) -> Result<(Answer, Option<Box<dyn WriterHold>>)> {
         let asks = super::asks(&request, peer);
         let starting = matches!(&request, Request::OpenServedClaims);
         let needed = needs(asks, starting, peer.scope.is_control());
@@ -216,7 +237,7 @@ impl NodeHandler {
 
     async fn dispatch(
         &self, request: Request, peer: &Certified, deadline: bijection_effects::Tick,
-    ) -> Result<(Answer, Option<crate::agent::residency::InUse>)> {
+    ) -> Result<(Answer, Option<Box<dyn WriterHold>>)> {
         let answer = match request {
             Request::SealHandoff { db_id, handed, last_writer } => {
                 let (verdict, held) = self.node.residency().seal_handoff(db_id, handed, last_writer).await?;

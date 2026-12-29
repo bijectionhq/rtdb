@@ -13862,3 +13862,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] In `aws/terraform/rtdb-cell`, refresh the pinned module and run `terraform test` for Control, member policies and inline policy sizes.
   - [ ] In `verification/rtdb`, run `lake build` and replay the `logkeeper-head-domains` shell and its mutation controls.
   - [ ] Check the `register_rights` Verus area, the storage specification and both storage rights scripts against the pinned module.
+
+- [ ] Pass 29B, cell stage and agent ports (unverified)
+  - [ ] Compile cell, host and their test-support consumers and exercise handoff reply holds, replacement opening, idle-owner admission and parked family maintenance.
+  - [ ] Replay seat_ownership, cell_head_checks, loss_run, retire_run, peer and maintenance controls and in-place verification.

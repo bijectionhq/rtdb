@@ -63,6 +63,7 @@ pub mod pool_reads;
 pub mod peer;
 pub mod observed;
 pub mod residency;
+mod stage;
 pub mod standings;
 pub mod store_admission;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

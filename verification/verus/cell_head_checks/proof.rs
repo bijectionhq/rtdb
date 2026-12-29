@@ -21,6 +21,9 @@ mod birth_read_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/seats/fork/retention_step.rs"]
 mod retention_step;
 
+#[path = "../../../rust/crates/cell/src/stage.rs"]
+mod stage;
+
 #[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
 mod succession;
 

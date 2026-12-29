@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::lifecycle::succession::Stage;
+use crate::stage::Stage;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

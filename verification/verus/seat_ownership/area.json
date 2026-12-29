@@ -17,6 +17,8 @@
     "--verify-module",
     "absence",
     "--verify-module",
+    "stage",
+    "--verify-module",
     "succession",
     "--verify-module",
     "laws",

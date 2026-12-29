@@ -8,16 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The state of a database head.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-// lean-link: seat_ownership
-pub enum Stage {
-    Hot,
-    Cold,
-    End,
-}
+pub use crate::stage::Stage;
 
 /// Where a head leaves an act of one node.
 #[derive(Clone, Copy)]

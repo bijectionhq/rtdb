@@ -232,6 +232,15 @@ async fn arm_unfinished(
     arm_member_drops(registers, cell, here, db, asker, &[DueKind::Collect]).await
 }
 
+#[async_trait]
+pub(crate) trait FamilyPeerMover: Send + Sync {
+    async fn prune_parked_history(&self, db: Db) -> Result<()>;
+    async fn finish_parked_erases(&self, db: Db) -> Result<bool>;
+    async fn maintain(&self, db: Db, work: &MaintenanceWork) -> Result<FireOutcome>;
+    async fn scope_job_at_home(&self, db: Db, due: &ScopeJobDue) -> Result<HoldCloseOutcome>;
+    async fn serve_woken(&self, db: Db);
+}
+
 /// Production [`PoolDueWork`] wired over node storage, [`EndedDisposal`], [`ScopedLog`], and [`LifecycleActs`].
 pub struct NodePoolDueWork {
     cell: Cell,
@@ -241,7 +250,7 @@ pub struct NodePoolDueWork {
     databases: Arc<dyn WriterDatabases>,
     disposal: Arc<dyn EndedDisposal>,
     acts: Arc<LifecycleActs>,
-    family_peers: Option<Arc<crate::agent::mover::Mover>>,
+    family_peers: Option<Arc<dyn FamilyPeerMover>>,
     /// The members that a review on this node is waking. A second review of one waits, and then reads what the wake left.
     waking: parking_lot::Mutex<std::collections::BTreeMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 }
@@ -284,7 +293,7 @@ impl NodePoolDueWork {
                 || collector.owes_puncture_record(issuer.0, position, member.0).await?)
         };
         match (observed.stage(), &self.family_peers) {
-            (Stage::Cold, Some(mover)) => self.wake_parked(mover, member, writer_helps()).await?,
+            (Stage::Cold, Some(mover)) => self.wake_parked(mover.as_ref(), member, writer_helps()).await?,
             (Stage::Hot, _) => arm_member_drops(&self.registers, &self.cell, &self.pool, member, issuer, &[DueKind::Maintenance]).await?,
             (Stage::Cold, None) | (Stage::End, _) => {}
         }
@@ -322,7 +331,7 @@ impl NodePoolDueWork {
     /// Wakes the parked `member` for its erases and parks it again, unless `writer_helps` denies it. That is asked once no
     /// other review here is waking the member, so that it sees what such a wake left.
     async fn wake_parked(
-        &self, mover: &crate::agent::mover::Mover, member: Db, writer_helps: impl Future<Output = Result<bool>> + Send,
+        &self, mover: &dyn FamilyPeerMover, member: Db, writer_helps: impl Future<Output = Result<bool>> + Send,
     ) -> Result<()> {
         let turn = self.wake_turn(member);
         let _turn = had_turn(&turn).await;
@@ -359,7 +368,7 @@ impl NodePoolDueWork {
         Self { cell, pool, registers, log, databases, disposal, acts, family_peers: None, waking: Default::default() }
     }
 
-    pub(crate) fn with_family_peers(mut self, peers: Arc<crate::agent::mover::Mover>) -> Self {
+    pub(crate) fn with_family_peers(mut self, peers: Arc<dyn FamilyPeerMover>) -> Self {
         self.family_peers = Some(peers);
         self
     }
@@ -521,7 +530,7 @@ impl NodePoolDueWork {
     }
 
     async fn drive_history_writer(
-        &self, db: Db, stage: Stage, mover: &crate::agent::mover::Mover,
+        &self, db: Db, stage: Stage, mover: &dyn FamilyPeerMover,
     ) -> Result<()> {
         use rtdb_erasure::HistoryWriter;
         let collection = self.databases.collection();
@@ -540,7 +549,7 @@ impl NodePoolDueWork {
         Ok(())
     }
 
-    async fn collect_follow_up(&self, db: Db, mover: &crate::agent::mover::Mover) -> Result<()> {
+    async fn collect_follow_up(&self, db: Db, mover: &dyn FamilyPeerMover) -> Result<()> {
         let Some(observed) = self.observed(db).await? else { return Ok(()) };
         if observed.stage() == Stage::Hot {
             let opener = self.databases.opener();
@@ -633,7 +642,7 @@ impl PoolDueWork for NodePoolDueWork {
         let (Some(_), Some(mover)) = (self.parked(db).await?, &self.family_peers) else { return Ok(()) };
         let storage = self.databases.collection().erasure_for(&self.databases.opener().domain_floor());
         let collector = rtdb_erasure::Collector::over(&storage, Arc::clone(&self.log.log));
-        self.wake_parked(mover, db, collector.writer_due(db.0)).await
+        self.wake_parked(mover.as_ref(), db, collector.writer_due(db.0)).await
     }
 
     async fn parked_window(&self, db: Db) -> Result<Option<std::time::Duration>> {
@@ -777,7 +786,7 @@ impl PoolDueWork for NodePoolDueWork {
         let collected = collection.collect_parked(&opener.domain_floor(), &self.log.log, db.0).await;
         let collected = self.arming_damaged(db, db, collected).await?;
         if collection_step::needs_collection(collected.pending) && let Some(mover) = &self.family_peers {
-            self.collect_follow_up(db, mover).await?;
+            self.collect_follow_up(db, mover.as_ref()).await?;
         }
         Ok(collected)
     }

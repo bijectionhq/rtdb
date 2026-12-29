@@ -17,7 +17,7 @@ use rtdb_storage_encoding::coord::{DatabaseId, Lsn};
 use rtdb_store::register::{Cell, Db, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::lifecycle::succession::Stage;
+use crate::stage::Stage;
 
 /// Where the log of a pool has a database.
 #[derive(Clone, Debug, PartialEq, Eq)]

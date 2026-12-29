@@ -119,6 +119,58 @@ pub struct Mover {
     asked_passes: Arc<AskedPasses>,
 }
 
+#[async_trait::async_trait]
+impl crate::maintenance::executor::FamilyPeerMover for Mover {
+    /// Wakes the parked `db` here for the prune that it owes, and parks it again. [`Self::maintain`] asks the writer of
+    /// an awake one, on whichever node it sits.
+    async fn prune_parked_history(&self, db: Db) -> Result<()> {
+        self.residency.prune_parked_history(db).await
+    }
+
+    /// Wakes the parked `db` here to finish its erases, and parks it again. False while one is left.
+    async fn finish_parked_erases(&self, db: Db) -> Result<bool> {
+        self.residency.finish_parked_erases(db).await
+    }
+
+    async fn maintain(&self, db: Db, work: &crate::maintenance::due_runner::MaintenanceWork) -> Result<crate::maintenance::due_runner::FireOutcome> {
+        use crate::maintenance::due_runner::FireOutcome;
+
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
+        let database = DatabaseId::from(db.0);
+        let (verdict, hold) = self.residency.maintenance_seat(database, budget).await?;
+        let progress = match (verdict, hold) {
+            (Verdict::Accept { .. }, Some(hold)) => match self.asked_passes.begin(db, work, self.dialer.monotonic().now()) {
+                Begun::Running => crate::peer::MaintenanceProgress::StillRunning,
+                Begun::Failed(error) => return Err(error),
+                Begun::Pass(_pass) => self.residency.maintain_held(hold, work).await?,
+            },
+            (Verdict::Redirect { to: Some(writer) }, None) => {
+                let Some(progress) = self.maintain_at(db, &writer, work, budget).await? else { return Ok(FireOutcome::Rerouted) };
+                progress
+            }
+            _ => return Ok(FireOutcome::Rerouted),
+        };
+        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
+        let delay = step::retry_millis(self.residency.maintenance_retry().as_millis());
+        Ok(maintenance_fire_outcome(work, progress, now, delay))
+    }
+
+    async fn scope_job_at_home(
+        &self, db: Db, due: &rtdb_history::attachment::due::ScopeJobDue,
+    ) -> Result<crate::peer::HoldCloseOutcome> {
+        use crate::peer::HoldCloseOutcome;
+        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
+        let Some(member) = self.remote_peer(db, budget).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
+        match self.dialer.request_writer_peer(&member, &Request::RunScopeJob { db, due: *due }, budget).await? {
+            Answer::ScopeJob(left) => Ok(left),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
+    }
+
+    async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }
+}
+
 impl Mover {
     pub(super) fn new(
         network: Arc<dyn rtdb_net::Network>, identity: NodeIdentity, wall: Arc<dyn WallClock>, residency: Arc<NodeServing>,
@@ -287,40 +339,6 @@ impl Mover {
         Ok(ready)
     }
 
-    /// Wakes the parked `db` here for the prune that it owes, and parks it again. [`Self::maintain`] asks the writer of
-    /// an awake one, on whichever node it sits.
-    pub(crate) async fn prune_parked_history(&self, db: Db) -> Result<()> {
-        self.residency.prune_parked_history(db).await
-    }
-
-    /// Wakes the parked `db` here to finish its erases, and parks it again. False while one is left.
-    pub(crate) async fn finish_parked_erases(&self, db: Db) -> Result<bool> {
-        self.residency.finish_parked_erases(db).await
-    }
-
-    pub(crate) async fn maintain(&self, db: Db, work: &crate::maintenance::due_runner::MaintenanceWork) -> Result<crate::maintenance::due_runner::FireOutcome> {
-        use crate::maintenance::due_runner::FireOutcome;
-
-        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
-        let database = DatabaseId::from(db.0);
-        let (verdict, hold) = self.residency.maintenance_seat(database, budget).await?;
-        let progress = match (verdict, hold) {
-            (Verdict::Accept { .. }, Some(hold)) => match self.asked_passes.begin(db, work, self.dialer.monotonic().now()) {
-                Begun::Running => crate::peer::MaintenanceProgress::StillRunning,
-                Begun::Failed(error) => return Err(error),
-                Begun::Pass(_pass) => self.residency.maintain_held(hold, work).await?,
-            },
-            (Verdict::Redirect { to: Some(writer) }, None) => {
-                let Some(progress) = self.maintain_at(db, &writer, work, budget).await? else { return Ok(FireOutcome::Rerouted) };
-                progress
-            }
-            _ => return Ok(FireOutcome::Rerouted),
-        };
-        let now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
-        let delay = step::retry_millis(self.residency.maintenance_retry().as_millis());
-        Ok(maintenance_fire_outcome(work, progress, now, delay))
-    }
-
     /// Asks the redirected writer for the maintenance. `None` where the registers name another writer by now.
     async fn maintain_at(
         &self, db: Db, NodeRef { node, .. }: &NodeRef, work: &crate::maintenance::due_runner::MaintenanceWork, budget: &DispatchBudget,
@@ -331,19 +349,6 @@ impl Mover {
         let request = Request::Maintain { db, work: work.clone() };
         match self.dialer.request_writer_peer(&candidate, &request, budget).await? {
             Answer::Maintenance { progress } => Ok(Some(progress)),
-            Answer::Refused(error) => Err(error),
-            _ => Err(not_held()),
-        }
-    }
-
-    pub(crate) async fn scope_job_at_home(
-        &self, db: Db, due: &rtdb_history::attachment::due::ScopeJobDue,
-    ) -> Result<crate::peer::HoldCloseOutcome> {
-        use crate::peer::HoldCloseOutcome;
-        let budget = &DispatchBudget::within(self.dialer.monotonic(), TAKEOVER_WITHIN);
-        let Some(member) = self.remote_peer(db, budget).await? else { return Ok(HoldCloseOutcome::Elsewhere) };
-        match self.dialer.request_writer_peer(&member, &Request::RunScopeJob { db, due: *due }, budget).await? {
-            Answer::ScopeJob(left) => Ok(left),
             Answer::Refused(error) => Err(error),
             _ => Err(not_held()),
         }
@@ -452,8 +457,6 @@ impl Mover {
         }
         result
     }
-
-    pub(crate) async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }
 
     /// A planned move to the selected member: this node settles and fences its writer, stops serving, then asks the
     /// peer to take the seat. A move that fails before its fence leaves the database served here. If the peer does

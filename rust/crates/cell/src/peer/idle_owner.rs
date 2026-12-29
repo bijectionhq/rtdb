@@ -11,7 +11,7 @@ use rtdb_value::error::{Anomaly, Code, ForbiddenKind, Kind, Result, UnavailableK
 use serde::{Deserialize, Serialize};
 
 use super::{Dialer, ExtensionProtocol};
-use crate::{agent::Agent, seat::Seat};
+use crate::seat::Seat;
 use rtdb_cell_membership::membership::WriterPeer;
 
 pub const HOME_UNREACHABLE: Code = Code::new("rtdb.shard/home-unreachable", Kind::Unavailable(UnavailableKind::PeerIo));
@@ -49,11 +49,17 @@ impl Dialer {
     }
 }
 
+#[async_trait::async_trait]
+pub trait IdleAgentPort: Send + Sync {
+    async fn admits_pool_node(&self, peer: &Certified) -> Result<bool>;
+    fn held(&self, db: Db) -> Option<Arc<Seat>>;
+}
+
 /// Registers the common wire opening once, with a Mark-only session for a held idle owner.
-pub struct IdleOwnerProtocol(Arc<Agent>, Arc<dyn IdleOwnerTransport>);
+pub struct IdleOwnerProtocol(Arc<dyn IdleAgentPort>, Arc<dyn IdleOwnerTransport>);
 
 impl IdleOwnerProtocol {
-    pub fn new(node: Arc<Agent>, transport: Arc<dyn IdleOwnerTransport>) -> Self {
+    pub fn new(node: Arc<impl IdleAgentPort + 'static>, transport: Arc<dyn IdleOwnerTransport>) -> Self {
         Self(node, transport)
     }
 
@@ -64,7 +70,7 @@ impl IdleOwnerProtocol {
         if peer.role == PoolRole::Member && !self.0.admits_pool_node(peer).await? {
             return Err(super::open_forbidden());
         }
-        self.0.seats().held(Db(opening.db_id.uuid())).ok_or_else(owner_unavailable)
+        self.0.held(Db(opening.db_id.uuid())).ok_or_else(owner_unavailable)
     }
 }
 

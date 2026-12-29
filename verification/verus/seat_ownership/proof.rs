@@ -6,6 +6,9 @@ mod tenure;
 #[path = "../../../rust/crates/cell-membership/src/membership/absence_step.rs"]
 mod absence;
 
+#[path = "../../../rust/crates/cell/src/stage.rs"]
+mod stage;
+
 #[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
 pub mod succession;
 

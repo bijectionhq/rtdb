@@ -9,6 +9,9 @@ pub mod plan {
     pub use crate::contract::{Next, Plan};
 }
 
+#[path = "../../../rust/crates/cell/src/stage.rs"]
+mod stage;
+
 #[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
 pub mod succession;
 pub mod lifecycle {

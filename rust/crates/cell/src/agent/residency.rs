@@ -33,6 +33,7 @@ use crate::lifecycle::{dispatch_unavailable, acts::{Handed, LifecycleActs, WakeB
 use rtdb_cell_records::outcome::Outcome;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::{HotWriter, NamedWriter}};
 use crate::maintenance::{due_queue::{DueKind, DueMarker}, due_runner::MIN_TICK, executor::hot_writer};
+use crate::peer::node::{HeldVerdict, NodeServingPort, WriterHold};
 use crate::observed::Observed;
 
 use super::{
@@ -76,10 +77,11 @@ impl Drop for Parking {
 /// Keeps a database in use until an admitted operation releases it.
 pub struct InUse { residency: Weak<NodeServing>, db_id: DatabaseId, attachment: Weak<Seat> }
 
-impl InUse {
+#[async_trait::async_trait]
+impl WriterHold for InUse {
     /// A birth singleton survives handoff. Confirm the writer which answered this wake
     /// against the very observation from which the singleton was opened.
-    pub(crate) async fn require_active_writer(
+    async fn require_active_writer(
         &self, scope: &rtdb_cell_registers::records::ServingScope, observed: &Observed,
     ) -> Result<()> {
         let node = self.residency.upgrade().ok_or_else(not_held)?;
@@ -92,6 +94,33 @@ impl InUse {
             return Err(not_held());
         }
         Ok(())
+    }
+}
+
+fn held_verdict((verdict, hold): (Verdict, Option<InUse>)) -> HeldVerdict {
+    (verdict, hold.map(|held| Box::new(held) as Box<dyn WriterHold>))
+}
+
+#[async_trait::async_trait]
+impl NodeServingPort for NodeServing {
+    fn acts(&self) -> &Arc<LifecycleActs> { NodeServing::acts(self) }
+    fn seats(&self) -> &Arc<Seats> { NodeServing::seats(self) }
+    fn right_until(&self, deadline: bijection_effects::Tick) -> DispatchBudget { NodeServing::right_until(self, deadline) }
+
+    async fn wake_demand(&self, db: DatabaseId) -> Result<HeldVerdict> {
+        self.wake(db, WakeKind::Demand).await.map(held_verdict)
+    }
+
+    async fn seal_handoff(&self, db: DatabaseId, version: u64, last_writer: [u8; 32]) -> Result<HeldVerdict> {
+        NodeServing::seal_handoff(self, db, version, last_writer).await.map(held_verdict)
+    }
+
+    async fn prove_keys(&self, asked: &crate::peer::ProbeKeys, asker: [u8; 32]) -> Result<()> {
+        NodeServing::prove_keys(self, asked, asker).await
+    }
+
+    async fn refresh_park_recovery(&self, db: Db, version: u64) -> Result<()> {
+        NodeServing::refresh_park_recovery(self, db, version).await
     }
 }
 

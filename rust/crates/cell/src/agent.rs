@@ -453,7 +453,7 @@ impl DueWiring<'_> {
         let incidents = Arc::clone(databases.collection().incidents());
         let work = Arc::new(NodePoolDueWork::new(
             cell.clone(), pool.clone(), registers.clone(), log.clone(), databases, disposal, Arc::clone(residency.acts()),
-        ).with_family_peers(Arc::clone(mover)));
+        ).with_family_peers(mover.clone()));
         let config = DueRunnerConfig::standard(ValidatedClockBounds::DEFAULT.into())?;
         let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
             cell: cell.clone(), pool: pool.clone(), acts: Arc::clone(residency.acts()), pool_acts,
@@ -568,12 +568,21 @@ impl Agent {
     }
 }
 
+#[async_trait]
+impl crate::peer::idle_owner::IdleAgentPort for Agent {
+    async fn admits_pool_node(&self, peer: &rtdb_identity_records::Certified) -> Result<bool> {
+        Agent::admits_pool_node(self, peer).await
+    }
+
+    fn held(&self, db: Db) -> Option<Arc<crate::seat::Seat>> { self.seats().held(db) }
+}
+
 #[async_trait::async_trait]
 impl crate::peer::node::PeerNode for Agent {
     fn pool(&self) -> &Pool { Agent::pool(self) }
     fn seats(&self) -> &Arc<Seats> { Agent::seats(self) }
     fn acts(&self) -> &Arc<LifecycleActs> { Agent::acts(self) }
-    fn residency(&self) -> &NodeServing { Agent::residency(self) }
+    fn residency(&self) -> &dyn crate::peer::node::NodeServingPort { Agent::residency(self) }
     async fn admits_pool_node(&self, peer: &rtdb_identity_records::Certified) -> Result<bool> {
         Agent::admits_pool_node(self, peer).await
     }

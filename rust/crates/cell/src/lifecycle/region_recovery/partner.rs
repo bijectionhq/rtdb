@@ -253,7 +253,7 @@ impl PartnerRecovery {
     }
 
     /// Answer one request from this Cell's Control.
-    pub async fn answer(&self, request: PartnerRequest, node: &crate::agent::residency::NodeServing) -> Result<PartnerAnswer> {
+    pub async fn answer(&self, request: PartnerRequest, node: &dyn crate::peer::node::NodeServingPort) -> Result<PartnerAnswer> {
         match request {
             PartnerRequest::ReadCertificate(request) => self.certificate_answer(&request).await,
             PartnerRequest::Bear(request) => {
@@ -276,7 +276,7 @@ impl PartnerRecovery {
         }
     }
 
-    async fn give_up(&self, node: &crate::agent::residency::NodeServing, order: ReleaseOrder) -> Result<PartnerAnswer> {
+    async fn give_up(&self, node: &dyn crate::peer::node::NodeServingPort, order: ReleaseOrder) -> Result<PartnerAnswer> {
         let replacement = rtdb_store::register::Db(order.replacement);
         if !partner_step::may_act(node.acts().is_spent(replacement).await?, true) {
             return Err(out_of_scope("Only a replacement whose id is spent is given up"));
@@ -296,7 +296,7 @@ impl PartnerRecovery {
 
     /// Wakes the first writer of a replacement that this node bore, and answers its scope once its birth record is committed.
     async fn open_writer(
-        &self, node: &crate::agent::residency::NodeServing, replacement: Uuid,
+        &self, node: &dyn crate::peer::node::NodeServingPort, replacement: Uuid,
         source: rtdb_storage_encoding::coord::TimedCut, root: [u8; 32], terms: BirthTerms,
     ) -> Result<PartnerAnswer> {
         let expected = ForkedBirth::imported(replacement.into(), source.basis.database, ForkPoint { cut: source }, root, terms)?;
@@ -307,7 +307,7 @@ impl PartnerRecovery {
             Some(first) => require_birth(&first, expected)?,
             None => require_initial(log.log.as_ref(), replacement, root).await?,
         }
-        let (verdict, hold) = node.wake(replacement.into(), crate::agent::residency::WakeKind::Demand).await?;
+        let (verdict, hold) = node.wake_demand(replacement.into()).await?;
         let (crate::peer::Verdict::Accept { scope }, Some(hold)) = (verdict, hold) else {
             return Err(recovery_unavailable("The replacement writer did not open"));
         };
