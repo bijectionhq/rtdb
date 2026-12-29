@@ -751,35 +751,6 @@ mod foreign {
             })
         }
 
-        pub(super) fn visit_metadata(self, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
-            let base = schema_header(self.0).metadata.cast::<u8>();
-            if base.is_null() { return Ok(()); }
-            let mut offset = 0;
-            let mut take = |length: usize| -> Result<&'a [u8]> {
-                let next = add(offset, length)?;
-                check_extent(base, next, "Arrow metadata exceeds addressable memory")?;
-                // SAFETY: the producer lends this addressable prefix or payload
-                // in one immutable allocation. The cumulative extent fits isize
-                // and cannot wrap from base. Byte slices need no word alignment.
-                #[allow(unsafe_code)]
-                let bytes = unsafe { std::slice::from_raw_parts(base.wrapping_add(offset), length) };
-                offset = next;
-                Ok(bytes)
-            };
-            let prefix = |bytes: &[u8], error: &'static str| -> Result<usize> {
-                let word = i32::from_ne_bytes(bytes.try_into().map_err(|_| invalid(error))?);
-                usize::try_from(word).map_err(|_| invalid(error))
-            };
-            let count = prefix(take(size_of::<i32>())?, "Arrow metadata has a negative entry count")?;
-            for _ in 0..count {
-                for is_key in [true, false] {
-                    let length = prefix(take(size_of::<i32>())?, "Arrow metadata has a negative string length")?;
-                    visit(take(length)?, is_key)?;
-                }
-            }
-            Ok(())
-        }
-
         pub(super) fn dictionary(self) -> Result<Option<Self>> {
             let dictionary = schema_header(self.0).dictionary;
             if dictionary.is_null() { return Ok(None); }
@@ -789,28 +760,79 @@ mod foreign {
             check_extent(dictionary, 1, "Arrow schema dictionary exceeds addressable memory")?;
             Ok(self.0.dictionary().map(Self))
         }
+    }
 
-        pub(super) fn children(self) -> Result<impl Iterator<Item = Result<Self>> + 'a> {
-            let header = schema_header(self.0);
-            let count = usize::try_from(header.n_children)
-                .map_err(|_| invalid("Arrow schema nesting or child count is invalid"))?;
-            check_extent(header.children, count, "Arrow schema child array exceeds addressable memory")?;
-            let children: &'a [*mut FFI_ArrowSchema] = if count == 0 {
-                &[]
-            } else {
-                if header.children.is_null() { return Err(invalid("Arrow schema children pointer is null")); }
-                if !header.children.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
-                // SAFETY: the nonwrapping byte extent fits isize. The producer
-                // lends one aligned array of raw pointer slots for the tree borrow.
+    mod ranges {
+        use super::{FFI_ArrowSchema, ForeignSchema, Result, add, check_extent, invalid, schema_header};
+
+        /// A prefix of one allocation in the borrowed tree. Only the child count
+        /// and the sequential metadata decoder supply extents, never a visitor.
+        struct SchemaPrefix<'a, T> {
+            _owner: ForeignSchema<'a>,
+            base: *const T,
+            count: usize,
+        }
+
+        impl<'a, T: 'a> SchemaPrefix<'a, T> {
+            fn borrow(self, overflow: &'static str) -> Result<&'a [T]> {
+                if self.count == 0 { return Ok(&[]); }
+                check_extent(self.base, self.count, overflow)?;
+                // Absent metadata was skipped and bytes have unit alignment.
+                // Only a nonempty child array can fail these checks.
+                if self.base.is_null() { return Err(invalid("Arrow schema children pointer is null")); }
+                if !self.base.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
+                // SAFETY: ForeignSchema lends one immutable allocation for 'a,
+                // either the declared child pointer slots or metadata through the
+                // current prefix or payload. The non-null aligned range fits isize
+                // and cannot wrap. No descendant pointer is dereferenced here.
                 #[allow(unsafe_code)]
-                unsafe { std::slice::from_raw_parts(header.children, count) }
-            };
-            Ok(children.iter().copied().enumerate().map(move |(index, child)| {
-                if child.is_null() { return Err(invalid("Arrow schema child is null")); }
-                if !child.is_aligned() { return Err(invalid("Arrow schema child is not aligned")); }
-                check_extent(child, 1, "Arrow schema child exceeds addressable memory")?;
-                Ok(Self(self.0.child(index)))
-            }))
+                let prefix = unsafe { std::slice::from_raw_parts(self.base, self.count) };
+                Ok(prefix)
+            }
+        }
+
+        impl<'a> ForeignSchema<'a> {
+            #[forbid(unsafe_code)]
+            pub(in super::super) fn visit_metadata(self, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
+                let base = schema_header(self.0).metadata.cast::<u8>();
+                if base.is_null() { return Ok(()); }
+                let mut offset = 0;
+                let mut take = |length: usize| -> Result<&'a [u8]> {
+                    const RANGE: &str = "Arrow metadata exceeds addressable memory";
+                    let next = add(offset, length)?;
+                    let prefix = SchemaPrefix { _owner: self, base, count: next }.borrow(RANGE)?;
+                    let bytes = prefix.get(offset..).ok_or_else(|| invalid(RANGE))?;
+                    offset = next;
+                    Ok(bytes)
+                };
+                let prefix = |bytes: &[u8], error: &'static str| -> Result<usize> {
+                    let word = i32::from_ne_bytes(bytes.try_into().map_err(|_| invalid(error))?);
+                    usize::try_from(word).map_err(|_| invalid(error))
+                };
+                let count = prefix(take(size_of::<i32>())?, "Arrow metadata has a negative entry count")?;
+                for _ in 0..count {
+                    for is_key in [true, false] {
+                        let length = prefix(take(size_of::<i32>())?, "Arrow metadata has a negative string length")?;
+                        visit(take(length)?, is_key)?;
+                    }
+                }
+                Ok(())
+            }
+
+            #[forbid(unsafe_code)]
+            pub(in super::super) fn children(self) -> Result<impl Iterator<Item = Result<Self>> + 'a> {
+                let header = schema_header(self.0);
+                let count = usize::try_from(header.n_children)
+                    .map_err(|_| invalid("Arrow schema nesting or child count is invalid"))?;
+                let children = SchemaPrefix { _owner: self, base: header.children.cast_const(), count }
+                    .borrow("Arrow schema child array exceeds addressable memory")?;
+                Ok(children.iter().copied().enumerate().map(move |(index, child)| {
+                    if child.is_null() { return Err(invalid("Arrow schema child is null")); }
+                    if !child.is_aligned() { return Err(invalid("Arrow schema child is not aligned")); }
+                    check_extent(child, 1, "Arrow schema child exceeds addressable memory")?;
+                    Ok(Self(self.0.child(index)))
+                }))
+            }
         }
     }
 }
@@ -1179,6 +1201,28 @@ fn c_schema_rejects_impossible_extents_and_invalid_pointers_before_borrowing_des
         };
         assert!(foreign_schema_bound(root, 0).is_err());
         assert!(foreign_carrier(root, &mut Vec::new(), &mut Vec::new()).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_empty_ranges_ignore_unused_child_addresses_and_stop_after_the_count() {
+    let zero = 0i32.to_ne_bytes();
+    for slots in [std::ptr::null_mut(), std::ptr::without_provenance_mut(usize::MAX)] {
+        let mut schema = FFI_ArrowSchema::empty();
+        // SAFETY: the empty header has no release callback or child slots.
+        // The live count word is the entire metadata allocation.
+        let root = unsafe {
+            let header = &mut *std::ptr::from_mut(&mut schema).cast::<SchemaHeader>();
+            header.n_children = 0;
+            header.children = slots;
+            header.metadata = zero.as_ptr().cast();
+            ForeignSchema::borrow(&schema)
+        };
+        assert!(root.children().unwrap().next().is_none());
+        root.visit_metadata(|_, _| panic!("zero entries")).unwrap();
+        assert!(foreign_schema_bound(root, 0).is_ok());
     }
 }
 
