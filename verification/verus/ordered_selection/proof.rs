@@ -67,9 +67,11 @@ mod laws;
 pub mod algebra_heap;
 pub mod algebra { pub use crate::algebra_heap as heap; }
 
-pub(crate) mod ordered_merge {
-    pub(crate) use crate::range_page as page;
-    pub(crate) use crate::production as selection;
+mod sections {
+    pub(crate) mod ordered_merge {
+        pub(crate) use crate::range_page as page;
+        pub(crate) use crate::production as selection;
+    }
 }
 
 fn main() {}

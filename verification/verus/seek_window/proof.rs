@@ -49,6 +49,9 @@ pub mod index_key {
 pub mod key_span;
 #[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;
+mod sections {
+    pub(crate) use crate::key_walk;
+}
 
 #[path = "../../../rust/crates/query/src/sections/index_seek/window.rs"]
 pub mod window;

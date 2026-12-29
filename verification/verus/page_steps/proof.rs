@@ -28,10 +28,12 @@ mod observed;
 #[path = "../../../rust/crates/query/src/sections/ordered_merge/step_parts.rs"]
 mod step_parts;
 
-pub(crate) mod ordered_merge {
-    pub(crate) use crate::page;
-    pub(crate) use crate::selection;
-    pub(crate) use crate::selection::ordered_position;
+mod sections {
+    pub(crate) mod ordered_merge {
+        pub(crate) use crate::page;
+        pub(crate) use crate::selection;
+        pub(crate) use crate::selection::ordered_position;
+    }
 }
 
 fn main() {}

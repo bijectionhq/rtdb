@@ -123,6 +123,9 @@ pub mod needs;
 pub mod key_span;
 #[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;
+mod sections {
+    pub(crate) use crate::key_walk;
+}
 #[path = "../../../rust/crates/storage-encoding/src/row_key/key.rs"]
 pub mod row_key;
 

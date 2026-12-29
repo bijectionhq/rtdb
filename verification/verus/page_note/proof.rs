@@ -48,7 +48,11 @@ pub mod algebra {
     pub use crate::algebra_heap as heap;
 }
 pub mod spatial { pub use crate::leaf_range::*; }
-pub mod ordered_merge { pub use crate::{observed, page, selection}; }
+mod sections {
+    pub(crate) mod ordered_merge {
+        pub(crate) use crate::{observed, page, selection};
+    }
+}
 pub use cover::{clipped, covers};
 
 mod laws;

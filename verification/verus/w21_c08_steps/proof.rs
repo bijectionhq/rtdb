@@ -38,8 +38,10 @@ mod equality_step;
 
 mod laws;
 
-pub(crate) mod ordered_merge {
-    pub(crate) use crate::selection;
+mod sections {
+    pub(crate) mod ordered_merge {
+        pub(crate) use crate::selection;
+    }
 }
 
 fn main() {}

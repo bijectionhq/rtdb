@@ -2,7 +2,6 @@
 
 extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
-extern crate self as rtdb_read;
 
 extern crate self as rtdb_scalar;
 
@@ -27,13 +26,12 @@ pub mod algebra { pub use crate::algebra_cut as cut; }
 pub mod key_span;
 #[path = "../../../rust/crates/query/src/sections/key_walk.rs"]
 pub mod key_walk;
+mod sections {
+    pub(crate) use crate::key_walk;
+}
 #[path = "../../../rust/crates/storage-encoding/src/primary_order.rs"]
 pub mod primary_order;
 #[path = "../../../rust/crates/query/src/sections/read/window_rows.rs"]
 pub mod window_rows;
-
-pub(crate) mod read {
-    pub(crate) use crate::primary_order::primary_cmp;
-}
 
 fn main() {}
