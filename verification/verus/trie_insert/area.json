@@ -42,6 +42,81 @@
     "proof::walk_step::the_leaves_ascend": "rust/crates/format/src/trie/walk_step.rs"
   },
   "controls": {
+    "store_only_leaves": {
+      "defect": "The split factory can never return a branch.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures factory_matches(store, model_of::<E, N>(read, iid_at)),", "replace": "ensures factory_matches(store, model_of::<E, N>(read, iid_at)),\n            forall |path: Vec<u8>, contents: SplitContents<N>, node: N| #[trigger] store.ensures((path, contents), node) ==> node.shape() is Leaf,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "stores_what_a_split_makes", "category": "postcondition not satisfied"}]
+    },
+    "omit_last_child_runs": {
+      "defect": "The first three children supply every run in the branch.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "runs_of(node) == below(children[0]) + below(children[1]) + below(children[2]) + below(children[3]),", "replace": "runs_of(node) == below(children[0]) + below(children[1]) + below(children[2]) + below(children[3]),\n            runs_of(node) == below(children[0]) + below(children[1]) + below(children[2]),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "layer_runs", "category": "postcondition not satisfied"}]
+    },
+    "discard_pending_log": {
+      "defect": "Only compacted data contributes to a leaf's row count.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures holds(node, row) == times(node.shape()->Leaf_data + node.shape()->Leaf_log, row),", "replace": "ensures holds(node, row) == times(node.shape()->Leaf_data + node.shape()->Leaf_log, row),\n            holds(node, row) == times(node.shape()->Leaf_data, row),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "leaf_holds", "category": "postcondition not satisfied"}]
+    },
+    "deduplicate_new_tree": {
+      "defect": "A new tree collapses repeated occurrences of a row.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures forall |row: u32| #[trigger] count_rows(runs_of(out), row) == times(rows, row),", "replace": "ensures forall |row: u32| #[trigger] count_rows(runs_of(out), row) == times(rows, row),\n            forall |row: u32| #[trigger] count_rows(runs_of(out), row) <= 1,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "a_new_tree_cuts_its_rows", "category": "postcondition not satisfied"}]
+    },
+    "ignore_appended_rows": {
+      "defect": "Concatenating two runs ignores every occurrence on the right.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures times(left + right, row) == times(left, row) + times(right, row),", "replace": "ensures times(left + right, row) == times(left, row) + times(right, row),\n            times(left + right, row) == times(left, row),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "times_add", "category": "postcondition not satisfied"}]
+    },
+    "freeze_reordered_rows": {
+      "defect": "Preserving multiplicity also preserves the original sequence.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures all_in_path(rows, path, iid_at),", "replace": "ensures all_in_path(rows, path, iid_at),\n            rows == source,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "reordered_in_path", "category": "postcondition not satisfied"}]
+    },
+    "force_first_child": {
+      "defect": "Every held row follows bucket zero below its current path.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures row_in_path(row, path_of(node), iid_at),", "replace": "ensures row_in_path(row, path_of(node), iid_at),\n            row_in_path(row, path_of(node).push(0u8), iid_at),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "a_held_row_follows_the_path", "category": "postcondition not satisfied"}]
+    },
+    "lookup_always_hits": {
+      "defect": "A lookup finds the requested row even when the tree does not hold it.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures times(reached(node, iid_at(row)), row) == holds(node, row),", "replace": "ensures times(reached(node, iid_at(row)), row) == holds(node, row),\n            times(reached(node, iid_at(row)), row) > 0,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "a_held_row_is_reached", "category": "postcondition not satisfied"}]
+    },
+    "lose_fourth_bucket": {
+      "defect": "Branch growth accounts only for rows in the first three buckets.",
+      "mutate": [{"file": "rust/crates/format/src/trie/insert_step.rs", "find": "ensures grown(node, rows, out, iid_at),", "replace": "ensures grown(node, rows, out, iid_at),\n            grown(node, first + second + third, out, iid_at),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/insert_step.rs", "function": "branch_grown", "category": "postcondition not satisfied"}]
+    },
+    "move_root_to_tail": {
+      "defect": "Appending nodes moves an existing subtree root to the last position.",
+      "mutate": [{"file": "rust/crates/format/src/trie/walk_step.rs", "find": "ensures stands(more, place, node),", "replace": "ensures stands(more, place, node),\n            place == more.len() - 1,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/walk_step.rs", "function": "stands_in_more", "category": "postcondition not satisfied"}]
+    },
+    "exclude_adjacent_child": {
+      "defect": "A child cannot occupy the position immediately before its parent.",
+      "mutate": [{"file": "rust/crates/format/src/trie/walk_step.rs", "find": "ensures child_stands(more, above, at, child),", "replace": "ensures child_stands(more, above, at, child),\n            child_stands(more, above - 1, at, child),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/walk_step.rs", "function": "child_stands_in_more", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_run": {
+      "defect": "Every counted row occurs in a run after the first.",
+      "mutate": [{"file": "rust/crates/format/src/trie/walk_step.rs", "find": "ensures count_rows(runs, row) > 0", "replace": "ensures count_rows(runs, row) > 0 ==> (exists |i: int| 0 < i < leaf_rows(runs).len() && #[trigger] leaf_rows(runs)[i].contains(row)),\n            count_rows(runs, row) > 0"}],
+      "expect": [{"file": "rust/crates/format/src/trie/walk_step.rs", "function": "counted_in_a_run", "category": "postcondition not satisfied"}]
+    },
+    "drop_old_tree": {
+      "defect": "Only the latest batch contributes to the grown tree.",
+      "mutate": [{"file": "rust/crates/format/src/trie/walk_step.rs", "find": "ensures forall |row: u32| #[trigger] holds(out, row) == times(held + rows, row),", "replace": "ensures forall |row: u32| #[trigger] holds(out, row) == times(held + rows, row),\n            forall |row: u32| #[trigger] holds(out, row) == times(rows, row),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/walk_step.rs", "function": "a_grown_tree_holds_both", "category": "postcondition not satisfied"}]
+    },
+    "one_leaf_per_row": {
+      "defect": "The number of listed leaves equals the number of input rows.",
+      "mutate": [{"file": "rust/crates/format/src/trie/walk_step.rs", "find": "ensures cuts(leaf_rows(runs_listed(listed)), rows),", "replace": "ensures cuts(leaf_rows(runs_listed(listed)), rows),\n            leaf_rows(runs_listed(listed)).len() == rows.len(),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/walk_step.rs", "function": "the_listed_leaves_cut_the_rows", "category": "postcondition not satisfied"}]
+    },
+    "all_leaves_below_zero": {
+      "defect": "All leaves of a well-formed tree belong to its first child.",
+      "mutate": [{"file": "rust/crates/format/src/trie/walk_step.rs", "find": "ensures all_under(runs_of(node), path_of(node)), ascend(runs_of(node)),", "replace": "ensures all_under(runs_of(node), path_of(node)), ascend(runs_of(node)),\n            all_under(runs_of(node), path_of(node).push(0u8)),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/walk_step.rs", "function": "the_leaves_ascend", "category": "postcondition not satisfied"}]
+    },
     "a_leaf_does_not_take_its_rows": {
       "defect": "Rows that go into a leaf are left out.",
       "mutate": [
