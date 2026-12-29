@@ -9,6 +9,8 @@
     "rust/crates/resolve/src/resolver/transaction_sql.rs"
   ],
   "flags": [
+    "--cfg",
+    "feature=\"owned\"",
     "--edition",
     "2024",
     "--no-external-by-default",

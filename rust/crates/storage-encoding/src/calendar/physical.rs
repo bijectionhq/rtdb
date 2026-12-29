@@ -39,7 +39,7 @@ impl CalendarDate {
     pub fn unit(self) -> DateUnit { self.unit }
 }
 
-#[cfg(any(feature = "owned", verus_keep_ghost))]
+#[cfg(feature = "owned")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum PhysicalDate {
     Day(i32),
@@ -47,7 +47,7 @@ pub(crate) enum PhysicalDate {
 }
 
 /// Preserve the requested unit or leave the date in its wider calendar form.
-#[cfg(any(feature = "owned", verus_keep_ghost))]
+#[cfg(feature = "owned")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures match unit {
         DateUnit::Day => {

@@ -300,7 +300,7 @@ pub(super) fn marker(name: &str) -> Option<Mark> {
     marker_for(Profile::Attachment, name)
 }
 
-#[cfg(any(feature = "sim", verus_keep_ghost))]
+#[cfg(feature = "sim")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> (recognized(name@) matches Some(Mark::Creating(_))),
 ))]

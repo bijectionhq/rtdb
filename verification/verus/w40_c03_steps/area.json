@@ -8,6 +8,8 @@
     "rust/crates/adapter-api/src/typed/read_admission/materialized.rs"
   ],
   "flags": [
+    "--cfg",
+    "feature=\"sim\"",
     "--edition",
     "2024",
     "--no-external-by-default",
