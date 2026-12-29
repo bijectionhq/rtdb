@@ -3599,19 +3599,18 @@ impl<'a> Field<'a> {
         let _tab = super::WireTable::from(self._tab).child(Self::VT_DICTIONARY)?;
         Some(DictionaryEncoding { _tab })
     }
+    fn vector(
+        table: &flatbuffers::Table<'a>,
+        slot: flatbuffers::VOffsetT,
+    ) -> Option<super::TableVector<'a, Self>> {
+        super::TableVector::from_slot(table, slot, |field| Self { _tab: field.raw() })
+    }
+
     /// children apply only to nested data types like Struct, List and Union. For
     /// primitive types children will have length 0.
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn children(
-        &self,
-    ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Field<'a>>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab.get::<flatbuffers::ForwardsUOffset<
-                flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Field>>,
-            >>(Field::VT_CHILDREN, None)
-        }
+    pub fn children(&self) -> Option<super::TableVector<'a, Field<'a>>> {
+        Self::vector(&self._tab, Self::VT_CHILDREN)
     }
     /// User-defined metadata
     #[inline]
@@ -4224,6 +4223,13 @@ pub struct Schema<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
+impl<'a> super::File::Footer<'a> {
+    #[inline]
+    pub fn schema(&self) -> Option<Schema<'a>> {
+        Some(Schema { _tab: self.schema_table()?.raw() })
+    }
+}
+
 impl<'a> super::Message::Message<'a> {
     #[inline]
     pub fn header_as_schema(&self) -> Option<Schema<'a>> {
@@ -4284,16 +4290,8 @@ impl<'a> Schema<'a> {
             .map_or(Endianness::Little, |bytes| Endianness(i16::from_le_bytes(bytes)))
     }
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn fields(
-        &self,
-    ) -> Option<flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Field<'a>>>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab.get::<flatbuffers::ForwardsUOffset<
-                flatbuffers::Vector<'a, flatbuffers::ForwardsUOffset<Field>>,
-            >>(Schema::VT_FIELDS, None)
-        }
+    pub fn fields(&self) -> Option<super::TableVector<'a, Field<'a>>> {
+        Field::vector(&self._tab, Self::VT_FIELDS)
     }
     #[inline]
     pub fn custom_metadata(&self) -> Option<super::TableVector<'a, KeyValue<'a>>> {

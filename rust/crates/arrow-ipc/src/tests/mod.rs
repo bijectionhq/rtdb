@@ -84,11 +84,55 @@ fn footer_vector_slots_distinguish_empty_and_populated_blocks() {
 
     let bytes = builder.finished_data();
     let footer = crate::size_prefixed_root_as_footer(bytes).unwrap();
+    assert!(footer.schema().is_none());
     assert!(footer.dictionaries().unwrap().is_empty());
     let batches = footer.recordBatches().unwrap();
     assert!(batches.iter().eq(blocks.iter()));
     assert!(bytes.as_ptr_range().contains(&batches.get(1).0.as_ptr()));
     assert!(crate::size_prefixed_root_as_footer(&bytes[..bytes.len() - 1]).is_err());
+}
+
+#[test]
+fn footer_schema_borrows_shared_fields_and_verifies_each_vector_offset() {
+    let mut builder = flatbuffers::FlatBufferBuilder::new();
+    let name = builder.create_string("leaf");
+    let leaf = crate::Field::create(&mut builder, &crate::FieldArgs {
+        name: Some(name),
+        ..Default::default()
+    });
+    let unnamed = crate::Field::create(&mut builder, &Default::default());
+    let children = builder.create_vector(&[unnamed, leaf]);
+    let parent = crate::Field::create(&mut builder, &crate::FieldArgs {
+        children: Some(children),
+        ..Default::default()
+    });
+    let fields = builder.create_vector(&[parent, leaf]);
+    let schema = crate::Schema::create(&mut builder, &crate::SchemaArgs {
+        fields: Some(fields),
+        ..Default::default()
+    });
+    let footer = crate::Footer::create(&mut builder, &crate::FooterArgs {
+        schema: Some(schema),
+        ..Default::default()
+    });
+    builder.finish(footer, None);
+
+    let bytes = builder.finished_data();
+    let decoded = crate::root_as_footer(bytes).unwrap().schema().unwrap();
+    assert!(std::ptr::eq(decoded.table().buf(), bytes));
+    let columns = decoded.fields().unwrap();
+    assert_eq!(columns.len(), 2);
+    let nested = columns.get(0).children().unwrap();
+    assert!(nested.iter().map(|field| field.name()).eq([None, Some("leaf")]));
+    assert!(columns.get(1).children().is_none());
+    assert!(std::ptr::eq(nested.get(1).name().unwrap(), columns.get(1).name().unwrap()));
+
+    for offset in [fields.value(), children.value()] {
+        let second = bytes.len() - offset as usize + 8;
+        let mut malformed = bytes.to_vec();
+        malformed[second..second + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(crate::root_as_footer(&malformed).is_err());
+    }
 }
 
 #[test]

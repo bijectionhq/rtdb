@@ -177,13 +177,8 @@ impl<'a> Footer<'a> {
             .map_or(MetadataVersion::V1, |bytes| MetadataVersion(i16::from_le_bytes(bytes)))
     }
     #[inline]
-    #[allow(unsafe_code)]
-    pub fn schema(&self) -> Option<Schema<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
-            self._tab
-                .get::<flatbuffers::ForwardsUOffset<Schema>>(Footer::VT_SCHEMA, None)
-        }
+    pub(super) fn schema_table(&self) -> Option<super::WireTable<'a>> {
+        super::WireTable::from(self._tab).child(Self::VT_SCHEMA)
     }
     #[inline]
     pub fn dictionaries(&self) -> Option<flatbuffers::Vector<'a, Block>> {
