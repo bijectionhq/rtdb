@@ -216,7 +216,7 @@ pub(super) struct Answer<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) struct Fields {
+pub(super) ghost struct Fields {
     pub(super) outcome: Decision<Seq<u8>, Seq<usize>>,
     pub(super) erasure: Option<i64>,
     pub(super) adapter: Option<Adapter<Seq<u8>>>,

@@ -51,7 +51,7 @@ pub(super) struct Shown {
 #[cfg(verus_keep_ghost)]
 verus! {
     /// One folded record: its position, whether it moves the head's cut, and its version.
-    pub struct Taken {
+    pub ghost struct Taken {
         pub position: u64,
         pub moves: bool,
         pub version: u64,

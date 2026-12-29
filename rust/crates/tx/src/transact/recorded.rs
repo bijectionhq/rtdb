@@ -21,7 +21,7 @@ pub(super) struct Origin<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub(super) struct Stamp {
+pub(super) ghost struct Stamp {
     pub(super) key: Seq<u8>,
     pub(super) database: [u8; 16],
     pub(super) position: u64,
