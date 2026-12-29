@@ -391,20 +391,6 @@ pub struct BodyCompression<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for BodyCompression<'a> {
-    type Inner = BodyCompression<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `BodyCompression` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
-}
-
 impl<'a> BodyCompression<'a> {
     pub const VT_CODEC: flatbuffers::VOffsetT = 4;
     pub const VT_METHOD: flatbuffers::VOffsetT = 6;
@@ -582,14 +568,15 @@ impl<'a> RecordBatch<'a> {
     #[inline]
     #[allow(unsafe_code)]
     pub fn compression(&self) -> Option<BodyCompression<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
+        // SAFETY: RecordBatch verifies this optional offset and its BodyCompression table.
+        let _tab = unsafe {
             self._tab
-                .get::<flatbuffers::ForwardsUOffset<BodyCompression>>(
+                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(
                     RecordBatch::VT_COMPRESSION,
                     None,
                 )
-        }
+        }?;
+        Some(BodyCompression { _tab })
     }
     /// Some types such as Utf8View are represented using a variable number of buffers.
     /// For each such Field in the pre-ordered flattened logical schema, there will be

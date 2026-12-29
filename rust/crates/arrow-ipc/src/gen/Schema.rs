@@ -3384,20 +3384,6 @@ pub struct DictionaryEncoding<'a> {
     _tab: flatbuffers::Table<'a>,
 }
 
-impl<'a> flatbuffers::Follow<'a> for DictionaryEncoding<'a> {
-    type Inner = DictionaryEncoding<'a>;
-    /// # Safety
-    /// `loc` must point to a valid `DictionaryEncoding` table in `buf`, including all reachable fields.
-    #[inline]
-    #[allow(unsafe_code)]
-    unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
-        Self {
-            // SAFETY: Follow requires a valid table and vtable at this location.
-            _tab: unsafe { flatbuffers::Table::new(buf, loc) },
-        }
-    }
-}
-
 impl<'a> DictionaryEncoding<'a> {
     pub const VT_ID: flatbuffers::VOffsetT = 4;
     pub const VT_INDEXTYPE: flatbuffers::VOffsetT = 6;
@@ -3640,11 +3626,12 @@ impl<'a> Field<'a> {
     #[inline]
     #[allow(unsafe_code)]
     pub fn dictionary(&self) -> Option<DictionaryEncoding<'a>> {
-        // SAFETY: the private table satisfies this schema, including the slot type below.
-        unsafe {
+        // SAFETY: Field verifies this optional offset and its DictionaryEncoding table.
+        let _tab = unsafe {
             self._tab
-                .get::<flatbuffers::ForwardsUOffset<DictionaryEncoding>>(Field::VT_DICTIONARY, None)
-        }
+                .get::<flatbuffers::ForwardsUOffset<flatbuffers::Table<'a>>>(Field::VT_DICTIONARY, None)
+        }?;
+        Some(DictionaryEncoding { _tab })
     }
     /// children apply only to nested data types like Struct, List and Union. For
     /// primitive types children will have length 0.

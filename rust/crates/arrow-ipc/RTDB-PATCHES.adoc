@@ -32,6 +32,8 @@ Generated FlatBuffers wrappers keep their tables private so safe code cannot sub
 The generated modules omit unchecked root readers and constructors accepting arbitrary tables.
 Typed union accessors check the tag before wrapping the verified parent's raw union table in the module that owns the wrapper.
 Tables reached only through unions implement `Verifiable` for the parent's checks and omit the standalone unsafe `Follow` constructor.
+`RecordBatch` verifies and wraps its optional `BodyCompression` table, and `Field` does the same for `DictionaryEncoding`.
+Neither nested table exposes a standalone `Follow` constructor.
 `Int` still implements `Follow` because dictionary encodings and sparse indices refer to it directly.
 Fields and both tensor formats share one mapping from type tags to wrappers.
 `MessageBuffer` follows a root without repeating verification only on the immutable bytes it verified at construction.

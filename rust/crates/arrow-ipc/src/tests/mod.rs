@@ -103,6 +103,7 @@ fn batch_vector_slots_preserve_absent_buffers_and_borrow_nodes() {
 
     let bytes = builder.finished_data();
     let batch = flatbuffers::root::<crate::RecordBatch>(bytes).unwrap();
+    assert!(batch.compression().is_none());
     assert!(batch.buffers().is_none());
     assert!(batch.variadicBufferCounts().is_none());
     let node = batch.nodes().unwrap().get(0);
@@ -303,12 +304,13 @@ fn field_and_timestamp_strings_use_their_own_relative_offsets() {
     );
     builder.finish(field, None);
     let decoded = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    assert!(decoded.dictionary().is_none());
     assert_eq!(decoded.name(), Some("event_time"));
     assert_eq!(decoded.type_as_timestamp().unwrap().timezone(), Some("Europe/Paris"));
 }
 
 #[test]
-fn scalar_slots_preserve_signed_values_and_unknown_enum_codes() {
+fn field_verifies_dictionary_and_preserves_signed_values_and_unknown_kinds() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let args = crate::DictionaryEncodingArgs {
         id: -0x0102_0304_0506_0708,
@@ -316,22 +318,43 @@ fn scalar_slots_preserve_signed_values_and_unknown_enum_codes() {
         ..Default::default()
     };
     let encoding = crate::DictionaryEncoding::create(&mut builder, &args);
-    builder.finish(encoding, None);
-    let decoded = flatbuffers::root::<crate::DictionaryEncoding>(builder.finished_data()).unwrap();
+    let field = crate::Field::create(&mut builder, &crate::FieldArgs {
+        dictionary: Some(encoding),
+        ..Default::default()
+    });
+    builder.finish(field, None);
+    let field = flatbuffers::root::<crate::Field>(builder.finished_data()).unwrap();
+    let decoded = field.dictionary().unwrap();
     assert_eq!(decoded.id(), args.id);
     assert_eq!(decoded.dictionaryKind(), args.dictionaryKind);
     assert!(!decoded.isOrdered());
+    let mut bytes = builder.finished_data().to_vec();
+    let table = bytes.len() - encoding.value() as usize;
+    bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
+    assert!(flatbuffers::root::<crate::Field>(&bytes).is_err());
+}
 
+#[test]
+fn batch_verifies_compression_and_preserves_unknown_codecs() {
     let mut builder = flatbuffers::FlatBufferBuilder::new();
     let args = crate::BodyCompressionArgs {
         codec: crate::CompressionType(-7),
         ..Default::default()
     };
     let compression = crate::BodyCompression::create(&mut builder, &args);
-    builder.finish(compression, None);
-    let decoded = flatbuffers::root::<crate::BodyCompression>(builder.finished_data()).unwrap();
+    let batch = crate::RecordBatch::create(&mut builder, &crate::RecordBatchArgs {
+        compression: Some(compression),
+        ..Default::default()
+    });
+    builder.finish(batch, None);
+    let batch = flatbuffers::root::<crate::RecordBatch>(builder.finished_data()).unwrap();
+    let decoded = batch.compression().unwrap();
     assert_eq!(decoded.codec(), args.codec);
     assert_eq!(decoded.method(), crate::BodyCompressionMethod::BUFFER);
+    let mut bytes = builder.finished_data().to_vec();
+    let table = bytes.len() - compression.value() as usize;
+    bytes[table..table + 4].copy_from_slice(&i32::MAX.to_le_bytes());
+    assert!(flatbuffers::root::<crate::RecordBatch>(&bytes).is_err());
 }
 
 #[test]
