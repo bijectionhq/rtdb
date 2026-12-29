@@ -104,6 +104,131 @@
     "proof::record_spans_step::width": "rust/crates/ipc/src/record_spans_step.rs"
   },
   "controls": {
+    "w19_c13_keep_expired_lease": {
+      "defect": "The live roster retains a lease at the instant it expires.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "    expires_at_millis > now_millis\n", "replace": "    expires_at_millis >= now_millis\n"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "stays", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_replace_unnamed_seat": {
+      "defect": "A renewal replaces another registration without matching its name.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "Some(seat) if names_one => seat.named,", "replace": "Some(_) if names_one => true,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "seating", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_refuse_end_at_expiry": {
+      "defect": "An end statement is refused at the first instant the member is no longer live.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/member_end_step.rs", "find": "else if member.expires_at_millis > now_millis {", "replace": "else if member.expires_at_millis >= now_millis {"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/member_end_step.rs", "function": "ending", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_private_control_read": {
+      "defect": "A control member is looked up in a private record.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "find": "fn standing_place(control_pool: bool) -> StandingPlace {\n    if control_pool { StandingPlace::Roster } else { StandingPlace::Record }", "replace": "fn standing_place(control_pool: bool) -> StandingPlace {\n    StandingPlace::Record"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "function": "standing_place", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_create_from_seat": {
+      "defect": "A named seat authorizes creation of a private record.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "find": "Some(tag) => Some(Some(tag)),\n        None => None,", "replace": "Some(tag) => Some(Some(tag)),\n        None => Some(None),"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "function": "record_expectation", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_withdraw_seat_without_record": {
+      "defect": "A data withdrawal with no record removes a roster seat.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "find": "        None => Withdrawal::Nothing,\n", "replace": "        None => Withdrawal::Seat,\n"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "function": "withdrawal", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_contention_as_unchanged": {
+      "defect": "Exhausted roster attempts look like a settled write that changed nothing.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "find": "fn roster_changed(written: bool, contended: bool) -> Option<bool> {\n    if contended { None }", "replace": "fn roster_changed(written: bool, contended: bool) -> Option<bool> {\n    if contended { Some(false) }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "function": "roster_changed", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_contention_as_absence": {
+      "defect": "A contested end statement reports that the member was unnamed.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "find": "return EndAnswer::Contended;", "replace": "return EndAnswer::Unnamed;"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs", "function": "end_answer", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_remove_from_other_pool": {
+      "defect": "Withdrawal uses the opposite pool from the standing read.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "withdrawal(control_pool, Some(tag))", "replace": "withdrawal(!control_pool, Some(tag))"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "private_record", "category": "assertion failed"}]
+    },
+    "w19_c13_trust_foreign_advertisement": {
+      "defect": "The advertisement route assumes that every key names this node.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "write_route(names_node, control_pool, endpoint)", "replace": "write_route(true, control_pool, endpoint)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "advertisement_key", "category": "assertion failed"}]
+    },
+    "w19_c13_reuse_first_statement": {
+      "defect": "A second statement inherits the first instance identity.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "names_instance(same_node, held, other)", "replace": "names_instance(same_node, held, stated)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "named_instance", "category": "assertion failed"}]
+    },
+    "w19_c13_forget_named_seat": {
+      "defect": "The private writer interprets a seat as absence.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "record_expectation::<T>(true, None)", "replace": "record_expectation::<T>(false, None)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "data_expectation", "category": "assertion failed"}]
+    },
+    "w19_c13_claim_unchanged_registration": {
+      "defect": "Every uncontested result hands back a registration even when the roster stayed unchanged.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "held_seat(changed, registration)", "replace": "held_seat(!contended, registration)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "seat_result", "category": "assertion failed"}]
+    },
+    "w19_c13_end_at_lease_deadline": {
+      "defect": "The caller substitutes the lease deadline for the observed time and ends a live member.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "ending(Some(HeldMember { named_instance, ended, expires_at_millis }), now)", "replace": "ending(Some(HeldMember { named_instance, ended, expires_at_millis }), expires_at_millis)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "end_evidence", "category": "assertion failed"}]
+    },
+    "w19_c13_discard_endpoint": {
+      "defect": "A control advertisement loses its supplied endpoint before routing.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "write_route(true, control_pool, endpoint)", "replace": "write_route(true, control_pool, None::<A>)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "write_target", "category": "assertion failed"}]
+    },
+    "w19_c13_settle_contested_record": {
+      "defect": "The caller discards contention when interpreting a held record.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "end_answer(contended, held)", "replace": "end_answer(false, held)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "settled_record", "category": "assertion failed"}]
+    },
+    "w19_c13_drop_withdrawal_tag": {
+      "defect": "A tagged data withdrawal loses the record it should remove.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "find": "withdrawal(control_pool, tag)", "replace": "withdrawal(control_pool, None::<T>)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/control_members_step.rs", "function": "withdraw_record", "category": "assertion failed"}]
+    },
+    "w19_c13_charge_boolean_scratch_for_all": {
+      "defect": "Non-Boolean columns reserve a second bitmap for their payload.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "spans::value_scratch(boolean, rows)", "replace": "spans::value_scratch(true, rows)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "eight_more_rows_cost_one_byte", "category": "assertion failed"}]
+    },
+    "w19_c13_pad_buffer_width": {
+      "defect": "Padding is computed for the alignment width instead of the payload length.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "spans::padding(bytes, alignment)", "replace": "spans::padding(width, alignment)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "each_alignment_is_a_whole_number_of_bitmap_bytes", "category": "assertion failed"}]
+    },
+    "w19_c13_reverse_nested_pair": {
+      "defect": "Regrouping a syntax walk reverses its final two children.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "== seq![a] + syntax_walk_step::pair(b, c),", "replace": "== seq![a] + syntax_walk_step::pair(c, b),"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "nested_pairs_preserve_left_to_right_order", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_end_by_instance_alone": {
+      "defect": "Matching instance numbers retain evidence across different nodes.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "names_instance(same_node, held, stated)", "replace": "names_instance(true, held, stated)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "a_live_instance_cannot_name_another", "category": "assertion failed"}]
+    },
+    "w19_c13_reset_span_on_pull": {
+      "defect": "The second pull starts a fresh span because the first pull's state was discarded.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "trace_step::opening(trace_step::opening(false).0)", "replace": "trace_step::opening(false)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "two_pulls_open_once", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_omit_name_overhead": {
+      "defect": "The cursor budget omits the fixed charge for the name.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "trace_step::capped(name, 1024)", "replace": "trace_step::capped(name, 0)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "a_funded_cursor_covers_the_name", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_mask_range_as_point": {
+      "defect": "A point mask hides a disputed range by reusing its first timestamp as its last.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "series_step::depends_on(first, last, true)", "replace": "series_step::depends_on(first, first, true)"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "a_disputed_range_survives_a_point_mask", "category": "postcondition not satisfied"}]
+    },
+    "w19_c13_silence_unreadable_sweep": {
+      "defect": "The incident reporter treats an unconfirmed sweep as evidence of disposal.",
+      "mutate": [{"file": "verification/verus/w19_c13_steps/laws.rs", "find": "storage_step::report_at(position, storage_step::confirmed(Err(error)))", "replace": "storage_step::report_at(position, !storage_step::confirmed(Err(error)))"}],
+      "expect": [{"file": "verification/verus/w19_c13_steps/laws.rs", "function": "an_unreadable_sweep_never_silences_a_loss", "category": "postcondition not satisfied"}]
+    },
     "w19_c13_old_instance_names_successor": {
       "defect": "A statement naming the previous process ends the next process at the same node.",
       "mutate": [
