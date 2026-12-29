@@ -15,6 +15,87 @@
     "proof::laws::a_closure_is_applied_once": "verification/verus/recovery_fence/laws.rs"
   },
   "controls": {
+    "a_stale_loss_retires_new_writers": {
+      "defect": "An admitted loss retires writers that have already advanced past the expected generation.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/fence_step.rs",
+        "find": "if generation == expected { FenceStep::Retire(next) }",
+        "replace": "if generation >= expected { FenceStep::Retire(next) }"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/fence_step.rs", "function": "fence_step", "category": "postcondition not satisfied"}]
+    },
+    "retirement_reuses_the_generation": {
+      "defect": "Retiring writers leaves their generation unchanged.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/fence_step.rs",
+        "find": "if generation == expected { FenceStep::Retire(next) }",
+        "replace": "if generation == expected { FenceStep::Retire(generation) }"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/fence_step.rs", "function": "fence_step", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_accepts_a_gap": {
+      "defect": "A retry accepts a fence several generations beyond its expected successor.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/fence_step.rs",
+        "find": "if generation == next { FenceStep::Standing }",
+        "replace": "if generation >= next { FenceStep::Standing }"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/fence_step.rs", "function": "fence_step", "category": "postcondition not satisfied"}]
+    },
+    "an_exhausted_generation_has_a_fence": {
+      "defect": "A retry finds a standing fence even though the expected generation has no successor.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/fence_step.rs",
+        "find": "(CellWriters::Retired { same_loss: true, .. }, None) => FenceStep::Broken,",
+        "replace": "(CellWriters::Retired { same_loss: true, .. }, None) => FenceStep::Standing,"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/fence_step.rs", "function": "fence_step", "category": "postcondition not satisfied"}]
+    },
+    "a_nameless_issuer_advances": {
+      "defect": "The image applies a closure from a nil issuer.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/fence_step.rs",
+        "find": "named && match previous {",
+        "replace": "match previous {"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/fence_step.rs", "function": "closure_follows", "category": "postcondition not satisfied"}]
+    },
+    "the_first_closure_is_lost": {
+      "defect": "The image rejects the first closure of a named issuer.",
+      "mutate": [{
+        "file": "rust/crates/recovery-proof/src/fence_step.rs",
+        "find": "None => true,",
+        "replace": "None => false,"
+      }],
+      "expect": [{"file": "rust/crates/recovery-proof/src/fence_step.rs", "function": "closure_follows", "category": "postcondition not satisfied"}]
+    },
+    "a_retry_uses_the_retired_generation": {
+      "defect": "A retry presents the old generation as the recorded fence.",
+      "mutate": [{
+        "file": "verification/verus/recovery_fence/laws.rs",
+        "find": "generation: expected + 1, same_loss: true",
+        "replace": "generation: expected, same_loss: true"
+      }],
+      "expect": [{"file": "verification/verus/recovery_fence/laws.rs", "function": "a_retry_finds_its_fence", "category": "assertion failed"}]
+    },
+    "another_loss_claims_the_retirement": {
+      "defect": "A competing loss is presented as the one that retired the Cell.",
+      "mutate": [{
+        "file": "verification/verus/recovery_fence/laws.rs",
+        "find": "generation, same_loss: false",
+        "replace": "generation, same_loss: true"
+      }],
+      "expect": [{"file": "verification/verus/recovery_fence/laws.rs", "function": "another_loss_takes_no_fence", "category": "assertion failed"}]
+    },
+    "the_image_forgets_the_last_closure": {
+      "defect": "Replay discards the issuer's previous position before checking a duplicate closure.",
+      "mutate": [{
+        "file": "verification/verus/recovery_fence/laws.rs",
+        "find": "closure_follows(true, Some(position), position)",
+        "replace": "closure_follows(true, None, position)"
+      }],
+      "expect": [{"file": "verification/verus/recovery_fence/laws.rs", "function": "a_closure_is_applied_once", "category": "assertion failed"}]
+    },
     "a_loss_that_was_not_admitted_retires": {
       "defect": "A Cell retires for a loss that Control did not admit.",
       "mutate": [
