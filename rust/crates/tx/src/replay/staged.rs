@@ -3,7 +3,8 @@
 
 #![allow(unexpected_cfgs)]
 
-use super::{Arc, Binding, DbHead, Entry, Lsn, Record, ResolvedTransact, StagedBatch, StagedWrite};
+use super::{Arc, Binding, DbHead, Lsn, Record, ResolvedTransact, StagedBatch, StagedWrite};
+use crate::record_codec::Entry;
 #[cfg(verus_keep_ghost)]
 use {crate::transact::judged::staged_from, vstd::prelude::*};
 

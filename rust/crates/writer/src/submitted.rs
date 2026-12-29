@@ -11,34 +11,14 @@ use crate::acknowledged::{self, Frame};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-type DefaultFork = rtdb_history::lineage::ForkedBirth;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-type DefaultFork = crate::ForkedBirth;
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-type DefaultSections = rtdb_history::Entry;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-type DefaultSections = crate::Sections;
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-type DefaultWitness = rtdb_tx::record_codec::FoldedWitness;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-type DefaultWitness = crate::FoldedWitness;
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-type DefaultCoordinates = rtdb_frame_evidence::frame_header::FrameCoordinates;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-type DefaultCoordinates = crate::FrameCoordinates;
-
 pub(crate) struct Append<
     D,
     G = rtdb_tx::log_entry::GenesisAppend,
     Rec = Record,
-    F = DefaultFork,
-    S = DefaultSections,
-    W = DefaultWitness,
-    C = DefaultCoordinates,
+    F = rtdb_history::lineage::ForkedBirth,
+    S = rtdb_history::Entry,
+    W = rtdb_tx::record_codec::FoldedWitness,
+    C = rtdb_frame_evidence::frame_header::FrameCoordinates,
     A = Admission,
 > {
     pub(crate) genesis: Option<G>,

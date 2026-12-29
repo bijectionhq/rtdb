@@ -4,6 +4,7 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as logkeeper_contract;
 extern crate self as rtdb_log;
 extern crate self as rtdb_history;
+extern crate self as rtdb_frame_evidence;
 extern crate self as rtdb_value;
 extern crate self as rtdb_tx;
 extern crate self as rtdb_tx_contract;
@@ -141,14 +142,21 @@ use batch::StagedBatch;
 type StagedWrite = Payload<13>;
 type DbHead = Payload<14>;
 type Record = Payload<16>;
-type Sections = Payload<17>;
-type FrameCoordinates = Payload<26>;
-type FoldedWitness = Payload<27>;
-type ForkedBirth = Payload<28>;
+// The history entry supplies sections to the distinct, native log entry.
+pub type Entry = Payload<17>;
+mod frame_header { pub type FrameCoordinates = crate::Payload<26>; }
+mod lineage { pub type ForkedBirth = crate::Payload<28>; }
+mod record_codec {
+    pub use crate::entry::Entry;
+    pub type FoldedWitness = crate::Payload<27>;
+}
+use self::Entry as Sections;
+use frame_header::FrameCoordinates;
+use lineage::ForkedBirth;
+use record_codec::FoldedWitness;
 use line::WriterEpoch;
 #[path = "../../../rust/crates/tx-derive/src/record_codec/entry.rs"]
-mod record_codec;
-use record_codec::Entry;
+mod entry;
 
 // The writer's Append is checked verbatim. Its log position is
 // copied opaquely using RTDB's local carrier for the physical number.
@@ -851,8 +859,8 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
     cut: Cut, observed: Lsn, frames: Vec<Frame<Append>>, tail: [u8; 32],
     settled: &[R], read: Read, model: Ghost<spec_fn(R) -> (Lsn, [u8; 32])>,
     q: &PendingQueue, inspect: I, obs: Ghost<promotion::Observation>,
-    matches: Matches, same: Ghost<spec_fn(StagedBatch, Entry<Record>) -> bool>,
-    sealed: Ghost<spec_fn(Entry<Record>, [u8; 32]) -> bool>,
+    matches: Matches, same: Ghost<spec_fn(StagedBatch, record_codec::Entry<Record>) -> bool>,
+    sealed: Ghost<spec_fn(record_codec::Entry<Record>, [u8; 32]) -> bool>,
 )
     where
         Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
