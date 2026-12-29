@@ -491,6 +491,13 @@ Both the translated head and the recorded time must agree with the requested cut
 `terminal-successor` checks the standing revision and outstanding owner counters before it accepts the child manifest and published branch.
 For a live parked database, the first writer is needed when a positive position lacks a receipt or when position zero translates to a nonzero inherited version.
 
+## Terminal operations on the scoped log
+
+The cutover in 78767b8ebc7 removed the hidden restore head and the separate Drop over that head.
+As specified in `spec/control-plane.allium`, a restore is a log record and a Drop ends the log through its last record.
+The cell checks in `hold-private-rewind` now follow the resume settlement under the Drop turn, loss admission at the selected standing revision, and the terminal receipt read after preparation.
+`drop-deadline` checks that the named evidence and current standing reach the same Drop plan at the revision that was read.
+
 ## Receipt evidence after the scoped log cutover
 
 The writer now looks up a committed packet in memory and then in the archive.
