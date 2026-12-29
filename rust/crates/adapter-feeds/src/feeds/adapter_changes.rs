@@ -3050,7 +3050,7 @@ mod tests {
                 pinned_rows: Default::default(), scan_events: Some(1), through: Some(version as u64), scope: ScopeFilter::Database,
             };
             let through = rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, version as u64), system_time: Timestamp(version * 10) };
-            let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut ReadBudget::new(256 << 10).unwrap(),
+            let (touches, markers) = read_keyed_owner_touches(&head, &storage, &request, &mut ReadBudget::new(24 << 20).unwrap(),
                 KeyedOwnerWindow { after_time: Timestamp((version - 1) * 10), through, frontier: Some(position) }, [receipt],
                 &|at| async move { Ok(Timestamp(at as i64 * 10)) }, &head.fold().meta,
             ).await.unwrap();
@@ -3205,6 +3205,25 @@ mod tests {
         meta.admit_schemas(admission, &rtdb_fold_persisted::catalog::roots::base_inventory()).unwrap()
     }
 
+    fn with_batch_times(head: &rtdb_fold_persisted::head::HeadState, last: u64) -> rtdb_fold_persisted::head::HeadState {
+        use rtdb_fold_persisted::live::{LiveIndex, StagedWrite};
+        use rtdb_storage_encoding::position::{TransactionKey, TxId};
+        let mut live = LiveIndex::new(None, Default::default());
+        let mut prev = None;
+        for at in 1..=last {
+            let key = TransactionKey { tx_id: TxId(at as i64), system_time: Timestamp(at as i64 * 10) };
+            let write = StagedWrite::new(key, prev, BTreeMap::new()).unwrap();
+            live = live.apply(&write).unwrap();
+            prev = Some(key);
+        }
+        rtdb_fold_persisted::head::HeadState::from_parts(
+            (**head.catalog()).clone(),
+            Arc::clone(&head.meta),
+            live,
+            head.snapshot().lineage_keys().clone(),
+        ).unwrap()
+    }
+
     /// A commit that signed no address leaves no trace in the index, so a keyed page from before the signed line would look
     /// complete if it did not name what it leaves out. The ordinary feed reads the rows themselves instead.
     #[tokio::test]
@@ -3213,9 +3232,10 @@ mod tests {
 
         let database = [1; 16];
         let base = CapturedHead::empty_in_memory(database);
+        let timed = with_batch_times(base.state(), 5);
         let cut = |at| rtdb_storage_encoding::coord::TimedCut { basis: Basis::new(database, at), system_time: Timestamp(at as i64 * 10) };
         let meta = signing(&base.state().meta.advance(cut(4)).unwrap()).advance(cut(5)).unwrap();
-        let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(meta)));
+        let head = CapturedHead::from(timed.clone().with_meta(Arc::new(meta)));
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));
@@ -3233,7 +3253,7 @@ mod tests {
         };
         assert_eq!(left_out(&head, 0).await, LeftOut::Lost(LostHistory { through: Version(4), reason: LossReason::Unsigned }));
         for after in [4, 5] { assert_eq!(left_out(&head, after).await, LeftOut::Nothing, "from {after}"); }
-        let unsigned = CapturedHead::from(base.state().clone().with_meta(Arc::new(base.state().meta.advance(cut(5)).unwrap())));
+        let unsigned = CapturedHead::from(timed.with_meta(Arc::new(base.state().meta.advance(cut(5)).unwrap())));
         assert_eq!(left_out(&unsigned, 0).await, LeftOut::Unrecorded, "no version is recorded from which the line signs");
         let AdapterChanges::Touches { named_by, .. } = read_adapter_changes(&head, &storage, &request(0)).await.unwrap()
             else { panic!("an ordinary page") };
@@ -3261,7 +3281,7 @@ mod tests {
         let mut masks = LineageErasures::default();
         masks.issue_family(database, 6, Timestamp(900), [[7; 32]]);
         masks.owe_rows(database, 6);
-        let head = CapturedHead::from(base.state().clone().with_meta(Arc::new(meta)).with_lineage_erasures(Arc::new(masks)));
+        let head = CapturedHead::from(with_batch_times(base.state(), 8).with_meta(Arc::new(meta)).with_lineage_erasures(Arc::new(masks)));
         let storage = DatabaseFiles::from(Arc::new(rtdb_unit_store::cache::BufferPool::in_memory(
             1 << 20, rtdb_effects::system::monotonic(),
         )));

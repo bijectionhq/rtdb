@@ -2017,8 +2017,8 @@ fn mask_unprojected_columns(
     let schema = batch.schema();
     let num_rows = batch.num_rows();
     let mut columns = batch.columns().to_vec();
-    // The declared columns follow the six that every row has.
-    for (col, column) in def.columns.iter().zip(columns.iter_mut().skip(6)) {
+    // The declared columns follow the five that every row has.
+    for (col, column) in def.columns.iter().zip(columns.iter_mut().skip(5)) {
         if !project.keeps(&col.name) {
             *column = arrow_array::new_null_array(&read::arrow_data_type(&col.ty), num_rows);
         }
@@ -2353,7 +2353,7 @@ fn decode_wire_row_columns(
 ) -> Result<BTreeMap<String, rtdb_schema::model::Value>> {
     let mut columns = BTreeMap::new();
     for (col_idx, col) in def.columns.iter().enumerate() {
-        let value = arrow_value_at(&col.ty, batch.column(6 + col_idx).as_ref(), row_idx)
+        let value = arrow_value_at(&col.ty, batch.column(5 + col_idx).as_ref(), row_idx)
             .map_err(|error| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, error))?;
         if !value.is_null() {
             columns.insert(col.name.clone(), value);
@@ -4164,6 +4164,7 @@ mod covering_scan_tests {
         live_events.sort_by_key(|e| e.iid);
         let live_batch = IndexBatch::copy_events(&live_events, &live_fields, &memory).unwrap();
         let live = live
+            .seal()
             .apply(
                 &StagedWrite::new(
                     TransactionKey { tx_id: TxId(3), system_time: Timestamp(30) },

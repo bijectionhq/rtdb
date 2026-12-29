@@ -20,7 +20,7 @@ use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field};
 use arrow_select::filter::filter_record_batch;
 use rtdb_index::projection::VersionId;
-use {rtdb_storage_encoding::{budget::Budget, index_key::KeyRange, row_key::row_key}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
+use {rtdb_storage_encoding::{budget::Budget, index_key::KeyRange, row_key::{row_key, split_key}}, rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_domain::scope::RowAccess};
 
 use crate::sections::filter::{masked, Page};
 use crate::sections::index_seek::place_range;
@@ -75,9 +75,6 @@ fn compare_or_in_vectorized(column: &Column, values: &[Value], def: &TableDef) -
 
 fn filter_leaf_vectorized(filter: &Filter, def: &TableDef) -> bool {
     match filter {
-        // Logical id operands compare the suffix, while Arrow stores the entire key.
-        Filter::Compare { column: Column::Id, .. } | Filter::In { column: Column::Id, .. }
-        | Filter::Prefix { column: Column::Id, .. } => false,
         Filter::Compare { column, value, .. } => compare_or_in_vectorized(column, std::slice::from_ref(value), def),
         Filter::In { column, values } => compare_or_in_vectorized(column, values, def),
         Filter::Prefix { column, prefix } => prefix_supports_vectorized(column, prefix, def),
@@ -85,6 +82,35 @@ fn filter_leaf_vectorized(filter: &Filter, def: &TableDef) -> bool {
         Filter::Contains { column, value } => contains_supports_vectorized(column, value),
         _ => false,
     }
+}
+
+fn filter_compares_id(filter: &Filter) -> bool {
+    match filter {
+        Filter::Compare { column: Column::Id, .. }
+        | Filter::In { column: Column::Id, .. }
+        | Filter::Prefix { column: Column::Id, .. } => true,
+        Filter::And(terms) | Filter::Or(terms) => terms.iter().any(filter_compares_id),
+        Filter::Not(inner) => filter_compares_id(inner),
+        _ => false,
+    }
+}
+
+fn with_logical_id_column(batch: &RecordBatch) -> Result<RecordBatch> {
+    let invalid = || Anomaly::from_code(rtdb_schema::errors::INVALID_PREDICATE, "Column _id missing or malformed in columnar batch");
+    let (id_idx, _) = batch.schema().column_with_name(ID).ok_or_else(invalid)?;
+    let ids = batch.column(id_idx).as_any().downcast_ref::<BinaryArray>().ok_or_else(invalid)?;
+    let mut suffixes = Vec::with_capacity(ids.len());
+    for i in 0..ids.len() {
+        if ids.is_null(i) {
+            suffixes.push(None);
+        } else {
+            let (_, suffix) = split_key(ids.value(i)).ok_or_else(invalid)?;
+            suffixes.push(Some(suffix));
+        }
+    }
+    let mut columns = batch.columns().to_vec();
+    columns[id_idx] = Arc::new(BinaryArray::from_iter(suffixes));
+    RecordBatch::try_new(batch.schema(), columns).map_err(|_| invalid())
 }
 
 /// Whether `filter` can be evaluated vectorized over a wire-schema `RecordBatch` without falling back to `Row`.
@@ -129,6 +155,18 @@ fn value_matches_vectorized_column(column: &Column, value: &Value, def: &TableDe
     }
 }
 
+fn evaluate_filter_mask_raw(
+    batch: &RecordBatch,
+    def: &TableDef,
+    filter: &Filter,
+) -> Result<BooleanBuffer> {
+    if filter_compares_id(filter) {
+        let batch = with_logical_id_column(batch)?;
+        return masked(&Page { batch: &batch, def }, filter, true);
+    }
+    masked(&Page { batch, def }, filter, true)
+}
+
 /// Evaluates `filter` vectorized over `batch` (matching `arrow_read_schema(def)`), returning a non-null
 /// `BooleanBuffer` of the rows [`Filter::matches`] selects, or `None` if `filter` requires row fallback.
 pub fn evaluate_filter_mask(
@@ -139,7 +177,7 @@ pub fn evaluate_filter_mask(
     if !filter_supports_vectorized(filter, def) {
         return None;
     }
-    Some(masked(&Page { batch, def }, filter, true))
+    Some(evaluate_filter_mask_raw(batch, def, filter))
 }
 
 /// Vectorized filter application over a wire-schema `RecordBatch` using `arrow_select::filter::filter_record_batch`.
@@ -349,7 +387,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         }
         let more = walk.unresolved()?;
         let mask = self.predicate.row_filter()
-            .map(|filter| masked(&Page { batch, def: &self.defined.def }, filter, true)).transpose()?;
+            .map(|filter| evaluate_filter_mask_raw(batch, &self.defined.def, filter)).transpose()?;
         let hits = mask.as_ref().map(|bits| bits.set_indices().take(self.room.saturating_add(1)).collect::<Vec<_>>());
         let cut = page_cut(hits.as_deref(), batch.num_rows(), self.room);
         let output_end = match cut.successor { Some(s) => s, None => batch.num_rows() };
