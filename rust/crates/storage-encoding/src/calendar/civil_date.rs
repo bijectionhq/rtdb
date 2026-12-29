@@ -347,15 +347,13 @@ fn date_of(day: i64) -> (i32, u32, u32) {
     (year as i32, month as u32, of_month as u32)
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl CivilDate {
-    pub const MIN: Self = Self { epoch_day: MIN_EPOCH_DAY };
-    pub const MAX: Self = Self { epoch_day: MAX_EPOCH_DAY };
-}
-
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CivilDate {
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures CivilDate::MIN.day_spec() == MIN_EPOCH_DAY))]
+    pub const MIN: Self = Self { epoch_day: MIN_EPOCH_DAY };
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures CivilDate::MAX.day_spec() == MAX_EPOCH_DAY))]
+    pub const MAX: Self = Self { epoch_day: MAX_EPOCH_DAY };
+
     /// The date of a day number, or what `refuse` says of one outside the calendar.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires call_requires(refuse, ()),

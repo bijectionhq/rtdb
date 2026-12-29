@@ -32,13 +32,6 @@ pub enum Asked {
     Within { first: u64, through: u64 },
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl Asked {
-    /// Every restore there is.
-    pub const ANY: Self = Self::MarkedBy(u64::MAX);
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -152,6 +145,10 @@ proof fn undone_is_covered(history: Seq<UndoneSpan>, version: u64)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Asked {
+    /// Every restore there is.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures Asked::ANY == Asked::MarkedBy(u64::MAX)))]
+    pub const ANY: Self = Self::MarkedBy(u64::MAX);
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.picks(span)))]
     pub fn holds(self, span: UndoneSpan) -> bool {
         match self {
