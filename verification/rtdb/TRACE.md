@@ -1585,7 +1585,7 @@ The table says what is registered. A run record says what passed.
 | [`seat_run`](../verus/seat_run/area.json) | 9 | 11 | `rust/crates/cell/src/lifecycle/seats/seat_run.rs` |
 | [`seat_serving`](../verus/seat_serving/area.json) | 37 | 38 | `rust/crates/storage-encoding/src/algebra/join.rs`, `rust/crates/tx/src/replay/replay_order.rs`, `rust/crates/tx/src/replay/visit.rs`, `rust/crates/value/src/database/identity.rs`, `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/seat/serving.rs`, `rust/crates/writer/src/pipeline/seat/view.rs`, `rust/crates/writer/src/pipeline/writer/recovery/cursor.rs` |
 | [`seat_tenure`](../verus/seat_tenure/area.json) | 17 | 16 | `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/opening_step.rs` |
-| [`seat_view`](../verus/seat_view/area.json) | 27 | 26 | `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/seat/view.rs` |
+| [`seat_view`](../verus/seat_view/area.json) | 26 | 25 | `rust/crates/writer/src/pipeline/seat/occupancy.rs`, `rust/crates/writer/src/pipeline/seat/phase.rs`, `rust/crates/writer/src/pipeline/seat/view.rs` |
 | [`section_activation`](../verus/section_activation/area.json) | 16 | 9 | `rust/crates/index/src/activation_step.rs`, `rust/crates/index/src/lifecycle.rs` |
 | [`section_blocks`](../verus/section_blocks/area.json) | 23 | 17 | `rust/crates/index-section/src/section/blocks.rs`, `rust/crates/index-section/src/section/clock.rs` |
 | [`section_carry`](../verus/section_carry/area.json) | 10 | 7 | `rust/crates/maintenance/src/carry_step.rs` |
