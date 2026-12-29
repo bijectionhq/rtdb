@@ -1381,6 +1381,8 @@ class ReclamationShellTests(ShellCase):
             ("each refusal of a derived publication is told as what it was",
              'if decision == Decision::Applied {', ('if decision != Decision::Applied {',)),
             ("the prepared verdict needs the same predecessor and current horizon",
+             "flush_step::publication_epoch(self.epoch.epoch.0, epoch.epoch.0)", ("flush_step::publication_epoch(epoch.epoch.0, epoch.epoch.0)",)),
+            ("the prepared verdict needs the same predecessor and current horizon",
              "keeps_judgement(exact, horizon.0, compaction_horizon.0)", ("exact", "horizon.0 == compaction_horizon.0")),
             ("the prepared verdict needs the same predecessor and current horizon",
              "self.catalog.ptr_eq(&Arc::downgrade(head.catalog()))", ("true",)),

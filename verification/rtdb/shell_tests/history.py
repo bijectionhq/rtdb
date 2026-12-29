@@ -2191,6 +2191,8 @@ class HistoryShellTests(ShellCase):
             (shell, "a fork rewrite clips file assertions using the inherited cap",
              "let clipped = cap.clip_page_event(event);", "let clipped = (!cap.hides(&event.header())).then_some(event);"),
             (shell, "a fork by time records its resolved version in the birth image",
+             "step::needs_exact_cut(matches!(from, ForkFrom::Head), version.0, publication.frontier.0)", "step::needs_exact_cut(true, version.0, publication.frontier.0)"),
+            (shell, "a fork by time records its resolved version in the birth image",
              "position: version.0,\n                time,\n                cap: self.point.cap,", "position: self.point.at,\n                time,\n                cap: self.point.cap,"),
             ("fold-subfolds", "a root pays for the whole schema before reading the prefix",
              "root_step::schema_image_size(full.len(), SCHEMA_WIDTH, tail.len(), isize::MAX as usize)",

@@ -2960,6 +2960,8 @@ class WriterShellTests(ShellCase):
             ("each act that frees space in the log says how it ended",
              "if let Some(act) = act_of(step) { database.begin_space(act); }", ""),
             ("a timer beside all that the writer does judges its recovery",
+             "step::next_judgement(recovery, self.space.judged_next())", "step::next_judgement(recovery, None)"),
+            ("a timer beside all that the writer does judges its recovery",
              "self.ask_space(self.watch.elapsed(self.clock.now()));", ""),
             ("a timer beside all that the writer does judges its recovery",
              "() = self.due() => self.ask(),", ""),
