@@ -1119,61 +1119,92 @@ class LogShellTests(ShellCase):
         ):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
 
-    def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
-        self.check_rejected_replacements(
-            "seat-roll", "the seat version comes from a fresh head naming its segment",
-            "    if !seat.matches_observed(&observed) {\n        return Err(rtdb_log::errors::no_writer());", ("    if false {\n        return Err(rtdb_log::errors::no_writer());",),
-        )
-        self.check_rejected_replacements(
-            "seat-roll", "the agent hands a reseal to the cell lifecycle",
-            "match self.acts.roll_seat(db, expected, reopening).await {", ("match self.acts.roll(db, reopening).await {",),
-        )
-        guard = "if self.needs_reseal_for(db, &serving) {\n"
-        reseal = "            self.reseal_for(db, &serving).await;\n        }\n"
-        recheck = "        self.needs_reseal_for(db, &serving)"
-        self.check_rejected_replacements(
-            "seat-roll", "the writer tick requests reseal when the seat needs it",
-            guard + reseal + recheck,
-            ("if true {\n" + reseal + recheck, guard + "        }\n" + recheck,
-             guard + reseal + "        false"),
-        )
-
-    def test_append_error_schedules_the_writer_tick_even_while_another_use_holds_the_seat(self):
-        law = "an append error schedules the same reseal as the writer tick"
-        visit = "let visit = *requests == 0 || needs_reseal(seated, attachment);"
-        for binding, original, mutant in (
-            (law, visit, visit.replace(" || needs_reseal(seated, attachment)", "")),
-            (law, "visit && self.schedule(id, now)", "visit && self.schedule(id, now + MIN_TICK)"),
-            (law, "if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }\n        let Usage::Serving(requests)",
-             "let Usage::Serving(requests)"),
-            ("the last use notifies the writer tick when the schedule changes",
-             "{\n            residency.residency.rescheduled.notify_one();", "{\n            let _ = &residency;"),
-            ("parking defers while the next writer tick owes a reseal",
-             "|| needs_reseal(seated, tenancy)",
-             ""),
-            ("the writer tick runs chores before rescheduling the seat",
-             "let again = self.chores_for(db, &serving).await;", "let again = false;"),
+    def test_seat_roll_reseals_only_definitely_absent_batches(self):
+        for law, original, mutant in (
+            ("a reported segment must match one side of the observation on an open seat",
+             "!closed && (before == reported || after == reported)", "before == reported || after == reported"),
+            ("only fencing or disappearance ends the writer on refusal",
+             "StorageRefusal::Fenced | StorageRefusal::Gone | StorageRefusal::NotFound", "StorageRefusal::Gone"),
+            ("closing the seat excludes new sends under the same lock",
+             "if held.closed { return Err(StorageRefusal::Fenced); }", ""),
+            ("the backend receives the submitted generation and reports a roll separately from an unknown claim",
+             "sending.seat.writer.append_on(generation, batch)", "sending.seat.writer.append_on(sending.seat.generation(), batch)"),
+            ("the backend receives the submitted generation and reports a roll separately from an unknown claim",
+             "AppendOutcome::NeedsRoll(_) => Landing::Rolled", "AppendOutcome::NeedsRoll(_) => Landing::Unknown"),
+            ("the seat adopts the backend generation and parks through its own writer",
+             "self.held().generation = generation;", ""),
+            ("only a rolled serial append retries its returned batch under the adopted generation",
+             "self.seat.adopt_generation();", ""),
+            ("only a rolled serial append retries its returned batch under the adopted generation",
+             "batch = *rolled;", "return Err(failed.into_error());"),
+            ("a generation change reseals the same writes and checks the fence before sending",
+             "if batch.generation != generation {", "if false {"),
+            ("a generation change reseals the same writes and checks the fence before sending",
+             "let sent = match self.seat.admits().await {", "let sent = match Ok(()) {"),
+            ("a generation change reseals the same writes and checks the fence before sending",
+             "let cut = acknowledged::Cut { epoch: generation.epoch(), ..cut };", ""),
+            ("an overdue append closes the seat and only a roll returns the batch as rolled",
+             "Landing::Rolled => Err(AppendFailed::Rolled(Box::new(batch)))", "Landing::Rolled => Err(AppendFailed::Unknown(error))"),
+            ("an overdue append closes the seat and only a roll returns the batch as rolled",
+             "seat.close();\n                    Landing::Unknown", "Landing::Rolled"),
+            ("the actor drains the burst before adopting a roll and restoring retry order",
+             "retry_step(&ends, rolled, *resent, stage.is_stopped())", "Some(false)"),
+            ("the actor drains the burst before adopting a roll and restoring retry order",
+             "AppendFailed::Unknown(_) => Ended::MayHold", "AppendFailed::Unknown(_) => Ended::Absent"),
+            ("the actor drains the burst before adopting a roll and restoring retry order",
+             "if rolled && let Some(seat) = database.db_log.seat() { seat.adopt_generation(); }", ""),
+            ("a later commit behind a failed append makes the burst uncertain",
+             "Ok(_) => AppendFailed::Unknown(AttemptError::Local(order_error(\"A batch committed behind one that failed\")))", "Ok(_) => continue"),
+            ("a roll preserves the retry budget but never retries a possible commit or a stopped burst",
+             "holds_none(ends) && !resent && !stopped", "!resent && !stopped"),
+            ("a roll preserves the retry budget but never retries a possible commit or a stopped burst",
+             "Some(if rolled { resent } else { true })", "Some(!rolled)"),
         ):
-            self.check_rejected_replacements("seat-roll", binding, original, (mutant,))
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
 
-    def test_roll_initial_admission_checks_the_fence_signal(self):
-        guard = "Ok(false) | Err(_) => return Ok(Roll::Fenced),"
-        self.check_rejected_replacements(
-            "seat-roll", "database roll passes the current segment and its checkpoint to the seat",
-            guard, ("Ok(false) | Err(_) => {}",),
-        )
-        self.check_rejected_replacements(
-            "seat-roll", "database roll passes the current segment and its checkpoint to the seat",
-            "=> return Err(rtdb_log::log_error(refusal)),", ("=> return Ok(Roll::Fenced),",),
-        )
+    def test_seat_visits_preserve_identity_and_retry_failed_maintenance(self):
+        for law, original, mutant in (
+            ("only the last request on the same seat schedules an immediate idle visit",
+             "let visit = *requests == 0;", "let visit = false;"),
+            ("only the last request on the same seat schedules an immediate idle visit",
+             "visit && self.schedule(id, now)", "visit && self.schedule(id, now + MIN_TICK)"),
+            ("only the last request on the same seat schedules an immediate idle visit",
+             "if !seat.ptr_eq(&Arc::downgrade(&seated.seat)) { return false; }\n        let Usage::Serving(requests)", "let Usage::Serving(requests)"),
+            ("the last use notifies the writer tick when the schedule changes",
+             "residency.residency.rescheduled.notify_one();", ""),
+            ("only the matching idle seat can enter parking and a refusal settles it",
+             "|| tenancy.usage != Usage::Serving(0)", ""),
+            ("only the matching idle seat can enter parking and a refusal settles it",
+             "self.acts.park_seat(Db(db_id.uuid()), expected)", "self.acts.park(Db(db_id.uuid()))"),
+            ("the visit checks standing and maintenance before parking and retries a failed park",
+             "self.release_withdrawn(db, &serving).await;", ""),
+            ("the visit checks standing and maintenance before parking and retries a failed park",
+             "self.visit_soon_for(db_id, serving);\n                true", "false"),
+            ("the next visit belongs to the same seat and accounts for idle and standing deadlines",
+             "let Some((_, tenancy)) = holdings.get(&db_id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, serving))", "let Some((_, tenancy)) = holdings.get(&db_id)"),
+            ("standing and maintenance failures defer parking and schedule another visit",
+             "self.read_standing_for(db, serving, now).await", "Ok(())"),
+            ("standing and maintenance failures defer parking and schedule another visit",
+             "self.plan_jobs_for(db_id, Some(serving)).await", "Ok(())"),
+            ("only the observed seat advances the standing clock after stale seats are released",
+             "self.acts.release_stale(db, &DispatchBudget::standard(&self.monotonic)).await?;", ""),
+            ("the visit keeps tenancy while releasing the matching withdrawn seat",
+             "self.acts.release_withdrawn(db, expected).await", "Ok(())"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
 
-    def test_a_rolled_head_fork_cannot_use_the_later_head(self):
-        law = "a head fork that rolls uses the rolled end in application coordinates"
-        for original, mutant in (
-            ("ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)", "ForkFrom::Head, Some(end)"),
-            ("Some(end)) if admitted.is_none() => {", "Some(end)) => {"),
-            ("ForkFrom::Position(self.database.require_prefix()?.stream.version(end)?.0)", "ForkFrom::Head"),
-            ("let valid_time = from.valid_time();\n            let from = match", "let valid_time = None;\n            let from = match"),
+    def test_fork_keeps_the_admitted_basis_and_applied_ceiling(self):
+        for law, original, mutant in (
+            ("a fork keeps an admitted birth and caps selection at the refreshed head in application coordinates",
+             "(Some(admitted), _) => admitted,", ""),
+            ("a fork keeps an admitted birth and caps selection at the refreshed head in application coordinates",
+             "self.fork_reaching(child, from, valid_time, admitted)", "self.fork_reaching(child, from, None, admitted)"),
+            ("a fork keeps an admitted birth and caps selection at the refreshed head in application coordinates",
+             "self.open_pinned_fork(registered, child, from, Some(frontier))", "self.open_pinned_fork(registered, child, from, None)"),
+            ("a fork keeps an admitted birth and caps selection at the refreshed head in application coordinates",
+             "self.fork_cut(registered.at_cut(&parent)?, from, ceiling)", "self.fork_cut(registered.at_cut(&parent)?, from, None)"),
+            ("head and bitemporal forks preserve their requested coordinates",
+             "step::bitemporal_cut(system_time.map(|time| time.0), position)", "step::bitemporal_cut(None, None)"),
         ):
             self.check_rejected_replacements("seat-roll", law, original, (mutant,))
 

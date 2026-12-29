@@ -680,6 +680,25 @@ Recovery settles outstanding claims, checks the tip against the protected ends a
 `image-chain` checks that the fold consumes the verified append before installation.
 `native-decisions` requires ownership after application and again before acknowledgement, with the packet retained at installation.
 
+## Seat ownership across a backend roll
+
+`seat-roll` follows a roll from the backend append answer to the writer that owns the batch.
+The cell no longer rolls the seat on a timer.
+The serial writer adopts the new generation only for a returned batch.
+The burst writer first drains every later append and refuses to retry if any group may have committed.
+Resealing keeps the writes and their end, updates the cut epoch and checks the cell fence before sending.
+A fork preserves an admitted birth and passes the refreshed head in application coordinates as the ceiling for selection.
+
+The last request schedules a visit for the same seat.
+The visit reads standing when due and handles maintenance before attempting an idle park.
+A cold park archives through the settled end, stores the image and passes its digest and end to the held writer.
+An uncertain park withdraws the writer before reporting the error.
+A move checks the parked standing at departure and the durable cursor and tip before parking the image again.
+
+The backend owns the votes that fence an earlier writer.
+RTDB checks that an adapter handoff publishes before closing the seat, returns the applied cut and schemas, and preserves uncertainty on a repeated handoff.
+Quarantine recovery takes over an open log before reading its tip and requires replay to reach that exact position.
+
 ## Writer opening and flush cuts after backend-managed rolls
 
 The log backend owns segment rolls, so opening a writer no longer requires a boundary record at each new segment.

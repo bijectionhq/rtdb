@@ -10,12 +10,80 @@ from shell_tests.base import ShellCase
 
 
 class WriterShellTests(ShellCase):
-    def test_failed_roll_uses_the_log_refusal_and_current_capability(self):
-        law = "the seat reports lost or fenced once and never retries the failed roll"
-        for original, mutant in (
-            ("let overtaken = kind == RecoveryRefusal::Superseded;", "let overtaken = false;"),
-            ("after_failure(seat.writer.holds().await, quarantined, overtaken)", "after_failure(true, quarantined, overtaken)"),
-            ("AfterFailure::TearDown => Ok(Roll::Fenced)", "AfterFailure::TearDown => Ok(Roll::NotDue)"),
+    def test_park_and_move_keep_the_settled_cut_and_installed_image(self):
+        for law, original, mutant in (
+            ("the seat adopts the backend generation and parks through its own writer",
+             "self.writer.park(through, digest).await", "self.writer.park(through, [0; 32]).await"),
+            ("the actor hands off the requested epoch and parks its own seat after a cut",
+             "let r = db.seat_lifecycle().park_cold().await;", "let r = db.flush_writer().park().await;"),
+            ("park takes its authority from the refreshed settled prefix",
+             "Ok(self.settled_prefix()?.authority)", "self.authority()"),
+            ("cold park stores the image before parking its generation and withdraws before reporting uncertainty",
+             "seat.park(end.through, stored.image.digest())", "seat.park(opened, stored.image.digest())"),
+            ("cold park stores the image before parking its generation and withdraws before reporting uncertainty",
+             "self.withdraw().await;\n        parked.map_err(MutationError::anomaly)?;", "parked.map_err(MutationError::anomaly)?;\n        self.withdraw().await;"),
+            ("cold park stores the image before parking its generation and withdraws before reporting uncertainty",
+             "self.register_rest(writer_epoch, admission, stored).await.map_err(Anomaly::with_prior_use_unknown)?;", "self.register_rest(writer_epoch, admission, stored).await?;"),
+            ("park archives through the settled end before cutting the root at that end",
+             "self.archive_through(writer_epoch, end).await?;", ""),
+            ("park archives through the settled end before cutting the root at that end",
+             "self.database.flush_read().chain_at(version).await?", "cached_chain"),
+            ("registration reads the installed root from the same database after park",
+             "log.durable_root(self.database.db_log.database_id())", "log.durable_root(other)"),
+            ("the parked checkpoint pairs the published image with the installed root and admission",
+             "park_checkpoint(db, writer_epoch.epoch, published, installed, admission, object)", "park_checkpoint(db, writer_epoch.epoch, published, cached, admission, object)"),
+            ("only a definite nonterminal park refusal leaves the writer serving",
+             "Reply::Refused { ends: false } => Rest::Stays", "Reply::Unknown | Reply::Refused { ends: false } => Rest::Stays"),
+            ("a move checks the tip and durable cursor before parking the same image",
+             "movement_step::is_as_parked(tip.0, root.cursor().through().0, through.0)", "true"),
+            ("departure records the observed parked cut and rejects a conflicting move",
+             "begin_move(&self.cell, &parked.record, order_of(guard, through.0))", "begin_move(&self.cell, &parked.record, order_of(guard, 0))"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
+
+    def test_handoff_closes_before_answering_and_preserves_prior_uncertainty(self):
+        for law, original, mutant in (
+            ("the actor hands off the requested epoch and parks its own seat after a cut",
+             "db.seat_lifecycle().adapter_handoff(from_epoch)", "db.seat_lifecycle().adapter_handoff(None)"),
+            ("a repeated handoff never says of the earlier one that it did not apply",
+             "if earlier { error.with_prior_use_unknown() } else { error }", "error"),
+            ("a repeated handoff never says of the earlier one that it did not apply",
+             "|| self.database.db_log.seat().is_some_and(|seat| seat.closed())", ""),
+            ("a repeated handoff never says of the earlier one that it did not apply",
+             "if submit_step::departed_epoch(from, epoch) { refused.with_prior_use_unknown() } else { refused }", "refused"),
+            ("handoff closes after publication and returns the applied cut and schemas after withdrawal",
+             "self.database.flush_writer().park().await?;", ""),
+            ("handoff closes after publication and returns the applied cut and schemas after withdrawal",
+             "self.database.db_log.seat().ok_or_else(no_writer)?.close();", ""),
+            ("handoff closes after publication and returns the applied cut and schemas after withdrawal",
+             "self.database.applied_head().map_err(Anomaly::with_prior_use_unknown)?", "self.database.applied_head()?"),
+            ("handoff closes after publication and returns the applied cut and schemas after withdrawal",
+             "self.database.writes().withdraw_writer();", ""),
+            ("only a different requested epoch refuses and an earlier one may already have departed",
+             "Some(from) if from != current => asked", "Some(_) => asked"),
+            ("only a different requested epoch refuses and an earlier one may already have departed",
+             "{ requested < current }", "{ false }"),
+            ("handoff parking holds admission while draining to a published root",
+             "self.database.seat_lifecycle().begin_parking()?;", ""),
+            ("handoff parking holds admission while draining to a published root",
+             "self.run_drain(writer_epoch, drain_run::Why::Park)", "self.run_drain(writer_epoch, drain_run::Why::Flush)"),
+        ):
+            self.check_rejected_replacements("seat-roll", law, original, (mutant,))
+
+    def test_quarantine_takes_the_incident_log_and_reads_its_exact_tip(self):
+        for law, original, mutant in (
+            ("quarantine recovery takes an open log before comparing the applied position to its tip",
+             "incident.database == db, marked == Some(true)", "true, true"),
+            ("quarantine recovery takes an open log before comparing the applied position to its tip",
+             "super::take_log(&self.own, &observed).ours().await.map_err(MutationError::anomaly)?;", ""),
+            ("quarantine recovery takes an open log before comparing the applied position to its tip",
+             "verified_bound_step(applied.cut.basis.position(), through.0)", "verified_bound_step(through.0, through.0)"),
+            ("only a matching parked incident skips takeover and only exact replay certifies the tip",
+             "if parked { return Bound::Read; }", "if parked || open { return Bound::Read; }"),
+            ("only a matching parked incident skips takeover and only exact replay certifies the tip",
+             "if applied != tip { return None; }", "if applied < tip { return None; }"),
+            ("takeover adopts a returning log and opens the observed database otherwise",
+             "log.log.adopt(id).await", "log.log.open_writer(id).await"),
         ):
             self.check_rejected_replacements("seat-roll", law, original, (mutant,))
 
@@ -4372,23 +4440,6 @@ class WriterShellTests(ShellCase):
              "scope_step::pool_allowed(pool.map(|name| name == log.db.pool.name.as_str()))", "true"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
              "owns_head.then(|| seat.stand().fence_seen())", "Some(false)"),
-            ("seat-roll", "a park and a move store the seat's votes before their fence",
-             "seat.writer.keep_votes().await;\n            seat.stand().mark_fenced();", "seat.stand().mark_fenced();"),
-            ("seat-roll", "a park and a move store the seat's votes before their fence",
-             'seat.writer.keep_votes().await;\n        // Until', "// Until"),
-            ("seat-roll", "a repeated handoff never says of the earlier one that it did not apply",
-             'if earlier { error.with_prior_use_unknown() } else { error }',
-             'error'),
-            ("seat-roll", "a repeated handoff never says of the earlier one that it did not apply",
-             '            || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen());\n        self.hand_off_epoch',
-             ';\n        self.hand_off_epoch'),
-            ("seat-roll", "a repeated handoff never says of the earlier one that it did not apply",
-             'if from < epoch { refused.with_prior_use_unknown() } else { refused }',
-             'refused'),
-            ("seat-roll", "an adapter handoff stores the seat's votes before its fence",
-             "seat.writer.keep_votes().await;\n", "\n"),
-            ("seat-roll", "a quarantine successor asks the keepers for their open votes before it seals over the segment",
-             "log.keep_open_votes(&head.value).await;\n", "\n"),
             ("scoped-delivery", "holding batches closes admission before returning the opening",
              "admits: Admits::NothingWhileParking, seated", "admits: Admits::Batches, seated"),
             ("scoped-delivery", "both parking entry points pass through the batch hold",
