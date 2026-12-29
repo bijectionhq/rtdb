@@ -24275,7 +24275,7 @@
       }
     },
     "rust/crates/tx-derive": {
-      "source": "51798fe4c314cc9a5d8338879e0759a7d2af4119824c7a3226c4b117f73c8eea",
+      "source": "5732703812b2a79558c82b44deebb9d3f3184d8519d7d22c96da4bf067e0fe22",
       "functions": {
         "rust/crates/tx-derive/src/adapter/fingerprint_step.rs": {
           "26": "rtdb_tx_derive::adapter::fingerprint::fingerprint_step::field_bytes",
@@ -24383,9 +24383,9 @@
         "rust/crates/tx-derive/src/family/request/request_step.rs": {
           "13": "rtdb_tx_derive::family::request::request_step::payload_start",
           "20": "rtdb_tx_derive::family::request::request_step::canonical_bytes",
-          "33": "rtdb_tx_derive::family::request::request_step::valid_publication",
-          "41": "rtdb_tx_derive::family::request::request_step::wire_choice",
-          "52": "rtdb_tx_derive::family::request::request_step::read_choice"
+          "39": "rtdb_tx_derive::family::request::request_step::valid_publication",
+          "47": "rtdb_tx_derive::family::request::request_step::wire_choice",
+          "58": "rtdb_tx_derive::family::request::request_step::read_choice"
         },
         "rust/crates/tx-derive/src/family/typed_step.rs": {
           "51": "rtdb_tx_derive::family::typed_step::index_options_consistent",

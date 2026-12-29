@@ -39,7 +39,7 @@ pub struct AdapterSubmission<
     W = OpenedWitness,
     F = AnswerFloor,
     T = rtdb_tx_contract::reservation::Turn,
-    O = rtdb_erase_ledger::looked_up::OwnAnswers,
+    O = Arc<rtdb_erase_ledger::looked_up::OwnAnswers>,
 > {
     pub principal: [u8; 32],
     pub span: Option<Span>,
@@ -76,7 +76,7 @@ pub struct AdapterSubmission<
     pub closed_ancestors: bool,
     /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
     /// The closed units that this write looked up, kept over all of its rounds. The canonical bytes leave them out.
-    pub(crate) looked_up: Option<Arc<O>>,
+    pub(crate) looked_up: Option<O>,
 }
 
 /// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
@@ -94,13 +94,13 @@ pub struct GuardedWrite<
     W = OpenedWitness,
     F = AnswerFloor,
     T = rtdb_tx_contract::reservation::Turn,
-    O = rtdb_erase_ledger::looked_up::OwnAnswers,
+    O = Arc<rtdb_erase_ledger::looked_up::OwnAnswers>,
     Win = Window,
     G = Guard,
     R = Row,
     P = PlacedEntity,
     D = Declaration,
-    M = rtdb_budget::memory::MemoryReservation,
+    M = Arc<rtdb_budget::memory::MemoryReservation>,
 > {
     pub key: RetryIdentity,
     /// Its canonical bytes carry these ascending and distinct.
@@ -116,7 +116,7 @@ pub struct GuardedWrite<
     /// The fingerprint a session write is decided under, which its canonical bytes leave out.
     pub request_digest: Option<[u8; 32]>,
     /// What admitting it reserved, which its canonical bytes leave out.
-    pub request_memory: Option<Arc<M>>,
+    pub request_memory: Option<M>,
     /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
     /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
     pub anchor: Place,
@@ -163,7 +163,7 @@ impl<Work, Replay, S, A, E, Pred, W, F, T, O> AdapterSubmission<Work, Replay, S,
 
     pub closed spec fn staged_until(self, live_until: Option<Timestamp>) -> Self { Self { publication_live_until: live_until, ..self } }
 
-    pub closed spec fn answered(self, own: Arc<O>) -> Self { Self { looked_up: Some(own), ..self } }
+    pub closed spec fn answered(self, own: O) -> Self { Self { looked_up: Some(own), ..self } }
 
     pub closed spec fn turned(self, turn: T) -> Self { Self { turn, ..self } }
 
@@ -323,7 +323,7 @@ impl<Work, Replay, S, A, E, Pred, W, F, T, O, Win, G, R, P, D, M> GuardedWrite<W
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == self.submitting(match self.adapter { Some(held) => Some(held.answered(own)), None => None }),
     ))]
-    pub fn with_looked_up(mut self, own: Arc<O>) -> Self {
+    pub fn with_looked_up(mut self, own: O) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { looked_up: Some(own), ..held }),
             None => None,

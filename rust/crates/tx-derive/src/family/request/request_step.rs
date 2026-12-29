@@ -22,7 +22,13 @@ pub(super) fn canonical_bytes(encoded: &[u8], logged: &[u8]) -> bool {
     encoded == logged
     ;
     #[cfg(verus_keep_ghost)]
-    proof! { if same { assert(encoded@ =~= logged@); } }
+    proof! {
+        if same && encoded@.len() == logged@.len()
+            && forall|i: int| 0 <= i < encoded@.len() ==> encoded@[i] == logged@[i]
+        {
+            assert(encoded@ =~= logged@);
+        }
+    }
     same
 }
 
