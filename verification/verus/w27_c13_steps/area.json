@@ -285,8 +285,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/pool/need/pool_need_step.rs",
-          "find": "    None\n",
-          "replace": "    _database\n"
+          "find": "fn hide_database(_database: Option<[u8; 16]>) -> Option<[u8; 16]> {\n    None\n}",
+          "replace": "fn hide_database(_database: Option<[u8; 16]>) -> Option<[u8; 16]> {\n    _database\n}"
         }
       ],
       "expect": [

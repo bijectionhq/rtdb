@@ -355,8 +355,8 @@
       "mutate": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "    out\n}",
-          "replace": "    None\n}"
+          "find": "        assert(next.last() == (Some(epoch.0), step_of(confirmed.group())));\n    }\n    out\n}",
+          "replace": "        assert(next.last() == (Some(epoch.0), step_of(confirmed.group())));\n    }\n    None\n}"
         }
       ],
       "expect": [
@@ -1193,8 +1193,8 @@
     "sparse_repeat_position": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
-        "find": "self.gap -= 1;",
-        "replace": "self.gap -= 0;"
+        "find": "if self.gap > 0 {\n            self.gap -= 1;\n            return None;",
+        "replace": "if self.gap > 0 {\n            self.gap -= 0;\n            return None;"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/sparse.rs",
@@ -2908,8 +2908,8 @@
       "defect": "Identify an unnamed slot with an all-zero namespace.",
       "mutate": [{
         "file": "rust/crates/tx-contract/src/slot_order.rs",
-        "find": "None => &[],",
-        "replace": "None => &[0u8; 32],"
+        "find": "Some(named) => slot_order_step::named_bytes(named),\n        None => &[],",
+        "replace": "Some(named) => slot_order_step::named_bytes(named),\n        None => &[0u8; 32],"
       }],
       "expect": [{
         "file": "rust/crates/tx-contract/src/slot_order.rs",
@@ -3544,8 +3544,8 @@
     "promotion_failure": {
       "mutate": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
-        "find": "if !valid {",
-        "replace": "if !valid {\n            frame.charge = 0;"
+        "find": "if !valid {\n            #[cfg(verus_keep_ghost)]\n            proof! {\n                assert(has_resolved(rows));",
+        "replace": "if !valid {\n            frame.charge = 0;\n            #[cfg(verus_keep_ghost)]\n            proof! {\n                assert(has_resolved(rows));"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/promotion.rs",
@@ -3860,8 +3860,8 @@
     "publish_kept_without_rolled": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "        if self.rolled {\n",
-        "replace": "        if false {\n"
+        "find": "        if self.rolled {\n            match &rolled {",
+        "replace": "        if false {\n            match &rolled {"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -3872,8 +3872,8 @@
     "publish_kept_without_full": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
-        "find": "        if self.full {\n",
-        "replace": "        if false {\n"
+        "find": "        if self.full {\n            match &full {",
+        "replace": "        if false {\n            match &full {"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs",
@@ -5166,8 +5166,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "&self.frames",
-          "replace": "&[]"
+          "find": "fn frames(&self) -> &[Frame<W>] {\n        &self.frames\n    }",
+          "replace": "fn frames(&self) -> &[Frame<W>] {\n        &[]\n    }"
         }
       ],
       "expect": [
@@ -5217,8 +5217,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-          "find": "if !admitted {",
-          "replace": "if false && !admitted {"
+          "find": "if !admitted {\n            return Err(writer);\n        }",
+          "replace": "if false && !admitted {\n            return Err(writer);\n        }"
         }
       ],
       "expect": [
@@ -5285,8 +5285,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/acknowledged.rs",
-          "find": "self.tail)",
-          "replace": "[0; 32])"
+          "find": "(self.cut, self.frames, self.tail)",
+          "replace": "(self.cut, self.frames, [0; 32])"
         }
       ],
       "expect": [
@@ -5455,8 +5455,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "find": "served: None",
-          "replace": "served: Some(0)"
+          "find": "fn fresh() -> Self {\n        Self { served: None }\n    }",
+          "replace": "fn fresh() -> Self {\n        Self { served: Some(0) }\n    }"
         }
       ],
       "expect": [
@@ -5693,8 +5693,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/speculation/order.rs",
-          "find": "out@ == self@",
-          "replace": "out@ != self@"
+          "find": "ensures out@ == self@))]\n    pub(super) fn entries(&self)",
+          "replace": "ensures out@ != self@))]\n    pub(super) fn entries(&self)"
         }
       ],
       "expect": [

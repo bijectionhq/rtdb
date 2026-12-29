@@ -336,8 +336,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/reactors_step.rs",
-          "find": "return None;",
-          "replace": "return Some(0);"
+          "find": "if !admit_budget(total, count, limit) {\n        return None;\n    }",
+          "replace": "if !admit_budget(total, count, limit) {\n        return Some(0);\n    }"
         }
       ],
       "expect": [

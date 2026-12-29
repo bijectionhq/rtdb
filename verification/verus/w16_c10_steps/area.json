@@ -489,8 +489,8 @@
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/derived/derived_step.rs",
-          "find": "return None;",
-          "replace": "return Some([0u8; 16]);"
+          "find": "if !is_build_length(bytes.len()) { return None; }",
+          "replace": "if !is_build_length(bytes.len()) { return Some([0u8; 16]); }"
         }
       ],
       "expect": [

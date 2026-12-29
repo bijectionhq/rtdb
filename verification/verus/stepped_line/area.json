@@ -28,8 +28,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/stepped_line.rs",
-          "find": "Self::new()",
-          "replace": "Self { since: Version(1), changes: ValueLine::new() }"
+          "find": "fn default() -> Self { Self::new() }",
+          "replace": "fn default() -> Self { Self { since: Version(1), changes: ValueLine::new() } }"
         }
       ],
       "expect": [

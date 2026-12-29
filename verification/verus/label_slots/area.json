@@ -258,8 +258,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/label_slots.rs",
-          "find": "at\n    }",
-          "replace": "0\n    }"
+          "find": "let at = cut::partition_point(self.held.as_slice(), test);\n        at\n    }",
+          "replace": "let at = cut::partition_point(self.held.as_slice(), test);\n        0\n    }"
         }
       ],
       "expect": [
