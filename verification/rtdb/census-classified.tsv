@@ -28874,7 +28874,6 @@ rust/crates/sql/src/expression.rs	cast_comparison_literal	shell	thin SQL planner
 rust/crates/sql/src/expression.rs	cast_target	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
 rust/crates/sql/src/expression.rs	catalog_arguments	shell	Projects wildcard and single column syntax for constant_written
 rust/crates/sql/src/expression.rs	catalog_constant	shell	Dispatches the catalog_step identity and argument facts through constant_written
-rust/crates/sql/src/expression.rs	check_arity	shell	Renders the selected diagnostic only when accepts_arity refuses the argument count
 rust/crates/sql/src/expression.rs	children	shell	Projects fixed operand positions and delegates variadic syntax and leaves to variable_children
 rust/crates/sql/src/expression.rs	collection_value	shell	Uses element_demand for arrays and binds record fields and selectors in source order
 rust/crates/sql/src/expression.rs	compared	shell	Uses comparison_order_step to select SQL byte ordering or the direct plan operator
@@ -28947,7 +28946,7 @@ rust/crates/sql/src/expression.rs	trim_value	shell	Binds the target before the o
 rust/crates/sql/src/expression.rs	trunc_field	shell	Folds the written field to uppercase and passes literal or identifier syntax to trunc_field_step
 rust/crates/sql/src/expression.rs	typed_literal	shell	Admits temporal values at their literal occurrence before applying the TIME cast
 rust/crates/sql/src/expression.rs	unary_value	shell	Checks minimum_magnitude before binding the operand with null-only demand
-rust/crates/sql/src/expression.rs	validate_arity	shell	Dispatches arity_step to accepts_arity and the SQL diagnostic for that form
+rust/crates/sql/src/expression.rs	validate_arity	shell	Renders the diagnostic for the exact form refused by arity_refusal_step after arity_step selects the SQL restriction.
 rust/crates/sql/src/expression.rs	validate_date_trunc	shell	Checks argument count, trunc_field and zone_fits in grammar order
 rust/crates/sql/src/expression.rs	validate_temporal_function	shell	Follows temporal_syntax_step to check clock precision or validate DATE_TRUNC arguments in grammar order
 rust/crates/sql/src/expression.rs	variable_children	shell	Enumerates CASE pairs, call expressions and collection items in written order

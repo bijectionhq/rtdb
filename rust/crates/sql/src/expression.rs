@@ -11,6 +11,9 @@ use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{
     value::Value,
 }};
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use crate::PrepareOptions;
 use crate::attachment::{ExpressionAttachment, ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
@@ -24,7 +27,7 @@ use crate::types::ordinal;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod call_step;
 pub(crate) use call_step::{ScalarName, Series};
-use call_step::{BindArgument, ScalarInputs, StringMeasure, niladic_function, period_predicate, sql_rule};
+use call_step::{ArityCheck, BindArgument, ScalarInputs, StringMeasure, niladic_function, period_predicate, sql_rule};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod expression_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -1260,23 +1263,61 @@ impl ScalarName {
         }
     }
 
-    fn check_arity(&self, count: usize, rule: ScalarArity, failure: fn(&str) -> Anomaly) -> Result<()> {
-        if accepts_arity(rule, count) { Ok(()) } else { Err(failure(self.spelling())) }
-    }
-
     fn validate_arity(&self, count: usize) -> Result<()> {
-        use call_step::ArityCheck;
-        match call_step::arity_step(self) {
-            ArityCheck::Series => self.check_arity(count, ScalarArity::TwoOrThree, |name| error(format!("Function {name} requires two or three arguments"))),
-            ArityCheck::Sleep => self.check_arity(count, ScalarArity::Unary, |name| error(format!("Function {name} requires one argument"))),
-            ArityCheck::RangeBins => self.check_arity(count, ScalarArity::TwoOrThree, |_| error("RANGE_BINS requires a stride, period and optional origin")),
-            ArityCheck::RegexpReplace => self.check_arity(count, ScalarArity::RegexpReplace, |_| grammar_rejected("REGEXP_REPLACE argument count")),
-            ArityCheck::Coalesce => self.check_arity(count, ScalarArity::Nonempty, |_| grammar_rejected("COALESCE with no arguments")),
-            ArityCheck::Distance => self.check_arity(count, ScalarArity::Binary, |_| error("COSINE_DISTANCE requires two arguments")),
-            ArityCheck::Nonempty => self.check_arity(count, ScalarArity::Nonempty, |name| error(format!("Function {name} arity mismatch: expected at least 1 argument"))),
-            ArityCheck::Catalog => Ok(()),
-        }
+        arity_refusal_step(call_step::arity_step(self), count).map_err(|check| match check {
+            ArityCheck::Series => error(format!("Function {} requires two or three arguments", self.spelling())),
+            ArityCheck::Sleep => error(format!("Function {} requires one argument", self.spelling())),
+            ArityCheck::RangeBins => error("RANGE_BINS requires a stride, period and optional origin"),
+            ArityCheck::RegexpReplace => grammar_rejected("REGEXP_REPLACE argument count"),
+            ArityCheck::Coalesce => grammar_rejected("COALESCE with no arguments"),
+            ArityCheck::Distance => error("COSINE_DISTANCE requires two arguments"),
+            ArityCheck::Nonempty => error(format!("Function {} arity mismatch: expected at least 1 argument", self.spelling())),
+        })
     }
+}
+
+/// Catalog-only calls have no additional SQL grammar restriction.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match check {
+        None => out == Ok(()),
+        Some(form) => {
+            let accepted = match form {
+                ArityCheck::Series | ArityCheck::RangeBins => count == 2 || count == 3,
+                ArityCheck::Sleep => count == 1,
+                ArityCheck::RegexpReplace => 3 <= count && count <= 6,
+                ArityCheck::Coalesce | ArityCheck::Nonempty => count > 0,
+                ArityCheck::Distance => count == 2,
+            };
+            out == (if accepted { Ok(()) } else { Err(form) })
+        },
+    },
+))]
+fn arity_refusal_step(check: Option<ArityCheck>, count: usize) -> std::result::Result<(), ArityCheck> {
+    let Some(form) = check else { return Ok(()); };
+    let rule = match form {
+        ArityCheck::Series | ArityCheck::RangeBins => ScalarArity::TwoOrThree,
+        ArityCheck::Sleep => ScalarArity::Unary,
+        ArityCheck::RegexpReplace => ScalarArity::RegexpReplace,
+        ArityCheck::Coalesce | ArityCheck::Nonempty => ScalarArity::Nonempty,
+        ArityCheck::Distance => ScalarArity::Binary,
+    };
+    if accepts_arity(rule, count) { Ok(()) } else { Err(form) }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn scalar_arity_keeps_the_refused_form_and_defers_catalog_calls() {
+    let check = |id, count| arity_refusal_step(call_step::arity_step(&ScalarName::Builtin(id)), count);
+    assert!(check(B::PeriodOverlaps, 0).is_ok());
+    assert!(matches!(check(B::Coalesce, 0), Err(ArityCheck::Coalesce)));
+    assert!(matches!(check(B::Concat, 0), Err(ArityCheck::Nonempty)));
+    assert!(matches!(check(B::CosineDistance, 1), Err(ArityCheck::Distance)));
+    assert!(check(B::CosineDistance, 2).is_ok());
+    assert!(check(B::RangeBins, 3).is_ok());
+    assert!(matches!(check(B::RangeBins, 4), Err(ArityCheck::RangeBins)));
+    assert!(check(B::RegexpReplace, 6).is_ok());
+    assert!(matches!(check(B::RegexpReplace, 7), Err(ArityCheck::RegexpReplace)));
 }
 
 pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> Result<ScalarName> {

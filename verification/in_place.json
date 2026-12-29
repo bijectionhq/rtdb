@@ -132938,6 +132938,7 @@
         "rtdb_sql::control::control_step::starts_transaction": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
+        "rtdb_sql::expression::arity_refusal_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::call_step::aggregate_operator": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::arity_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::bare_step": "rust/crates/sql/src/expression/call_step.rs",
@@ -133443,11 +133444,17 @@
           "find": "return Some(PercentileKind::Discrete);",
           "replace": "return Some(PercentileKind::Continuous);"
         },
+        "sql_distance_accepts_one_argument": {
+          "function": "rtdb_sql::expression::arity_refusal_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "ArityCheck::Distance => ScalarArity::Binary,",
+          "replace": "ArityCheck::Distance => ScalarArity::Unary,"
+        },
         "sql_distance_arity_unchecked": {
           "function": "rtdb_sql::expression::call_step::arity_step",
           "file": "rust/crates/sql/src/expression/call_step.rs",
-          "find": "ScalarName::Builtin(B::CosineDistance) => ArityCheck::Distance",
-          "replace": "ScalarName::Builtin(B::CosineDistance) => ArityCheck::Catalog"
+          "find": "ScalarName::Builtin(B::CosineDistance) => Some(ArityCheck::Distance)",
+          "replace": "ScalarName::Builtin(B::CosineDistance) => None"
         },
         "sql_drops_occurrence": {
           "function": "rtdb_sql::expression::expression_step::replacement",

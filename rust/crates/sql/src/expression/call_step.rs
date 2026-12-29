@@ -785,32 +785,32 @@ pub(super) fn bare_step(name: &str) -> Option<(B, bool)> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) enum ArityCheck { Series, Sleep, RangeBins, RegexpReplace, Coalesce, Distance, Nonempty, Catalog }
+pub(super) enum ArityCheck { Series, Sleep, RangeBins, RegexpReplace, Coalesce, Distance, Nonempty }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match *name {
-        ScalarName::Series(_) => ArityCheck::Series,
-        ScalarName::PgSleep | ScalarName::PgSleepFor => ArityCheck::Sleep,
+        ScalarName::Series(_) => Some(ArityCheck::Series),
+        ScalarName::PgSleep | ScalarName::PgSleepFor => Some(ArityCheck::Sleep),
         ScalarName::Builtin(id) => match id {
-            B::RangeBins => ArityCheck::RangeBins,
-            B::RegexpReplace => ArityCheck::RegexpReplace,
-            B::Coalesce => ArityCheck::Coalesce,
-            B::CosineDistance => ArityCheck::Distance,
-            B::Concat | B::Str | B::Least | B::Greatest => ArityCheck::Nonempty,
-            _ => ArityCheck::Catalog,
+            B::RangeBins => Some(ArityCheck::RangeBins),
+            B::RegexpReplace => Some(ArityCheck::RegexpReplace),
+            B::Coalesce => Some(ArityCheck::Coalesce),
+            B::CosineDistance => Some(ArityCheck::Distance),
+            B::Concat | B::Str | B::Least | B::Greatest => Some(ArityCheck::Nonempty),
+            _ => None,
         },
     },
 ))]
-pub(super) fn arity_step(name: &ScalarName) -> ArityCheck {
+pub(super) fn arity_step(name: &ScalarName) -> Option<ArityCheck> {
     match name {
-        ScalarName::Series(_) => ArityCheck::Series,
-        ScalarName::PgSleep | ScalarName::PgSleepFor => ArityCheck::Sleep,
-        ScalarName::Builtin(B::RangeBins) => ArityCheck::RangeBins,
-        ScalarName::Builtin(B::RegexpReplace) => ArityCheck::RegexpReplace,
-        ScalarName::Builtin(B::Coalesce) => ArityCheck::Coalesce,
-        ScalarName::Builtin(B::CosineDistance) => ArityCheck::Distance,
-        ScalarName::Builtin(B::Concat | B::Str | B::Least | B::Greatest) => ArityCheck::Nonempty,
-        ScalarName::Builtin(_) => ArityCheck::Catalog,
+        ScalarName::Series(_) => Some(ArityCheck::Series),
+        ScalarName::PgSleep | ScalarName::PgSleepFor => Some(ArityCheck::Sleep),
+        ScalarName::Builtin(B::RangeBins) => Some(ArityCheck::RangeBins),
+        ScalarName::Builtin(B::RegexpReplace) => Some(ArityCheck::RegexpReplace),
+        ScalarName::Builtin(B::Coalesce) => Some(ArityCheck::Coalesce),
+        ScalarName::Builtin(B::CosineDistance) => Some(ArityCheck::Distance),
+        ScalarName::Builtin(B::Concat | B::Str | B::Least | B::Greatest) => Some(ArityCheck::Nonempty),
+        ScalarName::Builtin(_) => None,
     }
 }
 
@@ -820,6 +820,6 @@ fn aliases_keep_qualification_and_arity_restrictions() {
     assert_eq!(bare_step("current_catalog"), Some((B::CurrentDatabase, true)));
     assert_eq!(bare_step("now"), Some((B::CurrentTimestamp, false)));
     assert_eq!(bare_step("no_such_function"), None);
-    assert!(matches!(arity_step(&ScalarName::Builtin(B::CosineDistance)), ArityCheck::Distance));
-    assert!(matches!(arity_step(&ScalarName::Builtin(B::PeriodOverlaps)), ArityCheck::Catalog));
+    assert!(matches!(arity_step(&ScalarName::Builtin(B::CosineDistance)), Some(ArityCheck::Distance)));
+    assert!(arity_step(&ScalarName::Builtin(B::PeriodOverlaps)).is_none());
 }

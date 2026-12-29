@@ -267,8 +267,8 @@
       "mutate": [
         {
           "file": "rust/crates/sql/src/expression/call_step.rs",
-          "find": "ScalarName::Builtin(B::CosineDistance) => ArityCheck::Distance,",
-          "replace": "ScalarName::Builtin(B::CosineDistance) => ArityCheck::Catalog,"
+          "find": "ScalarName::Builtin(B::CosineDistance) => Some(ArityCheck::Distance),",
+          "replace": "ScalarName::Builtin(B::CosineDistance) => None,"
         }
       ],
       "expect": [
