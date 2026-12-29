@@ -111,13 +111,13 @@ rust/crates/seal	kernel	104	20	0	21	0	0	0	48	13	2	46.07	20	22.47	0
 rust/crates/seal-history	kernel	3	0	0	1	0	0	0	0	0	2	100.00	0	0.00	0
 rust/crates/series	kernel	349	84	5	23	0	0	0	140	75	22	44.44	89	35.32	0
 rust/crates/served	kernel	108	52	0	6	0	0	3	18	18	11	73.42	52	65.82	0
-rust/crates/session	kernel	1915	305	58	228	0	0	11	884	293	136	39.77	363	24.43	0
+rust/crates/session	kernel	1917	306	58	228	0	0	11	884	294	136	39.81	364	24.48	0
 rust/crates/sim	not-shipped	245	14	20	18	0	0	3	56	127	7	46.85	34	30.63	0
 rust/crates/sql	kernel	1900	212	3	48	0	1	0	622	913	101	29.68	215	24.27	0
 rust/crates/sql-ident	kernel	39	24	0	0	0	0	0	6	8	1	80.00	24	80.00	0
 rust/crates/sql-indexes	kernel	332	75	0	9	0	0	1	171	57	19	32.81	75	29.30	0
 rust/crates/sql-syntax	kernel	496	73	4	23	0	0	0	314	23	59	24.15	77	18.60	0
-rust/crates/storage-encoding	kernel	3197	1485	100	120	0	13	0	900	443	136	65.13	1575	60.16	12
+rust/crates/storage-encoding	kernel	3209	1497	100	120	0	13	0	900	443	136	65.29	1587	60.34	12
 rust/crates/store	kernel	267	24	0	44	0	0	1	98	71	29	40.72	24	14.37	0
 rust/crates/store-fs	kernel	260	45	0	7	0	0	0	149	47	12	25.87	45	22.39	0
 rust/crates/submit	kernel	308	75	12	32	0	0	0	118	38	33	50.21	87	36.71	0
@@ -127,7 +127,7 @@ rust/crates/text	kernel	316	100	16	13	0	0	0	112	62	13	53.53	116	48.13	0
 rust/crates/text-epochs	kernel	292	47	0	23	0	0	1	174	38	9	28.57	47	19.18	0
 rust/crates/token-issuer	kernel	57	10	0	5	0	0	0	28	14	0	34.88	10	23.26	0
 rust/crates/trust	kernel	379	101	3	77	0	0	0	119	54	25	60.33	104	34.67	0
-rust/crates/tx	kernel	4618	952	192	336	0	0	0	1926	1034	178	43.45	1142	33.53	0
+rust/crates/tx	kernel	4619	953	192	336	0	0	0	1926	1034	178	43.47	1143	33.55	0
 rust/crates/tx-contract	kernel	275	99	10	26	0	0	0	76	33	31	63.98	109	51.66	0
 rust/crates/typed-index	kernel	106	29	10	6	0	0	0	43	15	3	51.14	39	44.32	0
 rust/crates/typed-plan	kernel	92	48	0	5	0	0	0	17	3	19	75.71	48	68.57	0
@@ -139,6 +139,6 @@ rust/crates/writer	kernel	5371	840	123	264	0	0	28	1786	2110	220	40.35	953	31.34	
 rust/crates/writer-index	kernel	133	44	0	6	0	0	0	58	20	5	46.30	44	40.74	0
 rust/crates/writer-retention	kernel	106	17	16	22	0	0	0	29	16	6	65.48	33	39.29	0
 rust/crates/xtql	kernel	700	83	0	5	0	0	0	310	273	29	22.11	83	20.85	0
-TOTAL	-	104595	22563	2172	6050	828	52	376	40482	26482	5590	42.45	24631	33.96	12
-# RTDB: covered 30785/72523 in scope = 42.45% [contract with a planted error 24631/72523 = 33.96%; decisions covered 30785/32041 = 96.08%; shells reviewed 40482/72523 = 55.82%] (verified 22563, linked 2172, glue 6050; trusted 828, open 52, schedule 376, reviewed shell 40482; out of scope 26482; types 5590); kernel tier 30785/71696 = 42.94%; Verus-only twins 0; unused links 0; order and time 376 (modelled 337, only tested 39, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 37, named by a run of older source 10790; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 261 functions, covered 117, open 0
+TOTAL	-	104610	22577	2172	6050	828	52	376	40482	26483	5590	42.46	24645	33.98	12
+# RTDB: covered 30799/72537 in scope = 42.46% [contract with a planted error 24645/72537 = 33.98%; decisions covered 30799/32055 = 96.08%; shells reviewed 40482/72537 = 55.81%] (verified 22577, linked 2172, glue 6050; trusted 828, open 52, schedule 376, reviewed shell 40482; out of scope 26483; types 5590); kernel tier 30799/71710 = 42.95%; Verus-only twins 0; unused links 0; order and time 376 (modelled 337, only tested 39, none 0; steps proved 0); assumed of our own code 12; contracts for types that no law names 0; contracts on arguments that not every caller gives 0; in-place contracts that no run names 37, named by a run of older source 10808; contracts only assumed 3; beside the total, in packages that a rule keeps out of every production build (rust/crates/conformance, rust/crates/sim): 261 functions, covered 117, open 0
 # trust that is in no row: axioms 2 (in shipped files 2, in files of the proofs 0); external bodies in stand-ins 0, in 0 files; assumed contracts of library functions 1
