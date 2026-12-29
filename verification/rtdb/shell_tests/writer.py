@@ -428,6 +428,8 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("hold-close-due", law, original, (mutant,))
 
+    def test_hold_takeover_and_private_rewind_mutants(self):
+        for shell, law, original, mutants in (
             ('hold-stream-takeover', "G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6)",
              'reporter.arm_hold_takeover(member, asker).await?;', ('let _ = reporter;', 'reporter.arm_hold_takeover(asker, member).await?;')),
             ('hold-stream-takeover', "G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6)",
@@ -440,9 +442,10 @@ class WriterShellTests(ShellCase):
              'None => return Err(fork_fence::fenced()),', ('None => return Ok(()),',)),
             ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
              'hold_step::stream_settles(rests, covered)', ('hold_step::stream_settles(rests, taken_over || covered)',)),
-             'CutPair::Hot(head.segment().map(|own| own.id.0), segment.0)', ('CutPair::Hot(Some(segment.0), segment.0)',)),
-            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
-             'pair, log.scoped_heads().is_some(), lease.map(|held| held.epoch), epoch,', ('pair, true, Some(0), epoch,',)),
+            ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
+             'log.state(member.into())', ('log.state(asker.into())',)),
+            ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
+             'log.tip(member.into())', ('log.tip(asker.into())',)),
             ('hold-stream-takeover', 'G6 the takeover is the pool\'s failover wake, due now (\u00a72.10-H.19 G6)',
              'DuePurpose::Awake { at_micros: 0 }', ('DuePurpose::Unbound { at_micros: 0 }',)),
             ('hold-private-rewind', 'G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)',
