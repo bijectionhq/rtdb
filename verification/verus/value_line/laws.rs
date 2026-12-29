@@ -35,6 +35,7 @@ pub fn a_higher_value_enters(line: &mut ValueLine<u64>, at: Version, value: u64)
             let entered = line.enter(at, value);
             assert(entered);
             assert(line.view().last() == (at, value));
+            assert(standing(line.view(), at.0) == Some((at, value))) by { reveal(standing); }
             true
         },
         _ => false,

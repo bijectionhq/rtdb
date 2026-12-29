@@ -93,6 +93,7 @@ pub open spec fn reached<T>(entries: Seq<(Version, T)>, through: u64, count: int
 }
 
 /// The entry that a cut at `through` reads.
+#[verifier::opaque]
 pub open spec fn standing<T>(entries: Seq<(Version, T)>, through: u64) -> Option<(Version, T)>
     decreases entries.len(),
 {
@@ -106,6 +107,7 @@ pub proof fn reached_stands<T>(entries: Seq<(Version, T)>, through: u64, count: 
     ensures standing(entries, through) == if count == 0 { None } else { Some(entries[count - 1]) },
     decreases entries.len(),
 {
+    reveal(standing);
     if entries.len() > 0 {
         let last = entries.len() - 1;
         assert(entries[last] == entries.last());
@@ -126,6 +128,7 @@ proof fn same_side<T>(entries: Seq<(Version, T)>, a: u64, b: u64)
     ensures standing(entries, a) == standing(entries, b),
     decreases entries.len(),
 {
+    reveal(standing);
     if entries.len() > 0 {
         assert(entries[entries.len() - 1] == entries.last());
         let rest = entries.drop_last();
@@ -144,6 +147,7 @@ pub proof fn rewound<T>(entries: Seq<(Version, T)>, cap: u64, count: int, throug
     ensures standing(entries.take(count), through) == standing(entries, lower(through, cap)),
     decreases entries.len(),
 {
+    reveal(standing);
     if entries.len() == 0 {
         assert(entries.take(count) =~= entries);
     } else if entries.last().0.0 <= cap {
@@ -166,11 +170,13 @@ pub proof fn entered<T>(entries: Seq<(Version, T)>, entry: (Version, T), through
     ensures standing(entries.push(entry), through)
         == if entry.0.0 <= through { Some(entry) } else { standing(entries, through) },
 {
+    reveal(standing);
     assert(entries.push(entry).last() == entry);
     assert(entries.push(entry).drop_last() =~= entries);
 }
 
 /// The entries that a cut from `floor` on can read.
+#[verifier::opaque]
 pub open spec fn kept<T>(entries: Seq<(Version, T)>, floor: u64) -> Seq<(Version, T)>
     decreases entries.len(),
 {
@@ -188,6 +194,8 @@ pub proof fn kept_reads<T>(entries: Seq<(Version, T)>, floor: u64, through: u64)
         entries.len() > 0 ==> kept(entries, floor).last() == entries.last(),
     decreases entries.len(),
 {
+    reveal(kept);
+    reveal(standing);
     if entries.len() > 0 {
         if entries.last().0.0 > floor {
             let rest = entries.drop_last();
@@ -205,6 +213,7 @@ pub proof fn kept_from<T>(entries: Seq<(Version, T)>, floor: u64, count: int)
     ensures kept(entries, floor) == if count == 0 { entries } else { entries.skip(count - 1) },
     decreases entries.len(),
 {
+    reveal(kept);
     if entries.len() > 0 {
         let last = entries.len() - 1;
         assert(entries[last] == entries.last());
@@ -488,6 +497,11 @@ impl<T> ValueLine<T> {
             out is None ==> self.view().len() == 0 || self.view().last().0.0 > floor.0,
     ))]
     pub fn only_from(&self, floor: Version) -> Option<&T> {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|at: u64| self.view().len() > 0 && self.view().last().0.0 <= at
+                implies #[trigger] standing(self.view(), at) == Some(self.view().last()) by { reveal(standing); }
+        }
         match self.last() {
             Some(entry) => if entry.0.0 <= floor.0 { Some(&entry.1) } else { None },
             None => None,
