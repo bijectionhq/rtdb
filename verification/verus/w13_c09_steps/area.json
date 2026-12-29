@@ -73,7 +73,10 @@
     "proof::disposal_step::keep_binding": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::clear_before_disposal": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::foreign_reservation": "rust/crates/cell/src/disposal/disposal_step.rs",
-    "proof::disposal_step::publication_allows_walk": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::invited": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::claimed_shard": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
+    "proof::disposal_step::disposed_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
     "proof::disposal_step::arm_registers": "rust/crates/cell/src/disposal/disposal_step.rs"
   },
   "controls": {
@@ -1036,6 +1039,23 @@
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
           "find": "    collected && unborn && named\n}",
           "replace": "    collected && unborn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "function": "arm_registers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "disposal_arm_before_collection": {
+      "defect": "Arm disposal of the named registers before collection finishes.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    collected && unborn && named\n}",
+          "replace": "    unborn && named\n}"
         }
       ],
       "expect": [

@@ -16709,7 +16709,6 @@
         "rtdb_cell::disposal::disposal_step::invited": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::keep_binding": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::name_action": "rust/crates/cell/src/disposal/disposal_step.rs",
-        "rtdb_cell::disposal::disposal_step::publication_allows_walk": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::remaining_retry": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::resume_now": "rust/crates/cell/src/disposal/disposal_step.rs",
         "rtdb_cell::disposal::disposal_step::unbound_timer": "rust/crates/cell/src/disposal/disposal_step.rs",
@@ -19531,6 +19530,13 @@
           "file": "rust/crates/cell/src/disposal/disposal_step.rs",
           "find": "    if !ours { return NameAction::Keep; }\n    match retiring {\n        Some(stamp) => NameAction::ForgetName(stamp),\n        None => NameAction::MarkRetiring,\n    }\n}",
           "replace": "    if !ours { return NameAction::MarkRetiring; }\n    match retiring {\n        Some(stamp) => NameAction::ForgetName(stamp),\n        None => NameAction::MarkRetiring,\n    }\n}"
+        },
+        "w13_c09_disposal_arm_before_collection": {
+          "function": "rtdb_cell::disposal::disposal_step::arm_registers",
+          "file": "rust/crates/cell/src/disposal/disposal_step.rs",
+          "find": "    collected && unborn && named\n}",
+          "replace": "    unborn && named\n}",
+          "defect": "Arm disposal of the named registers before collection finishes."
         },
         "w13_c09_disposal_remaining_retry": {
           "function": "rtdb_cell::disposal::disposal_step::remaining_retry",
