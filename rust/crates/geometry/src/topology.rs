@@ -11,8 +11,7 @@ mod exposed;
 pub(crate) mod matrix;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod poles;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod regions;
+use crate::regions;
 pub(crate) mod relation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relation_step;
@@ -21,7 +20,7 @@ pub(crate) mod sectors;
 
 use std::collections::BTreeSet;
 
-use regions::{
+use crate::regions::{
     inside_other,
     lying,
     polygon_relation,

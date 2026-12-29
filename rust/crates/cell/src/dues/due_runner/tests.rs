@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, VecDeque};
 
 use super::*;
-use crate::maintenance::due_kind::FAILING_AFTER;
+use crate::dues::due_kind::FAILING_AFTER;
 use rtdb_storage_encoding::coord::Lsn;
 use rtdb_storage_encoding::id::TableRef;
 use tokio::time::Instant;
@@ -116,7 +116,7 @@ async fn a_due_of_a_database_whose_head_cannot_be_read_backs_off_and_is_counted(
     registers.timers().arm_in_pool(&marker, "n", None).await.unwrap();
     let left = fired_once(&registers, &runner, &marker).await;
     assert!(left.at > 0);
-    assert_eq!(registers.timers().invitation(&left).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None });
+    assert_eq!(registers.timers().invitation(&left).await.unwrap(), crate::dues::due_queue::Invitation::Armed { claim: None });
     assert_eq!(counted(&runner), 1);
     assert!(exec.purposes.lock().is_empty());
 }
@@ -408,12 +408,12 @@ async fn cancellation_precedes_a_ready_review() {
 
 #[test]
 fn timer_failure_counters_are_owner_held_and_isolated() {
-    use crate::maintenance::due_queue::DueKind;
+    use crate::dues::due_queue::DueKind;
 
     let first = TimerFailureCounters::default();
     let second = TimerFailureCounters::default();
     first.record(DueKind::Erasure, 1, false);
-    first.record(DueKind::Erasure, crate::maintenance::backoff::CAPPED_ATTEMPT, false);
+    first.record(DueKind::Erasure, crate::dues::backoff::CAPPED_ATTEMPT, false);
     let first_erasure: Vec<_> = first.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
     let second_erasure: Vec<_> = second.totals().filter(|(kind, _, _)| *kind == DueKind::Erasure.as_str()).collect();
     assert_eq!(first_erasure, vec![("erasure", "backoff", 1), ("erasure", "capped", 1), ("erasure", "overdue", 0)]);
@@ -422,7 +422,7 @@ fn timer_failure_counters_are_owner_held_and_isolated() {
 
 #[tokio::test(start_paused = true)]
 async fn saturated_writers_leave_maintenance_due_without_blocking_collection() {
-    use crate::maintenance::due_queue::Invitation;
+    use crate::dues::due_queue::Invitation;
 
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
@@ -574,7 +574,7 @@ async fn stale_archive_resolvers_cannot_pay_or_rewind_successive_repaired_turns(
 #[tokio::test(start_paused = true)]
 async fn a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_turn() {
     use rtdb_history::attachment::due::{AfterErase, AfterErasePurpose};
-    use crate::maintenance::due_queue::Invitation;
+    use crate::dues::due_queue::Invitation;
     let exec = Arc::new(MockExecutor::default());
     let (registers, runner) = runner(exec.clone());
     let pool = Pool::new("p");
@@ -642,7 +642,7 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     firing.await.unwrap();
     let after = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     assert_eq!(after.len(), 1, "the reports the claim absorbed fire again, as one item");
-    assert_eq!(registers.timers().invitation(&after[0]).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None });
+    assert_eq!(registers.timers().invitation(&after[0]).await.unwrap(), crate::dues::due_queue::Invitation::Armed { claim: None });
 }
 
 /// A roll that lost its writer armed it. While every open is refused the tries grow apart, and the first writer ends it.
@@ -719,7 +719,7 @@ async fn a_pool_move_fence_keeps_the_source_due_queued_before_and_during_its_act
     assert!(exec.purposes.lock().is_empty());
     assert_eq!(
         timers.invitation(&pending).await.unwrap(),
-        crate::maintenance::due_queue::Invitation::Armed { claim: None },
+        crate::dues::due_queue::Invitation::Armed { claim: None },
     );
 
     *exec.move_fenced.lock() = false;
@@ -741,7 +741,7 @@ async fn a_pool_move_fence_keeps_the_source_due_queued_before_and_during_its_act
     assert_eq!(queued.len(), 1);
     assert_eq!(
         timers.invitation(&queued[0]).await.unwrap(),
-        crate::maintenance::due_queue::Invitation::Armed { claim: None },
+        crate::dues::due_queue::Invitation::Armed { claim: None },
     );
     assert_eq!(counted(&runner), 0);
 }
@@ -768,7 +768,7 @@ async fn an_act_that_asks_to_fire_later_is_deferred_or_not_yet_waits_without_cou
         let before = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
         marker = fired_once(&registers, &runner, &marker).await;
         assert!(marker.at >= before + ceiling, "a deferred or not-yet item is re-checked at the ceiling");
-        assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None });
+        assert_eq!(registers.timers().invitation(&marker).await.unwrap(), crate::dues::due_queue::Invitation::Armed { claim: None });
     }
     assert_eq!(counted(&runner), 0);
     *exec.outcome.lock() = FireOutcome::Failed { error: "outage".into() };
@@ -817,7 +817,7 @@ async fn a_due_that_a_clock_far_ahead_postponed_waits_no_longer_than_it_was_mean
     runner.fire_work(&far, false).await.unwrap();
     assert!(timers.markers_of(&back.pool, back.subject()).await.unwrap().is_empty());
     // A pass that a clock far ahead armed carries its wait too.
-    let pass = crate::maintenance::database_dues::DatabaseDue::after(&Pool::new("p"), Db(Uuid::from_u128(99)), DueKind::Maintenance, now + year, 5_000, "n");
+    let pass = crate::dues::database_dues::DatabaseDue::after(&Pool::new("p"), Db(Uuid::from_u128(99)), DueKind::Maintenance, now + year, 5_000, "n");
     timers.arm_database_due(&Pool::new("p"), &pass).await.unwrap();
     wall.0.store(now, Ordering::SeqCst);
     let fired = exec.purposes.lock().len();
@@ -956,7 +956,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
     assert!(rerouted.at >= before + millis(BUCKET_REVIEW_EVERY));
     assert!(rerouted.at < before + millis(DueRunnerConfig::standard(rtdb_domain::lapse::ClockBounds::DEFAULT).unwrap().escalation_ceiling), "re-routed after a shard review, not backed off");
     assert_eq!(counted(&runner), 0);
-    assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None });
+    assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::dues::due_queue::Invitation::Armed { claim: None });
 }
 
 #[tokio::test]
@@ -990,7 +990,7 @@ async fn an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_th
     assert!(held[0].at > first.at, "the claim was renewed past its first lapse");
     let now = rtdb_cell_registers::timing::wall_millis(rtdb_effects::system::wall().as_ref());
     assert!(held[0].at > now, "a renewed claim never comes due while its act runs");
-    let crate::maintenance::due_queue::Invitation::Armed { claim: Some(claim) } = registers.timers().invitation(&held[0]).await.unwrap() else {
+    let crate::dues::due_queue::Invitation::Armed { claim: Some(claim) } = registers.timers().invitation(&held[0]).await.unwrap() else {
         panic!("the renewed successor keeps its claim");
     };
     assert_eq!(claim.node, NodeId::new("n"));
@@ -1111,7 +1111,7 @@ async fn rank_churn_carries_one_stall_and_never_opens_a_third_slot() {
     assert_eq!(exec.purposes.lock().len(), 4);
     let mut unclaimed = 0;
     for due in &blocked {
-        if matches!(timers.invitation(due).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None }) {
+        if matches!(timers.invitation(due).await.unwrap(), crate::dues::due_queue::Invitation::Armed { claim: None }) {
             unclaimed += 1;
         }
     }
@@ -1147,7 +1147,7 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
     let unfired = if fired[0] == first.db().unwrap() { &second } else { &first };
     let left = registers.timers().markers_of(&pool, unfired.subject()).await.unwrap();
     assert_eq!(left.len(), 1);
-    assert_eq!(registers.timers().invitation(&left[0]).await.unwrap(), crate::maintenance::due_queue::Invitation::Armed { claim: None });
+    assert_eq!(registers.timers().invitation(&left[0]).await.unwrap(), crate::dues::due_queue::Invitation::Armed { claim: None });
 }
 
 #[test]
@@ -1155,9 +1155,9 @@ fn retired_scope_and_router_markers_refuse_at_queue_selection() {
     let pool = Pool::new("p");
     let issuer = Db(Uuid::from_u128(8));
     for (kind, token) in [
-        (crate::maintenance::due_queue::DueKind::ScopeJob, "c0000000000000011-s00000001-00000000000000000000000000000009"),
-        (crate::maintenance::due_queue::DueKind::ScopeJob, "z0000000000000000-s00000001-00000000000000000000000000000009"),
-        (crate::maintenance::due_queue::DueKind::AfterErase, "0000000000000011-p-s00000001-0000000000000007"),
+        (crate::dues::due_queue::DueKind::ScopeJob, "c0000000000000011-s00000001-00000000000000000000000000000009"),
+        (crate::dues::due_queue::DueKind::ScopeJob, "z0000000000000000-s00000001-00000000000000000000000000000009"),
+        (crate::dues::due_queue::DueKind::AfterErase, "0000000000000011-p-s00000001-0000000000000007"),
     ] {
         let marker = DueMarker { pool: pool.clone(), at: 42, kind, id: format!("{issuer}.{token}") };
         assert_eq!(DueMarker::parse(&marker.key()).unwrap_err().code, rtdb_cell_registers::errors::DUE_KEY);
@@ -1166,7 +1166,7 @@ fn retired_scope_and_router_markers_refuse_at_queue_selection() {
 
 #[test]
 fn timer_failures_report_under_the_recorded_kind_and_phase() {
-    use crate::maintenance::{backoff::CAPPED_ATTEMPT, due_queue::DueKind};
+    use crate::dues::{backoff::CAPPED_ATTEMPT, due_queue::DueKind};
 
     for kind in DueKind::ALL {
         let counters = TimerFailureCounters::default();
@@ -1355,7 +1355,7 @@ async fn abort_reaps_the_scanner_and_promoted_child_without_retiring_the_claim()
     let successors = store.timers().markers_of(&pool, &marker.db().unwrap().to_string()).await.unwrap();
     assert_eq!(successors.len(), 1);
     assert!(matches!(store.timers().invitation(&successors[0]).await.unwrap(),
-        crate::maintenance::due_queue::Invitation::Armed { claim: Some(_) }));
+        crate::dues::due_queue::Invitation::Armed { claim: Some(_) }));
 }
 
 #[tokio::test(start_paused = true)]

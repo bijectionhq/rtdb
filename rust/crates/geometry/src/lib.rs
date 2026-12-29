@@ -42,6 +42,8 @@ pub mod extent;
 mod extent_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod float;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod generator_step;
 pub mod generator;
 #[allow(clippy::indexing_slicing, reason = "Each series reads its constant table at offsets that its order fixes.")]
 pub mod geodesy;
@@ -55,6 +57,9 @@ mod line_step;
 pub mod measure;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod measurement_step;
+#[allow(clippy::indexing_slicing, reason = "The packed tree returns only indices of the edges it was built from.")]
+mod packed_edges;
+mod finite;
 #[allow(clippy::indexing_slicing, reason = "`windows(2)` gives slices of two.")]
 mod offset;
 pub mod operations;
@@ -1710,7 +1715,10 @@ fn admit_coordinates_nested<'a>(
 
 // ------------------------------------------------------------------ topology
 
-pub use topology::regions::Rel;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves the ring, flip and range indices in bounds.")]
+mod regions;
+pub use regions::Rel;
 
 /// The point at parameter t of segment a-b (a and b exactly at 0 and 1).
 pub fn point_along(a: Pos, b: Pos, t: f64) -> Pos {

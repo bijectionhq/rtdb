@@ -361,73 +361,73 @@
     "rust/crates/catalog/src/page_names.rs::stored_key": {
       "test": "rust/crates/catalog/src/page_names.rs::only_top_pages_take_a_digest_at_the_subspace_boundary"
     },
-    "rust/crates/cell/src/maintenance/due_queue.rs::due_batch": {
+    "rust/crates/cell/src/dues/due_queue.rs::due_batch": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_queue.rs::acquisition_yields_ready_work_and_finishes_the_page_range_despite_an_earlier_arm"
+      "test": "rust/crates/cell/src/dues/due_queue.rs::acquisition_yields_ready_work_and_finishes_the_page_range_despite_an_earlier_arm"
     },
-    "rust/crates/cell/src/maintenance/due_queue.rs::repair_announcement": {
+    "rust/crates/cell/src/dues/due_queue.rs::repair_announcement": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_queue.rs::replenished_announcements_cannot_hide_the_next_generation"
+      "test": "rust/crates/cell/src/dues/due_queue.rs::replenished_announcements_cannot_hide_the_next_generation"
     },
-    "rust/crates/cell/src/maintenance/due_queue.rs::repair_page": {
+    "rust/crates/cell/src/dues/due_queue.rs::repair_page": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_queue.rs::removing_a_listed_minimum_mid_scan_needs_the_post_batch_pass_even_at_the_same_revision"
+      "test": "rust/crates/cell/src/dues/due_queue.rs::removing_a_listed_minimum_mid_scan_needs_the_post_batch_pass_even_at_the_same_revision"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::admit": {
+    "rust/crates/cell/src/dues/due_runner.rs::admit": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/director/tests.rs::shards_get_slots_in_order_through_one_wait_at_a_time"
+      "test": "rust/crates/cell/src/dues/due_runner/director/tests.rs::shards_get_slots_in_order_through_one_wait_at_a_time"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::direct": {
+    "rust/crates/cell/src/dues/due_runner.rs::direct": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/director/tests.rs::nothing_starts_after_a_stop_but_the_withdrawal"
+      "test": "rust/crates/cell/src/dues/due_runner/director/tests.rs::nothing_starts_after_a_stop_but_the_withdrawal"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::read": {
+    "rust/crates/cell/src/dues/due_runner.rs::read": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/director/tests.rs::a_review_during_a_read_starts_the_next_read"
+      "test": "rust/crates/cell/src/dues/due_runner/director/tests.rs::a_review_during_a_read_starts_the_next_read"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::reap": {
+    "rust/crates/cell/src/dues/due_runner.rs::reap": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/director/tests.rs::a_revoked_worker_keeps_its_shard_until_it_returns"
+      "test": "rust/crates/cell/src/dues/due_runner/director/tests.rs::a_revoked_worker_keeps_its_shard_until_it_returns"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::reap_through": {
+    "rust/crates/cell/src/dues/due_runner.rs::reap_through": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/director/tests.rs::a_revoked_worker_keeps_its_shard_until_it_returns"
+      "test": "rust/crates/cell/src/dues/due_runner/director/tests.rs::a_revoked_worker_keeps_its_shard_until_it_returns"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::run": {
+    "rust/crates/cell/src/dues/due_runner.rs::run": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/director/tests.rs::nothing_starts_after_a_stop_but_the_withdrawal"
+      "test": "rust/crates/cell/src/dues/due_runner/director/tests.rs::nothing_starts_after_a_stop_but_the_withdrawal"
     },
-    "rust/crates/cell/src/maintenance/due_runner.rs::serve": {
+    "rust/crates/cell/src/dues/due_runner.rs::serve": {
       "model": "Director",
-      "test": "rust/crates/cell/src/maintenance/due_runner/tests.rs::a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor"
+      "test": "rust/crates/cell/src/dues/due_runner/tests.rs::a_slow_map_read_does_not_hold_a_completed_worker_or_its_successor"
     },
-    "rust/crates/cell/src/maintenance/due_runner/firing.rs::fire_marker": {
+    "rust/crates/cell/src/dues/due_runner/firing.rs::fire_marker": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/tests.rs::a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_turn"
+      "test": "rust/crates/cell/src/dues/due_runner/tests.rs::a_stalled_archive_or_member_yields_and_rearming_never_resets_a_claimed_turn"
     },
-    "rust/crates/cell/src/maintenance/due_runner/firing.rs::run_claimed": {
+    "rust/crates/cell/src/dues/due_runner/firing.rs::run_claimed": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/tests.rs::an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_the_claim"
+      "test": "rust/crates/cell/src/dues/due_runner/tests.rs::an_act_longer_than_its_claim_runs_to_its_end_while_the_runner_renews_the_claim"
     },
-    "rust/crates/cell/src/maintenance/due_runner/firing.rs::wake_permit": {
+    "rust/crates/cell/src/dues/due_runner/firing.rs::wake_permit": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/firing.rs::host_suspend_high_rate_ppm_and_wide_cross_node_skew_bound_due_claims"
+      "test": "rust/crates/cell/src/dues/due_runner/firing.rs::host_suspend_high_rate_ppm_and_wide_cross_node_skew_bound_due_claims"
     },
-    "rust/crates/cell/src/maintenance/due_runner/limits.rs::within_limits": {
+    "rust/crates/cell/src/dues/due_runner/limits.rs::within_limits": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/limits.rs::an_act_that_looks_stops_soon_and_one_that_hangs_is_dropped_under_its_own_code"
+      "test": "rust/crates/cell/src/dues/due_runner/limits.rs::an_act_that_looks_stops_soon_and_one_that_hangs_is_dropped_under_its_own_code"
     },
-    "rust/crates/cell/src/maintenance/due_runner/ranges.rs::fire": {
+    "rust/crates/cell/src/dues/due_runner/ranges.rs::fire": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/tenure/tests.rs::a_failed_fire_waits_for_the_next_review_unless_a_page_is_owed_sooner"
+      "test": "rust/crates/cell/src/dues/due_runner/tenure/tests.rs::a_failed_fire_waits_for_the_next_review_unless_a_page_is_owed_sooner"
     },
-    "rust/crates/cell/src/maintenance/due_runner/ranges.rs::pressure": {
+    "rust/crates/cell/src/dues/due_runner/ranges.rs::pressure": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/tenure/tests.rs::a_tenure_under_pressure_only_fires_what_is_due"
+      "test": "rust/crates/cell/src/dues/due_runner/tenure/tests.rs::a_tenure_under_pressure_only_fires_what_is_due"
     },
-    "rust/crates/cell/src/maintenance/due_runner/ranges.rs::promotion_within": {
+    "rust/crates/cell/src/dues/due_runner/ranges.rs::promotion_within": {
       "model": "Tenure",
-      "test": "rust/crates/cell/src/maintenance/due_runner/tenure/tests.rs::an_owed_page_goes_first_after_another_turn_and_last_after_a_page"
+      "test": "rust/crates/cell/src/dues/due_runner/tenure/tests.rs::an_owed_page_goes_first_after_another_turn_and_last_after_a_page"
     },
     "rust/crates/cell-membership/src/dispatch.rs::run": {
       "model": "IdentityAndMembershipConcurrency",

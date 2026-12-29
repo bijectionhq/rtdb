@@ -142,7 +142,7 @@ impl Seats {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::{lifecycle::seats::movement::tests::TestDatabases, maintenance::due_store::DueStore, residency::Residency, test_support::hosted_cell::HostedCell};
+    use crate::{lifecycle::seats::movement::tests::TestDatabases, dues::due_store::DueStore, residency::Residency, test_support::hosted_cell::HostedCell};
     use rtdb_history::lineage::{AudienceDigest, BirthStatement, BirthTerms};
 
     #[tokio::test]

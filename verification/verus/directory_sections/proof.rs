@@ -10,7 +10,7 @@ mod field;
 #[path = "../../../rust/crates/format/src/page_directory/sections.rs"]
 mod sections;
 
-#[path = "../../../rust/crates/format/src/page_directory/page_directory_step.rs"]
+#[path = "../../../rust/crates/format/src/page_directory_step.rs"]
 mod page_directory_step;
 
 mod laws;

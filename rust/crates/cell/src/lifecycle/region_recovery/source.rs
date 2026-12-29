@@ -389,7 +389,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_shipment_cannot_return_the_old_cut_after_a_takeover() {
-        use crate::{maintenance::due_store::DueStore, test_support::cell_logs::CellLogs};
+        use crate::{dues::due_store::DueStore, test_support::cell_logs::CellLogs};
         let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
         let db = Uuid::from_u128(19);
         cell.create(db).await;

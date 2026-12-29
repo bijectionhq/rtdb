@@ -30,15 +30,13 @@ pub mod pool_heads;
 pub mod receipt_step;
 pub mod region_recovery;
 mod seat_types;
+pub(crate) mod serving;
 pub mod seats;
 mod started;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod started_step;
 pub(crate) use started::{OwnWrite, aside, may_stand, nothing_stands, own_write};
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod succession;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod wake_step;
+pub use crate::decide::succession;
 
 /// When the timer of a birth that Control reserves fires first: the dispatch and one whole attempt fit before it.
 pub(crate) const RESERVED_BIRTH_BOUND: Duration = seats::BIRTH_BOUND.saturating_mul(2);

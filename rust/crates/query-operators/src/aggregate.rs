@@ -12,7 +12,6 @@ use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileF
 use {rtdb_storage_encoding::{logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_value::error::Result};
 
 use rtdb_columnar::{BatchCursor, Column, ColumnBatch};
-use crate::keys::KeyWork;
 use crate::{
     AggregateTypes, percentile_ranks, validate_aggregate_input,
 };
@@ -32,7 +31,7 @@ use crate::vectorized_agg::{
     try_accumulate_global_parallel, try_accumulate_grouped_parallel,
 };
 use rtdb_columnar::gather::{SelectionCustody, project_columns};
-use crate::{invalid, sort::{SortOptions, SortWork}};
+use crate::invalid;
 use crate::{hash_spill::{self, HashLayout, HashPartitions, HashWriter}, spill::SpillAccess};
 
 pub trait AggregateSchema: Send + Sync {
@@ -40,18 +39,7 @@ pub trait AggregateSchema: Send + Sync {
     fn aggregates(&self) -> Result<&[AggregateTypes]>;
 }
 
-#[async_trait]
-pub trait AggregateWork: KeyWork + Send + Clone + 'static {
-    fn parameter(&self, index: usize) -> Result<Option<&Value>>;
-    fn sort_options(&self) -> SortOptions;
-    fn sort_work(&self) -> Arc<dyn SortWork>;
-    fn spill_access(&self) -> SpillAccess;
-    /// The rows of `batch` an aggregate's bound `FILTER` program selects.
-    fn filter_selection(&self, batch: &ColumnBatch, filter: &rtdb_eval::Program) -> Result<PredicateSelection>;
-    async fn evaluate_constant(&self, scope: &rtdb_budget::allocation::AllocationScope, expression: &rtdb_plan::Expr) -> Result<Value>;
-
-    fn scope(&self) -> Result<rtdb_budget::allocation::AllocationScope> { rtdb_budget::allocation::AllocationScope::new(self.memory()) }
-}
+pub use crate::operator_work::AggregateWork;
 
 pub struct AggregateCursor<W: AggregateWork> {
     input: Option<BatchInput>,

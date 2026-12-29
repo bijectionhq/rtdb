@@ -37,17 +37,17 @@
     "proof::entity_history_step::encode_reservation": "rust/crates/format/src/entity_history/entity_history_step.rs",
     "proof::entity_history_step::authenticated_length": "rust/crates/format/src/entity_history/entity_history_step.rs",
     "proof::entity_history_step::entry_count": "rust/crates/format/src/entity_history/entity_history_step.rs",
-    "proof::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::published_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::independent_frames": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::ordered_pair": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::reuse_decision": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::prefetch_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::frame_chunk": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::serialization_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::allocation_bytes": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::salted_section": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::section_flags": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::published_page": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::independent_frames": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::ordered_pair": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::reuse_decision": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::prefetch_page": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::frame_chunk": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::serialization_bytes": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::allocation_bytes": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::salted_section": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::section_flags": "rust/crates/format/src/page_directory_step.rs",
     "proof::cow_page_step::is_leaf": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
     "proof::cow_page_step::child_of": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
     "proof::cow_page_step::child_height": "rust/crates/cow-tree/src/cow_page/cow_page_step.rs",
@@ -463,14 +463,14 @@
       "defect": "Accepts surplus zone maps.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    entries == pages\n}",
           "replace": "    entries >= pages\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "entries_cover_pages",
           "category": "postcondition not satisfied"
         }
@@ -480,14 +480,14 @@
       "defect": "Admits the first unpublished page.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    page < pages\n}",
           "replace": "    page <= pages\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "published_page",
           "category": "postcondition not satisfied"
         }
@@ -497,14 +497,14 @@
       "defect": "Treats a dictionary-dependent layout as independent.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    dictionaries == 0\n}",
           "replace": "    dictionaries == 1\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "independent_frames",
           "category": "postcondition not satisfied"
         }
@@ -514,14 +514,14 @@
       "defect": "Routes duplicate pages through the strictly ordered fast path.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    page < next\n}",
           "replace": "    page <= next\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "ordered_pair",
           "category": "postcondition not satisfied"
         }
@@ -531,14 +531,14 @@
       "defect": "Reuses a decision for a different page.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    last == page\n}",
           "replace": "    last <= page\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "reuse_decision",
           "category": "postcondition not satisfied"
         }
@@ -548,14 +548,14 @@
       "defect": "Prefetches the current page.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    page.saturating_add(2)\n}",
           "replace": "    page\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "prefetch_page",
           "category": "postcondition not satisfied"
         }
@@ -565,14 +565,14 @@
       "defect": "Reads past the last partial chunk.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    if remaining < capacity as u64 { remaining as usize } else { capacity }\n}",
           "replace": "    capacity\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "frame_chunk",
           "category": "postcondition not satisfied"
         }
@@ -582,14 +582,14 @@
       "defect": "Halves the serialization allowance.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    length.checked_mul(8)\n}",
           "replace": "    length.checked_mul(4)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "serialization_bytes",
           "category": "postcondition not satisfied"
         }
@@ -599,14 +599,14 @@
       "defect": "Drops the fixed allocation allowance.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    match length.checked_mul(16) {\n        Some(bytes) => bytes.checked_add(65_536),\n        None => None,\n    }\n}",
           "replace": "    length.checked_mul(16)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "allocation_bytes",
           "category": "postcondition not satisfied"
         }
@@ -616,14 +616,14 @@
       "defect": "Omits the section salt.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    match payload.checked_add(32) {\n        Some(bytes) => bytes.checked_add(total),\n        None => None,\n    }\n}",
           "replace": "    payload.checked_add(total)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "salted_section",
           "category": "postcondition not satisfied"
         }
@@ -633,14 +633,14 @@
       "defect": "Omits the flag byte in the third format.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "find": "    if has_maps { total.checked_add(1) } else { Some(total) }\n}",
           "replace": "    Some(total)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_directory/page_directory_step.rs",
+          "file": "rust/crates/format/src/page_directory_step.rs",
           "function": "section_flags",
           "category": "postcondition not satisfied"
         }

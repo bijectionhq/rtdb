@@ -21,6 +21,19 @@ use crate::CompressionType;
 use arrow_buffer::Buffer;
 use arrow_schema::ArrowError;
 
+/// RTDB: Allocator callback for IPC buffer decompression and alignment copies so decoded bytes
+/// are charged at allocation rather than allocated on the global heap.
+pub trait BufferAllocator {
+    /// Allocates a buffer of `len` bytes aligned to at least `align` (a power of two), invokes
+    /// `init` to populate it, and returns the resulting [`Buffer`].
+    fn allocate_aligned(
+        &mut self,
+        len: usize,
+        align: usize,
+        init: &mut dyn FnMut(&mut [u8]) -> Result<(), ArrowError>,
+    ) -> Result<Buffer, ArrowError>;
+}
+
 const LENGTH_NO_COMPRESSED_DATA: i64 = -1;
 const LENGTH_OF_PREFIX_DATA: i64 = 8;
 
@@ -184,7 +197,7 @@ impl CompressionCodec {
         &self,
         input: &Buffer,
         context: &mut DecompressionContext,
-        allocator: Option<&mut (dyn crate::reader::BufferAllocator + 'alloc)>,
+        allocator: Option<&mut (dyn BufferAllocator + 'alloc)>,
     ) -> Result<Buffer, ArrowError> {
         // read the first 8 bytes to determine if the data is
         // compressed

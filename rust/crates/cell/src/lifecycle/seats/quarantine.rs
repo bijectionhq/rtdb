@@ -57,7 +57,7 @@ mod tests {
 
     use super::*;
     use super::super::{SeatsParts, loss::tests::acknowledge, movement::tests::TestDatabases};
-    use crate::{maintenance::due_store::DueStore, residency::Residency, test_support::hosted_cell::HostedCell};
+    use crate::{dues::due_store::DueStore, residency::Residency, test_support::hosted_cell::HostedCell};
 
     #[tokio::test]
     async fn the_bound_of_a_quarantined_database_is_the_end_of_the_log_that_its_writer_lost() {

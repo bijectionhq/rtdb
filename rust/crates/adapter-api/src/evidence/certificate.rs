@@ -6,29 +6,16 @@ use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use rtdb_frame_evidence::certificate::{self as core, ClientState as HistoryState, CutEvidence, Invalid, ReadKind, SealedFrame, Selection, Verdict, Verified};
 use rtdb_storage_encoding::coord::Lsn;
-use rtdb_value::error::{Anomaly, Code, Kind, Result, UnsupportedKind};
+use rtdb_value::error::Result;
 use rtdb_domain::{cell::CellRange};
 
 use crate::{v1::tables::{self as proto, cut_certificate::Opening}, told::cut::Named};
 
 pub use rtdb_frame_evidence::errors::CERTIFICATE_INVALID;
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod certificate_step;
-pub(crate) use certificate_step::event_follows;
-use certificate_step as step;
-
-
-
-pub const UNSUPPORTED_CUT_EXTENSION: Code =
-    Code::new("rtdb.adapter/unsupported-cut-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
-
-
-
-
-pub(crate) fn unsupported_extension() -> Anomaly {
-    Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier")
-}
+use crate::certificate_step as step;
+pub use crate::status::retired_wire::UNSUPPORTED_CUT_EXTENSION;
+use crate::status::retired_wire::unsupported_extension;
 
 /// Evidence verification for an ordered client stream.
 #[derive(Clone)]

@@ -72,7 +72,7 @@ impl ReplyVerifier<'_> {
     ) -> Result<(&'p proto::ErasureCertificate, [u8; 16])> {
         let malformed = || Invalid::Malformed.anomaly();
         let Some(proto::erase_status_reply::Outcome::Certificate(certificate)) = &reply.outcome else { return Err(malformed()) };
-        if !super::reply_step::same_database(&reply.database_id, &self.database) || certificate.erasure_id.as_ref() != erasure {
+        if !crate::reply_step::same_database(&reply.database_id, &self.database) || certificate.erasure_id.as_ref() != erasure {
             return Err(Invalid::Identity.anomaly());
         }
         certificate.erased_at_micros.ok_or_else(malformed)?;

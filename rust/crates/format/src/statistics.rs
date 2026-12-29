@@ -25,8 +25,8 @@ use rtdb_storage_encoding::id::StatsSeed;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_encoding::{logical::LogicalType, value::Value}};
 
 use crate::{
-    batch::event_columns::{EventColumn, checks_time, column_named, marks_redaction, optional_summary},
-    bloom::BloomFilter, list_ends::ListEnds, metadata::element_place::{file_place, moved_child, summary_index},
+    event_columns::{EventColumn, checks_time, column_named, marks_redaction, optional_summary},
+    bloom::BloomFilter, list_ends::ListEnds, element_place::{file_place, moved_child, summary_index},
 };
 
 enum Mask {
@@ -138,18 +138,6 @@ pub(crate) fn instant_bound(seconds: f64, lower: bool) -> Option<Timestamp> {
     let epsilon = seconds.abs() * f64::EPSILON * 4.0 + 0.000001;
     let micros = (seconds + if lower { -epsilon } else { epsilon }) * 1_000_000.0;
     Some(Timestamp(if lower { micros.floor() as i64 } else { micros.ceil() as i64 }))
-}
-
-impl crate::metadata::LeafStatistics<'_> {
-    /// The bounds of the leaf's times. Reads skip pages by them, and a rewrite holds the rows to them.
-    pub fn times(&self) -> crate::LeafTimes {
-        let least = |name| self.root_column(name).and_then(|column| column.min_timestamp());
-        let most = |name| self.root_column(name).and_then(|column| column.max_timestamp());
-        crate::LeafTimes {
-            least_valid_from: least("_valid_from"), most_valid_to: most("_valid_to"),
-            least_system_from: least("_system_from"), most_system_from: most("_system_from"),
-        }
-    }
 }
 
 /// Which byte-backed columns get a value bloom — every one, or only a root `_iid` — and the seed they hash under.

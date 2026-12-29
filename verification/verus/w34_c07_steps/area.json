@@ -1,7 +1,7 @@
 {
   "summary": "Production decisions in w34 c07 steps for the listed callers.",
   "caller_sources": [
-    "rust/crates/cell/src/maintenance/due_queue.rs",
+    "rust/crates/cell/src/dues/due_queue.rs",
     "rust/crates/catalog/src/publish.rs",
     "rust/crates/embedded/src/journal.rs",
     "rust/crates/query/src/sections/query/fuse.rs",
@@ -23,7 +23,7 @@
     "proof::laws::a_leaf_that_names_a_file_stays": "verification/verus/w34_c07_steps/laws.rs",
     "proof::laws::the_order_of_reports_is_no_matter": "verification/verus/w34_c07_steps/laws.rs",
     "proof::laws::a_report_never_lowers_the_charge": "verification/verus/w34_c07_steps/laws.rs",
-    "proof::due_queue_w34_step::marks_claim": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
+    "proof::due_queue_w34_step::marks_claim": "rust/crates/cell/src/dues/due_queue/due_queue_w34_step.rs",
     "proof::publish_w34_step::course": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::changes_partition": "rust/crates/catalog/src/publish/publish_w34_step.rs",
     "proof::publish_w34_step::after_edit": "rust/crates/catalog/src/publish/publish_w34_step.rs",
@@ -117,14 +117,14 @@
       "defect": "Loses an arm that meets a claim while its act runs.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
+          "file": "rust/crates/cell/src/dues/due_queue/due_queue_w34_step.rs",
           "find": "        Some(marked) => !marked,\n",
           "replace": "        Some(_) => false,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_queue/due_queue_w34_step.rs",
+          "file": "rust/crates/cell/src/dues/due_queue/due_queue_w34_step.rs",
           "function": "marks_claim",
           "category": "postcondition not satisfied"
         }

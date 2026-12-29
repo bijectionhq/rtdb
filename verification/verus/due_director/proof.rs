@@ -8,7 +8,7 @@ pub mod contract;
 pub mod passes;
 pub mod actor { pub use crate::{contract, passes}; }
 
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/director.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/director.rs"]
 mod director;
 
 mod laws;

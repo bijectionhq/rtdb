@@ -10,7 +10,7 @@ use rtdb_plan::Schema;
 use {rtdb_storage_encoding::logical::{LogicalType, ScalarType}, rtdb_value::error::Result};
 
 use {
-    crate::{batch_join::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
+    crate::{operator_work::JoinWork, invalid, join_key::hash_join_row, spill::{BlockingReader, BlockingWriter,SpillFile, SpillPosition, SpillReader, SpillWriter}},
     rtdb_columnar::{Column, ColumnBatch, relayout_output}, crate::{keys::{KeyHash, KeyColumns}},
 };
 use crate::hash_split::{Nesting, Split};

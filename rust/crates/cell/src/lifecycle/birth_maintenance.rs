@@ -2,7 +2,7 @@
 mod birth_maintenance_w47_step;
 
 use birth_maintenance_w47_step::{BirthHead, probe_expiry, read_root};
-use crate::{databases::WriterDatabases, maintenance::{succession::{OwedAtBirth, arm_newborn}, due_store::DueStore}};
+use crate::{databases::WriterDatabases, dues::{succession::{OwedAtBirth, arm_newborn}, due_store::DueStore}};
 use rtdb_domain::placement::DbRef;
 use rtdb_log::State;
 use rtdb_history::succession::Succession;

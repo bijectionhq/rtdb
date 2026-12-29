@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/sql/src/expression/sum_step.rs",
     "rust/crates/session/src/settings.rs",
-    "rust/crates/cell/src/maintenance/due_runner/ranges.rs",
+    "rust/crates/cell/src/dues/due_runner/ranges.rs",
     "rust/crates/plan/src/access.rs",
     "rust/crates/query/src/scan_admission/identity.rs",
     "rust/crates/sql/src/expression.rs",
@@ -50,15 +50,15 @@
     "proof::settings_step::with_text": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::fixed_bytes": "rust/crates/session/src/settings/settings_step.rs",
     "proof::settings_step::with_guc": "rust/crates/session/src/settings/settings_step.rs",
-    "proof::ranges_step::wakes_at": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::looks_ahead": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::more_may_follow": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::stays_ahead": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::is_due": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::tried_until": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::may_be_tried": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::learns": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::earlier": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::wakes_at": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::looks_ahead": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::more_may_follow": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::stays_ahead": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::is_due": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::tried_until": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::may_be_tried": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::learns": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::earlier": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
     "proof::access_step::selection_fits": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::coverage": "rust/crates/plan/src/access_step.rs",
     "proof::access_step::expansion_fits": "rust/crates/plan/src/access_step.rs",
@@ -100,8 +100,8 @@
     "proof::laws::sum_widening_is_order_independent": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::an_interval_grows_with_the_head": "verification/verus/w19_c07_steps/laws.rs",
     "proof::laws::a_drop_is_later_than_all_before": "verification/verus/w19_c07_steps/laws.rs",
-    "proof::ranges_step::review_intervals": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
-    "proof::ranges_step::after_acquisition": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs"
+    "proof::ranges_step::review_intervals": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
+    "proof::ranges_step::after_acquisition": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs"
   },
   "controls": {
     "plan_selection_charges_existing_twice": {
@@ -842,14 +842,14 @@
       "defect": "Waits for the first due though one can stand too far ahead.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "    if ahead { Some(0) } else { first }\n",
           "replace": "    first\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "wakes_at",
           "category": "postcondition not satisfied"
         }
@@ -859,14 +859,14 @@
       "defect": "Misses a clock that was put back.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "    ahead || now < read_at\n",
           "replace": "    ahead\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "looks_ahead",
           "category": "postcondition not satisfied"
         }
@@ -876,14 +876,14 @@
       "defect": "Stops after a full page.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "    taken == most\n",
           "replace": "    false\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "more_may_follow",
           "category": "postcondition not satisfied"
         }
@@ -893,14 +893,14 @@
       "defect": "Forgets a due that stood too far ahead.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "    ahead || found\n",
           "replace": "    found\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "stays_ahead",
           "category": "postcondition not satisfied"
         }
@@ -910,14 +910,14 @@
       "defect": "Fires a due one instant late.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "        Some(at) => at <= now,\n",
           "replace": "        Some(at) => at < now,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "is_due",
           "category": "postcondition not satisfied"
         }
@@ -927,14 +927,14 @@
       "defect": "Ends the time at its start.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "        i64::MAX\n    } else if",
           "replace": "        now\n    } else if"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "tried_until",
           "category": "postcondition not satisfied"
         }
@@ -944,14 +944,14 @@
       "defect": "Takes a due at the last instant for a new one.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "    at <= until\n",
           "replace": "    at < until\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "may_be_tried",
           "category": "postcondition not satisfied"
         }
@@ -961,14 +961,14 @@
       "defect": "Reads the time of a due that fires now.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "    row && !fires\n",
           "replace": "    row\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "learns",
           "category": "postcondition not satisfied"
         }
@@ -978,14 +978,14 @@
       "defect": "Keeps the later of two times.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "if before <= at { Some(before) } else { Some(at) }",
           "replace": "if before <= at { Some(at) } else { Some(before) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "earlier",
           "category": "postcondition not satisfied"
         }
@@ -1097,14 +1097,14 @@
       "defect": "Resets a saturated review interval to zero.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "if extra == u32::MAX { extra } else { extra + 1 }",
           "replace": "if extra == u32::MAX { 0 } else { extra + 1 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "review_intervals",
           "category": "postcondition not satisfied"
         }
@@ -1114,14 +1114,14 @@
       "defect": "Leaves the review interval unchanged after a sweep without a scan.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "find": "else if swept { review_intervals(extra) } else { extra }",
           "replace": "else { extra }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs",
           "function": "after_acquisition",
           "category": "postcondition not satisfied"
         }

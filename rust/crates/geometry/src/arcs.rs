@@ -1056,6 +1056,64 @@ pub(crate) fn edge_bounds(frame: &CoordinateFrame, p: Pos, q: Pos) -> [f64; 4] {
     }
 }
 
+/// A closed interval on a parameterized arc, with its endpoint positions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Interval {
+    pub from: f64,
+    pub to: f64,
+    pub start: Pos,
+    pub end: Pos,
+}
+
+/// The auxiliary-sphere frame of the great elliptic arc p-q: unit start
+/// vector, unit tangent there, and the arc's angle in radians.
+pub(crate) fn arc_frame(p: Pos, q: Pos) -> Result<([f64; 3], [f64; 3], f64), GeometryRefusal> {
+    let (dp, dq) = (direction(p), direction(q));
+    let a = unit(dp);
+    let normal = arc_normal(dp, dq);
+    let length = libm::hypot(libm::hypot(normal[0], normal[1]), normal[2]);
+    let along = crate::vector::dot(dp, dq);
+    if length == 0.0 {
+        if along >= 0.0 {
+            return Ok((a, [0.0; 3], 0.0));
+        }
+        return Err(crate::invalid(
+            "An edge joins antipodal vertices, which fix no unique arc",
+        ));
+    }
+    let omega = libm::atan2(length, along);
+    if omega == 0.0 {
+        return Ok((a, [0.0; 3], 0.0));
+    }
+    let n = [normal[0] / length, normal[1] / length, normal[2] / length];
+    let tangent = unit(crate::vector::cross(n, a));
+    Ok((a, tangent, omega))
+}
+
+/// The position at parameter `t` of a kernel piece: along the great
+/// elliptic arc (the auxiliary sphere's great circle) in WGS84 and the great
+/// circle of a sphere frame, which is the same curve, the straight line in a
+/// Cartesian frame.
+pub(crate) fn along(space: &crate::GeometrySpace, piece: (Pos, Pos), t: f64) -> Pos {
+    use crate::measurement_step::{self, PieceEnd};
+    match measurement_step::piece_end(t <= 0.0, piece.0 == piece.1, t >= 1.0) {
+        PieceEnd::Start => return piece.0,
+        PieceEnd::Finish => return piece.1,
+        PieceEnd::Interior => {}
+    }
+    match space.frame {
+        // One longitude/latitude curve in both geographic frames.
+        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => position(
+            interpolate(
+                direction(piece.0),
+                direction(piece.1),
+                t,
+            ),
+        ),
+        CoordinateFrame::Cartesian { .. } => crate::point_along(piece.0, piece.1, t),
+    }
+}
+
 /// The box of one direction.
 pub(crate) fn point_box(geographic: bool, v: Vector) -> [f64; 4] {
     arc_box(geographic, v, v)

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::lifecycle::succession::loss_budget_fits;
+use super::succession::loss_budget_fits;
 
 /// The keepers' quiet window as a declared loss meets it. Logkeeper alone waits it out, inside the seal of the loss
 /// (`TenureWait`), so nothing here sleeps.

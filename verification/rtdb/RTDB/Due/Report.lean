@@ -17,7 +17,7 @@ Production correspondence (`shells/due-report.json`):
 - `rust/crates/fold-persisted/src/obligations.rs` derives a set of purposes (`derive`).
 - `rust/crates/cell/src/lifecycle/acts.rs`: `SealPlan::{bracketed, for_park, for_drop, unbracketed}` and the order of
   `LifecycleActs::execute_seal_plan` (cover, seal, exact).
-- `rust/crates/cell/src/maintenance/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of
+- `rust/crates/cell/src/dues/due_runner.rs`: `DueRunner::fire_purpose` (`fire`), and the report order of
   `report_due`.
 
 A due set is a map from `DueKey` to the purpose stored under it; `DueSet::from_iter` keeps one entry per key, so the

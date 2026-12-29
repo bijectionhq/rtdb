@@ -15,7 +15,7 @@ mod filter_frame;
 #[path = "../../../rust/crates/format-keys/src/trie/filter_step.rs"]
 mod filter_step;
 
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/claims/claims_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/claims/claims_step.rs"]
 mod claims_step;
 
 mod laws;

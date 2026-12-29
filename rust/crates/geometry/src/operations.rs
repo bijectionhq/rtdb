@@ -19,7 +19,6 @@ use operations_w29_step::SpaceRefusal;
 
 use serde::{
     Deserialize,
-    Deserializer,
     Serialize,
 };
 
@@ -72,7 +71,7 @@ pub fn buffer(
         return Err(crate::invalid("A deviation bound is finite and non-negative metres"));
     }
     let (result, deviation, _) = crate::offset::buffer(
-        &of.space, of, metres, max_deviation_m, crate::generator::generator_step::Side::Nearest, work,
+        &of.space, of, metres, max_deviation_m, crate::generator_step::Side::Nearest, work,
     )?;
     if deviation > max_deviation_m {
         return Err(crate::offset::bound_refusal("the buffer exceeds its deviation bound"));
@@ -127,35 +126,7 @@ pub use crate::linear::{line_interpolate_point, line_locate_point};
 pub use crate::predicates::{relate, relate_pattern};
 pub use crate::surface::point_on_surface;
 
-/// Finite binary64 constants normalize signed zero at semantic admission.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(transparent)]
-#[cfg_attr(feature = "bindings", derive(ts_rs::TS))]
-pub struct Finite(f64);
-impl Eq for Finite {}
-impl Finite {
-    pub fn get(self) -> f64 {
-        self.0
-    }
-}
-impl TryFrom<f64> for Finite {
-    type Error = String;
-
-    fn try_from(value: f64) -> Result<Self, String> {
-        crate::measurement_step::canonical_finite(value.to_bits())
-            .map(|bits| Self(f64::from_bits(bits)))
-            .ok_or_else(|| "A numerical constant is finite".into())
-    }
-}
-impl<'de> Deserialize<'de> for Finite {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let number = serde_json::Number::deserialize(deserializer)?;
-        let value = number
-            .as_f64()
-            .ok_or_else(|| serde::de::Error::custom("A numerical constant is finite"))?;
-        Self::try_from(value).map_err(serde::de::Error::custom)
-    }
-}
+pub use crate::finite::Finite;
 
 /// An explicit coordinate map and its mathematical domain. Resource names are
 /// logical operands: their content changes the map; installation paths do not.
@@ -486,17 +457,18 @@ fn ground_projection_and_measurement_require_opposite_dimensions() {
 #[cfg(test)]
 #[test]
 fn coordinate_map_admits_limits_and_rejects_flat_extents() {
+    let finite = |value| Finite::try_from(value).unwrap();
     let mut map = CoordinateMap {
         pipeline: "x".repeat(16_384),
         resources: (0..64).map(|id| (id.to_string(), "a".repeat(64))).collect(),
-        source_extent: Some([Finite(0.0), Finite(0.0), Finite(1.0), Finite(1.0)]),
+        source_extent: Some([finite(0.0), finite(0.0), finite(1.0), finite(1.0)]),
         target_extent: None,
     };
     assert!(map.validate().is_ok());
     map.pipeline.push('x');
     assert!(map.validate().is_err());
     map.pipeline.truncate(16_384);
-    map.target_extent = Some([Finite(0.0), Finite(0.0), Finite(1.0), Finite(0.0)]);
+    map.target_extent = Some([finite(0.0), finite(0.0), finite(1.0), finite(0.0)]);
     assert!(map.validate().is_err());
 }
 

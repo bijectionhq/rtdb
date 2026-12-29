@@ -19,8 +19,8 @@
     "proof::join_key_step::check_column": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::comparisons": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::key_failure": "rust/crates/query-operators/src/join_key/join_key_step.rs",
-    "proof::reply_step::same_database": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::same_database": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/reply_step.rs",
     "proof::submission_time_step::frontier_positions": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::dequeued": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
     "proof::submission_time_step::decided": "rust/crates/writer/src/pipeline/writer/submission_time_step.rs",
@@ -50,16 +50,16 @@
     "proof::messages_step::field_span": "rust/crates/flight-sql/src/messages_step.rs",
     "proof::messages_step::is_descriptor": "rust/crates/flight-sql/src/messages_step.rs",
     "proof::messages_step::whole_field": "rust/crates/flight-sql/src/messages_step.rs",
-    "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::proof_suffices": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::policy_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::proof_suffices": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::policy_matches": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::names_any": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/reply_step.rs",
     "proof::register_step::entry_start": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::register_step::stored_totals": "rust/crates/fold-persisted/src/census/register_step.rs",
     "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -95,7 +95,7 @@
     "proof::laws::a_deferred_failure_stays_on_its_row": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_key_column_is_new": "verification/verus/w20_c06_steps/laws.rs",
     "proof::laws::a_resolved_layout_keeps_its_charge": "verification/verus/w20_c06_steps/laws.rs",
-    "proof::reply_step::writer_effect": "rust/crates/adapter-api/src/evidence/reply_step.rs"
+    "proof::reply_step::writer_effect": "rust/crates/adapter-api/src/reply_step.rs"
   },
   "controls": {
     "join_compaction_uses_later_error": {
@@ -121,12 +121,12 @@
     "w20_c06_reply_is_in_scope": {
       "defect": "Admit the right database in a foreign cell.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "same && cell == expected",
         "replace": "same"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "is_in_scope",
         "category": "postcondition not satisfied"
       }]
@@ -134,12 +134,12 @@
     "w20_c06_reply_accept_writer_for_quorum": {
       "defect": "Release a checked writer claim even when the caller requires keeper votes.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "    !required || quorum\n}",
         "replace": "    true\n}"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "proof_suffices",
         "category": "postcondition not satisfied"
       }]
@@ -147,12 +147,12 @@
     "w20_c06_reply_policy_matches": {
       "defect": "Trust the stated class over the signed birth.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "    signed && stated\n}",
         "replace": "    stated\n}"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "policy_matches",
         "category": "postcondition not satisfied"
       }]
@@ -160,12 +160,12 @@
     "w20_c06_reply_seal_is_whole": {
       "defect": "Allow a birth with no genesis.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "exact && genesis != 0 && seal != 0",
         "replace": "exact && seal != 0"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "seal_is_whole",
         "category": "postcondition not satisfied"
       }]
@@ -173,12 +173,12 @@
     "w20_c06_reply_birth_form_matches": {
       "defect": "A created birth is passed off as a fork.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "    created == stated_created\n}",
         "replace": "    created != stated_created\n}"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "birth_form_matches",
         "category": "postcondition not satisfied"
       }]
@@ -186,12 +186,12 @@
     "w20_c06_reply_names_any": {
       "defect": "A single erasure fails to count.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "    entries != 0",
         "replace": "    entries > 1"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "names_any",
         "category": "postcondition not satisfied"
       }]
@@ -199,12 +199,12 @@
     "w20_c06_reply_is_decided_at": {
       "defect": "A decision can stand at genesis.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "    position != 0",
         "replace": "    true"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "is_decided_at",
         "category": "postcondition not satisfied"
       }]
@@ -212,12 +212,12 @@
     "w20_c06_reply_erased_form": {
       "defect": "A commit without any opening passes as unsigned.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "(None, None) if !commit && !timed",
         "replace": "(None, None) if !timed"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "erased_form",
         "category": "postcondition not satisfied"
       }]
@@ -225,12 +225,12 @@
     "w20_c06_reply_is_unrecorded": {
       "defect": "A recorded refusal loses its evidence requirement.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "    !recorded && reason\n}",
         "replace": "    reason\n}"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "is_unrecorded",
         "category": "postcondition not satisfied"
       }]
@@ -238,12 +238,12 @@
     "w20_c06_reply_unrecorded_refusal": {
       "defect": "Nothing appended here becomes a denial of prior application.",
       "mutate": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "find": "(MAY_HAVE_APPLIED, true) => Refusal::NothingAppended,",
         "replace": "(MAY_HAVE_APPLIED, true) => Refusal::NotApplied,"
       }],
       "expect": [{
-        "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+        "file": "rust/crates/adapter-api/src/reply_step.rs",
         "function": "unrecorded_refusal",
         "category": "postcondition not satisfied"
       }]
@@ -882,14 +882,14 @@
       "defect": "Makes a judged nonapplication uncertain.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "find": "Refusal::NotApplied if !judged => Refusal::MayHaveApplied,",
           "replace": "Refusal::NotApplied => Refusal::MayHaveApplied,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "function": "writer_effect",
           "category": "postcondition not satisfied"
         }

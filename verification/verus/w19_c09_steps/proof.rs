@@ -15,7 +15,7 @@ pub mod filter { pub use crate::byte_match; }
 
 #[path = "../../../rust/crates/adapter-api/src/typed/encode/encode_step.rs"]
 mod encode_step;
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/firing/firing_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/firing/firing_step.rs"]
 mod firing_step;
 #[path = "../../../rust/crates/query-operators/src/join_key/join_key_step.rs"]
 mod join_key_step;

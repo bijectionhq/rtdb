@@ -212,7 +212,7 @@ impl LifecycleActs {
     /// terms of the record that is written, and nothing else can give it terms.
     async fn create_act(
         &self, db: Db, act: create_run::Act, name: &str, named: &NamedRecord, admission: BirthAdmission, plan: &mut Option<BirthPlan>,
-    ) -> Result<create_run::Told<Option<crate::maintenance::due_queue::ArmedTimer>, Born, Anomaly>> {
+    ) -> Result<create_run::Told<Option<crate::dues::due_queue::ArmedTimer>, Born, Anomaly>> {
         use create_run::{Act, Told};
         Ok(match act {
             // A retry over a bound name arms it too. It writes the birth root again, and the database can be dropped and

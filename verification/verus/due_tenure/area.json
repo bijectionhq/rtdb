@@ -1,7 +1,7 @@
 {
   "summary": "One tenure of a due shard: a stop ends it from every state that hears one, pressure leaves it a sweep that reads, merges and splits nothing, an owed page is dropped by nothing but reading it and goes first after another turn, and what was cached is dropped only after a listing that nothing changed under. Contracts fix the rank of each enabled source and the action of each phase. Source order and posture are also checked over the exported states in `verification/tla/Tenure`.",
   "caller_sources": [
-    "rust/crates/cell/src/maintenance/due_runner/ranges.rs",
+    "rust/crates/cell/src/dues/due_runner/ranges.rs",
     "rust/crates/effects/src/actor.rs"
   ],
   "flags": [
@@ -11,18 +11,18 @@
   ],
   "required_functions": {
     "proof::exclusive::every_turn_keeps_the_invariant": "rust/crates/effects/src/actor/exclusive.rs",
-    "proof::tenure::Tenure::new": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::scanned": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::swept": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::repair_at": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::relisting": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::settling": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::turn": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::step": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+    "proof::tenure::Tenure::new": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::scanned": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::swept": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::repair_at": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::relisting": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::settling": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::turn": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::step": "rust/crates/cell/src/dues/due_runner/tenure.rs",
     "proof::laws::no_sweep_works_on_the_queue": "verification/verus/due_tenure/laws.rs",
-    "proof::tenure::Tenure::batch_news": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::priority": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
-    "proof::tenure::Tenure::phase_action": "rust/crates/cell/src/maintenance/due_runner/tenure.rs"
+    "proof::tenure::Tenure::batch_news": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::priority": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+    "proof::tenure::Tenure::phase_action": "rust/crates/cell/src/dues/due_runner/tenure.rs"
   },
   "controls": {
     "an_actor_begins_in_any_state": {
@@ -63,14 +63,14 @@
       "defect": "A listing under which something changed drops the invitations that it did not show.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "Phase::Closing { prune: !rescan }",
           "replace": "Phase::Closing { prune: true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -80,14 +80,14 @@
       "defect": "The driver starts a page read even when the transition leaves the tenure sweeping.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "        self.turn(message)\n",
           "replace": "        Self { phase: Phase::Paging, ..self.turn(message) }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }
@@ -97,14 +97,14 @@
       "defect": "A tenure under pressure starts to split its shard.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "more && !self.split && !self.sweeping",
           "replace": "more && !self.split"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "A notice does not let the owed page go first.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "(Phase::Waiting, TenureNews::Armed) => Self { repair_first: true, ..self }",
           "replace": "(Phase::Waiting, TenureNews::Armed) => Self { repair_first: false, ..self }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "turn",
           "category": "postcondition not satisfied"
         }
@@ -131,14 +131,14 @@
       "defect": "A new tenure merges before it waits.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: false,",
           "replace": "phase: Phase::Merging, repair: Repair::AtOnce, repair_first: false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -148,14 +148,14 @@
       "defect": "`scanned` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "self.scanned\n    }",
           "replace": "true\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "scanned",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "`swept` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "self.sweeping\n    }",
           "replace": "true\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "swept",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "`repair_at` answers `None` where it must answer `Some(at)` for `Repair::At(at)`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "Repair::At(at) => Some(at),\n            Repair::Settled | Repair::AtOnce => None,",
           "replace": "Repair::At(at) => None,\n            Repair::Settled | Repair::AtOnce => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "repair_at",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "`relisting` answers `false` where it must answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "Self { phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: true, rescan: self.rescan || self.open, ..self }",
           "replace": "Self { phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: false, rescan: self.rescan || self.open, ..self }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "relisting",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "`Tenure::settling` merges a shard whose queue is open.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "empty && self.split && !self.open && !self.sweeping;",
           "replace": "empty && self.split && !self.sweeping;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "`Tenure::settling` merges a shard that is not empty.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "let merges = empty && self.split",
           "replace": "let merges = self.split"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "settling",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Starts another turn when the batch has no remaining rank.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "None => TenureNews::BatchDone { empty },",
           "replace": "None => TenureNews::Next,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "batch_news",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Gives a stop the same rank as a batch.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "(Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Stop) => Some(0),",
           "replace": "(Phase::Waiting | Phase::Merging | Phase::Splitting | Phase::Batch | Phase::Paging, TenureSource::Stop) => Some(1),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "priority",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "Requests a merge while waiting or processing a batch.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "find": "Phase::Waiting | Phase::Batch => Posture::Resting,",
           "replace": "Phase::Waiting | Phase::Batch => Posture::Acting(TenureAct::Merge),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/tenure.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
           "function": "phase_action",
           "category": "postcondition not satisfied"
         }

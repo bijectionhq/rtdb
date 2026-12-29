@@ -5,8 +5,8 @@ use std::sync::Arc;
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_blob::RegisterSpace;
 
-use crate::maintenance::asked_dues::PoolDues;
-use crate::maintenance::due_queue::{DueBucketMaps, DueRegisters, LocalTimerNotices};
+use crate::dues::asked_dues::PoolDues;
+use crate::dues::due_queue::{DueBucketMaps, DueRegisters, LocalTimerNotices};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_cell_registers::registers::Registers;
 

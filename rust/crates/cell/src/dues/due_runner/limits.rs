@@ -50,7 +50,7 @@ use rtdb_cell_registers::errors::{DUE_STOPPED, TURN_KEPT};
 use rtdb_effects::act::{ActWatch, Turns};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::maintenance::due_queue::DueKind;
+use crate::dues::due_queue::DueKind;
 
 #[path = "limits_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

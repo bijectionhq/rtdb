@@ -115,7 +115,7 @@ pub(super) fn covers(reserved: usize, needed: usize) -> bool {
         out matches Some(sum) ==> (sum as int == held as int + node as int + extra as int),
         out is None ==> (held as int + node as int + extra as int > usize::MAX as int),
 ))]
-pub(super) fn count_node(held: usize, node: usize, extra: usize) -> Option<usize> {
+pub(crate) fn count_node(held: usize, node: usize, extra: usize) -> Option<usize> {
     match held.checked_add(node) {
         Some(sum) => sum.checked_add(extra),
         None => None,
@@ -126,14 +126,14 @@ pub(super) fn count_node(held: usize, node: usize, extra: usize) -> Option<usize
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (block_bytes(rows as int) == bytes as int),
 ))]
-pub(super) fn rows_fill(rows: usize, bytes: usize) -> bool {
+pub(crate) fn rows_fill(rows: usize, bytes: usize) -> bool {
     bytes % 16 == 0 && bytes / 16 == rows
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> first_format(rewrites, membership),
 ))]
-pub(super) fn keeps_first_format(rewrites: bool, membership: bool) -> bool {
+pub(crate) fn keeps_first_format(rewrites: bool, membership: bool) -> bool {
     rewrites && !membership
 }
 
@@ -141,7 +141,7 @@ pub(super) fn keeps_first_format(rewrites: bool, membership: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures first ==> out == 0, !first ==> out == pages,
 ))]
-pub(super) fn block_count(first: bool, pages: usize) -> usize {
+pub(crate) fn block_count(first: bool, pages: usize) -> usize {
     if first { 0 } else { pages }
 }
 

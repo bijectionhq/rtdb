@@ -39,7 +39,6 @@ use rtdb_storage_encoding::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use rtdb_cell_records::restore_points::RestorePoints;
 use crate::lifecycle::started::StartedActs;
 use crate::tenure::Permit;
-use crate::peer::node::lifecycle_read::HostLifecycleRead;
 use crate::residency::{Residency, Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{
     CompletedResume, EvidenceDigest, ExpectedHead, ResumeOrder, ResumeSelection, ResumeTarget, Service, Standing, StandingEvent, SuspensionCut, SuspensionParty,
@@ -463,12 +462,12 @@ pub trait HeadAuthority: Send + Sync {
     /// Durably fences an abandoned unborn birth via `retire_unborn`, or reports `Occupied` if a head already exists.
     async fn retire_abandoned_unborn(&self, db: Db) -> Result<AbandonedUnborn>;
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by the store's time.
-    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::maintenance::due_queue::ArmedTimer>>;
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::dues::due_queue::ArmedTimer>>;
     /// Ends when a birth attempt that began with this call has run for its whole bound, and answers why it is given up. A port
     /// without a bound never answers.
     async fn birth_outlived(&self) -> Anomaly;
     /// Clears the `DueKind::Unbound` timer that this attempt armed, once the birth bound its name or completed.
-    async fn clear_unbound_birth(&self, armed: &crate::maintenance::due_queue::ArmedTimer) -> Result<()>;
+    async fn clear_unbound_birth(&self, armed: &crate::dues::due_queue::ArmedTimer) -> Result<()>;
     /// Whether an attempt to bear the headless `db` left anything in storage: a lineage manifest, a birth record of its
     /// secrets or a birth root. It writes nothing.
     async fn birth_began(&self, db: Db) -> Result<bool>;
@@ -617,12 +616,6 @@ impl LifecycleActs {
     pub fn records(&self) -> &ControlRecords { &self.records }
     pub fn cell(&self) -> &Cell { &self.cell }
     pub fn pool(&self) -> &Pool { &self.pool }
-
-    pub(crate) async fn seal_peer_terminal(
-        self: &Arc<Self>, read: HostLifecycleRead<TerminalSeal>, right: &DispatchBudget,
-    ) -> Result<LifecycleOutcome> {
-        self.seal_terminal_for_caller(read.into_request(), Some(right)).await
-    }
 
     /// Seals the terminal for a caller that may leave, as [`Self::dispatch_for_caller`] runs every other act.
     pub(crate) async fn seal_terminal_for_caller(

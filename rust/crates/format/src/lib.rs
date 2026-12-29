@@ -23,6 +23,9 @@ pub mod row_times;
 mod time_bounds;
 pub mod columns;
 pub mod batch;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod event_columns;
 pub mod event;
 pub mod event_file;
 pub mod fsst;
@@ -40,6 +43,8 @@ pub mod artefact;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod magic;
 pub use magic::detect_format;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod element_place;
 pub mod metadata;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -47,6 +52,9 @@ mod list_ends;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_directory_step;
+mod published_frames;
 pub mod page_directory;
 pub mod probe;
 pub mod run_index;
@@ -74,6 +82,7 @@ pub mod keyed_page;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_instants;
+mod leaf_summary;
 pub use page_instants::LeafTimes;
 pub mod zone_map;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

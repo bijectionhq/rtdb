@@ -1967,7 +1967,7 @@ No shared descriptor source changed in S3E.
 - `view-cache` · SQL statements use the admitted cut · `rust/crates/session/src/serving/multi.rs`
 - `funded-clock-range` · a session write resolves at a linearizable read with every table resident · `rust/crates/session/src/serving/multi.rs`
 - `staged-publication` · an exact Publish retry answers before opening released staging pages · `rust/crates/writer/src/pipeline/writer/publication.rs`
-- `cut-verifier` · A retired critical placed opening refuses before protobuf decoding · `rust/crates/adapter-api/src/evidence/retired_wire.rs`
+- `cut-verifier` · A retired critical placed opening refuses before protobuf decoding · `rust/crates/adapter-api/src/status/retired_wire.rs`
 - `cutover-before-open-replay` · The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18) · `rust/crates/tx/src/replay.rs`
 
 ### MOVED base lifecycle, wire, and custody
@@ -2048,7 +2048,7 @@ No shared descriptor source changed in S3E.
 - `hold-close-due` · A hold-close visit reparks a transient seat and retries only an unreachable Home · `rust/crates/cell/src/maintenance/executor.rs`
 - `hold-close-due` · a one-log hold close leaves no placed fence work · `rust/crates/cell/src/maintenance/executor.rs`
 - `inherited-restore` · the former birth and restore slots and their ordering belonged to the retired RTDB head codec. Logkeeper owns the scoped head.
-- `lifecycle-receipts` · the due runner uses the named Cell code when its extension is missing · `rust/crates/cell/src/maintenance/due_runner/firing.rs`
+- `lifecycle-receipts` · the due runner uses the named Cell code when its extension is missing · `rust/crates/cell/src/dues/due_runner/firing.rs`
 - `lost-roots` · a fresh lost head waits on the release marker · `rust/crates/erasure/src/passes/collection.rs`
 - `owner-mask-fence` · the pass publishes landed work before the separate settlement and audit (SHARD-v2 R53) · `rust/crates/erasure/src/passes/erasure.rs`
 - `pin-floor` · the history floor keeps the oldest live pin and the wakeup lane hold · `rust/crates/writer/src/pipeline/fork.rs`

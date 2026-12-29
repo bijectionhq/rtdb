@@ -791,6 +791,7 @@ class TrustShellTests(ShellCase):
         private = "the host read owns a private request with a private constructor and moves it out once"
         terminal = "a peer terminal read is minted only for an admitted seal from Control or a live pool member"
         standing = "a node reads for each request the record that its table names"
+        caller = "the terminal seal uses the admitted database and evidence under the caller budget"
         seal = "the peer seal consumes the terminal read and seals exactly its database and evidence"
         capture = "only a function's own async body carries its captured ADT inputs"
         for law, original, mutant in (
@@ -815,8 +816,8 @@ class TrustShellTests(ShellCase):
             ("the shared dispatcher returns the terminal request intact before sealing",
              "return Ok(ActDispatch::SealTerminal(TerminalSeal { db, evidence }))", "self.seal_terminal(db, evidence).await"),
             (seal, "read: HostLifecycleRead<TerminalSeal>", "read: &HostLifecycleRead<TerminalSeal>"),
-            (seal, "acts.seal_terminal(seal.db, seal.evidence)", "acts.seal_terminal(other, seal.evidence)"),
-            (seal, "self.started.for_caller(right, async move { acts.seal_terminal(seal.db, seal.evidence).await }).await",
+            (caller, "acts.seal_terminal(seal.db, seal.evidence)", "acts.seal_terminal(other, seal.evidence)"),
+            (caller, "self.started.for_caller(right, async move { acts.seal_terminal(seal.db, seal.evidence).await }).await",
              "acts.seal_terminal(seal.db, seal.evidence).await"),
             (terminal, "acts.dispatch_for_caller(act, Some(&right))", "acts.dispatch_for_caller(act, None)"),
         ):

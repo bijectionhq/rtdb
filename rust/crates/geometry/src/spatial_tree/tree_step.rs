@@ -32,14 +32,14 @@ pub open spec fn tree_room(nodes: usize, leaves: usize, node: usize, child: usiz
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == capped(one + other),
 ))]
-pub(super) fn plus(one: usize, other: usize) -> usize {
+pub(crate) fn plus(one: usize, other: usize) -> usize {
     if one > usize::MAX - other { usize::MAX } else { one + other }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == capped(count * each),
 ))]
-pub(super) fn times(count: usize, each: usize) -> usize {
+pub(crate) fn times(count: usize, each: usize) -> usize {
     match count.checked_mul(each) {
         Some(product) => product,
         None => usize::MAX,

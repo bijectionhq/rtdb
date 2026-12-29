@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use prost::{Message, Name};
 
 use crate::MAX_QUERIES;
-use rtdb_value::error::Anomaly;
+use rtdb_value::error::{Anomaly, Code, Kind, UnsupportedKind};
 pub use rtdb_wire::fields::Walked;
 use rtdb_wire::{fields::{Fault, Rules, Schemas, TEXT_BYTES}, status::Status};
 
@@ -21,6 +21,13 @@ mod codec;
 pub use codec::{AdapterFields, Affordable, CheckedReply, CheckedReplyCodec};
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
+
+pub const UNSUPPORTED_CUT_EXTENSION: Code =
+    Code::new("rtdb.adapter/unsupported-cut-extension", Kind::Unsupported(UnsupportedKind::Unsupported));
+
+pub(crate) fn unsupported_extension() -> Anomaly {
+    Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier")
+}
 
 pub use rtdb_wire::fields::UNREAD_ANSWER;
 
@@ -64,7 +71,7 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
 fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Walked, Status> {
     SCHEMAS.walk(schema, bytes, admit_evidence(mode)).map_err(|fault| match fault {
         Fault::NoField { message, number } => unread(message, number, mode),
-        Fault::Extension => crate::status::extension_refusal(super::certificate::unsupported_extension()),
+        Fault::Extension => crate::status::extension_refusal(unsupported_extension()),
         Fault::Refused(status) => status,
         fault @ (Fault::Malformed(_) | Fault::TooDeep | Fault::TooLarge | Fault::Truncated | Fault::NoSchema) => {
             Status::invalid_argument(fault.to_string())
@@ -296,7 +303,7 @@ mod placed_wire_tests {
         assert_eq!(refused.code(), rtdb_wire::status::Code::Unimplemented);
         let reason = crate::status::decode_refusal(&refused).unwrap().unwrap().reason();
         assert_eq!(reason, Some(data::Reason::Unsupported(data::Unsupported {
-            feature: super::super::certificate::UNSUPPORTED_CUT_EXTENSION.name.to_owned(),
+            feature: UNSUPPORTED_CUT_EXTENSION.name.to_owned(),
         })));
     }
 

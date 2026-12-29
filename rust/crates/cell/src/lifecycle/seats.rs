@@ -69,12 +69,12 @@ use crate::observed::{LogPlace, Observed};
 use crate::tenure::{self, Decision, Named, Permit, SealOver, SealedTenure, Serving};
 use rtdb_fold_persisted::obligations::{Disposition, DueReporter, EndDisposition};
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
-use crate::maintenance::due_queue::{DueKind, DueMarker};
+use crate::dues::due_queue::{DueKind, DueMarker};
 use rtdb_store::register::ScopeRef;
 use rtdb_cell_registers::records::{
     AdmittedRestore, ControlRecords, MoveAuthority, MoveGuard, MovePhase, ParkedSeal, RestoreReceipt, RestoredCut, ServingScope, later_commit,
 };
-use crate::maintenance::due_store::DueStore;
+use crate::dues::due_store::DueStore;
 use crate::residency::{Opened, Residency, Seated, Tenancy, TenancyState};
 use rtdb_cell_registers::standing::{
     ExpectedHead, KeptSeal, ParkedCut, Service, Standing, StandingEvent, StandingRefusal, SuspensionCut, SuspensionId,
@@ -274,7 +274,7 @@ impl Seats {
     pub(super) fn node(&self) -> &str { self.node.as_str() }
 
     pub(super) async fn report_due(&self, db: Db, position: ReportPosition, set: &DueSet) -> Result<()> {
-        crate::maintenance::due_runner::CellDueReporter::new(self.registers.clone(), self.cell.clone(), self.pool.clone(), self.node.as_str())
+        crate::dues::due_runner::CellDueReporter::new(self.registers.clone(), self.cell.clone(), self.pool.clone(), self.node.as_str())
             .report(db.0, position, set).await
     }
 

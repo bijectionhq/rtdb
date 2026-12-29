@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
+        "rust/crates/cell/src/dues/due_queue.rs"
       ],
       "require": {
         "Retired erase jobs refuse during queue selection": "fn is_after_erase\\(&self\\) -> bool \\{\\s*self\\.kind == DueKind::AfterErase\\s*&& self\\.token\\(\\)\\.is_some_and\\(\\|token\\| marker_token::erase_token\\(token\\.as_bytes\\(\\)\\)\\.is_some\\(\\)\\)\\s*\\}[\\s\\S]*?fn is_scope_job\\(&self\\) -> bool \\{\\s*self\\.kind == DueKind::ScopeJob && marker_token::scope_job_id\\(self\\.id\\.as_bytes\\(\\)\\)\\s*\\}[\\s\\S]*?if marker\\.kind == DueKind::AfterErase && !marker\\.is_after_erase\\(\\) \\{ return None; \\}\\s*if marker\\.kind == DueKind::ScopeJob && !marker\\.is_scope_job\\(\\) \\{ return None; \\}",
@@ -87,7 +87,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
+        "rust/crates/cell/src/dues/due_queue.rs"
       ],
       "require": {
         "The admission payload belongs to the generation later compared by the claim": "async fn current_marker_name\\(&self, work: &DueWork\\) -> Result<Option<String>> \\{\\s*Ok\\(self\\.entry\\(&work\\.marker\\)\\.await\\?\\s*\\.filter\\(\\|entry\\| entry\\.generation == work\\.generation\\)\\s*\\.and_then\\(\\|entry\\| entry\\.body\\.name\\)\\)"
@@ -103,7 +103,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
+        "rust/crates/cell/src/dues/due_runner/firing.rs"
       ],
       "require": {
         "The runner checks the payload of this invitation before relocation or retiming": "self\\.check_payload\\(work\\)\\.await\\?;\\s+if\\s+split\\s+\\&\\&\\s+timers\\.relocate\\(work\\)\\.await\\?\\s+\\{[\\s\\S]*?async\\s+fn\\s+check_payload\\(\\&self,\\s+work:\\s+\\&DueWork\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+timers\\s+=\\s+self\\.registers\\.timers\\(\\);\\s+match\\s+work\\.marker\\.kind\\s+\\{\\s+DueKind::AfterErase\\s+=>\\s+\\{\\s+if\\s+let\\s+Some\\(payload\\)\\s+=\\s+timers\\.current_marker_name\\(work\\)\\.await\\?\\s+\\{\\s+after_erase_payload\\(\\&work\\.marker,\\s+\\&payload\\)\\?;\\s+\\}\\s+\\}"

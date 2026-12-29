@@ -10,9 +10,9 @@
     "laws"
   ],
   "required_functions": {
-    "proof::asked_step::may_ask": "rust/crates/cell/src/maintenance/asked_step.rs",
-    "proof::asked_step::closes_hold": "rust/crates/cell/src/maintenance/asked_step.rs",
-    "proof::asked_step::take": "rust/crates/cell/src/maintenance/asked_step.rs",
+    "proof::asked_step::may_ask": "rust/crates/cell/src/dues/asked_step.rs",
+    "proof::asked_step::closes_hold": "rust/crates/cell/src/dues/asked_step.rs",
+    "proof::asked_step::take": "rust/crates/cell/src/dues/asked_step.rs",
     "proof::laws::only_the_pool_it_left_asks_for_a_living_database": "verification/verus/due_asked/laws.rs",
     "proof::laws::the_writer_of_a_fork_asks_only_for_its_family": "verification/verus/due_asked/laws.rs",
     "proof::laws::a_birth_asks_as_the_parent_and_never_as_the_child": "verification/verus/due_asked/laws.rs",
@@ -24,14 +24,14 @@
       "defect": "Any pool may ask for a living database that it names.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "find": "        Asker::Itself { departed, ended } => departed || ended,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
           "replace": "        Asker::Itself { .. } => true,\n        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "function": "may_ask",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "The holder of any database may ask for any other.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "find": "        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
           "replace": "        Asker::Relative { held, .. } => held,\n    }\n}\n\n/// Whether the close"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "function": "may_ask",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A request made for a database without a head in the asking pool is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "find": "        Asker::Relative { held, family } => held && family,\n    }\n}\n\n/// Whether the close",
           "replace": "        Asker::Relative { family, .. } => family,\n    }\n}\n\n/// Whether the close"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "function": "may_ask",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
       "defect": "The close is armed for an issuer without an instance.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "find": "{ may_ask(asker) && stands }",
           "replace": "{ may_ask(asker) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "function": "closes_hold",
           "category": "postcondition not satisfied"
         }
@@ -92,14 +92,14 @@
       "defect": "A window takes more than its share.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "find": "open.works > WINDOW_WORKS - works",
           "replace": "open.works > WINDOW_WORKS"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -109,7 +109,7 @@
       "defect": "The window promises nothing about what it counts.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/asked_step.rs",
+          "file": "rust/crates/cell/src/dues/asked_step.rs",
           "find": "        out.is_some() ==> out.unwrap().works == spent(window, now) + works,\n",
           "replace": ""
         }

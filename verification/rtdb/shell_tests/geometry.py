@@ -298,7 +298,7 @@ class GeometryShellTests(ShellCase):
             ("the prepared area receives both endpoints in order and the caller's work account",
              "area.trajectory_intervals(a, b, work)", "area.trajectory_intervals(b, a, work)"),
             ("motion validation discards only a successful arc frame",
-             "crate::measure::arc_frame(a, b).map(|_| ())", "Ok(())"),
+             "crate::arcs::arc_frame(a, b).map(|_| ())", "Ok(())"),
             ("the shorter arc takes final minus initial longitude",
              "step::shorter_arc(b[0] - a[0])", "step::shorter_arc(a[0] - b[0])"),
             ("linear interpolation names the great elliptic profile",

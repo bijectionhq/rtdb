@@ -206,7 +206,7 @@ impl Seats {
         }
     }
 
-    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<crate::maintenance::due_queue::ArmedTimer> {
+    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<crate::dues::due_queue::ArmedTimer> {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
         let hi = self.fork_time(rtdb_cell_registers::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
@@ -216,7 +216,7 @@ impl Seats {
         self.registers.timers().arm_unbound(&self.pool, at, db, self.node.as_str(), &expires_at.to_string()).await
     }
 
-    pub(crate) async fn clear_unbound_birth(&self, armed: &crate::maintenance::due_queue::ArmedTimer) -> Result<()> {
+    pub(crate) async fn clear_unbound_birth(&self, armed: &crate::dues::due_queue::ArmedTimer) -> Result<()> {
         let _ = self.registers.timers().clear_armed(armed).await;
         Ok(())
     }
@@ -331,7 +331,7 @@ pub(crate) async fn arm_late_birth(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maintenance::due_store::DueStore;
+    use crate::dues::due_store::DueStore;
     use rtdb_history::lineage::{BirthStatement};
     use crate::{
         lifecycle::{

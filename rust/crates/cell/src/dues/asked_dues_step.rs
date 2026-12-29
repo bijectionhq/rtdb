@@ -6,7 +6,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::maintenance::due_kind::DueKind;
+use crate::dues::due_kind::DueKind;
 
 pub(crate) enum Work {
     Erase,
@@ -58,7 +58,7 @@ pub(crate) open spec fn ledger_owner<T>(database: T, purpose: Follow<T>) -> T {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out is Err <==> crate::maintenance::due_kind::asks_about_a_step_here(kind),
+    ensures out is Err <==> crate::dues::due_kind::asks_about_a_step_here(kind),
         out == Ok(None) <==> (kind is RowExpiry
             || kind is FinishErase || kind is IndexActivation),
         out == Ok(Some(Work::Erase)) <==> kind is Erasure,

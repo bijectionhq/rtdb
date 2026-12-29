@@ -257,15 +257,15 @@ rust/crates/adapter-api/src/evidence/reply.rs	unrecorded_detail	shell	Lowers the
 rust/crates/adapter-api/src/evidence/request.rs	signed_key	shell	Decodes the wire key and refuses what whole_key does not return.
 rust/crates/adapter-api/src/evidence/request.rs	submit	shell	Takes key, digest and requirement out of one Submit request.
 rust/crates/adapter-api/src/evidence/request.rs	submit_digest	shell	Names every field of the request, the attempt fields blank, and hashes the literal.
-rust/crates/adapter-api/src/evidence/retired_wire.rs	check	shell	passes admit_evidence to Schemas::walk and translates its typed faults
-rust/crates/adapter-api/src/evidence/retired_wire.rs	check_reply_fields	shell	passes Reply to check and discards the walk accounting
-rust/crates/adapter-api/src/evidence/retired_wire.rs	check_request_fields	shell	projects the field walk and retained bytes into request_memory
-rust/crates/adapter-api/src/evidence/retired_wire.rs	decode_refusal	shell	checks the refusal frame before delegating decoding to Prost
-rust/crates/adapter-api/src/evidence/retired_wire.rs	malformed_reply	shell	maps a Prost decoding error to invalid_argument
-rust/crates/adapter-api/src/evidence/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
-rust/crates/adapter-api/src/evidence/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	check	shell	Forwards the frame and descriptor to the shared field walk with Check::Reply.
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	schema	shell	Delegates the reply type to the shared adapter descriptor lookup.
+rust/crates/adapter-api/src/status/retired_wire.rs	check	shell	passes admit_evidence to Schemas::walk and translates its typed faults
+rust/crates/adapter-api/src/status/retired_wire.rs	check_reply_fields	shell	passes Reply to check and discards the walk accounting
+rust/crates/adapter-api/src/status/retired_wire.rs	check_request_fields	shell	projects the field walk and retained bytes into request_memory
+rust/crates/adapter-api/src/status/retired_wire.rs	decode_refusal	shell	checks the refusal frame before delegating decoding to Prost
+rust/crates/adapter-api/src/status/retired_wire.rs	malformed_reply	shell	maps a Prost decoding error to invalid_argument
+rust/crates/adapter-api/src/status/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
+rust/crates/adapter-api/src/status/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
+rust/crates/adapter-api/src/status/retired_wire/codec.rs	check	shell	Forwards the frame and descriptor to the shared field walk with Check::Reply.
+rust/crates/adapter-api/src/status/retired_wire/codec.rs	schema	shell	Delegates the reply type to the shared adapter descriptor lookup.
 rust/crates/adapter-api/src/evidence/routes.rs	below_retention	shell	projects pool and floor of an expired cursor; expiry_valid decides
 rust/crates/adapter-api/src/evidence/routes.rs	check_page	shell	projects pool, cursor and unread routes; resumes_listing and replaces decide
 rust/crates/adapter-api/src/evidence/routes.rs	claimed	shell	validates the first generation and reporting pool with claim_valid before decoding the id
@@ -6073,7 +6073,7 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	settled_seat	shell	Translates after
 rust/crates/cell/src/lifecycle/seats/wake.rs	take	shell	Obtains write admission before taking the log.
 rust/crates/cell/src/lifecycle/seats/wake.rs	take_log	shell	Adopts the Returning log from locate_log and otherwise opens a writer.
 rust/crates/cell/src/lifecycle/seats/wake.rs	under	shell	Combines seat_grant and seat_kind with the epoch selected by admission_floor.
-rust/crates/cell/src/maintenance/due_runner.rs	left	shell	Pairs the route with its pool comparison and renders the destination chosen by due_destination.
+rust/crates/cell/src/dues/due_runner.rs	left	shell	Pairs the route with its pool comparison and renders the destination chosen by due_destination.
 rust/crates/cell/src/maintenance/executor.rs	after_erase	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	after_erase_owed	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	archive_frontier_below	shell	Reads the settled ledger frontier for collection_step::frontier_below.
@@ -6509,269 +6509,269 @@ rust/crates/cell/src/lifecycle/started.rs	ours	shell	projects only a definite Lo
 rust/crates/cell/src/lifecycle/started.rs	own_write	shell	counts a send before polling and applies after_reply to the current count and the answer of the supplied non-write predicate
 rust/crates/cell/src/lifecycle/started.rs	to_its_end	shell	passes the act to run and drops any undeliverable answer inside its tracked task
 rust/crates/cell/src/lifecycle/started.rs	told	shell	maps errors through with_prior_use_unknown exactly when left_open holds
-rust/crates/cell/src/maintenance/asked_dues.rs	asked	shell	Translates request_for into wire work and decodes a payload only for erase follow-ups.
-rust/crates/cell/src/maintenance/asked_dues.rs	asked_follow_up	shell	Projects an erase ledger entry into the wire request at its erase position.
-rust/crates/cell/src/maintenance/asked_dues.rs	close_hold	shell	Serializes the scoped job and arms an advancing marker at the paced time.
-rust/crates/cell/src/maintenance/asked_dues.rs	close_holds_of	shell	Requests immediate closure of the issuer’s hold fence.
-rust/crates/cell/src/maintenance/asked_dues.rs	follow_up	shell	Serializes the erase payload and builds its named marker.
-rust/crates/cell/src/maintenance/asked_dues.rs	issuer	shell	Returns the ledger owner selected for the requested follow-up.
-rust/crates/cell/src/maintenance/asked_dues.rs	now	shell	Arms the database marker at the immediate tick.
-rust/crates/cell/src/maintenance/asked_dues.rs	owed	shell	Builds the selected debt using the owning pool’s deadline and cell.
-rust/crates/cell/src/maintenance/asked_dues.rs	purpose	shell	Projects the wire follow-up and its peer id into the ledger decision.
-rust/crates/cell/src/maintenance/database_dues.rs	after	shell	takes the time of a waiting due from due_step::due_at
-rust/crates/cell/src/maintenance/database_dues.rs	arm_asked_dues	shell	writes in its own pool only and reads the route again after it
-rust/crates/cell/src/maintenance/database_dues.rs	arm_database_dues	shell	writes or asks where the route names and reads the route again after it
-rust/crates/cell/src/maintenance/database_dues.rs	asked_dues	shell	collects each asked work once and cuts the works into requests
-rust/crates/cell/src/maintenance/database_dues.rs	one_database	shell	hands the followed databases to due_step::one_followed
-rust/crates/cell/src/maintenance/database_dues.rs	placed	shell	reads the route and otherwise takes the pool that due_step::pool_source selects
-rust/crates/cell/src/maintenance/database_dues.rs	placed_pool	shell	reads the route and otherwise asks the peers of the cell for the holder
-rust/crates/cell/src/maintenance/database_dues.rs	unsettled	shell	states that a route is unsettled
-rust/crates/cell/src/maintenance/database_dues.rs	write_dues	shell	arms each due in one pool
-rust/crates/cell/src/maintenance/due.rs	due_commit	shell	arms each purpose by due_commit_step::armed, sorts the timers by time and kind and drops repeats
-rust/crates/cell/src/maintenance/due.rs	owed	shell	projects each purpose with its deadline into due_commit_step::Owed
-rust/crates/cell/src/maintenance/due_queue.rs	advance	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	advance_archive	shell	Decodes the matching archive payload only when advances_archive selects a new visit and serializes its next wrapping turn.
-rust/crates/cell/src/maintenance/due_queue.rs	after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	announce	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
-rust/crates/cell/src/maintenance/due_queue.rs	arm_at_move	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	arm_database_due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	arm_existing	shell	Applies the meeting outcome using rescheduled for replacement times and the observed tag for rearming a claim.
-rust/crates/cell/src/maintenance/due_queue.rs	arm_in_pool	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	arm_indexed	shell	Reads and guards each subject generation, then retries a lost update through arm_existing or insert_arm.
-rust/crates/cell/src/maintenance/due_queue.rs	arm_named	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	arm_unbound	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	armed_occurrence	shell	Reads the exact key first and passes the identity, deadline and signals_owed_work result to answers to find a retimed entry.
-rust/crates/cell/src/maintenance/due_queue.rs	bring_back	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	brought_back_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	bucket_map	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	bucket_map_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	buckets	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
-rust/crates/cell/src/maintenance/due_queue.rs	change_summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	child	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	children	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	children_block_merge	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	claimed_due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	claimed_entry_matches	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	claimed_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear_armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear_disposed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear_exactly	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear_generation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear_left	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	clear_marker	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	current	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	current_marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	db	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	drop	shell	takes its own queue out of the subscriptions
-rust/crates/cell/src/maintenance/due_queue.rs	due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	due_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	emit	shell	offers a timer to each local queue and drops the queues whose receiver is gone
-rust/crates/cell/src/maintenance/due_queue.rs	enqueue	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	ensure_parent_merging	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	entry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	fence_empty_children	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	finish_unindex_end	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	first_read	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	first_ready_at	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	from_index	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	generation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	hash	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	holds_after_erase_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	holds_job_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	holds_maintenance_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	index_activation	shell	Formats the activation stamp and database into the marker at the paced declaration time.
-rust/crates/cell/src/maintenance/due_queue.rs	index_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	indexed_at	shell	Strips the shard prefix and parses the first component for indexed_time, including a missing or malformed time.
-rust/crates/cell/src/maintenance/due_queue.rs	indexed_kind	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	insert_arm	shell	Routes a new marker through the bucket map and enqueues it only after the subject write succeeds.
-rust/crates/cell/src/maintenance/due_queue.rs	invitation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	is_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	is_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	join_subject_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	key	shell	Formats a subject or time-index key with its pool, marker and optional wait, normalizing the index time through due_time_non_negative.
-rust/crates/cell/src/maintenance/due_queue.rs	kind_tag	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	later_expiry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	left_dues	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	marker_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	markers_of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	meet_arm	shell	Supplies claim, expiry and timing observations to signals_owed_work, brings_forward, marks_claim and meeting, then stores the selected name.
-rust/crates/cell/src/maintenance/due_queue.rs	merge_if_empty	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	move_index	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	moved_to	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	moving_database	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	names_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	names_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	new	shell	DueKind::advances_when_armed decides; builds the body of the marker
-rust/crates/cell/src/maintenance/due_queue.rs	next_generation	shell	draws one id
-rust/crates/cell/src/maintenance/due_queue.rs	of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	of_db	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	parent	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	parse	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	parse_millis_opt	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	parts	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	publish	shell	Creates the invitation and, when removing its announcement, folds its time into the shard minimum with earliest.
-rust/crates/cell/src/maintenance/due_queue.rs	queue_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	range_revisions	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	rank_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	read_env	shell	one tagged read; decode_envelope decides what the bytes hold
-rust/crates/cell/src/maintenance/due_queue.rs	refresh_summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	relocate	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	removable_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	removable_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	remove_invitation	shell	one delete of the invitation and then its notice; open callees: emit (cell-due/src/due_runner.rs)
-rust/crates/cell/src/maintenance/due_queue.rs	replace_occurrence	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	retime	shell	Passes the current generation to retime_occurrence without ending a fire.
-rust/crates/cell/src/maintenance/due_queue.rs	retime_fire	shell	Passes the claimed generation to retime_occurrence at the end of a fire.
-rust/crates/cell/src/maintenance/due_queue.rs	retime_occurrence	shell	Reads the matching generation and publishes the prepared successor through replace_occurrence, repeating on a lost CAS.
-rust/crates/cell/src/maintenance/due_queue.rs	retimed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	retimed_body	shell	Assembles the successor from fires_again_now, retime_target_instant, tries_after, claim, meant_wait and retime_updates_deadline.
-rust/crates/cell/src/maintenance/due_queue.rs	roots	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	route	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	select	shell	Parses the time-index path, generation and wait and passes the wait sign and canonical key comparison to work_key_valid.
-rust/crates/cell/src/maintenance/due_queue.rs	settle	shell	clear_generation decides; a rearmed marker is retimed; open callees: clear_generation (this file)
-rust/crates/cell/src/maintenance/due_queue.rs	split	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	split_kind_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	subject_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	subscribe	shell	adds a queue to the subscriptions and returns its end
-rust/crates/cell/src/maintenance/due_queue.rs	summaries	shell	one read of the summaries
-rust/crates/cell/src/maintenance/due_queue.rs	summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	summary_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	tried	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	try_from	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	unindex	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	unindex_act	shell	one act of the proved unindex run for each request
-rust/crates/cell/src/maintenance/due_queue.rs	unindex_entry	shell	the generation and claim checks that the unindex run is told
-rust/crates/cell/src/maintenance/due_queue.rs	unindex_read	shell	one read of the subject index, answered as the unindex run asks
-rust/crates/cell/src/maintenance/due_queue.rs	unindex_store	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	unindex_uninvite	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_queue.rs	validate_indexed_marker	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
-rust/crates/cell/src/maintenance/due_runner.rs	apply_range_revisions	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	arm	shell	arms one due; open callees: arm_database_dues (cell-due/src/database_dues.rs)
-rust/crates/cell/src/maintenance/due_runner.rs	arm_after_erase	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	arm_erase	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	arm_erase_collection	shell	names the marker and passes it to arm
-rust/crates/cell/src/maintenance/due_runner.rs	arm_finish_erase	shell	names a FinishErase due of the database for now and passes it to arm
-rust/crates/cell/src/maintenance/due_runner.rs	arm_hold_fence_close	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	arm_hold_takeover	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	arm_index_activation	shell	Serializes the activation payload, maps encoding failure to DUE_KEY and arms its named marker.
-rust/crates/cell/src/maintenance/due_runner.rs	arm_row_expiry	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	arm_scope_job	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	carry_out	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	default	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	drop_deadline_retained_through	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	drop_expiry_at	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	joined	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	millis	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	new	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/asked_dues.rs	asked	shell	Translates request_for into wire work and decodes a payload only for erase follow-ups.
+rust/crates/cell/src/dues/asked_dues.rs	asked_follow_up	shell	Projects an erase ledger entry into the wire request at its erase position.
+rust/crates/cell/src/dues/asked_dues.rs	close_hold	shell	Serializes the scoped job and arms an advancing marker at the paced time.
+rust/crates/cell/src/dues/asked_dues.rs	close_holds_of	shell	Requests immediate closure of the issuer’s hold fence.
+rust/crates/cell/src/dues/asked_dues.rs	follow_up	shell	Serializes the erase payload and builds its named marker.
+rust/crates/cell/src/dues/asked_dues.rs	issuer	shell	Returns the ledger owner selected for the requested follow-up.
+rust/crates/cell/src/dues/asked_dues.rs	now	shell	Arms the database marker at the immediate tick.
+rust/crates/cell/src/dues/asked_dues.rs	owed	shell	Builds the selected debt using the owning pool’s deadline and cell.
+rust/crates/cell/src/dues/asked_dues.rs	purpose	shell	Projects the wire follow-up and its peer id into the ledger decision.
+rust/crates/cell/src/dues/database_dues.rs	after	shell	takes the time of a waiting due from due_step::due_at
+rust/crates/cell/src/dues/database_dues.rs	arm_asked_dues	shell	writes in its own pool only and reads the route again after it
+rust/crates/cell/src/dues/database_dues.rs	arm_database_dues	shell	writes or asks where the route names and reads the route again after it
+rust/crates/cell/src/dues/database_dues.rs	asked_dues	shell	collects each asked work once and cuts the works into requests
+rust/crates/cell/src/dues/database_dues.rs	one_database	shell	hands the followed databases to due_step::one_followed
+rust/crates/cell/src/dues/database_dues.rs	placed	shell	reads the route and otherwise takes the pool that due_step::pool_source selects
+rust/crates/cell/src/dues/database_dues.rs	placed_pool	shell	reads the route and otherwise asks the peers of the cell for the holder
+rust/crates/cell/src/dues/database_dues.rs	unsettled	shell	states that a route is unsettled
+rust/crates/cell/src/dues/database_dues.rs	write_dues	shell	arms each due in one pool
+rust/crates/cell/src/dues/due.rs	due_commit	shell	arms each purpose by due_commit_step::armed, sorts the timers by time and kind and drops repeats
+rust/crates/cell/src/dues/due.rs	owed	shell	projects each purpose with its deadline into due_commit_step::Owed
+rust/crates/cell/src/dues/due_queue.rs	advance	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	advance_archive	shell	Decodes the matching archive payload only when advances_archive selects a new visit and serializes its next wrapping turn.
+rust/crates/cell/src/dues/due_queue.rs	after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	announce	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
+rust/crates/cell/src/dues/due_queue.rs	arm_at_move	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	arm_database_due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	arm_existing	shell	Applies the meeting outcome using rescheduled for replacement times and the observed tag for rearming a claim.
+rust/crates/cell/src/dues/due_queue.rs	arm_in_pool	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	arm_indexed	shell	Reads and guards each subject generation, then retries a lost update through arm_existing or insert_arm.
+rust/crates/cell/src/dues/due_queue.rs	arm_named	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	arm_unbound	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	armed_occurrence	shell	Reads the exact key first and passes the identity, deadline and signals_owed_work result to answers to find a retimed entry.
+rust/crates/cell/src/dues/due_queue.rs	bring_back	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	brought_back_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	bucket_map	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	bucket_map_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	buckets	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
+rust/crates/cell/src/dues/due_queue.rs	change_summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	child	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	children	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	children_block_merge	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	claimed_due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	claimed_entry_matches	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	claimed_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear_armed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear_disposed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear_exactly	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear_generation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear_left	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	clear_marker	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	current	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	current_marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	db	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	drop	shell	takes its own queue out of the subscriptions
+rust/crates/cell/src/dues/due_queue.rs	due	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	due_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	emit	shell	offers a timer to each local queue and drops the queues whose receiver is gone
+rust/crates/cell/src/dues/due_queue.rs	enqueue	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	ensure_parent_merging	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	entry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	fence_empty_children	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	finish_unindex_end	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	first_read	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	first_ready_at	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	from_index	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	generation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	hash	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	holds_after_erase_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	holds_job_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	holds_maintenance_claim	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	index_activation	shell	Formats the activation stamp and database into the marker at the paced declaration time.
+rust/crates/cell/src/dues/due_queue.rs	index_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	indexed_at	shell	Strips the shard prefix and parses the first component for indexed_time, including a missing or malformed time.
+rust/crates/cell/src/dues/due_queue.rs	indexed_kind	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	insert_arm	shell	Routes a new marker through the bucket map and enqueues it only after the subject write succeeds.
+rust/crates/cell/src/dues/due_queue.rs	invitation	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	is_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	is_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	join_subject_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	key	shell	Formats a subject or time-index key with its pool, marker and optional wait, normalizing the index time through due_time_non_negative.
+rust/crates/cell/src/dues/due_queue.rs	kind_tag	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	later_expiry	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	left_dues	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	marker_body	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	marker_name	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	markers_of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	meet_arm	shell	Supplies claim, expiry and timing observations to signals_owed_work, brings_forward, marks_claim and meeting, then stores the selected name.
+rust/crates/cell/src/dues/due_queue.rs	merge_if_empty	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	move_index	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	moved_to	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	moving_database	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	names_after_erase	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	names_scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	new	shell	DueKind::advances_when_armed decides; builds the body of the marker
+rust/crates/cell/src/dues/due_queue.rs	next_generation	shell	draws one id
+rust/crates/cell/src/dues/due_queue.rs	of	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	of_db	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	parent	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	parse	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	parse_millis_opt	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	parts	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	publish	shell	Creates the invitation and, when removing its announcement, folds its time into the shard minimum with earliest.
+rust/crates/cell/src/dues/due_queue.rs	queue_prefix	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	range_revisions	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	rank_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	read_env	shell	one tagged read; decode_envelope decides what the bytes hold
+rust/crates/cell/src/dues/due_queue.rs	refresh_summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	relocate	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	removable_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	removable_subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	remove_invitation	shell	one delete of the invitation and then its notice; open callees: emit (cell-due/src/due_runner.rs)
+rust/crates/cell/src/dues/due_queue.rs	replace_occurrence	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	retime	shell	Passes the current generation to retime_occurrence without ending a fire.
+rust/crates/cell/src/dues/due_queue.rs	retime_fire	shell	Passes the claimed generation to retime_occurrence at the end of a fire.
+rust/crates/cell/src/dues/due_queue.rs	retime_occurrence	shell	Reads the matching generation and publishes the prepared successor through replace_occurrence, repeating on a lost CAS.
+rust/crates/cell/src/dues/due_queue.rs	retimed	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	retimed_body	shell	Assembles the successor from fires_again_now, retime_target_instant, tries_after, claim, meant_wait and retime_updates_deadline.
+rust/crates/cell/src/dues/due_queue.rs	roots	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	route	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	scope_job	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	select	shell	Parses the time-index path, generation and wait and passes the wait sign and canonical key comparison to work_key_valid.
+rust/crates/cell/src/dues/due_queue.rs	settle	shell	clear_generation decides; a rearmed marker is retimed; open callees: clear_generation (this file)
+rust/crates/cell/src/dues/due_queue.rs	split	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	split_kind_token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	subject	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	subject_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	subscribe	shell	adds a queue to the subscriptions and returns its end
+rust/crates/cell/src/dues/due_queue.rs	summaries	shell	one read of the summaries
+rust/crates/cell/src/dues/due_queue.rs	summary	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	summary_key	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	token	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	tried	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	try_from	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	unindex	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	unindex_act	shell	one act of the proved unindex run for each request
+rust/crates/cell/src/dues/due_queue.rs	unindex_entry	shell	the generation and claim checks that the unindex run is told
+rust/crates/cell/src/dues/due_queue.rs	unindex_read	shell	one read of the subject index, answered as the unindex run asks
+rust/crates/cell/src/dues/due_queue.rs	unindex_store	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	unindex_uninvite	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_queue.rs	validate_indexed_marker	shell	thin due-queue orchestration delegating pure decisions to due_step, arm_step, attempt_step, meet_step, page_step, pass_step, route_step, and wait_step
+rust/crates/cell/src/dues/due_runner.rs	apply_range_revisions	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	arm	shell	arms one due; open callees: arm_database_dues (cell-due/src/database_dues.rs)
+rust/crates/cell/src/dues/due_runner.rs	arm_after_erase	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	arm_erase	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	arm_erase_collection	shell	names the marker and passes it to arm
+rust/crates/cell/src/dues/due_runner.rs	arm_finish_erase	shell	names a FinishErase due of the database for now and passes it to arm
+rust/crates/cell/src/dues/due_runner.rs	arm_hold_fence_close	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	arm_hold_takeover	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	arm_index_activation	shell	Serializes the activation payload, maps encoding failure to DUE_KEY and arms its named marker.
+rust/crates/cell/src/dues/due_runner.rs	arm_row_expiry	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	arm_scope_job	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	carry_out	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	default	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	drop_deadline_retained_through	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	drop_expiry_at	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	joined	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	millis	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	new	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/residency.rs	serving_epochs	shell	Projects attached tenures into database and epoch pairs when key_doubt_eligible permits a probe.
 rust/crates/cell/src/residency/deadlines.rs	next	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
-rust/crates/cell/src/maintenance/due_runner.rs	owned_permit	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	owns	shell	ranks_first decides; open callees: ranks_first (this file)
-rust/crates/cell/src/maintenance/due_runner.rs	park	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	permit	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	ranks_first	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	read_news	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	record	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	record_adopted	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	records	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	refuses_for_good	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	report	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	report_due	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	owned_permit	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	owns	shell	ranks_first decides; open callees: ranks_first (this file)
+rust/crates/cell/src/dues/due_runner.rs	park	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	permit	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	ranks_first	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	read_news	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	record	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	record_adopted	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	records	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	refuses_for_good	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	report	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	report_due	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/residency/deadlines.rs	schedule	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
-rust/crates/cell/src/maintenance/due_runner.rs	standard	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	take	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	standard	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	take	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/residency/deadlines.rs	take_due	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
-rust/crates/cell/src/maintenance/due_runner.rs	take_ready	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	takes	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner.rs	totals	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	take_ready	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	takes	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner.rs	totals	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
 rust/crates/cell/src/residency/deadlines.rs	unschedule	shell	keeps the deadline order and the slot of a key in step, as deadline_schedule_action decides
-rust/crates/cell/src/maintenance/due_runner.rs	until_wall	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
-rust/crates/cell/src/maintenance/due_runner/claims.rs	asked_back	shell	waits on the cancellation token
-rust/crates/cell/src/maintenance/due_runner/claims.rs	close	shell	closes the task tracker
-rust/crates/cell/src/maintenance/due_runner/claims.rs	closed	shell	asks the task tracker whether it is closed
-rust/crates/cell/src/maintenance/due_runner/claims.rs	ended	shell	waits on the task tracker
-rust/crates/cell/src/maintenance/due_runner/claims.rs	give_back	shell	closes, cancels and then waits for the held claims, in this order
-rust/crates/cell/src/maintenance/due_runner/claims.rs	take	shell	counts the claim before it asks whether the node drains; claims_step::may_claim decides
-rust/crates/cell/src/maintenance/due_runner/firing.rs	act_outcome	shell	owes_rest and refused_as decide; builds the outcome
-rust/crates/cell/src/maintenance/due_runner/firing.rs	after_erase_payload	shell	decodes the payload of an erase follow-up and refuses another subject
-rust/crates/cell/src/maintenance/due_runner/firing.rs	apply_claim_end	shell	Executes the settlement, retiming or retry specified by claim_end on the claimed successor.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	back_off	shell	Retimes the failed claim and records and reports the result using retry_delay, escalated, Told::tells and warns.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	bring_back	shell	the store decides; tells an operator of the wrong clock
-rust/crates/cell/src/maintenance/due_runner/firing.rs	check_payload	shell	Reads the current row or erase payload for the corresponding decoder before the invitation can move.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	claim_and_fire	shell	Keeps the claim token through settlement and passes only the generation returned by the renewing act to finish_claim.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	claim_lease_exhausted	shell	claim_monotonic_exhausted and spent decide
-rust/crates/cell/src/maintenance/due_runner/firing.rs	claim_monotonic_exhausted	shell	is_spent and holder_lease_holds decide
-rust/crates/cell/src/maintenance/due_runner/firing.rs	due_place	shell	asks the executor for the place of a due that moves
-rust/crates/cell/src/maintenance/due_runner/firing.rs	extension_required	shell	words a refusal
-rust/crates/cell/src/maintenance/due_runner/firing.rs	finish_claim	shell	Passes the act and subsequent placement to gives_back, fired_outcome and claim_end, then updates lateness using waits_after_fire.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	fire_in_place	shell	Reads the clocks and placement, brings back early work and parks held work before starting a claim.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	fire_purpose	shell	one act for each state of the head; takes a wake place for each act that wakes
-rust/crates/cell/src/maintenance/due_runner/firing.rs	fire_work	shell	Checks the generation payload before relocation and hands work still in place to the claim path.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	hand_over	shell	arms the due in the pool that holds its database
-rust/crates/cell/src/maintenance/due_runner/firing.rs	malformed	shell	words a refusal
-rust/crates/cell/src/maintenance/due_runner/firing.rs	place_after	shell	When asks_place requests a read, maps the placement to PlaceAfter and preserves a read error for an unsettled claim.
-rust/crates/cell/src/maintenance/due_runner/firing.rs	refusals	shell	still_counts, tries_after and Told::tells decide; keeps the refusals under a lock
-rust/crates/cell/src/maintenance/due_runner/firing.rs	retry_delay	shell	backoff_factor decides; scales the first backoff up to the ceiling
-rust/crates/cell/src/maintenance/due_runner/firing.rs	skew_budget	shell	clocks_apart, micros_held and unused decide
-rust/crates/cell/src/maintenance/due_runner/firing.rs	stands_ahead	shell	clocks_apart decides the margin; DueWork::stands_ahead compares
-rust/crates/cell/src/maintenance/due_runner/limits.rs	claimed_at_most	shell	adds the ceiling to the hard limit, as far as a duration goes
-rust/crates/cell/src/maintenance/due_runner/limits.rs	ended	shell	measured_from and stopped_short decide; reads the clock and builds the end
-rust/crates/cell/src/maintenance/due_runner/limits.rs	longest_steps	shell	is_seen decides; reads one counter for each kind
-rust/crates/cell/src/maintenance/due_runner/limits.rs	measure	shell	step_ms decides; raises the counter of the kind
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	arm	shell	stays_ahead of ranges_step.rs decides; the rest passes values on
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	carry_out	shell	chooses by the form of its input and hands on to close_listing, fire_next, merge, read_page; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	child_ended	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	close_listing	shell	chooses by the form of its input and hands on to learn_deadlines, leave_listing, next_review, watch_first; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	disarm	shell	decides nothing: passes its values to watch_first
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	fire_next	shell	chooses by the form of its input and hands on to fire, next_review, watch_first; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	first_due	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	goes_on	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	hear	shell	Dispatches shard notices, samples ownership before taking ready work and passes the next invitation’s rank to Tenure::batch_news.
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	invited	shell	chooses by the form of its input and hands on to arm, disarm; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	leave_listing	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	merge	shell	decides nothing: passes its values to next_review
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	name_strays	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	next_due	shell	wakes_at of ranges_step.rs decides; the rest passes values on
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	next_invitation	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	next_review	shell	decides nothing: passes its values to now
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	note_ahead	shell	stays_ahead of ranges_step.rs decides; the rest passes values on
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	now	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	observe_delivery	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	page_failed	shell	decides nothing: passes its values to leave_listing, next_review
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	promotion_after_join	shell	chooses by the form of its input and hands on to observe_delivery; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	ranges_changed	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	ranks_first	shell	passes the key to owns, which decides
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	read_page	shell	chooses by the form of its input and hands on to goes_on, name_strays, note_ahead, page_failed; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	repair_due	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	revisions	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	run_bucket	shell	chooses by the form of its input and hands on to pressure, revisions; no arithmetic of its own
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	serve_bucket	shell	decides nothing: passes its values to run_bucket
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	settle_woken	shell	is_due of ranges_step.rs decides; the rest passes values on
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	sources	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	split	shell	decides nothing: builds, reads or hands on what it holds
-rust/crates/cell/src/maintenance/due_runner/ranges.rs	take_ahead	shell	looks_ahead and more_may_follow of ranges_step.rs decide; the rest passes values on
-rust/crates/cell/src/maintenance/due_store.rs	control_records	shell	hands on the records of the directory
-rust/crates/cell/src/maintenance/due_store.rs	in_memory	shell	builds the store over registers in memory
-rust/crates/cell/src/maintenance/due_store.rs	memory_over	shell	passes the system entropy and the secrets of memory media to on
-rust/crates/cell/src/maintenance/due_store.rs	new	shell	builds the store over the given registers with the secrets of memory media
-rust/crates/cell/src/maintenance/due_store.rs	on	shell	builds the store with empty timer state and no peers
-rust/crates/cell/src/maintenance/selected_move.rs	check	shell	Checks the route guard before asking MoveHead::selects and maps a negative answer to MOVE_CONFLICT.
-rust/crates/cell/src/maintenance/selected_move.rs	selects	shell	reads the head, and in the destination its control record, whose move the proved rule compares
-rust/crates/cell/src/maintenance/succession.rs	arm_newborn	shell	Passes the inherited expiry and index timers from history to the newborn queue.
-rust/crates/cell/src/maintenance/succession.rs	arm_newborn_dues	shell	Builds the row wake and stage markers selected by at_birth and arms the nonempty batch returned by pending.
-rust/crates/cell/src/maintenance/succession.rs	index_payload	shell	Serializes an index expiry for the queue and reports encoding failures as DUE_EXECUTOR.
-rust/crates/cell/src/maintenance/succession.rs	retire_move	shell	Forwards each pending batch to the selected destination and checks the move before clearing the listed generations and again on exit.
-rust/crates/cell/src/maintenance/succession.rs	stage_move	shell	Arms the committed dues and staged index expiries under the move guard and checks the guard after both passes.
+rust/crates/cell/src/dues/due_runner.rs	until_wall	shell	thin due-runner wrapper delegating retention, backoff-index, deadline-queue, and reporter decisions to runner_step
+rust/crates/cell/src/dues/due_runner/claims.rs	asked_back	shell	waits on the cancellation token
+rust/crates/cell/src/dues/due_runner/claims.rs	close	shell	closes the task tracker
+rust/crates/cell/src/dues/due_runner/claims.rs	closed	shell	asks the task tracker whether it is closed
+rust/crates/cell/src/dues/due_runner/claims.rs	ended	shell	waits on the task tracker
+rust/crates/cell/src/dues/due_runner/claims.rs	give_back	shell	closes, cancels and then waits for the held claims, in this order
+rust/crates/cell/src/dues/due_runner/claims.rs	take	shell	counts the claim before it asks whether the node drains; claims_step::may_claim decides
+rust/crates/cell/src/dues/due_runner/firing.rs	act_outcome	shell	owes_rest and refused_as decide; builds the outcome
+rust/crates/cell/src/dues/due_runner/firing.rs	after_erase_payload	shell	decodes the payload of an erase follow-up and refuses another subject
+rust/crates/cell/src/dues/due_runner/firing.rs	apply_claim_end	shell	Executes the settlement, retiming or retry specified by claim_end on the claimed successor.
+rust/crates/cell/src/dues/due_runner/firing.rs	back_off	shell	Retimes the failed claim and records and reports the result using retry_delay, escalated, Told::tells and warns.
+rust/crates/cell/src/dues/due_runner/firing.rs	bring_back	shell	the store decides; tells an operator of the wrong clock
+rust/crates/cell/src/dues/due_runner/firing.rs	check_payload	shell	Reads the current row or erase payload for the corresponding decoder before the invitation can move.
+rust/crates/cell/src/dues/due_runner/firing.rs	claim_and_fire	shell	Keeps the claim token through settlement and passes only the generation returned by the renewing act to finish_claim.
+rust/crates/cell/src/dues/due_runner/firing.rs	claim_lease_exhausted	shell	claim_monotonic_exhausted and spent decide
+rust/crates/cell/src/dues/due_runner/firing.rs	claim_monotonic_exhausted	shell	is_spent and holder_lease_holds decide
+rust/crates/cell/src/dues/due_runner/firing.rs	due_place	shell	asks the executor for the place of a due that moves
+rust/crates/cell/src/dues/due_runner/firing.rs	extension_required	shell	words a refusal
+rust/crates/cell/src/dues/due_runner/firing.rs	finish_claim	shell	Passes the act and subsequent placement to gives_back, fired_outcome and claim_end, then updates lateness using waits_after_fire.
+rust/crates/cell/src/dues/due_runner/firing.rs	fire_in_place	shell	Reads the clocks and placement, brings back early work and parks held work before starting a claim.
+rust/crates/cell/src/dues/due_runner/firing.rs	fire_purpose	shell	one act for each state of the head; takes a wake place for each act that wakes
+rust/crates/cell/src/dues/due_runner/firing.rs	fire_work	shell	Checks the generation payload before relocation and hands work still in place to the claim path.
+rust/crates/cell/src/dues/due_runner/firing.rs	hand_over	shell	arms the due in the pool that holds its database
+rust/crates/cell/src/dues/due_runner/firing.rs	malformed	shell	words a refusal
+rust/crates/cell/src/dues/due_runner/firing.rs	place_after	shell	When asks_place requests a read, maps the placement to PlaceAfter and preserves a read error for an unsettled claim.
+rust/crates/cell/src/dues/due_runner/firing.rs	refusals	shell	still_counts, tries_after and Told::tells decide; keeps the refusals under a lock
+rust/crates/cell/src/dues/due_runner/firing.rs	retry_delay	shell	backoff_factor decides; scales the first backoff up to the ceiling
+rust/crates/cell/src/dues/due_runner/firing.rs	skew_budget	shell	clocks_apart, micros_held and unused decide
+rust/crates/cell/src/dues/due_runner/firing.rs	stands_ahead	shell	clocks_apart decides the margin; DueWork::stands_ahead compares
+rust/crates/cell/src/dues/due_runner/limits.rs	claimed_at_most	shell	adds the ceiling to the hard limit, as far as a duration goes
+rust/crates/cell/src/dues/due_runner/limits.rs	ended	shell	measured_from and stopped_short decide; reads the clock and builds the end
+rust/crates/cell/src/dues/due_runner/limits.rs	longest_steps	shell	is_seen decides; reads one counter for each kind
+rust/crates/cell/src/dues/due_runner/limits.rs	measure	shell	step_ms decides; raises the counter of the kind
+rust/crates/cell/src/dues/due_runner/ranges.rs	arm	shell	stays_ahead of ranges_step.rs decides; the rest passes values on
+rust/crates/cell/src/dues/due_runner/ranges.rs	carry_out	shell	chooses by the form of its input and hands on to close_listing, fire_next, merge, read_page; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	child_ended	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	close_listing	shell	chooses by the form of its input and hands on to learn_deadlines, leave_listing, next_review, watch_first; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	disarm	shell	decides nothing: passes its values to watch_first
+rust/crates/cell/src/dues/due_runner/ranges.rs	fire_next	shell	chooses by the form of its input and hands on to fire, next_review, watch_first; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	first_due	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	goes_on	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	hear	shell	Dispatches shard notices, samples ownership before taking ready work and passes the next invitation’s rank to Tenure::batch_news.
+rust/crates/cell/src/dues/due_runner/ranges.rs	invited	shell	chooses by the form of its input and hands on to arm, disarm; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	leave_listing	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	merge	shell	decides nothing: passes its values to next_review
+rust/crates/cell/src/dues/due_runner/ranges.rs	name_strays	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	next_due	shell	wakes_at of ranges_step.rs decides; the rest passes values on
+rust/crates/cell/src/dues/due_runner/ranges.rs	next_invitation	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	next_review	shell	decides nothing: passes its values to now
+rust/crates/cell/src/dues/due_runner/ranges.rs	note_ahead	shell	stays_ahead of ranges_step.rs decides; the rest passes values on
+rust/crates/cell/src/dues/due_runner/ranges.rs	now	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	observe_delivery	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	page_failed	shell	decides nothing: passes its values to leave_listing, next_review
+rust/crates/cell/src/dues/due_runner/ranges.rs	promotion_after_join	shell	chooses by the form of its input and hands on to observe_delivery; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	ranges_changed	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	ranks_first	shell	passes the key to owns, which decides
+rust/crates/cell/src/dues/due_runner/ranges.rs	read_page	shell	chooses by the form of its input and hands on to goes_on, name_strays, note_ahead, page_failed; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	repair_due	shell	tells the closed forms of its input apart, one arm each; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	revisions	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	run_bucket	shell	chooses by the form of its input and hands on to pressure, revisions; no arithmetic of its own
+rust/crates/cell/src/dues/due_runner/ranges.rs	serve_bucket	shell	decides nothing: passes its values to run_bucket
+rust/crates/cell/src/dues/due_runner/ranges.rs	settle_woken	shell	is_due of ranges_step.rs decides; the rest passes values on
+rust/crates/cell/src/dues/due_runner/ranges.rs	sources	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	split	shell	decides nothing: builds, reads or hands on what it holds
+rust/crates/cell/src/dues/due_runner/ranges.rs	take_ahead	shell	looks_ahead and more_may_follow of ranges_step.rs decide; the rest passes values on
+rust/crates/cell/src/dues/due_store.rs	control_records	shell	hands on the records of the directory
+rust/crates/cell/src/dues/due_store.rs	in_memory	shell	builds the store over registers in memory
+rust/crates/cell/src/dues/due_store.rs	memory_over	shell	passes the system entropy and the secrets of memory media to on
+rust/crates/cell/src/dues/due_store.rs	new	shell	builds the store over the given registers with the secrets of memory media
+rust/crates/cell/src/dues/due_store.rs	on	shell	builds the store with empty timer state and no peers
+rust/crates/cell/src/dues/selected_move.rs	check	shell	Checks the route guard before asking MoveHead::selects and maps a negative answer to MOVE_CONFLICT.
+rust/crates/cell/src/dues/selected_move.rs	selects	shell	reads the head, and in the destination its control record, whose move the proved rule compares
+rust/crates/cell/src/dues/succession.rs	arm_newborn	shell	Passes the inherited expiry and index timers from history to the newborn queue.
+rust/crates/cell/src/dues/succession.rs	arm_newborn_dues	shell	Builds the row wake and stage markers selected by at_birth and arms the nonempty batch returned by pending.
+rust/crates/cell/src/dues/succession.rs	index_payload	shell	Serializes an index expiry for the queue and reports encoding failures as DUE_EXECUTOR.
+rust/crates/cell/src/dues/succession.rs	retire_move	shell	Forwards each pending batch to the selected destination and checks the move before clearing the listed generations and again on exit.
+rust/crates/cell/src/dues/succession.rs	stage_move	shell	Arms the committed dues and staged index expiries under the move guard and checks the guard after both passes.
 rust/crates/cell/src/maintenance/executor.rs	arm_member_drops	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step
 rust/crates/cell/src/maintenance/executor.rs	arm_unfinished	shell	Arms member collection only when the collector reports pending work.
 rust/crates/cell/src/maintenance/executor.rs	arming_damaged	shell	thin node-dues wrapper delegating pure head classification, due dispatch, and deadline decisions to executor_step

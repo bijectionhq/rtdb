@@ -1,7 +1,12 @@
 //! Shared little-endian framing and fixed-width packing for 128-row series pages.
-use crate::timeseries::damaged;
 use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
+
+pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {
+    Anomaly::from_code(rtdb_schema_vocab::errors::INVALID_EVENT_DATA, message.to_string())
+}
+
+pub(crate) fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.says(message) }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

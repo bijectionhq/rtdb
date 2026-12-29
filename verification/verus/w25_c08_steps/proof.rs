@@ -10,7 +10,7 @@ mod picks;
 mod gather_step;
 #[path = "../../../rust/crates/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/limits_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/limits_step.rs"]
 mod limits_step;
 #[path = "../../../rust/crates/resolve/src/resolver/transaction_writes_step.rs"]
 mod transaction_writes_step;

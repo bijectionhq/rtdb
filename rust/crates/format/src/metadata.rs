@@ -1,5 +1,5 @@
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod element_place;
+use crate::element_place;
+mod run_encoding;
 pub mod iid_path;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod metadata_step;
@@ -144,6 +144,16 @@ impl LeafColumns {
 }
 
 impl LeafStatistics<'_> {
+    /// The bounds of the leaf's times. Reads skip pages by them, and a rewrite holds the rows to them.
+    pub fn times(&self) -> crate::LeafTimes {
+        let least = |name| self.root_column(name).and_then(|column| column.min_timestamp());
+        let most = |name| self.root_column(name).and_then(|column| column.max_timestamp());
+        crate::LeafTimes {
+            least_valid_from: least("_valid_from"), most_valid_to: most("_valid_to"),
+            least_system_from: least("_system_from"), most_system_from: most("_system_from"),
+        }
+    }
+
     fn len(&self) -> usize {
         match &self.0 {
             StatisticsSource::Page { records, .. } => records.len(),

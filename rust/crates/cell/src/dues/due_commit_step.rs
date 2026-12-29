@@ -8,7 +8,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::maintenance::{due_kind::DueKind, pacing::pacing_millis};
+use crate::dues::{due_kind::DueKind, pacing::pacing_millis};
 
 /// What a purpose asks of the pool, with its deadline in microseconds.
 #[derive(Clone, Copy)]
@@ -44,7 +44,7 @@ pub(crate) open spec fn timer_kind(owed: Owed) -> Option<DueKind> {
 /// An act without a deadline is due now, which the queue writes as zero.
 pub(crate) open spec fn paced(deadline: Option<i64>) -> int {
     match deadline {
-        Some(at) => crate::maintenance::pacing::pacing_of(at as int),
+        Some(at) => crate::dues::pacing::pacing_of(at as int),
         None => 0,
     }
 }

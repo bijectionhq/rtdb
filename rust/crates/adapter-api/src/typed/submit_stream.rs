@@ -7,7 +7,7 @@ use rtdb_submit::submit::decision::RefusalClass;
 use rtdb_storage_encoding::coord::{DatabaseId, SpeculativeGeneration};
 use rtdb_wire::status::Status;
 
-use crate::evidence::same_database;
+use crate::reply_step::same_database;
 use super::{proto, recorded_refusal_class, speculative_generation, submit_stream_step as step};
 use crate::v1::receipt::Outcome;
 use proto::Reason;

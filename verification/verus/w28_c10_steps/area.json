@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the page charges of nested Arrow cells and the shipped step of the due director.",
   "caller_sources": [
     "rust/crates/format/src/page_limit.rs",
-    "rust/crates/cell/src/maintenance/due_runner.rs"
+    "rust/crates/cell/src/dues/due_runner.rs"
   ],
   "flags": [
     "--edition",
@@ -16,7 +16,7 @@
     "proof::page_limit_step::entry_bytes": "rust/crates/format/src/page_limit/page_limit_step.rs",
     "proof::page_limit_step::item_span": "rust/crates/format/src/page_limit/page_limit_step.rs",
     "proof::page_limit_step::through": "rust/crates/format/src/page_limit/page_limit_step.rs",
-    "proof::director::Director::step": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+    "proof::director::Director::step": "rust/crates/cell/src/dues/due_runner/director.rs",
     "proof::laws::rows_in_order_reach_items_in_order": "verification/verus/w28_c10_steps/laws.rs",
     "proof::laws::one_row_has_its_width_of_items": "verification/verus/w28_c10_steps/laws.rs",
     "proof::laws::a_charge_splits_between_rows": "verification/verus/w28_c10_steps/laws.rs",
@@ -95,14 +95,14 @@
       "defect": "The step of the director drops the effects that its state counts as running.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
           "find": "        out\n    }\n}\n\n#[cfg(test)]",
           "replace": "        (out.0, Vec::new())\n    }\n}\n\n#[cfg(test)]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/director.rs",
           "function": "step",
           "category": "postcondition not satisfied"
         }

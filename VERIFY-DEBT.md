@@ -14064,3 +14064,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
     Run filter, primary and series admission, spatial scoring, replay and aggregate witness tests.
     Replay the moved in-place and standalone Verus checks and mutation controls, including id_bounds, filter_meaning, group_key, shown_rows, w9_typed_mem_steps, w10_qqt_steps, w14_c01_steps, w19_c13_steps, w22_c05_steps, w23_c10_steps and w45_a05_steps.
     Check the spatial_distance and series_walk Lean links and refresh the proof census for all four crates.
+
+- [ ] Pure DAG phase 2 for the nine mid-tier crates (unverified).
+  - [ ] Compile the default, test and applicable feature configurations of all nine crates and check their downstream public imports.
+  - [ ] Exercise peer dispatch in `rtdb-adapter-services`, gRPC codecs and cut refusals in `rtdb-adapter-api`, and publication admission and staged guards in `rtdb-tx-derive`.
+  - [ ] Exercise event, series, metadata and frame round trips in `rtdb-format`, aggregation, spill, filters and schema emission in `rtdb-query-operators`, and compression and dictionary updates in `rtdb-arrow-ipc`.
+  - [ ] Exercise opening and recovery in `rtdb-writer`, due scheduling, succession and admitted peer seals in `rtdb-cell`, and arc, topology, trajectory and offset cases in `rtdb-geometry`.
+  - [ ] Replay the affected in-place and mounted Verus proofs and mutation controls across these nine crates.
+    Check the Lean links, proof census and verification shell controls after the moves.
+  - [ ] Reconcile the two Cell timer source paths in `contracts/telemetry.json` with `rust/crates/cell/src/dues/due_queue.rs` and `rust/crates/cell/src/dues/due_runner.rs` and check the telemetry contract.

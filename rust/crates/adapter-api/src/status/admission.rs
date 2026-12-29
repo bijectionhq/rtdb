@@ -211,7 +211,7 @@ fn ingress_error(status: &Status) -> Option<error_wire::Error> {
     for value in status.metadata().get_all_bin(ERROR_HEADER).iter() {
         let Ok(bytes) = value.to_bytes() else { continue };
         // An unread condition cannot disappear while decoding the apparent effect.
-        if crate::evidence::retired_wire::check_reply_fields::<error_wire::Error>(&bytes).is_err() {
+        if super::retired_wire::check_reply_fields::<error_wire::Error>(&bytes).is_err() {
             continue;
         }
         let Ok(error) = error_wire::Error::decode(bytes.as_ref()) else { continue };

@@ -8,9 +8,9 @@
   ],
   "required_functions": {
     "proof::sections::encoded_flags": "rust/crates/format/src/page_directory/sections.rs",
-    "proof::page_directory_step::section_flags": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory/page_directory_step.rs",
-    "proof::page_directory_step::published_page": "rust/crates/format/src/page_directory/page_directory_step.rs",
+    "proof::page_directory_step::section_flags": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::entries_cover_pages": "rust/crates/format/src/page_directory_step.rs",
+    "proof::page_directory_step::published_page": "rust/crates/format/src/page_directory_step.rs",
     "proof::laws::section_boundary": "verification/verus/directory_sections/laws.rs",
     "proof::sections::format_of": "rust/crates/format/src/page_directory/sections.rs",
     "proof::sections::flags_of": "rust/crates/format/src/page_directory/sections.rs",
@@ -28,8 +28,8 @@
     },
     "short_audit": {
       "defect": "An audit with fewer entries than page digests can be written.",
-      "mutate": [{"file":"rust/crates/format/src/page_directory/page_directory_step.rs","find":"    entries == pages\n}","replace":"    entries <= pages\n}"}],
-      "expect": [{"file":"rust/crates/format/src/page_directory/page_directory_step.rs","function":"entries_cover_pages","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/page_directory_step.rs","find":"    entries == pages\n}","replace":"    entries <= pages\n}"}],
+      "expect": [{"file":"rust/crates/format/src/page_directory_step.rs","function":"entries_cover_pages","category":"postcondition not satisfied"}]
     },
     "an_audit_section_is_read_as_zone_maps": {
       "defect": "A byte that states row roots alone is read as one that states zone maps alone.",

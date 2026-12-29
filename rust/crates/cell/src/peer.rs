@@ -162,7 +162,7 @@ pub enum Request {
     /// The designated recovery node asks the routed pool to briefly seat and re-park a database whose standing is still at this
     /// revision.
     RefreshParkRecovery { db: Db, expected_version: u64 },
-    Maintain { db: Db, work: crate::maintenance::due_runner::MaintenanceWork },
+    Maintain { db: Db, work: crate::dues::due_runner::MaintenanceWork },
     RunScopeJob { db: Db, due: rtdb_history::attachment::due::ScopeJobDue },
     /// A pool node asks which database its caller's retry key is bound to.
     ReadReceiptBirth { caller: KeyCaller, key: BoundedIdentity },
@@ -180,44 +180,12 @@ pub enum Request {
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
     ReclaimReceiptBirths { witness: rtdb_cell_registers::timing::ForkTimeWitness, limit: u32 },
     /// A node of another data pool asks this pool to arm work of a database that it holds ([`pool_dues`]).
-    ArmDues(crate::maintenance::asked_dues::AskedDues),
+    ArmDues(crate::dues::asked_dues::AskedDues),
     /// The control process asks a node for the newest KEK generation of the node's own pool, or to replace it.
     PoolKek(rtdb_cell_registers::pool_kek::PoolKekRequest),
 }
 
-/// What one proof of a successor's keys is for. The answer repeats it whole.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProbeKeys {
-    pub db: Db,
-    /// The revision of the standing that seats the writer which asks.
-    pub version: u64,
-    /// The writer key of the node asked.
-    pub successor: [u8; 32],
-    /// Drawn for this question, so no answer to an earlier one passes for its answer.
-    pub asked: [u8; 16],
-}
-
-/// A node another process can dial: its id and, when known, its peer address.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NodeRef { pub node: String, pub addr: Option<String> }
-
-/// What an activation here answered (SPEC §4.3): a takeover's and a handoff seal's answer too.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub enum Verdict {
-    /// This node writes the database at the scope's writer epoch, and holds that tenure's seat.
-    Accept { scope: rtdb_cell_registers::records::ServingScope },
-    /// Try `to`, or, without one, the next candidate.
-    Redirect { to: Option<NodeRef> },
-    /// Refused before any effect: try the next candidate.
-    Overloaded { dim: String },
-    /// The log ended, or its name binds another database: re-resolve the name.
-    Gone,
-    /// The database left this pool: `pool` holds it now, at RTDB's route generation `route_generation`.
-    Moved { pool: rtdb_store::register::Pool, route_generation: rtdb_cell_registers::records::RouteGeneration },
-}
+pub use crate::lifecycle::serving::{NodeRef, ProbeKeys, Verdict, unauthenticated};
 
 /// The base results of a hold-close visit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -750,16 +718,6 @@ fn open_forbidden() -> Anomaly {
     Anomaly::from_code(rtdb_cell_registers::errors::PEER_SCOPE, "This certificate is not admitted for this peer service")
 }
 
-pub fn unauthenticated() -> Anomaly {
-    Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.cell/peer-identity",
-            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),
-        ),
-        "The peer presented no certificate of this cell",
-    )
-}
-
 pub fn unreachable(addr: &str) -> Anomaly {
     Anomaly::from_code(
         rtdb_value::error::Code::new(
@@ -925,7 +883,7 @@ mod tests {
 
     #[test]
     fn only_a_member_of_another_data_pool_asks_for_dues() {
-        use crate::maintenance::asked_dues::{AskedDues, AskedFollowUp, AskedWork};
+        use crate::dues::asked_dues::{AskedDues, AskedFollowUp, AskedWork};
         let own = PoolAddress::new("cell-a", "pool-a").unwrap();
         let (database, asker) = (Db(uuid::Uuid::from_u128(7)), Db(uuid::Uuid::from_u128(8)));
         let ask = Request::ArmDues(AskedDues { database, asker, works: vec![

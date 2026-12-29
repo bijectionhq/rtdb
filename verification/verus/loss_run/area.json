@@ -15,7 +15,7 @@
     "proof::loss_run::refuse": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
     "proof::loss_run::LossRun::on": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
     "proof::loss_run::LossRun::step": "rust/crates/cell/src/lifecycle/acts/loss_run.rs",
-    "proof::succession::loss_call": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_call": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_head_never_goes_back": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_second_seal_changes_nothing": "verification/verus/loss_run/laws.rs",
     "proof::laws::a_late_seal_ends_no_head_that_went_on": "verification/verus/loss_run/laws.rs",

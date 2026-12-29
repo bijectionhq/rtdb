@@ -222,7 +222,7 @@ impl Seats {
 
     async fn arm_maintenance(&self, db: Db) -> Result<()> {
         let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
-        let due = [crate::maintenance::database_dues::DatabaseDue::new(marker, self.node.as_str())];
+        let due = [crate::dues::database_dues::DatabaseDue::new(marker, self.node.as_str())];
         self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await.map(drop)
     }
 

@@ -14,7 +14,7 @@ use crate::{
         bytes,
         Rational,
     },
-    operations::Finite,
+    finite::Finite,
     Coords,
     Geometry,
     GeometryDeclaration,

@@ -1,5 +1,5 @@
 ------------------------------ MODULE Director ------------------------------
-\* Which due shards a node serves: DueRunner::direct in rust/crates/cell/src/maintenance/due_runner.rs.
+\* Which due shards a node serves: DueRunner::direct in rust/crates/cell/src/dues/due_runner.rs.
 \* DirectorTransitions is written by the step that ships (due_runner/director.rs). Every worker may return at any time.
 EXTENDS Naturals, FiniteSets, DirectorTransitions
 

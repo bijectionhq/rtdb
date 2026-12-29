@@ -24,10 +24,10 @@ mod retention_step;
 #[path = "../../../rust/crates/cell/src/stage.rs"]
 mod stage;
 
-#[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
+#[path = "../../../rust/crates/cell/src/decide/succession.rs"]
 mod succession;
 
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/claim_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/claim_step.rs"]
 mod claim_step;
 
 #[path = "../../../rust/crates/cell/src/maintenance/executor/collection_step.rs"]

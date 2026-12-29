@@ -1,9 +1,6 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
-use crate::{
-    series_pack::{ROWS, begin, open, seal, unpacked},
-    timeseries::damaged,
-};
+use crate::series_pack::{ROWS, begin, damaged, open, seal, unpacked};
 use rtdb_value::error::{Anomaly, Result};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

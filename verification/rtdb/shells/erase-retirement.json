@@ -215,7 +215,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
+        "rust/crates/cell/src/dues/due_queue.rs"
       ],
       "require": {
         "only a new archive claim advances the turn in the generation replacement": "(?s)async fn retime_occurrence\\(.*?entry\\.generation == work\\.generation.*?Self::advance_archive\\(work,\\s+attempt,\\s+\\&mut\\s+body\\)\\?;.*?self\\.replace_occurrence\\(index,\\s+work,\\s+at,\\s+body\\)\\.await\\?.*?fn advance_archive.*?if\\s+due_step::advances_archive_turn\\(matches!\\(attempt,\\s+Attempt::Claim\\s+\\{\\s+\\.\\.\\s+\\}\\),\\s+work\\.marker\\.kind\\s+==\\s+DueKind::AfterErase,\\s+work\\.marker\\.id\\.ends_with\\(\"\\-a\"\\)\\).*?work\\.marker\\.names_after_erase\\(.*?ReviewArchive \\{ turn \\} = &mut after\\.purpose.*?\\*turn = turn\\.wrapping_add\\(1\\);\\s*body\\.name = Some\\(serde_json::to_string\\(&after\\)"
@@ -223,7 +223,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
+        "rust/crates/cell/src/dues/due_runner/firing.rs"
       ],
       "require": {
         "a moved claim payload or stalled review keeps the item pending": "(?s)DueKind::AfterErase => \\{[^}]*?let Some\\(body\\) = timers\\.marker_body\\(claimed\\)\\.await\\? else \\{ return Ok\\(FireOutcome::NotYet\\) \\};.*?AfterErasePurpose::ReviewArchive \\{ \\.\\. \\} \\| AfterErasePurpose::DestroyFrames \\{ \\.\\. \\}.*?\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(self\\.config\\.escalation_ceiling\\)\\s+=>\\s+return\\s+Ok\\(FireOutcome::NotYet\\),\\s+result\\s+=\\s+self\\.fire_purpose\\(db\\(\\)\\?,\\s+&review\\)\\s+=>\\s+return\\s+result,"

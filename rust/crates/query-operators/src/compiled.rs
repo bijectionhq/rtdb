@@ -1,17 +1,14 @@
 #[path = "compiled_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod compiled_step;
+pub(crate) mod compiled_step;
 use compiled_step as step;
 
-use rtdb_plan::EmissionMode;
 use std::sync::{Arc, OnceLock};
 
-use rtdb_budget::memory::MemoryBudget;
 use rtdb_plan::{Expr, PhysicalNode, Relation, Schema};
-use {rtdb_value::error::Result, rtdb_storage_encoding::logical::LogicalType as L};
+use rtdb_value::error::Result;
 
 use crate::row_batch_policy::RowBatchPolicy;
-use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
 
 /// Per-plan cached facts and allocation bound for a prepared query.
 ///
@@ -44,18 +41,6 @@ impl CompiledQuery {
         };
         let bound = rtdb_plan::relation_allocation_bound(relation)?;
         Ok(*self.allocation_bound.get_or_init(|| bound))
-    }
-
-    /// The parameter types `relation` declares for `width` parameters.
-    pub fn declared(&self, relation: &Relation, width: usize, mode: EmissionMode) -> Result<Arc<[Option<L>]>> {
-        if !step::has_parameters(width) { return Ok(Arc::from([])); }
-        Ok(declared_parameter_types(relation, width, mode).into())
-    }
-
-    /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
-    pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
-        mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
-        EmittedRelation::emit(Arc::clone(physical), parameters, memory, mode)
     }
 }
 
@@ -170,7 +155,10 @@ impl Projections {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_plan::{ColumnId, Field, RelationNode};
+    use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_plan::{ColumnId, EmissionMode, Field, RelationNode};
+    use rtdb_storage_encoding::logical::LogicalType as L;
     use rtdb_storage_encoding::logical::ScalarType;
 
     use super::*;

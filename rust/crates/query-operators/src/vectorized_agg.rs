@@ -43,23 +43,19 @@ use {
     },
 };
 
-use crate::aggregate::AggregateWork;
+use crate::operator_work::AggregateWork;
+use crate::errors::agg_size_error;
 use crate::aggregate_types::{Fold, VectorizedKind, input_of, kind_of};
 use crate::flat_keys::flat;
 use crate::group_order::{Merge, Step};
 use crate::group_table::GroupTable;
 use crate::grouped::{GroupMapping, GroupStates, ScalarGroups};
-use crate::invalid;
 use crate::part_merge::{refuses, wins};
 use crate::morsel::{
     MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers, slice_arrow_batch_readonly,
 };
 use crate::reduction::{AggregateTypes, ScalarState, without_nullability};
 use crate::vectorized_agg_step::{self, TextNullability};
-
-pub(crate) fn agg_size_error() -> rtdb_value::error::Anomaly {
-    invalid(crate::errors::AGGREGATE_SIZE, "Vectorized aggregate state exceeds addressable memory")
-}
 
 /// Plain non-nested, non-union, non-REE Arrow types whose top-level `array.nulls()`
 /// bitmap is exact for SQL nullness and whose cells cannot fail to read.

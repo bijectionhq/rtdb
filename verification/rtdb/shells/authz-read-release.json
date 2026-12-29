@@ -226,10 +226,18 @@
     },
     {
       "paths": [
+        "rust/crates/cell/src/peer/node/terminal.rs"
+      ],
+      "require": {
+        "the peer seal consumes the terminal read and seals exactly its database and evidence": "pub\\(super\\) async fn seal_peer_terminal\\(\\s*self: &Arc<Self>, read: HostLifecycleRead<TerminalSeal>, right: &DispatchBudget,\\s*\\) -> Result<LifecycleOutcome> \\{\\s*self\\.seal_terminal_for_caller\\(read\\.into_request\\(\\), Some\\(right\\)\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/acts.rs"
       ],
       "require": {
-        "the peer seal consumes the terminal read and seals exactly its database and evidence": "pub\\(crate\\) async fn seal_peer_terminal\\(\\s*self: &Arc<Self>, read: HostLifecycleRead<TerminalSeal>, right: &DispatchBudget,\\s*\\) -> Result<LifecycleOutcome> \\{\\s*self\\.seal_terminal_for_caller\\(read\\.into_request\\(\\), Some\\(right\\)\\)\\.await\\s*\\}\\s*(?:///[^\\n]*\\n\\s*)*pub\\(crate\\) async fn seal_terminal_for_caller\\(\\s*self: &Arc<Self>, seal: TerminalSeal, right: Option<&DispatchBudget>,\\s*\\) -> Result<LifecycleOutcome> \\{\\s*let acts = Arc::clone\\(self\\);\\s*self\\.started\\.for_caller\\(right, async move \\{ acts\\.seal_terminal\\(seal\\.db, seal\\.evidence\\)\\.await \\}\\)\\.await\\s*\\}"
+        "the terminal seal uses the admitted database and evidence under the caller budget": "pub\\(crate\\) async fn seal_terminal_for_caller\\(\\s*self: &Arc<Self>, seal: TerminalSeal, right: Option<&DispatchBudget>,\\s*\\) -> Result<LifecycleOutcome> \\{\\s*let acts = Arc::clone\\(self\\);\\s*self\\.started\\.for_caller\\(right, async move \\{ acts\\.seal_terminal\\(seal\\.db, seal\\.evidence\\)\\.await \\}\\)\\.await\\s*\\}"
       }
     },
     {
@@ -238,7 +246,7 @@
       ],
       "exclude": [
         "rust/crates/cell/src/peer/node.rs",
-        "rust/crates/cell/src/lifecycle/acts.rs",
+        "rust/crates/cell/src/peer/node/terminal.rs",
         "rust/crates/cell/src/peer/node/lifecycle_read.rs"
       ],
       "forbid": {

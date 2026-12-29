@@ -6,18 +6,18 @@ use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_effects::plan::drive;
 
-use crate::maintenance::arm_step::{brings_forward, fires_again_now, signals_owed_work};
-use crate::maintenance::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
-use crate::maintenance::meet_step::{Meeting, answers, meeting};
-use crate::maintenance::page_step::{earliest, indexed_time, listing_revision, lists_again, writes_minimum};
-use crate::maintenance::route_step::{closes_route, takes_by_route};
-use crate::maintenance::wait_step::{brought_back, meant_wait, owed_from, wait_taken_along};
-pub use crate::maintenance::due_kind::DueKind;
-use crate::maintenance::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
-use crate::maintenance::selected_move::SelectedMove;
+use crate::dues::arm_step::{brings_forward, fires_again_now, signals_owed_work};
+use crate::dues::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
+use crate::dues::meet_step::{Meeting, answers, meeting};
+use crate::dues::page_step::{earliest, indexed_time, listing_revision, lists_again, writes_minimum};
+use crate::dues::route_step::{closes_route, takes_by_route};
+use crate::dues::wait_step::{brought_back, meant_wait, owed_from, wait_taken_along};
+pub use crate::dues::due_kind::DueKind;
+use crate::dues::bucket_bits::{ROOT_BITS, child_digit, has_children, has_parent, is_bucket_depth, root_digits};
+use crate::dues::selected_move::SelectedMove;
 use rtdb_cell_records::records::ControlFamily;
-use crate::maintenance::marker_token;
-use crate::maintenance::pacing::pacing_millis;
+use crate::dues::marker_token;
+use crate::dues::pacing::pacing_millis;
 
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -123,7 +123,7 @@ const DUE_FORMAT: u32 = 10;
 const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 
-/// A prefix of the timer's hash, written as one digit per bit ([`crate::maintenance::bucket_bits`] places a timer in one). A stored one
+/// A prefix of the timer's hash, written as one digit per bit ([`crate::dues::bucket_bits`] places a timer in one). A stored one
 /// is read only if it is well formed.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(try_from = "String")]
@@ -550,9 +550,9 @@ impl DueWork {
             self.marker.kind.as_str(), self.marker.id, self.generation.simple())
     }
 
-    /// Whether a wrong clock set its time, or the clock that says `now` is wrong ([`crate::maintenance::wait_step`]).
+    /// Whether a wrong clock set its time, or the clock that says `now` is wrong ([`crate::dues::wait_step`]).
     pub(crate) fn stands_ahead(&self, now: Millis, apart: Millis) -> bool {
-        crate::maintenance::wait_step::stands_ahead(self.marker.at, self.waits, now, apart)
+        crate::dues::wait_step::stands_ahead(self.marker.at, self.waits, now, apart)
     }
 
     fn removable_key(&self) -> Result<RemovableKey> {
@@ -701,10 +701,10 @@ impl DueBucketSummary {
 
     fn empty(&self) -> bool { due_step::summary_is_empty(self.next_due.is_some(), self.publishing.is_empty()) }
 
-    /// Whether work is due at `now` ([`crate::maintenance::pacing::summary_due`]). Publishing keys lead with their zero-padded time,
+    /// Whether work is due at `now` ([`crate::dues::pacing::summary_due`]). Publishing keys lead with their zero-padded time,
     /// so the first is the earliest invitation.
     fn due(&self, now: Millis) -> bool {
-        crate::maintenance::pacing::summary_due(self.next_due, self.publishing.values().next().copied(), now)
+        crate::dues::pacing::summary_due(self.next_due, self.publishing.values().next().copied(), now)
     }
 }
 
@@ -796,7 +796,7 @@ impl DueRegisters<'_> {
     /// Arms a due of this pool. One that follows its database has another way in, [`DueStore::arm_database_dues`], and is
     /// refused here.
     ///
-    /// [`DueStore::arm_database_dues`]: crate::maintenance::due_store::DueStore::arm_database_dues
+    /// [`DueStore::arm_database_dues`]: crate::dues::due_store::DueStore::arm_database_dues
     pub async fn arm(&self, marker: &DueMarker, armed_by: &str) -> Result<()> {
         self.arm_named(marker, armed_by, None).await
     }
@@ -827,7 +827,7 @@ impl DueRegisters<'_> {
         self.arm_indexed(marker, MarkerBody::new(marker, armed_by, name.map(str::to_owned)), ArmSchedule::Keep, None).await.map(drop)
     }
 
-    /// The write of [`crate::maintenance::due_store::DueStore::arm_database_dues`], which reads the route on both sides of it.
+    /// The write of [`crate::dues::due_store::DueStore::arm_database_dues`], which reads the route on both sides of it.
     pub(crate) async fn arm_database_due(&self, pool: &Pool, due: &DatabaseDue) -> Result<()> {
         let marker = DueMarker { pool: pool.clone(), ..due.marker.clone() };
         self.arm_indexed(&marker, due.body.clone(), due.schedule, None).await.map(drop)
@@ -1020,9 +1020,9 @@ impl DueRegisters<'_> {
     }
 
     pub async fn holds_maintenance_claim(
-        &self, pool: &Pool, db: Db, work: &crate::maintenance::due_types::MaintenanceWork, node: &NodeId, now: Millis,
+        &self, pool: &Pool, db: Db, work: &crate::dues::due_types::MaintenanceWork, node: &NodeId, now: Millis,
     ) -> Result<bool> {
-        use crate::maintenance::due_types::MaintenanceWork;
+        use crate::dues::due_types::MaintenanceWork;
         let marker = match work {
             MaintenanceWork::Pass => DueMarker::of_db(pool.clone(), 0, DueKind::Maintenance, db),
             MaintenanceWork::ActivateIndex(expiry) => DueMarker::index_activation(pool.clone(), db, expiry),
@@ -1436,7 +1436,7 @@ impl DueRegisters<'_> {
         self.retime_occurrence(work, now, at, attempt, true).await
     }
 
-    /// Lets an item that stands further ahead than its whole wait begin that wait at `now` ([`crate::maintenance::wait_step`]). It keeps its
+    /// Lets an item that stands further ahead than its whole wait begin that wait at `now` ([`crate::dues::wait_step`]). It keeps its
     /// failures and its claim. `None` when `work`'s generation is no longer indexed.
     pub(crate) async fn bring_back(&self, work: &DueWork, now: Millis) -> Result<Option<DueWork>> {
         let key = subject_key(&work.marker.pool, work.marker.subject())?;
@@ -1722,7 +1722,7 @@ mod tests {
 
     use super::*;
     use rtdb_history::attachment::due::{HoldFenceClose, ScopeJobDue};
-    use crate::maintenance::due_store::DueStore;
+    use crate::dues::due_store::DueStore;
     use rtdb_cell_registers::records::MoveGuard;
     use rtdb_blob::{
         BlobMeta, BlobStore, CreateOutcome, ListContinuation, ListPage, NamespaceId, ReadContext, ReplaceOutcome,
@@ -1813,10 +1813,10 @@ mod tests {
             deadlines.insert(work.key(), work);
         }
         let mut after = String::new();
-        let first = crate::maintenance::due_runner::take_ready(&mut deadlines, &mut after, 20);
+        let first = crate::dues::due_runner::take_ready(&mut deadlines, &mut after, 20);
         assert_eq!(first.len(), 64);
         for work in first { deadlines.insert(work.key(), work); }
-        let second = crate::maintenance::due_runner::take_ready(&mut deadlines, &mut after, 20);
+        let second = crate::dues::due_runner::take_ready(&mut deadlines, &mut after, 20);
         assert_eq!(second[0].generation, uuid::Uuid::from_u128(65));
         assert!(second.iter().all(|work| work.marker.at == 20));
         assert_eq!(deadlines.len(), 2);
@@ -2215,7 +2215,7 @@ mod tests {
     struct FixedHead(std::sync::atomic::AtomicBool);
 
     #[async_trait::async_trait]
-    impl crate::maintenance::selected_move::MoveHead for FixedHead {
+    impl crate::dues::selected_move::MoveHead for FixedHead {
         async fn selects(&self) -> Result<bool> { Ok(self.0.load(std::sync::atomic::Ordering::SeqCst)) }
     }
 
@@ -2251,13 +2251,13 @@ mod tests {
         );
         let guard = SelectedMove::new(&guard, &head);
         // The route still admits a move that its head no longer selects. What the pool holds then is not the move's.
-        assert!(crate::maintenance::succession::retire_move(&registers, &cell, &guard).await.is_err());
+        assert!(crate::dues::succession::retire_move(&registers, &cell, &guard).await.is_err());
         assert!(timers.armed(&claimed.work.marker).await.unwrap());
         head.0.store(true, std::sync::atomic::Ordering::SeqCst);
         let late = DueMarker::of_db(from.clone(), 30, DueKind::PinExpiry, home);
         timers.arm_in_pool(&late, "a caller that read the route before", None).await.unwrap();
         for _ in 0..2 {
-            crate::maintenance::succession::retire_move(&registers, &cell, &guard).await.unwrap();
+            crate::dues::succession::retire_move(&registers, &cell, &guard).await.unwrap();
         }
         assert!(!timers.armed(&claimed.work.marker).await.unwrap());
         assert!(!timers.armed(&late).await.unwrap());
@@ -2346,7 +2346,7 @@ mod tests {
         let pool = Pool::new("p");
         let issuer = db(3);
         let timers = registers.timers();
-        let reporter = crate::maintenance::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "n");
+        let reporter = crate::dues::due_runner::CellDueReporter::new(registers.clone(), rtdb_store::register::Cell::new("cell"), pool.clone(), "n");
         let payload = r#"{"job":"HoldFenceClose","owner":0,"database":"00000000-0000-0000-0000-000000000003","erase":0}"#;
         let prior = DueMarker {
             pool: pool.clone(),
@@ -2402,13 +2402,13 @@ mod tests {
         timers.arm_in_pool(&first, node.as_str(), None).await.unwrap();
         let work = timers.due(&pool, &first.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 0, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
-        assert!(timers.holds_maintenance_claim(&pool, database, &crate::maintenance::due_runner::MaintenanceWork::Pass, &node, 21).await.unwrap());
+        assert!(timers.holds_maintenance_claim(&pool, database, &crate::dues::due_runner::MaintenanceWork::Pass, &node, 21).await.unwrap());
         let next = DueMarker::of_db(pool.clone(), 25, DueKind::Maintenance, database);
         timers.arm_in_pool(&next, node.as_str(), None).await.unwrap();
         timers.settle(&claim.work, 22).await.unwrap();
-        assert!(!timers.holds_maintenance_claim(&pool, database, &crate::maintenance::due_runner::MaintenanceWork::Pass, &node, 22).await.unwrap());
+        assert!(!timers.holds_maintenance_claim(&pool, database, &crate::dues::due_runner::MaintenanceWork::Pass, &node, 22).await.unwrap());
         // The collection of any member asks for a prune, and it holds no maintenance claim.
-        assert!(timers.holds_maintenance_claim(&pool, database, &crate::maintenance::due_runner::MaintenanceWork::PruneHistory, &node, 22).await.unwrap());
+        assert!(timers.holds_maintenance_claim(&pool, database, &crate::dues::due_runner::MaintenanceWork::PruneHistory, &node, 22).await.unwrap());
         let owed = timers.markers_of(&pool, first.subject()).await.unwrap();
         assert_eq!(owed, [DueMarker::of_db(pool, 22, DueKind::Maintenance, database)]);
     }
@@ -2507,7 +2507,7 @@ mod tests {
         let pool = Pool::new("p");
         let timers = registers.timers();
         let node = NodeId::new("n");
-        let initial = crate::maintenance::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 0, 4_000, "n");
+        let initial = crate::dues::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 0, 4_000, "n");
         timers.arm_database_due(&pool, &initial).await.unwrap();
         let work = timers.due(&pool, &initial.marker.prefix(), 4_000, 8).await.unwrap().pop().unwrap();
         let claim = timers.retime(&work, 4_000, 64_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
@@ -2515,13 +2515,13 @@ mod tests {
         assert_eq!(postponed.work.marker.at, 2_400_000);
 
         // Fresh writes arm a delayed maintenance pass: it must pull the 40-minute postponed pass forward.
-        let sooner = crate::maintenance::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 5_000, 4_000, "n");
+        let sooner = crate::dues::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 5_000, 4_000, "n");
         timers.arm_database_due(&pool, &sooner).await.unwrap();
         let held = timers.markers_of(&pool, initial.marker.subject()).await.unwrap();
         assert_eq!(held.iter().map(|m| m.at).collect::<Vec<_>>(), [9_000]);
 
         // An arm for a later time keeps the earlier scheduled pass.
-        let later = crate::maintenance::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 6_000, 4_000, "n");
+        let later = crate::dues::database_dues::DatabaseDue::after(&pool, db(7), DueKind::Maintenance, 6_000, 4_000, "n");
         timers.arm_database_due(&pool, &later).await.unwrap();
         let held = timers.markers_of(&pool, initial.marker.subject()).await.unwrap();
         assert_eq!(held.iter().map(|m| m.at).collect::<Vec<_>>(), [9_000]);

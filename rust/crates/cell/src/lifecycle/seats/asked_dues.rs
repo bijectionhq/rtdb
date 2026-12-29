@@ -1,4 +1,4 @@
-//! What this pool arms when a node of another one asks for it ([`crate::maintenance::asked_dues`]).
+//! What this pool arms when a node of another one asks for it ([`crate::dues::asked_dues`]).
 //!
 //! The request is a hint. This pool decides from its own records whether the asker may ask, what is owed and when, and it
 //! arms that in its own queue. So a pool with wrong or stolen credentials can at worst cause runs that find nothing to do.
@@ -8,10 +8,10 @@
 mod asked_dues_step;
 
 use super::*;
-use crate::maintenance::executor::{LedgerSays, ledger_says};
-use crate::maintenance::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
-use crate::maintenance::asked_step::{Asker, closes_hold, may_ask};
-use crate::maintenance::database_dues::DatabaseDue;
+use crate::dues::ledger::{LedgerSays, ledger_says};
+use crate::dues::asked_dues::{AskedDues, AskedFollowUp, AskedWork, WORKS_PER_REQUEST};
+use crate::dues::asked_step::{Asker, closes_hold, may_ask};
+use crate::dues::database_dues::DatabaseDue;
 use rtdb_value::error::{BusyKind, Kind};
 use rtdb_erasure::progress::EraseProgressRecords;
 use rtdb_unit_store::{lineage::fork_fence::ForkFence, birth_records};
@@ -31,12 +31,12 @@ impl Seats {
             Ok(asker) if may_ask(asker) => asker,
             Ok(asker) => {
                 tracing::warn!(database = %asked.database, asker = %asked.asker, pool = %from, ?asker, "A pool asked for dues without a right to them");
-                return Err(crate::peer::unauthenticated());
+                return Err(crate::lifecycle::serving::unauthenticated());
             }
             Err(error) => {
                 tracing::warn!(database = %asked.database, asker = %asked.asker, pool = %from, code = %error.code.name,
                     "The right of a pool to ask for dues could not be read");
-                return Err(crate::peer::unauthenticated());
+                return Err(crate::lifecycle::serving::unauthenticated());
             }
         };
         if self.disposed(asked.database).await? { return Ok(()); }

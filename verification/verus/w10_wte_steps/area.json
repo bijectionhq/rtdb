@@ -7,7 +7,7 @@
     "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/tx/src/transact/entry.rs",
     "rust/crates/erasure/src/progress.rs",
-    "rust/crates/cell/src/maintenance/due_runner.rs",
+    "rust/crates/cell/src/dues/due_runner.rs",
     "rust/crates/cell/src/residency/deadlines.rs"
   ],
   "flags": [
@@ -73,19 +73,19 @@
     "proof::progress_step::swept_has_punctures": "rust/crates/erasure/src/progress/progress_step.rs",
     "proof::progress_step::swap_intent_rejected": "rust/crates/erasure/src/progress/progress_step.rs",
     "proof::progress_step::disposal_end_conflicts": "rust/crates/erasure/src/progress/progress_step.rs",
-    "proof::runner_step::drop_retained_through": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::drop_expiry_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::failure_counter_index": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::drop_retained_through": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::drop_expiry_millis": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::failure_counter_index": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
     "proof::deadlines_step::deadline_schedule_action": "rust/crates/cell/src/residency/deadlines/deadlines_step.rs",
-    "proof::runner_step::report_apply_verdict": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_min_one_u32": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_min_one_usize": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_millis": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::clamp_micros_i64": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::wall_clock_went_backwards": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::due_is_ready": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::due_issuer_matches": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
-    "proof::runner_step::until_wall_should_sleep": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+    "proof::runner_step::report_apply_verdict": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_min_one_u32": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_min_one_usize": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_millis": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_micros_i64": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::wall_clock_went_backwards": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::due_is_ready": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::due_issuer_matches": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
+    "proof::runner_step::until_wall_should_sleep": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
     "proof::laws::pipeline_authority_follower_and_saturating_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::seat_preload_sound": "verification/verus/w10_wte_steps/laws.rs",
     "proof::laws::ports_local_head_and_exposure_sound": "verification/verus/w10_wte_steps/laws.rs",
@@ -112,7 +112,7 @@
     "proof::seat_step::root_image": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::recovered_root": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
     "proof::seat_step::birth_position": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
-    "proof::runner_step::due_destination": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs"
+    "proof::runner_step::due_destination": "rust/crates/cell/src/dues/due_runner/runner_step.rs"
   },
   "controls": {
     "writer_mask_snapshot_ignores_closure": {
@@ -1088,14 +1088,14 @@
       "defect": "drop_retained_through returns 0 on i64 overflow instead of i64::MAX.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "    if unreadable_by_micros <= i64::MAX - retry_micros {\n        unreadable_by_micros + retry_micros\n    } else {\n        i64::MAX\n    }",
           "replace": "    if unreadable_by_micros <= i64::MAX - retry_micros {\n        unreadable_by_micros + retry_micros\n    } else {\n        0\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "drop_retained_through",
           "category": "postcondition not satisfied"
         }
@@ -1105,14 +1105,14 @@
       "defect": "drop_expiry_millis omits the +1 ceiling shift for non-negative timestamps.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "    if retained_through >= 0 {\n        ((retained_through as u64) / 1_000) as i64 + 1\n",
           "replace": "    if retained_through >= 0 {\n        ((retained_through as u64) / 1_000) as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "drop_expiry_millis",
           "category": "postcondition not satisfied"
         }
@@ -1122,14 +1122,14 @@
       "defect": "failure_counter_index ignores the bucket offset.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn failure_counter_index(kind_index: usize, num_buckets: usize, bucket: usize) -> usize {\n    kind_index * num_buckets + bucket\n}",
           "replace": "pub fn failure_counter_index(kind_index: usize, num_buckets: usize, bucket: usize) -> usize {\n    kind_index * num_buckets\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "failure_counter_index",
           "category": "postcondition not satisfied"
         }
@@ -1156,14 +1156,14 @@
       "defect": "report_apply_verdict classifies an Ignored report as Contended.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "    if is_applied || is_ignored {\n        ReportApplyVerdict::Ok\n",
           "replace": "    if is_applied {\n        ReportApplyVerdict::Ok\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "report_apply_verdict",
           "category": "postcondition not satisfied"
         }
@@ -1173,14 +1173,14 @@
       "defect": "clamp_min_one_u32 returns 0 when given 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn clamp_min_one_u32(value: u32) -> u32 {\n    if value == 0 { 1 } else { value }\n}",
           "replace": "pub fn clamp_min_one_u32(value: u32) -> u32 {\n    value\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "clamp_min_one_u32",
           "category": "postcondition not satisfied"
         }
@@ -1190,14 +1190,14 @@
       "defect": "clamp_min_one_usize returns 0 when given 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    if value == 0 { 1 } else { value }\n}",
           "replace": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    value\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "clamp_min_one_usize",
           "category": "postcondition not satisfied"
         }
@@ -1207,14 +1207,14 @@
       "defect": "clamp_millis returns 0 instead of i64::MAX on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn clamp_millis(ms: u128) -> i64 {\n    if ms <= i64::MAX as u128 { ms as i64 } else { i64::MAX }\n}",
           "replace": "pub fn clamp_millis(ms: u128) -> i64 {\n    if ms <= i64::MAX as u128 { ms as i64 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "clamp_millis",
           "category": "postcondition not satisfied"
         }
@@ -1224,14 +1224,14 @@
       "defect": "clamp_micros_i64 returns 0 instead of i64::MAX on overflow.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn clamp_micros_i64(us: u128) -> i64 {\n    if us <= i64::MAX as u128 { us as i64 } else { i64::MAX }\n}",
           "replace": "pub fn clamp_micros_i64(us: u128) -> i64 {\n    if us <= i64::MAX as u128 { us as i64 } else { 0 }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "clamp_micros_i64",
           "category": "postcondition not satisfied"
         }
@@ -1241,14 +1241,14 @@
       "defect": "wall_clock_went_backwards flags an unchanged timestamp as backwards.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn wall_clock_went_backwards(woke: i64, now: i64) -> bool {\n    woke < now\n}",
           "replace": "pub fn wall_clock_went_backwards(woke: i64, now: i64) -> bool {\n    woke <= now\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "wall_clock_went_backwards",
           "category": "postcondition not satisfied"
         }
@@ -1258,14 +1258,14 @@
       "defect": "due_is_ready delays an invitation whose due_at equals now.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn due_is_ready(due_at: i64, now: i64) -> bool {\n    due_at <= now\n}",
           "replace": "pub fn due_is_ready(due_at: i64, now: i64) -> bool {\n    due_at < now\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "due_is_ready",
           "category": "postcondition not satisfied"
         }
@@ -1275,14 +1275,14 @@
       "defect": "due_issuer_matches accepts any issuer id.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {\n    expected == actual\n}",
           "replace": "pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {\n    expected <= actual\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "due_issuer_matches",
           "category": "postcondition not satisfied"
         }
@@ -1292,14 +1292,14 @@
       "defect": "until_wall_should_sleep sleeps when nap is 0.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "pub fn until_wall_should_sleep(nap: i64) -> bool {\n    nap != 0\n}",
           "replace": "pub fn until_wall_should_sleep(nap: i64) -> bool {\n    nap >= 0\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "until_wall_should_sleep",
           "category": "postcondition not satisfied"
         }
@@ -1683,14 +1683,14 @@
       "defect": "Sends a due back to this pool while its route has yet to move.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "find": "Some((pool, false)) => Some(pool),\n        Some((_, true)) | None => None,",
           "replace": "Some((pool, true)) => Some(pool),\n        Some((_, false)) | None => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/runner_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/runner_step.rs",
           "function": "due_destination",
           "category": "postcondition not satisfied"
         }

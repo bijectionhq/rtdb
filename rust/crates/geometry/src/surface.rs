@@ -13,7 +13,6 @@ use crate::{
     arcs,
     boxes::on_earth,
     centroid,
-    generator,
     surface_step,
     topology::relation::PreparedTopology,
     vector,
@@ -136,7 +135,7 @@ fn point_on_line(
         return Ok(Some(middle));
     }
     let segments = line.iter().zip(line.iter().skip(1));
-    let middles = segments.map(|(a, b)| generator::along(&value.space, (*a, *b), 0.5));
+    let middles = segments.map(|(a, b)| arcs::along(&value.space, (*a, *b), 0.5));
     for candidate in middles.chain(line.iter().copied()) {
         work.charge(1)?;
         if topology.relation(candidate, work)? == Rel::Inside {
@@ -448,10 +447,10 @@ fn corner_bisector_point(
 
 /// Positions from a corner toward the middle between its neighbours, ever nearer to the corner.
 fn bisector_probes(value: &Geometry, corner: Pos, neighbours: (Pos, Pos)) -> impl Iterator<Item = Pos> {
-    let middle = generator::along(&value.space, neighbours, 0.5);
+    let middle = arcs::along(&value.space, neighbours, 0.5);
     [0.5, 0.25, 0.1, 1e-3, 1e-6, 1e-8, 1e-10, 1e-12]
         .into_iter()
-        .map(move |part| generator::along(&value.space, (corner, middle), part))
+        .map(move |part| arcs::along(&value.space, (corner, middle), part))
 }
 
 #[cfg(test)]

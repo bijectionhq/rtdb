@@ -2,11 +2,10 @@
 use crate::{
     float_xor,
     series_pack::{
-        ROWS, above, apart_of, begin, exceptions_of,
+        ROWS, above, apart_of, begin, damaged, exceptions_of, invalid,
         float_frame::{DecimalFrame, Encoding, MAX_EXPONENT, Misread, read_decimal, write_decimal},
         open, raised, run_end, seal, stream::{read_pages, write_pages}, width_of,
     },
-    timeseries::{damaged, invalid},
 };
 use rtdb_value::error::{Anomaly, Result};
 use std::ops::Range;

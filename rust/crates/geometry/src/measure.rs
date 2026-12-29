@@ -16,7 +16,7 @@ use serde::{
 };
 
 use crate::{
-    arcs,
+    arcs::{self, arc_frame},
     geodesy,
     CoordinateFrame,
     Coords,
@@ -54,31 +54,6 @@ fn integral(
         }
     }
     Ok((end - start) * sum)
-}
-
-/// The auxiliary-sphere frame of the great elliptic arc p-q: unit start
-/// vector, unit tangent there, and the arc's angle in radians.
-pub(crate) fn arc_frame(p: Pos, q: Pos) -> Result<([f64; 3], [f64; 3], f64), GeometryRefusal> {
-    let (dp, dq) = (arcs::direction(p), arcs::direction(q));
-    let a = arcs::unit(dp);
-    let normal = arcs::arc_normal(dp, dq);
-    let length = libm::hypot(libm::hypot(normal[0], normal[1]), normal[2]);
-    let along = crate::vector::dot(dp, dq);
-    if length == 0.0 {
-        if along >= 0.0 {
-            return Ok((a, [0.0; 3], 0.0));
-        }
-        return Err(crate::invalid(
-            "An edge joins antipodal vertices, which fix no unique arc",
-        ));
-    }
-    let omega = libm::atan2(length, along);
-    if omega == 0.0 {
-        return Ok((a, [0.0; 3], 0.0));
-    }
-    let n = [normal[0] / length, normal[1] / length, normal[2] / length];
-    let tangent = arcs::unit(crate::vector::cross(n, a));
-    Ok((a, tangent, omega))
 }
 
 /// Length in metres of the great elliptic arc p-q: the ellipsoid's line

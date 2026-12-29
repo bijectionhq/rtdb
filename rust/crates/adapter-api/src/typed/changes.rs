@@ -164,7 +164,7 @@ pub fn encoded_fields_len(groups: &[proto::RowChangeGroup], rows: &[proto::Chang
 
 impl rtdb_changes::changes::assembly::DeliveryPosition for proto::ChangeEventPosition {
     fn precedes(&self, next: &Self) -> bool {
-        crate::evidence::certificate::event_follows(self.event_key.cmp(&next.event_key), self.interest, next.interest)
+        crate::certificate_step::event_follows(self.event_key.cmp(&next.event_key), self.interest, next.interest)
     }
 }
 

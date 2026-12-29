@@ -377,9 +377,14 @@ pub mod carried;
 pub mod client;
 #[cfg(feature = "grpc")]
 pub mod rpc;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod certificate_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reply_step;
 pub mod evidence;
 pub mod founder;
 pub mod status;
+mod table_name;
 pub mod typed;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod typed_step;

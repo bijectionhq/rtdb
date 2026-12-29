@@ -4,7 +4,7 @@ path	function	law	types
 rust/crates/adapter-services/src/protocol/interests/interval_tree.rs	*	interest_keys::the_index_files_by_lawful_keys	OrderedKey; By
 rust/crates/adapter-services/src/protocol/interests/posting_step.rs	*	interest_keys::the_index_files_by_lawful_keys	Vec<u8>; RowId; Columns; Values; By; OrderedKey; Iid
 rust/crates/adapter-services/src/protocol/interests/witness_step.rs	*	write_touch::iids_are_ordered	Iid
-rust/crates/cell/src/maintenance/due_runner/director.rs	*	text_lookup::texts_are_ordered	String
+rust/crates/cell/src/dues/due_runner/director.rs	*	text_lookup::texts_are_ordered	String
 rust/crates/cell-membership/src/membership/snapshot_step.rs	lookup_by_node	text_lookup::texts_are_ordered	&str
 rust/crates/adapter-feeds/src/read_progress/watch_step.rs	*	byte_keys::byte_strings_are_ordered, write_touch::iids_are_ordered	Vec<u8>; Iid
 rust/crates/gc/src/catalog_candidates.rs	*	object_key_order::object_keys_are_ordered	ObjectKey

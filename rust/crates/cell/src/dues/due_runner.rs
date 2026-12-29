@@ -2,7 +2,7 @@
 //! cross-pass X7-o/c/w/k/r/r', X12/X12'/X12''/X12'''/X12''''/X12-o, and binding Amendment 7).
 //!
 //! One [`DueRunner`] per node owns:
-//! - all `due/` families in [`ControlRecords`] and the pool's due queue ([`crate::maintenance::due_queue`]),
+//! - all `due/` families in [`ControlRecords`] and the pool's due queue ([`crate::dues::due_queue`]),
 //! - the due-queue shards this node owns, and only those (audit 7 S8): it reconciles a shard when it
 //!   acquires it, by paging that shard's own summary and queue, never by relisting the pool, and it
 //!   asks whether it still ranks first for a shard before each fire from it, ending the shard's tenure
@@ -34,14 +34,14 @@ use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::maintenance::database_dues::DatabaseDue;
+use crate::dues::database_dues::DatabaseDue;
 use rtdb_history::attachment::due::{DuePurpose, DueSet, ReportPosition};
 use rtdb_fold_persisted::obligations::DueReporter;
-use crate::maintenance::due_queue::{Attempt, DueBucket, DueKind, DueMarker, DueWork, LocalTimerNotices, QueueScan, RangeRevisions, Subscription};
-pub use crate::maintenance::due_types::MaintenanceWork;
+use crate::dues::due_queue::{Attempt, DueBucket, DueKind, DueMarker, DueWork, LocalTimerNotices, QueueScan, RangeRevisions, Subscription};
+pub use crate::dues::due_types::MaintenanceWork;
 use rtdb_cell_membership::membership::Membership;
 use rtdb_cell_registers::records::{ApplyReportOutcome, ControlRecords};
-use crate::maintenance::due_store::DueStore;
+use crate::dues::due_store::DueStore;
 pub use claims::DueClaims;
 pub use claim_step::FireOutcome;
 use claim_step::{ClaimEnd, Fired, PlaceAfter, asks_place, claim_end};
@@ -91,7 +91,7 @@ pub const MIN_TICK: Duration = Duration::from_millis(100);
 /// The phases of a failing due. Each failure counts in one of them: `overdue` when an operator has to be told
 /// (`DueKind::told`), else `capped` from the tenth failure in a row on, else `backoff`.
 const FAILURE_BUCKETS: [&str; 3] = ["backoff", "capped", "overdue"];
-pub const TIMER_FAILURE_SERIES: usize = crate::maintenance::due_queue::DueKind::ALL.len() * FAILURE_BUCKETS.len();
+pub const TIMER_FAILURE_SERIES: usize = crate::dues::due_queue::DueKind::ALL.len() * FAILURE_BUCKETS.len();
 
 /// Owner-held failure counters for one node's timer runner, by due kind and phase. A host exports them.
 pub struct TimerFailureCounters {
@@ -106,14 +106,14 @@ impl Default for TimerFailureCounters {
 
 impl TimerFailureCounters {
     #[allow(clippy::indexing_slicing, reason = "A kind numbers its place in `DueKind::ALL`, which the build checks, and there are as many phases as buckets.")]
-    pub(crate) fn record(&self, kind: crate::maintenance::due_queue::DueKind, attempt: u8, overdue: bool) {
-        let bucket = crate::maintenance::backoff::failure_phase(attempt, overdue);
+    pub(crate) fn record(&self, kind: crate::dues::due_queue::DueKind, attempt: u8, overdue: bool) {
+        let bucket = crate::dues::backoff::failure_phase(attempt, overdue);
         let idx = runner_step::failure_counter_index(kind as usize, FAILURE_BUCKETS.len(), bucket);
         self.totals[idx].fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn totals(&self) -> impl Iterator<Item = (&'static str, &'static str, u64)> + '_ {
-        crate::maintenance::due_queue::DueKind::ALL
+        crate::dues::due_queue::DueKind::ALL
             .into_iter()
             .flat_map(|kind| FAILURE_BUCKETS.into_iter().map(move |phase| (kind, phase)))
             .zip(&self.totals)
@@ -304,7 +304,7 @@ pub(crate) async fn report_due(
     registers: &DueStore, cell: &Cell, pool: &Pool, armed_by: &str, db: Db, position: ReportPosition, set: DueSet,
 ) -> Result<ApplyReportOutcome> {
     let mut followed = Vec::new();
-    for due in crate::maintenance::due::due_commit(&set) {
+    for due in crate::dues::due::due_commit(&set) {
         let marker = DueMarker::of_db(pool.clone(), due.at, due.kind, db);
         if marker.moving_database().is_some() {
             followed.push(DatabaseDue::new(marker, armed_by));
@@ -392,7 +392,7 @@ pub struct DueRunner {
     budget: DueBudget,
     failures: TimerFailureCounters,
     /// The dues that could not be claimed or settled, by kind and subject, in milliseconds since `began`.
-    refused: Mutex<BTreeMap<(DueKind, String), crate::maintenance::attempt_step::Tries>>,
+    refused: Mutex<BTreeMap<(DueKind, String), crate::dues::attempt_step::Tries>>,
     began: bijection_effects::Tick,
 }
 
@@ -714,7 +714,7 @@ impl DueRunner {
         let Some(at) = at else { return std::future::pending().await };
         let mut now = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
         loop {
-            let nap = crate::maintenance::wait_step::nap(at, now, millis(NAP));
+            let nap = crate::dues::wait_step::nap(at, now, millis(NAP));
             if !runner_step::until_wall_should_sleep(nap) { return; }
             self.monotonic.sleep(Duration::from_millis(nap.unsigned_abs())).await;
             let woke = rtdb_cell_registers::timing::wall_millis(self.wall.as_ref());
@@ -733,7 +733,7 @@ fn millis(duration: Duration) -> Millis {
 /// Applies whole-set reports through [`report_due`] (time-index invitations, then the authoritative
 /// `due-report` record).
 pub struct CellDueReporter {
-    registers: crate::maintenance::due_store::DueStore,
+    registers: crate::dues::due_store::DueStore,
     cell: Cell,
     pool: Pool,
     armed_by: String,
@@ -741,7 +741,7 @@ pub struct CellDueReporter {
 
 impl CellDueReporter {
     /// `cell` is the one whose routes say where a database's dues go, and `pool` the reporter's own.
-    pub fn new(registers: crate::maintenance::due_store::DueStore, cell: Cell, pool: Pool, armed_by: impl rtdb_value::error::Wording) -> Arc<Self> {
+    pub fn new(registers: crate::dues::due_store::DueStore, cell: Cell, pool: Pool, armed_by: impl rtdb_value::error::Wording) -> Arc<Self> {
         Arc::new(Self { registers, cell, pool, armed_by: armed_by.worded() })
     }
 
@@ -803,7 +803,7 @@ impl DueReporter for CellDueReporter {
 
     fn arm_row_expiry(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
-            let marker = DueMarker::of_db(self.pool.clone(), crate::maintenance::pacing::pacing_millis(at_micros), DueKind::RowExpiry, Db(database));
+            let marker = DueMarker::of_db(self.pool.clone(), crate::dues::pacing::pacing_millis(at_micros), DueKind::RowExpiry, Db(database));
             self.arm(database, DatabaseDue::new(marker, &self.armed_by)).await
         })
     }

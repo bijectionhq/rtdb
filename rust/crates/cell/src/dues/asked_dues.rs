@@ -3,7 +3,7 @@
 //! A node may write only its own pool's queue. So a due that follows a database is asked for in the pool that holds the
 //! database, and that pool writes it. The request names the database, the database it is made for and the work, and no
 //! more: no time, no payload and no result. The pool that is asked makes each due from its own records, as its own code
-//! would arm it, and it decides from its own records who may ask ([`crate::maintenance::asked_step::may_ask`]).
+//! would arm it, and it decides from its own records who may ask ([`crate::dues::asked_step::may_ask`]).
 //!
 //! What the head of a database names is never asked for: automatic row expiry and
 //! staged indexes. An adoption arms every one of these in the new pool before the route names it, so a copy in a pool that
@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use asked_dues_step::{Debt, Follow, Ledger, Work};
 use rtdb_history::attachment::due::{AfterErase, AfterErasePurpose, HoldFenceClose, ScopeJobDue};
-use crate::maintenance::due_queue::{DatabaseDue, DueKind, DueMarker};
+use crate::dues::due_queue::{DatabaseDue, DueKind, DueMarker};
 
 /// The most work one request names. A caller with more sends more than one.
 pub const WORKS_PER_REQUEST: usize = 64;
@@ -142,7 +142,7 @@ impl DatabaseDue {
         let payload = serde_json::to_string(scope).map_err(|error| Anomaly::from_code(
             rtdb_cell_registers::errors::DUE_KEY, format!("A scoped-erase job does not encode: {error}"),
         ))?;
-        let marker = DueMarker::scope_job(pool.clone(), crate::maintenance::pacing::pacing_millis(at_micros), scope);
+        let marker = DueMarker::scope_job(pool.clone(), crate::dues::pacing::pacing_millis(at_micros), scope);
         Ok(Self::named(marker, armed_by, payload).advancing())
     }
 

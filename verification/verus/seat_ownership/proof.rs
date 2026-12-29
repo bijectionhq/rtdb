@@ -9,7 +9,7 @@ mod absence;
 #[path = "../../../rust/crates/cell/src/stage.rs"]
 mod stage;
 
-#[path = "../../../rust/crates/cell/src/lifecycle/succession.rs"]
+#[path = "../../../rust/crates/cell/src/decide/succession.rs"]
 pub mod succession;
 
 pub mod lifecycle {

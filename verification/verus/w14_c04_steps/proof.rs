@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/geometry/src/generator/generator_step.rs"]
+#[path = "../../../rust/crates/geometry/src/generator_step.rs"]
 mod generator_step;
 #[path = "../../../rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs"]
 mod hold_step;

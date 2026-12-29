@@ -127,28 +127,6 @@ impl ExpressionExecution {
         eval_context(self.context.as_ref(), scope, cancellation, names)
     }
 
-    pub fn eval_program_selection(
-        &self,
-        program: &Program,
-        batch: &ColumnBatch,
-    ) -> Result<PredicateSelection> {
-        self.eval_program_selection_with_config(program, batch, self.context.morsel_config())
-    }
-
-    pub fn eval_program_selection_with_config(
-        &self,
-        program: &Program,
-        batch: &ColumnBatch,
-        config: crate::morsel::MorselConfig,
-    ) -> Result<PredicateSelection> {
-        if let Some(selection) = crate::vectorized_filter::try_eval_predicate_selection_with_config(
-            program, batch, self, config,
-        )? {
-            return Ok(selection);
-        }
-        self.eval_program_selection_fallback(program, batch)
-    }
-
     pub fn eval_program_selection_fallback(
         &self,
         program: &Program,
@@ -167,34 +145,6 @@ impl ExpressionExecution {
         let inputs = ExpressionInputs { parameters: &self.parameters, outer: &self.outer };
         let mut run = ProgramRun::new(program, self.context.functions(), &inputs);
         run.eval_predicate_selection(batch, &ctx)
-    }
-
-    pub fn eval_program_truth(
-        &self,
-        program: &Program,
-        batch: &ColumnBatch,
-    ) -> Result<Vec<Option<bool>>> {
-        self.eval_program_truth_with_config(program, batch, self.context.morsel_config())
-    }
-
-    pub fn eval_program_truth_with_config(
-        &self,
-        program: &Program,
-        batch: &ColumnBatch,
-        config: crate::morsel::MorselConfig,
-    ) -> Result<Vec<Option<bool>>> {
-        let vectorized = crate::vectorized_filter::try_eval_truth_with_config(
-            program, batch, self, config,
-        )?;
-        match expression_execution_step::vector_eval_outcome(vectorized.is_some()) {
-            expression_execution_step::VectorEvalOutcome::UseVectorized => {
-                if let Some(truth) = vectorized { return Ok(truth); }
-                self.eval_program_truth_fallback(program, batch)
-            }
-            expression_execution_step::VectorEvalOutcome::FallbackRow => {
-                self.eval_program_truth_fallback(program, batch)
-            }
-        }
     }
 
     pub fn eval_program_truth_fallback(

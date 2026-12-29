@@ -17,18 +17,18 @@
     "silent"
   ],
   "required_functions": {
-    "proof::reply_step::same_database": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::same_database": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::unsigned_header": "rust/crates/adapter-api/src/reply_step.rs",
     "proof::laws::unsigned_claim_names_the_callers_database": "verification/verus/w21_c08_steps/laws.rs",
-    "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::policy_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::names_any": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/evidence/reply_step.rs",
-    "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+    "proof::reply_step::is_in_scope": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::policy_matches": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::seal_is_whole": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::birth_form_matches": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::names_any": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::is_decided_at": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::erased_form": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::is_unrecorded": "rust/crates/adapter-api/src/reply_step.rs",
+    "proof::reply_step::unrecorded_refusal": "rust/crates/adapter-api/src/reply_step.rs",
     "proof::footprint_step::axes_agree": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::joins_in_place": "rust/crates/index-witness/src/footprint/footprint_step.rs",
     "proof::footprint_step::joined_any": "rust/crates/index-witness/src/footprint/footprint_step.rs",
@@ -69,14 +69,14 @@
       "defect": "A different database of the same width passes the identity check.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "find": "    same\n}",
           "replace": "    named.len() == 16\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "function": "same_database",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "An answer with refusal evidence passes for an unsigned claim.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "find": "if evidence { UnsignedHeader::RecordedEvidence }",
           "replace": "if !evidence { UnsignedHeader::RecordedEvidence }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "function": "unsigned_header",
           "category": "postcondition not satisfied"
         }
@@ -205,14 +205,14 @@
       "defect": "Unsigned evidence admits a timestamp with no sealed frame.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "find": "(None, None) if !commit && !timed =>",
           "replace": "(None, None) if !commit =>"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "function": "erased_form",
           "category": "postcondition not satisfied"
         }
@@ -222,7 +222,7 @@
       "defect": "The reader and its local specification both decode tag three as a definite refusal.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/reply_step.rs",
+          "file": "rust/crates/adapter-api/src/reply_step.rs",
           "find": "const NOT_APPLIED: i32 = 1;",
           "replace": "const NOT_APPLIED: i32 = 3;"
         }

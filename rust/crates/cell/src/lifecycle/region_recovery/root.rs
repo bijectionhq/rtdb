@@ -24,7 +24,7 @@ use rtdb_recovery_proof::replaced::ReplacedRegions;
 use rtdb_history::succession::Succession;
 use rtdb_unit_store::birth_records::inherit_birth;
 use rtdb_store::register::{Cell, Db};
-use crate::maintenance::due_store::DueStore;
+use crate::dues::due_store::DueStore;
 use rtdb_cell_registers::records::Pool;
 use uuid::Uuid;
 use rtdb_cell_registers::pool_logs::ScopedLog;
@@ -292,7 +292,7 @@ pub(in crate::lifecycle) mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::maintenance::due_queue::DueKind;
+    use crate::dues::due_queue::DueKind;
     use crate::test_support::{cell_logs::CellLogs, hosted_cell::HostedCell};
 
     pub(in crate::lifecycle) const SOURCE: Uuid = Uuid::from_u128(41);

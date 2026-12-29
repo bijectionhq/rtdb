@@ -1,7 +1,7 @@
 {
   "summary": "Timer selection at birth and nonempty due batches across pool moves.",
   "caller_sources": [
-    "rust/crates/cell/src/maintenance/succession.rs"
+    "rust/crates/cell/src/dues/succession.rs"
   ],
   "flags": [
     "--edition",
@@ -13,8 +13,8 @@
   "required_functions": {
     "proof::laws::birth_batch": "verification/verus/w46_a03_steps/laws.rs",
     "proof::laws::handover_batch": "verification/verus/w46_a03_steps/laws.rs",
-    "proof::succession_w46_step::at_birth": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs",
-    "proof::succession_w46_step::pending": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs"
+    "proof::succession_w46_step::at_birth": "rust/crates/cell/src/dues/succession/succession_w46_step.rs",
+    "proof::succession_w46_step::pending": "rust/crates/cell/src/dues/succession/succession_w46_step.rs"
   },
   "controls": {
     "w46-a03-require-both-timers": {
@@ -31,14 +31,14 @@
       "defect": "Wakes a newborn with expiring rows even when it did not inherit the first expiry timer.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs",
+          "file": "rust/crates/cell/src/dues/succession/succession_w46_step.rs",
           "find": "(first && expiring, inherited)",
           "replace": "(expiring, inherited)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs",
+          "file": "rust/crates/cell/src/dues/succession/succession_w46_step.rs",
           "function": "at_birth",
           "category": "postcondition not satisfied"
         }
@@ -48,14 +48,14 @@
       "defect": "Drops the final outstanding due when only one remains.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs",
+          "file": "rust/crates/cell/src/dues/succession/succession_w46_step.rs",
           "find": "if items.is_empty() { None } else { Some(items) }",
           "replace": "if items.len() <= 1 { None } else { Some(items) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/succession/succession_w46_step.rs",
+          "file": "rust/crates/cell/src/dues/succession/succession_w46_step.rs",
           "function": "pending",
           "category": "postcondition not satisfied"
         }

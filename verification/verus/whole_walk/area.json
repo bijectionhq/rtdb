@@ -4,7 +4,7 @@
     "rust/crates/blob/src/object.rs",
     "rust/crates/blob/src/object/reading.rs",
     "rust/crates/blob/src/store.rs",
-    "rust/crates/cell/src/maintenance/due_runner/ranges.rs",
+    "rust/crates/cell/src/dues/due_runner/ranges.rs",
     "rust/crates/cell-registers/src/records.rs",
     "rust/crates/cell-registers/src/records/principal_receipt_births.rs",
     "rust/crates/cell-registers/src/records/receipt_reclamation.rs",

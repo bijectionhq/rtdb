@@ -19,7 +19,7 @@ pub mod entry_step;
 #[path = "../../../rust/crates/erasure/src/progress/progress_step.rs"]
 pub mod progress_step;
 
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/runner_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/runner_step.rs"]
 pub mod runner_step;
 
 #[path = "../../../rust/crates/cell/src/residency/deadlines/deadlines_step.rs"]

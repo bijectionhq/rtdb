@@ -2,7 +2,7 @@
   "summary": "Pure steps for column gathers, limits of due acts, placed row writes, overlay patches and geodesic caps.",
   "caller_sources": [
     "rust/crates/columnar/src/gather.rs",
-    "rust/crates/cell/src/maintenance/due_runner/limits.rs",
+    "rust/crates/cell/src/dues/due_runner/limits.rs",
     "rust/crates/resolve/src/resolver/transaction_writes.rs",
     "rust/crates/unit-store/src/page_view.rs",
     "rust/crates/geometry/src/construction.rs",
@@ -55,14 +55,14 @@
     "proof::arguments_step::plus": "rust/crates/columnar/src/arguments_step.rs",
     "proof::laws::widening_preserves_the_projection": "verification/verus/w25_c08_steps/laws.rs",
     "proof::laws::a_detached_fragment_keeps_its_rows": "verification/verus/w25_c08_steps/laws.rs",
-    "proof::limits_step::are_ordered": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::whole_ms": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::step_ms": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::is_seen": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::may_ask": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::measured_from": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::stopped_short": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
-    "proof::limits_step::minutes": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+    "proof::limits_step::are_ordered": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::whole_ms": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::step_ms": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::is_seen": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::may_ask": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::measured_from": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::stopped_short": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
+    "proof::limits_step::minutes": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
     "proof::transaction_writes_step::placing": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
     "proof::transaction_writes_step::states_place": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
     "proof::transaction_writes_step::locality_id": "rust/crates/resolve/src/resolver/transaction_writes_step.rs",
@@ -148,14 +148,14 @@
       "defect": "Lets an act be dropped before it is asked to stop.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "    turn < asked && asked < stopped\n",
           "replace": "    turn < asked\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "are_ordered",
           "category": "postcondition not satisfied"
         }
@@ -165,14 +165,14 @@
       "defect": "Counts a time that does not fit as none.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "{ u64::MAX } else { millis as u64 }",
           "replace": "{ 0 } else { millis as u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "whole_ms",
           "category": "postcondition not satisfied"
         }
@@ -182,14 +182,14 @@
       "defect": "Counts a short step as none.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "if whole == 0 { 1 } else { whole }",
           "replace": "if whole == 0 { 0 } else { whole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "step_ms",
           "category": "postcondition not satisfied"
         }
@@ -199,14 +199,14 @@
       "defect": "Tells of kinds that were never asked to stop.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "    longest > 0\n",
           "replace": "    longest == 0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "is_seen",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "Asks again and again.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "    !asked\n",
           "replace": "    asked\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "may_ask",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "Measures an act that never had its turn.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "        Ending::Kept => None,\n",
           "replace": "        Ending::Kept => asked,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "measured_from",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Says that a dropped act stopped at a step.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "        Ending::Kept | Ending::Dropped => false,\n",
           "replace": "        Ending::Kept | Ending::Dropped => short,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "stopped_short",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Tells the seconds as minutes.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "find": "    seconds / 60\n",
           "replace": "    seconds\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/due_runner/limits_step.rs",
+          "file": "rust/crates/cell/src/dues/due_runner/limits_step.rs",
           "function": "minutes",
           "category": "postcondition not satisfied"
         }

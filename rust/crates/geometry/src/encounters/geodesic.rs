@@ -38,7 +38,7 @@ struct Wave {
 /// The auxiliary-sphere frame of a motion: unit start, unit tangent and the
 /// angle swept, zero for a stationary point.
 fn motion(path: [Pos; 2]) -> ([f64; 3], [f64; 3], f64) {
-    crate::measure::arc_frame(path[0], path[1]).unwrap_or_else(|_| {
+    crate::arcs::arc_frame(path[0], path[1]).unwrap_or_else(|_| {
         (
             crate::arcs::unit(crate::arcs::direction(path[0])),
             [0.0; 3],

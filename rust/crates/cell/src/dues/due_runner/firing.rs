@@ -4,9 +4,9 @@ use std::panic::AssertUnwindSafe;
 use rtdb_effects::HeldSince;
 
 use super::{*, limits::within_limits};
-use crate::maintenance::due_queue::Retimed;
+use crate::dues::due_queue::Retimed;
 use super::claim_step::fired_outcome;
-use crate::maintenance::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
+use crate::dues::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod firing_step;
@@ -38,10 +38,10 @@ impl DueRunner {
         }
     }
 
-    /// The wait before attempt `attempts + 1` of a failing item ([`crate::maintenance::backoff`]): exponential from the initial backoff, and the required
+    /// The wait before attempt `attempts + 1` of a failing item ([`crate::dues::backoff`]): exponential from the initial backoff, and the required
     /// non-zero escalation ceiling once the item has escalated (T34).
     pub(super) fn retry_delay(&self, attempts: u32) -> Duration {
-        match crate::maintenance::backoff::backoff_factor(attempts, self.config.max_attempts) {
+        match crate::dues::backoff::backoff_factor(attempts, self.config.max_attempts) {
             None => self.config.escalation_ceiling,
             Some(factor) => self.config.initial_backoff.saturating_mul(factor).min(self.config.escalation_ceiling),
         }
@@ -193,7 +193,7 @@ impl DueRunner {
         else {
             return Ok(());
         };
-        let claim = crate::maintenance::due_queue::Retimed { work: held, ..claim };
+        let claim = crate::dues::due_queue::Retimed { work: held, ..claim };
         self.finish_claim(work, claim, outcome).await
     }
 
@@ -203,7 +203,7 @@ impl DueRunner {
         let failed = matches!(&outcome, FireOutcome::Failed { .. } | FireOutcome::NotHandedOver { .. });
         let outcome = if gives_back(self.claims.closed(), failed) { FireOutcome::GivenBack } else { outcome };
         let told = match &outcome {
-            FireOutcome::NotHandedOver { .. } => Some(crate::maintenance::due_kind::Told::not_handed_over()),
+            FireOutcome::NotHandedOver { .. } => Some(crate::dues::due_kind::Told::not_handed_over()),
             _ => work.marker.kind.told(),
         };
         let (fired, again_at, error) = fired_outcome(outcome, now);
@@ -229,7 +229,7 @@ impl DueRunner {
     #[allow(clippy::too_many_arguments)]
     async fn apply_claim_end(
         &self, work: &DueWork, claim: &Retimed, end: ClaimEnd, now: Millis, again_at: Millis,
-        told: Option<crate::maintenance::due_kind::Told>, fired: Fired, error: &str,
+        told: Option<crate::dues::due_kind::Told>, fired: Fired, error: &str,
     ) -> Result<()> {
         let timers = self.registers.timers();
         let ceiling = self.config.escalation_ceiling;
@@ -254,13 +254,13 @@ impl DueRunner {
     }
 
     async fn back_off(
-        &self, work: &DueWork, claim: &Retimed, now: Millis, told: Option<crate::maintenance::due_kind::Told>, fired: Fired, error: &str,
+        &self, work: &DueWork, claim: &Retimed, now: Millis, told: Option<crate::dues::due_kind::Told>, fired: Fired, error: &str,
     ) -> Result<()> {
         let timers = self.registers.timers();
         let handover = matches!(fired, Fired::NotHandedOver);
         let attempts = u32::from(claim.failures) + 1;
         let delay = self.retry_delay(attempts);
-        let escalated = crate::maintenance::backoff::escalated(attempts, self.config.max_attempts);
+        let escalated = crate::dues::backoff::escalated(attempts, self.config.max_attempts);
         let retried = timers.retime_fire(&claim.work, now, now.saturating_add(millis(delay)), Attempt::Retry { now }).await?;
         let Failing { before, failing } = retried.as_ref().map_or(Failing { before: 0, failing: 0 }, |retried| retried.failing);
         // An act can run for an hour, so a due can be overdue after two failures.
@@ -294,7 +294,7 @@ impl DueRunner {
         held.insert(key, tries);
         drop(held);
         let Failing { before, failing } = failing_for(prior, tries);
-        let overdue = crate::maintenance::due_kind::Told::not_handed_over().tells(before, failing);
+        let overdue = crate::dues::due_kind::Told::not_handed_over().tells(before, failing);
         self.failures.record(due.kind, tries.failures, overdue);
         if overdue {
             tracing::warn!(key = %due.key(), kind = due.kind.as_str(), attempts = tries.failures, minutes = whole_minutes(failing), overdue, code = error.code.name, "A due item escalated");
@@ -456,7 +456,7 @@ impl DueRunner {
     /// brings the database back arms its dues here again and marks the claim, and then the settlement keeps the due.
     ///
     /// This node asks a node of that pool, which arms the due from its own records. What the head of the database names is
-    /// armed there already, by the adoption that moved the head, so it ends here at once ([`crate::maintenance::asked_dues`]).
+    /// armed there already, by the adoption that moved the head, so it ends here at once ([`crate::dues::asked_dues`]).
     ///
     /// A failure is an attempt that failed, so it backs off and is told ([`FireOutcome::NotHandedOver`]).
     async fn hand_over(&self, claimed: &DueMarker, pool: &Pool) -> Result<FireOutcome> {

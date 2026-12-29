@@ -6,6 +6,9 @@
 
 mod anomaly;
 mod received;
+pub mod retired_wire;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod retired_wire_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod refusal_step;
 
@@ -22,7 +25,6 @@ use rtdb_value::error::Anomaly;
 use rtdb_wire::status::{Code, Status};
 
 use crate::v1::tables::{Refusal, RefusalEffect, Reason, refusal::{self}};
-use crate::evidence::retired_wire;
 
 pub fn invalid_request_status(message: impl Into<String>) -> Status {
     let refusal = Refusal::new(Reason::InvalidRequest(Default::default()), RefusalEffect::NotApplied);

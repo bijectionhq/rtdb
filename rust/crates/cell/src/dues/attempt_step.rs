@@ -8,9 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::maintenance::backoff::{FailureStep, failures_after};
+use crate::dues::backoff::{FailureStep, failures_after};
 #[cfg(verus_keep_ghost)]
-use crate::maintenance::backoff::failures_of;
+use crate::dues::backoff::failures_of;
 
 /// The failures of an item since its last success: how many in a row, and when the first and the last one were settled.
 #[derive(Clone, Copy)]

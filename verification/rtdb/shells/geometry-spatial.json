@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/geometry/src/operations.rs"
+        "rust/crates/geometry/src/finite.rs"
       ],
       "require": {
         "an operation constant wraps only its canonical finite word": "impl TryFrom<f64> for Finite \\{\\s*type Error = String;\\s*fn try_from\\(value: f64\\) -> Result<Self, String> \\{\\s*crate::measurement_step::canonical_finite\\(value\\.to_bits\\(\\)\\)\\s*\\.map\\(\\|bits\\| Self\\(f64::from_bits\\(bits\\)\\)\\)\\s*\\.ok_or_else\\(\\|\\| \"A numerical constant is finite\"\\.into\\(\\)\\)\\s*\\}\\s*\\}",
@@ -143,7 +143,7 @@
       "require": {
         "the earth test receives longitude before latitude and controls the refusal": "^pub fn validate_position\\(point: Pos\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*if crate::boxes::on_earth\\(point\\[0\\], point\\[1\\]\\) \\{\\s*Ok\\(\\(\\)\\)\\s*\\} else \\{\\s*Err\\(crate::invalid\\(\\s*\"Trajectory position requires WGS84 ground coordinates\",\\s*\\)\\)\\s*\\}\\s*\\}",
         "the prepared area receives both endpoints in order and the caller's work account": "^pub fn intervals\\(\\s*area: &PreparedGeometry,\\s*a: Pos,\\s*b: Pos,\\s*work: &mut GeometryWork,\\s*\\) -> Result<Vec<Interval>, GeometryRefusal> \\{\\s*area\\.trajectory_intervals\\(a, b, work\\)\\s*\\}",
-        "motion validation discards only a successful arc frame": "^pub fn validate_motion\\(a: Pos, b: Pos\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*crate::measure::arc_frame\\(a, b\\)\\.map\\(\\|_\\| \\(\\)\\)\\s*\\}",
+        "motion validation discards only a successful arc frame": "^pub fn validate_motion\\(a: Pos, b: Pos\\) -> Result<\\(\\), GeometryRefusal> \\{\\s*crate::arcs::arc_frame\\(a, b\\)\\.map\\(\\|_\\| \\(\\)\\)\\s*\\}",
         "the shorter arc takes final minus initial longitude": "^pub fn longitude_delta\\(a: Pos, b: Pos\\) -> f64 \\{\\s*step::shorter_arc\\(b\\[0\\] - a\\[0\\]\\)\\s*\\}",
         "linear interpolation names the great elliptic profile": "^pub const PROFILE: &str = \"wgs84-2d-great-elliptic-v1\";",
         "geodesic interpolation names the geodesic profile": "^pub const GEODESIC_PROFILE: &str = \"wgs84-2d-geodesic-v1\";",

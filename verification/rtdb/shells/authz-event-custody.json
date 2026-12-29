@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/batch/event_columns.rs"
+        "rust/crates/format/src/event_columns.rs"
       ],
       "require": {
         "the stored delete units field selects the units role": "const DELETE_UNITS_FIELD: &str = \"_delete_units\";[\\s\\S]*?if name == DELETE_UNITS_FIELD \\{ return EventColumn::Units; \\}"

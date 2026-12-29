@@ -1,16 +1,16 @@
 {
   "summary": "What an attempt leaves of the failures of a due item. tries_after keeps, clears or counts them with the times of the first and the last one, and failing_for says between which two ages an operator may have to be told.",
   "caller_sources": [
-    "rust/crates/cell/src/maintenance/due_queue.rs",
-    "rust/crates/cell/src/maintenance/due_runner/firing.rs"
+    "rust/crates/cell/src/dues/due_queue.rs",
+    "rust/crates/cell/src/dues/due_runner/firing.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::attempt_step::tries_after": "rust/crates/cell/src/maintenance/attempt_step.rs",
-    "proof::attempt_step::failing_for": "rust/crates/cell/src/maintenance/attempt_step.rs",
-    "proof::attempt_step::between": "rust/crates/cell/src/maintenance/attempt_step.rs",
+    "proof::attempt_step::tries_after": "rust/crates/cell/src/dues/attempt_step.rs",
+    "proof::attempt_step::failing_for": "rust/crates/cell/src/dues/attempt_step.rs",
+    "proof::attempt_step::between": "rust/crates/cell/src/dues/attempt_step.rs",
     "proof::laws::the_ages_of_two_failures_meet": "verification/verus/due_tries/laws.rs",
     "proof::laws::a_success_forgets_the_failures": "verification/verus/due_tries/laws.rs",
     "proof::laws::a_first_failure_ahead_of_the_clock_begins_anew": "verification/verus/due_tries/laws.rs"
@@ -20,14 +20,14 @@
       "defect": "Each failure becomes the first one, so an item that fails for days never looks older than one wait.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "find": "if first <= now { first } else { now }",
           "replace": "if first <= now { now } else { now }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "function": "tries_after",
           "category": "postcondition not satisfied"
         }
@@ -37,14 +37,14 @@
       "defect": "A success keeps the time of the first failure, so a recurring item is told of although it works.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "find": "FailureStep::Succeeded), first: None, last: None }",
           "replace": "FailureStep::Succeeded), first: prior.first, last: None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "function": "tries_after",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "An attempt that decides nothing counts as a failure.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "find": "Tried::Undecided => prior,",
           "replace": "Tried::Undecided => Tries { failures: failures_after(prior.failures, FailureStep::Failed), first: prior.first, last: prior.last },"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "function": "tries_after",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "A first failure that a wrong clock wrote ahead stays, and nobody is told until that time is over.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "find": "if first <= now { first } else { now }",
           "replace": "first"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "function": "tries_after",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "The attempt before counts as old as this one, so no telling ever lies between them.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "find": "before: if before < failing { before } else { failing }",
           "replace": "before: failing"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "function": "failing_for",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "A clock that was put back makes an item fail for less than no time, and the ages between which an operator is told cross.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "find": "if gap <= 0 { 0 } else",
           "replace": "if gap <= 0 { -1 } else"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/attempt_step.rs",
+          "file": "rust/crates/cell/src/dues/attempt_step.rs",
           "function": "between",
           "category": "postcondition not satisfied"
         }

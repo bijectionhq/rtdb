@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs"]
+#[path = "../../../rust/crates/adapter-api/src/certificate_step.rs"]
 mod certificate_step;
 #[path = "../../../rust/crates/query-operators/src/vectorized_filter/vectorized_filter_step.rs"]
 mod vectorized_filter_step;

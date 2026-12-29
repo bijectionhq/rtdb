@@ -31,11 +31,11 @@
 //!   recast of a rounded operand has no bound from it and is refused; a
 //!   buffer carries its operand's bound. Past the bound or the side the core
 //!   refuses `SpatialPrecisionLoss` (`RealizeBound`).
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(super) mod generator_step;
+use crate::generator_step;
+use crate::arcs::along;
 
 use crate::measurement_step::{self, PieceEnd, ReadPlan};
-use generator_step::{BoundaryKind, Chartless, Side};
+use crate::generator_step::{BoundaryKind, Chartless, Side};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -424,29 +424,6 @@ fn boundary_pieces(geometry: &crate::Geometry) -> Vec<(Pos, Pos)> {
             .flat_map(|line| line.first().into_iter().chain(line.last()).map(|p| (*p, *p)))
             .collect(),
         _ => vec![],
-    }
-}
-
-/// The position at parameter `t` of a kernel piece: along the great
-/// elliptic arc (the auxiliary sphere's great circle) in WGS84 and the great
-/// circle of a sphere frame, which is the same curve, the straight line in a
-/// Cartesian frame.
-pub(crate) fn along(space: &GeometrySpace, piece: (Pos, Pos), t: f64) -> Pos {
-    match measurement_step::piece_end(t <= 0.0, piece.0 == piece.1, t >= 1.0) {
-        PieceEnd::Start => return piece.0,
-        PieceEnd::Finish => return piece.1,
-        PieceEnd::Interior => {}
-    }
-    match space.frame {
-        // One longitude/latitude curve in both geographic frames.
-        CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => crate::arcs::position(
-            crate::arcs::interpolate(
-                crate::arcs::direction(piece.0),
-                crate::arcs::direction(piece.1),
-                t,
-            ),
-        ),
-        CoordinateFrame::Cartesian { .. } => crate::point_along(piece.0, piece.1, t),
     }
 }
 

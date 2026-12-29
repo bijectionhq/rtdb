@@ -18,6 +18,7 @@
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell/src/maintenance/**/*.rs",
+        "rust/crates/cell/src/dues/**/*.rs",
         "rust/crates/fold-persisted/src/*.rs",
         "rust/crates/fold-persisted/src/catalog/**/*.rs",
         "rust/crates/fold-persisted/src/live/**/*.rs",

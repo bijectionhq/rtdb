@@ -156,7 +156,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/succession.rs"
+        "rust/crates/cell/src/decide/succession.rs"
       ],
       "require": {
         "only quarantine or a last hot log admits a direct end from Hot": "pub fn end_route\\(stage: Stage, quarantined: bool, last: bool\\) -> EndRoute \\{\\s*match stage \\{\\s*Stage::Cold => EndRoute::Parked,\\s*Stage::End => EndRoute::Refused,\\s*Stage::Hot => \\{\\s*if quarantined \\{\\s*EndRoute::Disputed\\s*\\} else if last \\{\\s*EndRoute::LastHot\\s*\\} else \\{\\s*EndRoute::Refused\\s*\\}\\s*\\}\\s*\\}\\s*\\}"

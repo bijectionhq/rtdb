@@ -31,7 +31,7 @@ use serde_json::{
 };
 
 use crate::{
-    generator::generator_step::Side,
+    generator_step::Side,
     overlay::{
         self,
         Piece,
@@ -162,12 +162,12 @@ fn measure(space: &GeometrySpace, ring: &[Pos], piece: (Pos, Pos), work: &mut Ge
         least = least.min(ends.0).min(ends.1);
         most = most.max(ends.0).max(ends.1);
         least = least.min(chord_extremum(
-            |t| distance(space, crate::generator::along(space, chord, t), piece, work),
+            |t| distance(space, crate::arcs::along(space, chord, t), piece, work),
             false,
         )?);
         if geographic {
             most = most.max(chord_extremum(
-                |t| distance(space, crate::generator::along(space, chord, t), piece, work),
+                |t| distance(space, crate::arcs::along(space, chord, t), piece, work),
                 true,
             )?);
         }
@@ -224,7 +224,7 @@ fn edge_stadium(
             Some(false) => (a, start_azimuth),
             Some(true) => (b, end_azimuth),
             None => {
-                let p = crate::generator::along(space, piece, i as f64 / stations as f64);
+                let p = crate::arcs::along(space, piece, i as f64 / stations as f64);
                 (p, towards(space, p, b).1)
             }
         })
@@ -652,7 +652,7 @@ fn mapped_edge(
         let mut middle = p0;
         for (i, t) in [0.25, 0.5, 0.75].into_iter().enumerate() {
             let s = t0 + (t1 - t0) * t;
-            let image = map(crate::generator::along(source, edge, s), work)?;
+            let image = map(crate::arcs::along(source, edge, s), work)?;
             if offset_step::middle_sample(i) {
                 middle = image;
             }

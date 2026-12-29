@@ -2,7 +2,7 @@
   "summary": "Pure decisions for first key values, selected moves, shared cells, untaken jobs and record floors.",
   "caller_sources": [
     "rust/crates/storage-encoding/src/index_key.rs",
-    "rust/crates/cell/src/maintenance/selected_move.rs",
+    "rust/crates/cell/src/dues/selected_move.rs",
     "rust/crates/fold-persisted/src/history/placement_values.rs",
     "rust/crates/host/src/meters/untaken_jobs.rs",
     "rust/crates/tx/src/transact/record_floor.rs"
@@ -17,7 +17,7 @@
   "required_functions": {
     "proof::index_key_step::first_value": "rust/crates/storage-encoding/src/index_key_step.rs",
     "proof::index_key_step::undamaged": "rust/crates/storage-encoding/src/index_key_step.rs",
-    "proof::selected_move_step::names_move": "rust/crates/cell/src/maintenance/selected_move_step.rs",
+    "proof::selected_move_step::names_move": "rust/crates/cell/src/dues/selected_move_step.rs",
     "proof::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
     "proof::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
     "proof::record_floor_step::put_rows": "rust/crates/tx/src/transact/record_floor_step.rs",
@@ -65,14 +65,14 @@
       "defect": "Takes every other move for the selected one.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/selected_move_step.rs",
+          "file": "rust/crates/cell/src/dues/selected_move_step.rs",
           "find": "        Some((id, _)) => id == wanted,\n",
           "replace": "        Some((id, _)) => id != wanted,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/selected_move_step.rs",
+          "file": "rust/crates/cell/src/dues/selected_move_step.rs",
           "function": "names_move",
           "category": "postcondition not satisfied"
         }

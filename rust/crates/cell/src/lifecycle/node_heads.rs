@@ -324,7 +324,7 @@ impl HeadAuthority for NodeHeads {
         self.heads.retire_abandoned_unborn(db).await.inspect_err(|refused| self.seats.report_refused_loss(db, refused))
     }
 
-    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::maintenance::due_queue::ArmedTimer>> {
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::dues::due_queue::ArmedTimer>> {
         self.seats.arm_unbound_birth(db).await.map(Some)
     }
 
@@ -336,7 +336,7 @@ impl HeadAuthority for NodeHeads {
         Anomaly::from_code(rtdb_cell_registers::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry")
     }
 
-    async fn clear_unbound_birth(&self, armed: &crate::maintenance::due_queue::ArmedTimer) -> Result<()> {
+    async fn clear_unbound_birth(&self, armed: &crate::dues::due_queue::ArmedTimer) -> Result<()> {
         self.seats.clear_unbound_birth(armed).await
     }
 

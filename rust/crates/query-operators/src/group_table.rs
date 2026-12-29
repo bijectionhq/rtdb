@@ -23,7 +23,7 @@ use crate::group_table_step::{self, FlatKeyTag, GroupLayoutKind, SlotStoreOutcom
 use crate::invalid;
 use crate::reduction::without_nullability;
 use crate::slot_table::{SlotTable, Vacancy, bytes_hash, joined_hash, slot_hash, word_hash};
-use crate::vectorized_agg::agg_size_error;
+use crate::errors::agg_size_error;
 
 /// The keys of the groups by group number, and how a slot stands for one. A key here is never NULL.
 trait Keys {

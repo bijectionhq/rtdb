@@ -14,8 +14,8 @@ use super::leave_run::{self, Stance, Why};
 use super::retire_run;
 use super::*;
 use crate::lifecycle::{OwnWrite, succession::retire_selection_step};
-use crate::maintenance::selected_move::{AdoptedHead, SelectedMove};
-use crate::maintenance::succession::OwedAtMove;
+use crate::dues::selected_move::{AdoptedHead, SelectedMove};
+use crate::dues::succession::OwedAtMove;
 use movement_step::{LogAt, Take};
 use rtdb_cell_registers::pool_logs::{PoolLogs, ScopedLog};
 use rtdb_cell_registers::records::{PendingMove, Recorded};
@@ -143,7 +143,7 @@ impl Seats {
             set: reader.due_report(Disposition::Parked).await?.1,
             index_stages: reader.applied_index_stages(&opener.buffers(), &opener.settings().memory).await?,
         };
-        crate::maintenance::succession::stage_move(
+        crate::dues::succession::stage_move(
             &self.registers, &SelectedMove::new(guard, &head), &owed, self.node.as_str(),
         ).await
     }
@@ -292,7 +292,7 @@ impl Seats {
                 // Another finisher can end the move at any time, and then the source's copies belong to a later stay of the
                 // database there. So the record is read again before each removal, and once more after the last.
                 let head = AdoptedHead { records: &self.records, cell: &self.cell, log: destination, db, id: asked.id() };
-                crate::maintenance::succession::retire_move(&self.registers, &self.cell, &SelectedMove::new(guard, &head)).await?;
+                crate::dues::succession::retire_move(&self.registers, &self.cell, &SelectedMove::new(guard, &head)).await?;
                 Told::Cleared(observed)
             }
             Act::Release(observed) => {

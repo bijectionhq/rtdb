@@ -8,6 +8,10 @@ pub fn cancelled() -> Anomaly {
     Anomaly::from_code(QUERY_CANCELLED, "Query execution was cancelled")
 }
 
+pub(crate) fn agg_size_error() -> Anomaly {
+    Anomaly::from_code(AGGREGATE_SIZE, "Vectorized aggregate state exceeds addressable memory")
+}
+
 pub(crate) fn join_size_error() -> Anomaly {
     Anomaly::from_code(JOIN_SIZE, "Join output exceeds addressable memory")
 }

@@ -1,5 +1,4 @@
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod page_directory_step;
+use crate::page_directory_step;
 
 use std::{io::{Read, Seek, SeekFrom}, ops::Range, sync::Arc};
 
@@ -16,8 +15,8 @@ use {
 
 use crate::{
     batch::EventBatch,
-    frame_step::frame_is,
-    ipc::PageDecoder,
+    published_frames::verify_frame,
+    ipc::{ArrowFile, PageDecoder},
     zone_map::{
         CompiledLabelLattice, CompiledZoneMapQuery, IndexedPage, IndexedZoneMaps, PAGE_ZONE_MAP_LEN, PageDirectoryZoneMaps, PageZoneMap,
         ZoneMapDecision, ZoneMapFilter, ZoneMapQuery, derive_zone_map_salt,
@@ -70,6 +69,14 @@ pub struct PageDirectory {
     audit: Option<PageDirectoryAudit>,
     zone_maps: Option<IndexedZoneMaps>,
     charge: Arc<MemoryReservation>,
+}
+
+impl ArrowFile {
+    /// Holds every page read from here on to the digest `directory` records of it. `footer` is the directory's own copy of
+    /// the file's footer. A file whose footer names another schema or other blocks is refused.
+    pub fn hold_to(&mut self, directory: &PageDirectory, footer: &PageDecoder, memory: &Arc<MemoryBudget>) -> Result<()> {
+        self.hold_frames(directory.digests(), footer, memory)
+    }
 }
 
 impl PageDirectory {
@@ -392,15 +399,6 @@ impl PageDirectory {
     }
 
     pub fn reservation(&self) -> &Arc<MemoryReservation> { &self.charge }
-}
-
-/// Refuses the bytes of `page` unless `published` records their digest there.
-pub(crate) fn verify_frame(published: &[[u8; DIGEST_LEN]], page: usize, bytes: &[u8]) -> Result<()> {
-    if !page_directory_step::published_page(page, published.len()) { return Err(invalid("Page is outside the published directory")); }
-    if !frame_is(published, page, &frame_digest([bytes])) {
-        return Err(crate::errors::FRAME_DIGEST.because("Arrow frame differs from its published digest"));
-    }
-    Ok(())
 }
 
 fn read_frame(mut reader: impl Read, mut remaining: u64, buffer: &mut [u8], mut feed: impl FnMut(&[u8])) -> Result<()> {

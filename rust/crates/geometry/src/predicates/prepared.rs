@@ -12,10 +12,8 @@ use crate::{
         CellTarget,
     },
     geodesy::SEMI_MINOR_AXIS_METRES,
-    spatial_tree::{
-        PackedBoxes,
-        PackedEdges,
-    },
+    spatial_tree::PackedBoxes,
+    packed_edges::PackedEdges,
     Geometry,
     GeometryRefusal,
     GeometryWork,
@@ -170,7 +168,7 @@ impl PreparedGeometry {
         a: Pos,
         b: Pos,
         work: &mut GeometryWork,
-    ) -> Result<Vec<crate::trajectory::Interval>, GeometryRefusal> {
+    ) -> Result<Vec<crate::arcs::Interval>, GeometryRefusal> {
         self.topology
             .as_ref()
             .ok_or_else(|| {

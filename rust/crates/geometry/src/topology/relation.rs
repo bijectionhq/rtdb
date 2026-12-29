@@ -16,7 +16,7 @@ use super::{
 use crate::{
     arcs::Exact,
     boxes::{joined, meet_round, up_to_the_pole},
-    spatial_tree::PackedEdges,
+    packed_edges::PackedEdges,
 };
 
 /// Prepared exact arrangement shared by predicates, classification and
@@ -378,7 +378,7 @@ impl PreparedTopology {
         a: Pos,
         b: Pos,
         work: &mut GeometryWork,
-    ) -> Result<Vec<crate::trajectory::Interval>, GeometryRefusal> {
+    ) -> Result<Vec<crate::arcs::Interval>, GeometryRefusal> {
         let (start, end) = (arcs::embed(&self.frame, a), arcs::embed(&self.frame, b));
         let step = Edge { raw: (a, b), start, end, role: Role::Line };
         let (from, to) = step.points();
@@ -407,7 +407,7 @@ impl PreparedTopology {
             }
             self.materialize_intervals(a, b, &cuts, &fractions, merged, work)
         })?;
-        work.allocate(result.len().saturating_mul(std::mem::size_of::<crate::trajectory::Interval>()))?;
+        work.allocate(result.len().saturating_mul(std::mem::size_of::<crate::arcs::Interval>()))?;
         Ok(result)
     }
 
@@ -417,9 +417,9 @@ impl PreparedTopology {
         a: Pos,
         b: Pos,
         work: &mut GeometryWork,
-    ) -> Result<Vec<crate::trajectory::Interval>, GeometryRefusal> {
+    ) -> Result<Vec<crate::arcs::Interval>, GeometryRefusal> {
         Ok(if self.locate(from, work)? != Rel::Outside {
-            vec![crate::trajectory::Interval { from: 0.0, to: 1.0, start: a, end: b }]
+            vec![crate::arcs::Interval { from: 0.0, to: 1.0, start: a, end: b }]
         } else {
             vec![]
         })
@@ -467,11 +467,11 @@ impl PreparedTopology {
         fractions: &[f64],
         merged: Vec<(usize, usize)>,
         work: &mut GeometryWork,
-    ) -> Result<Vec<crate::trajectory::Interval>, GeometryRefusal> {
-        work.allocate(merged.len().saturating_mul(std::mem::size_of::<crate::trajectory::Interval>()))?;
+    ) -> Result<Vec<crate::arcs::Interval>, GeometryRefusal> {
+        work.allocate(merged.len().saturating_mul(std::mem::size_of::<crate::arcs::Interval>()))?;
         let mut result = Vec::with_capacity(merged.len());
         for (from, to) in merged {
-            result.push(crate::trajectory::Interval {
+            result.push(crate::arcs::Interval {
                 from: fractions[from],
                 to: fractions[to],
                 start: self.trajectory_endpoint(a, b, cuts, from, work)?,

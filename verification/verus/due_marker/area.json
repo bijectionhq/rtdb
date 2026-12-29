@@ -8,30 +8,30 @@
     "marker_token"
   ],
   "required_functions": {
-    "proof::marker_token::is_hex": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::hex_from": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::zeros_from": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::same_from": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::hex_token": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::erase_token": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::scope_job_id": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::erase_shape": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::scope_shape": "rust/crates/cell/src/maintenance/marker_token.rs",
-    "proof::marker_token::token_dot": "rust/crates/cell/src/maintenance/marker_token.rs"
+    "proof::marker_token::is_hex": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::hex_from": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::zeros_from": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::same_from": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::hex_token": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::erase_token": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::scope_job_id": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::erase_shape": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::scope_shape": "rust/crates/cell/src/dues/marker_token.rs",
+    "proof::marker_token::token_dot": "rust/crates/cell/src/dues/marker_token.rs"
   },
   "controls": {
     "destroy_encoded_as_condemn": {
       "defect": "The destroy marker uses the condemnation tag and loses its distinct wire identity.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "EraseToken::Destroy => seq![45u8, 108u8, 45u8],",
           "replace": "EraseToken::Destroy => seq![45u8, 99u8, 45u8],"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "erase_shape",
           "category": "postcondition not satisfied"
         }
@@ -41,14 +41,14 @@
       "defect": "A hold-close id inserts a second dot before its repeated issuer.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "seq![45u8, 115u8] + zeros(8) + seq![45u8]",
           "replace": "seq![45u8, 115u8] + zeros(8) + seq![46u8]"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "scope_shape",
           "category": "postcondition not satisfied"
         }
@@ -58,14 +58,14 @@
       "defect": "A rewrite-condemned token is read as a frame destruction.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "    } else if n == 51 && token[18] == 45 && hex_from(token, 19, 32) && token[17] == 99 {\n        Some(EraseToken::Condemn)\n",
           "replace": "    } else if n == 51 && token[18] == 45 && hex_from(token, 19, 32) && token[17] == 99 {\n        Some(EraseToken::Destroy)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "erase_token",
           "category": "assertion failed"
         }
@@ -75,14 +75,14 @@
       "defect": "A router retirement token is accepted whatever its last sixteen digits are.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "        && zeros_from(token, 21, 16)\n",
           "replace": "        && hex_from(token, 21, 16)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "erase_token",
           "category": "assertion failed"
         }
@@ -92,14 +92,14 @@
       "defect": "A hold-close id is accepted when its two issuers differ.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": " && id[60] == 45 && same_from(id, 0, 61, 32);",
           "replace": " && id[60] == 45 && hex_from(id, 61, 32);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "scope_job_id",
           "category": "assertion failed"
         }
@@ -109,14 +109,14 @@
       "defect": "The id splits at a later dot, so a token holding a dot is cut and its subject grows.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "        if id[at] == 46 {\n            return Some(at);\n        }\n",
           "replace": "        if id[at] == 46 && at + 1 == id.len() {\n            return Some(at);\n        }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "token_dot",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -126,14 +126,14 @@
       "defect": "`is_hex` no longer asks for `48 <= byte`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "(48 <= byte && byte <= 57) || (97 <= byte && byte <= 102) || (65 <= byte && byte <= 70)\n}",
           "replace": "(byte <= 57) || (97 <= byte && byte <= 102) || (65 <= byte && byte <= 70)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "is_hex",
           "category": "postcondition not satisfied"
         }
@@ -143,14 +143,14 @@
       "defect": "`hex_token` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "hex_from(part, 0, len)",
           "replace": "true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "hex_token",
           "category": "postcondition not satisfied"
         }
@@ -160,14 +160,14 @@
       "defect": "`hex_from` omits the check `!is_hex(bytes[start + i])`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "if !is_hex(bytes[start + i]) {",
           "replace": "if false && !is_hex(bytes[start + i]) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "hex_from",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -177,14 +177,14 @@
       "defect": "`zeros_from` omits the check `bytes[start + i] != 48`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "if bytes[start + i] != 48 {",
           "replace": "if false && bytes[start + i] != 48 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "zeros_from",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -194,14 +194,14 @@
       "defect": "`same_from` omits the check `bytes[first + i] != bytes[second + i]`.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "find": "if bytes[first + i] != bytes[second + i] {",
           "replace": "if false && bytes[first + i] != bytes[second + i] {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/marker_token.rs",
+          "file": "rust/crates/cell/src/dues/marker_token.rs",
           "function": "same_from",
           "category": "invariant not satisfied at end of loop body"
         }

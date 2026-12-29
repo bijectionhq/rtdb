@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/meet_step.rs"
+        "rust/crates/cell/src/dues/meet_step.rs"
       ],
       "require": {
         "only a plain arm may match by deadline or retimed debt": "fn answers\\(by_name: bool, plain: bool, same_deadline: bool, for_now: bool, retimed: bool\\) -> bool \\{\\s*by_name \\|\\| \\(plain && same_deadline\\) \\|\\| \\(plain && for_now && retimed\\)\\s*\\}"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_kind.rs"
+        "rust/crates/cell/src/dues/due_kind.rs"
       ],
       "require": {
         "only collect and maintenance pay all owed timers": "fn pays_all_owed\\(self\\) -> bool \\{\\s*match self \\{\\s*Self::Collect \\| Self::Maintenance => true,\\s*_ => false,\\s*\\}\\s*\\}"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_kind.rs"
+        "rust/crates/cell/src/dues/due_kind.rs"
       ],
       "require": {
         "an unbound database that cannot end tells an operator after a day and then once a week": "Self::Unbound => Some\\(Told \\{ after: DAY, every: Some\\(WEEK\\) \\}\\),[\\s\\S]*?before < self\\.after \\|\\| \\(before - self\\.after\\) as u64 / every < told"
@@ -106,7 +106,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner.rs"
+        "rust/crates/cell/src/dues/due_runner.rs"
       ],
       "require": {
         "every director pays node capacity before spawning": "(?s)const\\s+NODE_LIMIT:\\s+usize\\s+=\\s+64;.*?capacity:\\s+Arc::new\\(Semaphore::new\\(NODE_LIMIT\\)\\),.*?async fn admit\\(.*?_ = withdrawn\\.cancelled\\(\\) => DirectorNews::Withdrawn,\\s*slot = owned_permit\\(&self\\.runner\\.budget\\.capacity\\) => \\{\\s*self\\.runner\\.observe_delivery\\(&self\\.runner\\.budget\\.capacity\\);\\s*DirectorNews::Admitted\\(slot\\).*?async fn serve\\(.*?if !runner\\.takes\\(&shard\\.rank_key\\(&runner\\.pool\\), now\\) \\{ return hints; \\}\\s*let lease = Arc::new\\(WorkerLease \\{ _director: Arc::clone\\(&self\\.director\\), _slot: slot \\}\\);.*?worker\\.spawn\\(Arc::clone\\(runner\\)\\.serve_bucket\\(.*?Arc::clone\\(&lease\\).*?let DueRunnerParts \\{ budget,.*?director: Arc::new\\(Semaphore::new\\(1\\)\\),\\s*budget,.*?owned_permit\\(&self\\.director\\)",
@@ -115,12 +115,12 @@
         "a directory read answers only the shards that the node ranks first for": "(?s)permit\\(&self\\.runner\\.budget\\.directory_reads\\).*?range_revisions\\(.*?\\.filter\\(\\|\\(shard, _\\)\\| runner\\.takes\\(&shard\\.rank_key\\(&runner\\.pool\\), now\\)\\)",
         "parked children keep a node charge through join and shutdown": "(?s)promotions:\\s+Arc::new\\(Semaphore::new\\(NODE_LIMIT\\)\\),.*?struct Standby .*?charge: Arc<tokio::sync::OwnedSemaphorePermit>.*?child\\.task\\.poll_join_next\\(cx\\)\\.is_ready\\(\\).*?children\\.remove\\(&shard\\);.*?while parks \\|\\| !self\\.children\\.lock\\(\\)\\.is_empty\\(\\) \\{.*?\\(\\) = &mut parking, if parks => parks = false,\\s*\\(\\) = self\\.reap\\(\\) => \\(\\),.*?worker\\.spawn\\(.*?self\\.parked\\.take\\(shard\\),.*?self\\.parked\\.park\\(shard, child\\);.*?let DueRunnerParts \\{ budget,.*?director: Arc::new\\(Semaphore::new\\(1\\)\\),\\s*budget,.*?desk\\.parked\\.reap_through\\(",
         "the due runner rejects zero backoff or escalation durations": "if\\s*escalation_ceiling\\.is_zero\\(\\)\\s*\\|\\|\\s*initial_backoff\\.is_zero\\(\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::DUE_CONFIG,",
-        "a report arms its invitations before the record CAS": "pub\\(crate\\)\\s*async\\s*fn\\s*report_due\\((?:(?!\\n\\}\\n)[\\s\\S])*?for\\s*due\\s*in\\s*crate::maintenance::due::due_commit\\(&set\\)\\s*\\{\\s*let marker = DueMarker::of_db\\(pool\\.clone\\(\\), due\\.at, due\\.kind, db\\);\\s*if marker\\.moving_database\\(\\)\\.is_some\\(\\) \\{\\s*followed\\.push\\(DatabaseDue::new\\(marker, armed_by\\)\\);\\s*\\} else \\{\\s*registers\\.timers\\(\\)\\.arm\\(&marker, armed_by\\)\\.await\\?;\\s*\\}\\s*\\}\\s*if !followed\\.is_empty\\(\\) \\{ registers\\.arm_database_dues\\(cell, db, Some\\(pool\\), &followed\\)\\.await\\?; \\}\\s*for purpose in &set\\.entries \\{\\s*match purpose \\{\\s*DuePurpose::AfterErase\\(after\\) => arm_after_erase\\(registers, cell, pool, db, after, db, armed_by\\)\\.await\\?,\\s*DuePurpose::ScopeJob \\{ due, at_micros \\} => arm_scope_job\\(registers, cell, pool, db, due, \\*at_micros, db, armed_by\\)\\.await\\?,\\s*_ => \\{\\}\\s*\\}\\s*\\}\\s*registers\\.control_records\\(\\)\\.apply_due_report\\(cell,\\s*pool,\\s*db,\\s*position,\\s*set\\)\\.await"
+        "a report arms its invitations before the record CAS": "pub\\(crate\\)\\s*async\\s*fn\\s*report_due\\((?:(?!\\n\\}\\n)[\\s\\S])*?for\\s*due\\s*in\\s*crate::dues::due::due_commit\\(&set\\)\\s*\\{\\s*let marker = DueMarker::of_db\\(pool\\.clone\\(\\), due\\.at, due\\.kind, db\\);\\s*if marker\\.moving_database\\(\\)\\.is_some\\(\\) \\{\\s*followed\\.push\\(DatabaseDue::new\\(marker, armed_by\\)\\);\\s*\\} else \\{\\s*registers\\.timers\\(\\)\\.arm\\(&marker, armed_by\\)\\.await\\?;\\s*\\}\\s*\\}\\s*if !followed\\.is_empty\\(\\) \\{ registers\\.arm_database_dues\\(cell, db, Some\\(pool\\), &followed\\)\\.await\\?; \\}\\s*for purpose in &set\\.entries \\{\\s*match purpose \\{\\s*DuePurpose::AfterErase\\(after\\) => arm_after_erase\\(registers, cell, pool, db, after, db, armed_by\\)\\.await\\?,\\s*DuePurpose::ScopeJob \\{ due, at_micros \\} => arm_scope_job\\(registers, cell, pool, db, due, \\*at_micros, db, armed_by\\)\\.await\\?,\\s*_ => \\{\\}\\s*\\}\\s*\\}\\s*registers\\.control_records\\(\\)\\.apply_due_report\\(cell,\\s*pool,\\s*db,\\s*position,\\s*set\\)\\.await"
       }
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/claim_step.rs"
+        "rust/crates/cell/src/dues/due_runner/claim_step.rs"
       ],
       "require": {
         "the fired outcome preserves the act result and clamps a requested retry to the current time": "fn\\s+fired_outcome\\(outcome:\\s+FireOutcome,\\s+now:\\s+i64\\)\\s+\\->\\s+\\(Fired,\\s+i64,\\s+String\\)\\s+\\{\\s+match\\s+outcome\\s+\\{\\s+FireOutcome::Done\\s+\\|\\s+FireOutcome::Superseded\\s+=>\\s+\\(Fired::Done,\\s+now,\\s+String::new\\(\\)\\),\\s+FireOutcome::HandedOver\\s+=>\\s+\\(Fired::HandedOver,\\s+now,\\s+String::new\\(\\)\\),\\s+FireOutcome::Later\\s+\\{\\s+at\\s+\\}\\s+=>\\s+\\(Fired::Later,\\s+next_fire_at\\(at,\\s+now\\),\\s+String::new\\(\\)\\),\\s+FireOutcome::NotYet\\s+\\|\\s+FireOutcome::Deferred\\s+=>\\s+\\(Fired::NotYet,\\s+now,\\s+String::new\\(\\)\\),\\s+FireOutcome::GivenBack\\s+=>\\s+\\(Fired::GivenBack,\\s+now,\\s+String::new\\(\\)\\),\\s+FireOutcome::Rerouted\\s+=>\\s+\\(Fired::Rerouted,\\s+now,\\s+String::new\\(\\)\\),\\s+FireOutcome::Failed\\s+\\{\\s+error\\s+\\}\\s+=>\\s+\\(Fired::Failed,\\s+now,\\s+error\\),\\s+FireOutcome::NotHandedOver\\s+\\{\\s+error\\s+\\}\\s+=>\\s+\\(Fired::NotHandedOver,\\s+now,\\s+error\\),\\s+\\}"
@@ -128,12 +128,12 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
+        "rust/crates/cell/src/dues/due_runner/firing.rs"
       ],
       "require": {
         "saturation defers only unstarted maintenance": "(?s)async\\s+fn\\s+wake_permit\\(&self\\)\\s+->\\s+Option<tokio::sync::SemaphorePermit<'_>>\\s+\\{\\s+tokio::select!\\s+\\{\\s+biased;\\s+permit\\s+=\\s+permit\\(&self\\.wake_permits\\)\\s+=>\\s+Some\\(permit\\),\\s+\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(self\\.config\\.escalation_ceiling\\)\\s+=>\\s+None,\\s+\\}\\s+\\}.*?DueKind::Maintenance => \\{\\s*let\\s+Some\\(_permit\\)\\s+=\\s+self\\.wake_permit\\(\\)\\.await\\s+else\\s+\\{\\s+return\\s+Ok\\(FireOutcome::NotYet\\)\\s+\\};\\s*return self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)\\.await;",
-        "a failing item escalates at the required non-zero ceiling": "fn retry_delay\\(&self, attempts: u32\\) -> Duration \\{\\s*match crate::maintenance::backoff::backoff_factor\\(attempts, self\\.config\\.max_attempts\\) \\{\\s*None => self\\.config\\.escalation_ceiling,",
-        "a due that fails for an hour since its first failure counts as overdue where its kind tells an operator": "FireOutcome::NotHandedOver \\{ \\.\\. \\} => Some\\(crate::maintenance::due_kind::Told::not_handed_over\\(\\)\\),\\s*_ => work\\.marker\\.kind\\.told\\(\\),[\\s\\S]*?let\\s+Failing\\s+\\{\\s+before,\\s+failing\\s+\\}\\s+=\\s+retried\\.as_ref\\(\\)\\.map_or\\(Failing\\s+\\{\\s+before:\\s+0,\\s+failing:\\s+0\\s+\\},\\s+\\|retried\\|\\s+retried\\.failing\\);\\s*(?://[^\\n]*\\n\\s*)?let\\s+overdue\\s+=\\s+told\\.is_some_and\\(\\|told\\|\\s+told\\.tells\\(before,\\s+failing\\)\\);\\s+if\\s+let\\s+Some\\(retried\\)\\s+=\\s+retried\\s+\\{\\s+self\\.failures\\.record\\(work\\.marker\\.kind,\\s+retried\\.failures,\\s+overdue\\);",
+        "a failing item escalates at the required non-zero ceiling": "fn retry_delay\\(&self, attempts: u32\\) -> Duration \\{\\s*match crate::dues::backoff::backoff_factor\\(attempts, self\\.config\\.max_attempts\\) \\{\\s*None => self\\.config\\.escalation_ceiling,",
+        "a due that fails for an hour since its first failure counts as overdue where its kind tells an operator": "FireOutcome::NotHandedOver \\{ \\.\\. \\} => Some\\(crate::dues::due_kind::Told::not_handed_over\\(\\)\\),\\s*_ => work\\.marker\\.kind\\.told\\(\\),[\\s\\S]*?let\\s+Failing\\s+\\{\\s+before,\\s+failing\\s+\\}\\s+=\\s+retried\\.as_ref\\(\\)\\.map_or\\(Failing\\s+\\{\\s+before:\\s+0,\\s+failing:\\s+0\\s+\\},\\s+\\|retried\\|\\s+retried\\.failing\\);\\s*(?://[^\\n]*\\n\\s*)?let\\s+overdue\\s+=\\s+told\\.is_some_and\\(\\|told\\|\\s+told\\.tells\\(before,\\s+failing\\)\\);\\s+if\\s+let\\s+Some\\(retried\\)\\s+=\\s+retried\\s+\\{\\s+self\\.failures\\.record\\(work\\.marker\\.kind,\\s+retried\\.failures,\\s+overdue\\);",
         "a due is settled only after its act ran, was superseded or was handed over, and not where its database left the pool while the act ran": "async fn finish_claim(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+\\(fired,\\s+again_at,\\s+error\\)\\s+=\\s+fired_outcome\\(outcome,\\s+now\\);\\s+let\\s+\\(after,\\s+unread\\)\\s+=\\s+self\\.place_after\\(work,\\s+fired\\)\\.await;\\s+let\\s+end\\s+=\\s+claim_end\\(fired,\\s+after\\);\\s+self\\.apply_claim_end\\(work,\\s+\\&claim,\\s+end,\\s+now,\\s+again_at,\\s+told,\\s+fired,\\s+\\&error\\)\\.await\\?;[\\s\\S]*?async fn place_after(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+asks_place\\(fired\\)\\s+\\{\\s+match\\s+self\\.due_place\\(\\&work\\.marker\\)\\.await\\s+\\{\\s+Ok\\(DuePlace::Here\\)\\s+=>\\s+\\(PlaceAfter::Here,\\s+Ok\\(\\(\\)\\)\\),\\s+Ok\\(DuePlace::Held\\s+\\|\\s+DuePlace::Elsewhere\\(_\\)\\)\\s+=>\\s+\\(PlaceAfter::Away,\\s+Ok\\(\\(\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+\\(PlaceAfter::Unread,\\s+Err\\(error\\)\\),\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+\\(PlaceAfter::Unread,\\s+Ok\\(\\(\\)\\)\\)\\s+\\}[\\s\\S]*?async fn apply_claim_end(?:(?!\\n    \\}\\n)[\\s\\S])*?match\\s+end\\s+\\{\\s+ClaimEnd::Discharge\\s+=>\\s+timers\\.settle\\(\\&claim\\.work,\\s+now\\)\\.await\\?,",
         "only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review": "ClaimEnd::AtTime => \\{\\s*timers\\.retime_fire\\(\\&claim\\.work, now, again_at, Attempt::Succeeded\\)\\.await\\?;\\s*\\}\\s*ClaimEnd::AfterClaim => \\{\\s*timers\\.retime_fire\\(\\&claim\\.work, now, now\\.saturating_add\\(millis\\(ceiling\\)\\), Attempt::Wait\\)\\.await\\?;\\s*\\}\\s*ClaimEnd::AtOnce => \\{\\s*timers\\.retime_fire\\(\\&claim\\.work, now, now, Attempt::Wait\\)\\.await\\?;\\s*\\}\\s*ClaimEnd::AfterReview => \\{\\s*timers\\.retime_fire\\(\\&claim\\.work, now, now\\.saturating_add\\(millis\\(BUCKET_REVIEW_EVERY\\)\\), Attempt::Wait\\)\\.await\\?;\\s*\\}\\s*ClaimEnd::Unsettled\\s+=>\\s+\\{\\}\\s+ClaimEnd::BackOff\\s+=>\\s+self\\.back_off\\(work,\\s+claim,\\s+now,\\s+told,\\s+fired,\\s+error\\)\\.await\\?,[\\s\\S]*?async fn back_off(?:(?!\\n    \\}\\n)[\\s\\S])*?let attempts = u32::from\\(claim\\.failures\\) \\+ 1;[\\s\\S]*?Attempt::Retry \\{ now \\}\\)\\.await\\?[\\s\\S]*?Disposal::Disposed => FireOutcome::Done,\\s*Disposal::NotOwner => FireOutcome::Rerouted,",
         "an invitation fires only under a claim that retires its generation, and its act runs to its end under a claim it renews": "async\\s+fn\\s+run_claimed\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+mut\\s+next_renew\\s+=\\s+confirmed\\.tick\\(\\)\\.saturating_add\\(ceiling\\s+/\\s+4\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?biased;\\s+result\\s+=\\s+&mut\\s+act\\s+=>\\s+\\{\\s+if\\s+exhausted\\(confirmed\\)\\s+\\{\\s+return\\s+None;\\s+\\}[\\s\\S]*?\\(\\)\\s+=\\s+clock\\.sleep_until\\(watch\\)\\s+=>\\s+\\{\\s+if\\s+exhausted\\(confirmed\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+sent\\s+=\\s+HeldSince::now\\(clock\\);\\s+if\\s+sent\\.tick\\(\\)\\s+<\\s+next_renew\\s+\\{\\s+continue;\\s+\\}\\s+next_renew\\s+=\\s+sent\\.tick\\(\\)\\.saturating_add\\(ceiling\\s+/\\s+4\\);\\s+let\\s+now\\s+=\\s+rtdb_cell_registers::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s+match\\s+timers\\.retime\\(&held,\\s+now,\\s+now\\.saturating_add\\(millis\\(ceiling\\)\\),\\s+Attempt::Renew\\)\\.await\\s+\\{\\s+Ok\\(Some\\(renewed\\)\\)\\s+=>\\s+\\{\\s+confirmed\\s+=\\s+sent;\\s+held\\s+=\\s+renewed\\.work;\\s+if\\s+exhausted\\(confirmed\\)\\s+\\{[\\s\\S]*?return\\s+None;\\s+\\}\\s+\\}\\s+Ok\\(None\\)\\s+=>\\s+\\{[^}]*return\\s+None;[\\s\\S]*?pub\\(crate\\)\\s+async\\s+fn\\s+fire_work\\((?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.fire_in_place\\(work\\)\\.await[\\s\\S]*?async\\s+fn\\s+fire_in_place(?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s+!timers\\.current\\(work\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.claim_and_fire\\(work,\\s+now,\\s+claim_send\\)\\.await[\\s\\S]*?async\\s+fn\\s+claim_and_fire(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Some\\(claim\\)\\s+=\\s+timers\\.retime\\(work,\\s+now,\\s+now\\.saturating_add\\(millis\\(ceiling\\)\\),\\s+Attempt::Claim\\s+\\{\\s+by:\\s+&self\\.node\\s+\\}\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\};\\s+let\\s+Some\\(\\(outcome,\\s+held\\)\\)\\s+=\\s+self\\s+\\.run_claimed\\(self\\.fire_marker\\(&work\\.marker,\\s+&claim\\.work\\.marker\\),\\s+claim\\.work\\.clone\\(\\),\\s+claim_send\\)\\s+\\.await"
@@ -141,7 +141,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/director.rs"
+        "rust/crates/cell/src/dues/due_runner/director.rs"
       ],
       "require": {
         "rank changes revoke the indexed worker until join": "(?s)for \\(shard, split\\) in held \\{\\s*if revokes_worker\\(\\*split, owned\\.remove\\(shard\\)\\) \\{\\s*revoked\\.push\\(shard\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*hints\\.retain\\(\\|shard, _\\| owned\\.contains_key\\(shard\\)\\);",
@@ -150,7 +150,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/ranges.rs"
+        "rust/crates/cell/src/dues/due_runner/ranges.rs"
       ],
       "require": {
         "a node holds only the shards it ranks first for, reconciles a shard from that shard alone when it acquires it, and fires from it only while it still ranks first": "(?s)async\\s+fn\\s+run_bucket\\(.*?rank_key:\\s+shard\\.rank_key\\(\\&self\\.pool\\).*?let\\s+seen\\s+=\\s+family\\.revisions\\(\\&review_range\\.borrow_and_update\\(\\)\\);.*?drive_exclusive\\(Tenure::new\\(split\\),\\s+\\&mut\\s+desk,\\s+\\&mut\\s+interrupts\\)\\.await;.*?review_range\\.wait_for\\(\\|ranges\\|\\s+family\\.revisions\\(ranges\\)\\s+!=\\s+\\*seen\\)\\.await;\\s+ShardNews::Ranges\\(changed\\.map\\(\\|ranges\\|\\s+family\\.revisions\\(\\&ranges\\)\\)\\.ok\\(\\)\\).*?ShardNews::Woke\\s+=>\\s+\\{\\s+let\\s+now\\s+=\\s+self\\.now\\(\\);\\s+let\\s+ranks\\s+=\\s+self\\.ranks_first\\(now\\);\\s+if\\s+ranks\\s+\\{\\s+self\\.batch\\s+=\\s+take_ready\\(\\&mut\\s+self\\.deadlines,\\s+self\\.fire_after,\\s+now\\)\\.into\\(\\);\\s+\\}.*?TenureNews::Woke\\s+\\{\\s+ranks,.*?ShardNews::Ranges\\(None\\)\\s+=>\\s+TenureNews::Unlinked,.*?TenureNews::Ranges\\s+\\{\\s+own:\\s+latest\\.0\\s+!=\\s+seen\\.0,\\s+children:\\s+latest\\.1\\s+!=\\s+seen\\.1,.*?self\\.runner\\.takes\\(\\&self\\.family\\.rank_key,\\s+now\\).*?self\\.timers\\.repair_page\\(\\&self\\.runner\\.pool,\\s+shard,\\s+self\\.cursor\\.clone\\(\\),\\s+scan,\\s+self\\.announcement_after\\)\\.await",
@@ -163,7 +163,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/tenure.rs"
+        "rust/crates/cell/src/dues/due_runner/tenure.rs"
       ],
       "require": {
         "a tenure lists its shard first, lists it again once its range changed, and ends where it no longer ranks first": "(?s)phase:\\s+Phase::Waiting,\\s+repair:\\s+Repair::AtOnce,.*?acquire:\\s+true,.*?\\(Phase::Waiting,\\s+TenureNews::Ranges\\s+\\{\\s+own,\\s+children,\\s+empty\\s+\\}\\)\\s+=>\\s+\\{\\s+let\\s+told\\s+=\\s+if\\s+own\\s+\\{\\s+self\\.relisting\\(\\)\\s+\\}.*?let\\s+phase\\s+=\\s+if\\s+!ranks\\s+\\|\\|\\s+\\(self\\.sweeping\\s+\\&\\&\\s+!taken\\)\\s+\\{\\s+Phase::Ended\\s+\\}",
@@ -176,11 +176,11 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/firing.rs",
-        "rust/crates/cell/src/maintenance/due_runner.rs",
-        "rust/crates/cell/src/maintenance/due_runner/director.rs",
-        "rust/crates/cell/src/maintenance/due_runner/ranges.rs",
-        "rust/crates/cell/src/maintenance/due_runner/tenure.rs"
+        "rust/crates/cell/src/dues/due_runner/firing.rs",
+        "rust/crates/cell/src/dues/due_runner.rs",
+        "rust/crates/cell/src/dues/due_runner/director.rs",
+        "rust/crates/cell/src/dues/due_runner/ranges.rs",
+        "rust/crates/cell/src/dues/due_runner/tenure.rs"
       ],
       "forbid": {
         "the due runner never relists the pool's due reports": "list_all\\(|ControlFamily::DueReport\\.prefix"
@@ -188,7 +188,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
+        "rust/crates/cell/src/dues/due_queue.rs"
       ],
       "require": {
         "aborting a subscription reaps only its last receiver": "(?s)impl Drop for Subscription.*?drop\\(self\\.receiver\\.take\\(\\)\\);.*?sender\\.receiver_count\\(\\) == 0.*?subscribers\\.remove\\(&self\\.key\\);",

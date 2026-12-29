@@ -92,6 +92,7 @@ pub mod vectorized_filter;
 pub mod trace;
 pub mod join_filters;
 
+mod operator_work;
 pub mod batch_join;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod batch_join_step;

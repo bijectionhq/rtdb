@@ -1550,7 +1550,7 @@ class ProtocolsShellTests(ShellCase):
     def test_r79_cut_certificate_decodes_only_authenticated_wire_fields(self):
         for law, original, mutants in (
             ("A retired critical placed opening refuses before protobuf decoding",
-             "Fault::Extension => crate::status::extension_refusal(super::certificate::unsupported_extension()),",
+             "Fault::Extension => crate::status::extension_refusal(unsupported_extension()),",
              ("Fault::Extension => Status::invalid_argument(\"extension\"),",)),
             ("the retired R58 cut certificate fields reserve their tags and names",
              '  reserved 2 to 4;\n  reserved "mark_w", "mark_grants", "seals";',

@@ -83,7 +83,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_runner/firing.rs"
+        "rust/crates/cell/src/dues/due_runner/firing.rs"
       ],
       "require": {
         "the maintenance fire reserves before dispatch and settles its successor": "(?s)timers\\.retime\\(work, .*?Attempt::Claim.*?run_claimed\\(self\\.fire_marker.*?let\\s+\\(fired,\\s+again_at,\\s+error\\)\\s+=\\s+fired_outcome\\(outcome,\\s+now\\);.*?ClaimEnd::Discharge => timers\\.settle\\(&claim\\.work, now\\).*?timers\\.retime_fire\\(&claim\\.work, now, again_at, Attempt::Succeeded\\).*?DueKind::Maintenance => .*?self\\.executor\\.maintain\\(db\\(\\)\\?, &MaintenanceWork::Pass\\)"
@@ -91,7 +91,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
+        "rust/crates/cell/src/dues/due_queue.rs"
       ],
       "require": {
         "a simultaneous rearm survives successful settlement": "(?s)pub async fn settle\\(&self, work: &DueWork.*?Cleared::Rearmed = self\\.clear_generation.*?self\\.retime\\(work, now, now, Attempt::Succeeded\\).*?async\\s*fn\\s*unindex_act\\([\\s\\S]*?if\\s*entry\\.generation\\s*!=\\s*generation\\s*\\{\\s*return\\s*Ok\\(Told::Gone\\);\\s*\\}\\s*if\\s*clearing\\s*==\\s*Clearing::Settle\\s*&&\\s*entry\\.body\\.claim\\.as_ref\\(\\)\\.is_some_and\\(\\|claim\\|\\s*claim\\.rearmed\\)\\s*\\{\\s*return\\s*Ok\\(Told::Rearmed\\);\\s*\\}"

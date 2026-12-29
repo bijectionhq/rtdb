@@ -8,9 +8,7 @@ mod cell_rules;
 mod columns;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod damaged_cell;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod event_columns;
+pub(crate) use crate::event_columns;
 mod layout;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod legs;
@@ -49,7 +47,7 @@ use {rtdb_value::{
 
 use batch_step::{PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
 use layout::EventLayout;
-pub(crate) use event_columns::column_named;
+pub(crate) use crate::event_columns::column_named;
 use legs::{Leg, Legs, Unplaced};
 
 use rtdb_ipc::funded::sole_grant;

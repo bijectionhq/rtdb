@@ -317,7 +317,7 @@ pub enum MoveStep {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct OtherMove;
+pub(crate) struct OtherMove;
 
 /// At the source, a matching selection still fences the database. Without a selection,
 /// only departure to another pool establishes adoption.
@@ -328,7 +328,7 @@ pub(super) struct OtherMove;
         None => out == if left { Ok(Some(MoveStep::Adopted)) } else { Ok(None) },
     },
 ))]
-pub(super) fn refusal_selection_step(selected: Option<bool>, left: bool) -> Result<Option<MoveStep>, OtherMove> {
+pub(crate) fn refusal_selection_step(selected: Option<bool>, left: bool) -> Result<Option<MoveStep>, OtherMove> {
     match selected {
         Some(true) => Ok(Some(MoveStep::Fenced)),
         Some(false) => Err(OtherMove),
@@ -345,7 +345,7 @@ pub(super) fn refusal_selection_step(selected: Option<bool>, left: bool) -> Resu
         None => out == Ok(None),
     },
 ))]
-pub(super) fn retire_selection_step(selected: Option<bool>, absent: bool) -> Result<Option<MoveStep>, OtherMove> {
+pub(crate) fn retire_selection_step(selected: Option<bool>, absent: bool) -> Result<Option<MoveStep>, OtherMove> {
     match selected {
         Some(true) if absent => Ok(Some(MoveStep::Fenced)),
         Some(true) => Ok(Some(MoveStep::Adopted)),

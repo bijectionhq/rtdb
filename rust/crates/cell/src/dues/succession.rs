@@ -4,7 +4,7 @@ use rtdb_history::succession::{Succession, Timers, timers};
 use rtdb_domain::placement::DbRef;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
-use crate::maintenance::database_dues::DatabaseDue;
+use crate::dues::database_dues::DatabaseDue;
 use super::{due_store::DueStore, selected_move::SelectedMove};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -89,7 +89,7 @@ pub async fn stage_move(
     let to = guard.destination();
     let timers = registers.timers();
     let timers = &timers;
-    for due in crate::maintenance::due::due_commit(&owed.set) {
+    for due in crate::dues::due::due_commit(&owed.set) {
         timers.arm_at_move(&DueMarker::of_db(to.clone(), due.at, due.kind, db), armed_by, None, guard).await?;
     }
     for expiry in &owed.index_stages {

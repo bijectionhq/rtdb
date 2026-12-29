@@ -6,7 +6,7 @@ mod timeout_step;
 mod settings_step;
 #[path = "../../../rust/crates/plan/src/access_step.rs"]
 mod access_step;
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/ranges/ranges_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/ranges/ranges_step.rs"]
 mod ranges_step;
 #[path = "../../../rust/crates/adapter-services/src/protocol/status/write/write_step.rs"]
 mod write_step;

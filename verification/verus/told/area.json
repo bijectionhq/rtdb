@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/typed.rs",
     "rust/crates/adapter-api/src/typed/encode.rs",
-    "rust/crates/adapter-api/src/evidence/retired_wire.rs",
+    "rust/crates/adapter-api/src/status/retired_wire.rs",
     "rust/crates/adapter-api/src/lib.rs",
     "rust/crates/adapter-api/src/typed/append.rs",
     "rust/crates/adapter-api/src/typed/retention.rs",

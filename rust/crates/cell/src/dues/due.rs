@@ -10,7 +10,7 @@ use rtdb_fold_persisted::obligations::{DeriveInput, Disposition, EndDisposition,
 use rtdb_history::attachment::due::{DuePurpose, DueSet};
 
 use rtdb_store::register::Millis;
-use crate::maintenance::due_queue::DueKind;
+use crate::dues::due_queue::DueKind;
 
 #[path = "due_commit_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -1152,7 +1152,7 @@ class ReclamationShellTests(ShellCase):
     def test_erasure_certificate_checks_the_requested_identity_time_and_status(self):
         law = "An erasure certificate must name the requested database and erasure and state a time and known status"
         for original, mutant in (
-            ("super::reply_step::same_database(&reply.database_id, &self.database)", "true"),
+            ("crate::reply_step::same_database(&reply.database_id, &self.database)", "true"),
             ("certificate.erasure_id.as_ref() != erasure", "false"),
             ("certificate.erased_at_micros.ok_or_else(malformed)?;", ""),
             ("certificate.status.ok_or_else(malformed)?", "certificate.status.unwrap_or_default()"),

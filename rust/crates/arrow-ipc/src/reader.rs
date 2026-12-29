@@ -51,18 +51,7 @@ use crate::r#gen::Message::{self};
 use crate::{Block, CONTINUATION_MARKER, FieldNode, MetadataVersion};
 use DataType::*;
 
-/// RTDB: Allocator callback for IPC buffer decompression and alignment copies so decoded bytes
-/// are charged at allocation rather than allocated on the global heap.
-pub trait BufferAllocator {
-    /// Allocates a buffer of `len` bytes aligned to at least `align` (a power of two), invokes
-    /// `init` to populate it, and returns the resulting [`Buffer`].
-    fn allocate_aligned(
-        &mut self,
-        len: usize,
-        align: usize,
-        init: &mut dyn FnMut(&mut [u8]) -> Result<(), ArrowError>,
-    ) -> Result<Buffer, ArrowError>;
-}
+pub use crate::compression::BufferAllocator;
 
 /// Read a buffer based on offset and length
 /// From <https://github.com/apache/arrow/blob/6a936c4ff5007045e86f65f1a6b6c3c955ad5103/format/Message.fbs#L58>

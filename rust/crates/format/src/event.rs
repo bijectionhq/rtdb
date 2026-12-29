@@ -23,10 +23,10 @@ use {rtdb_value::{
     value::Value,
 }};
 
-pub use crate::batch::event_columns::{
+pub use crate::event_columns::{
     DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,
 };
-pub(crate) use crate::batch::event_columns::COMMIT_POSITION_FIELD;
+pub(crate) use crate::event_columns::COMMIT_POSITION_FIELD;
 
 /// The columns that an erase empties in the rows that it leaves. A page keeps room for the nulls that they gain.
 pub const EVIDENCE_FIELDS: [&str; 1] = rtdb_ipc::canonical::PATCHED_COLUMNS;
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn a_file_keeps_room_in_the_columns_that_an_erase_empties() {
-        use crate::batch::event_columns::DELETE_UNITS_FIELD;
+        use crate::event_columns::DELETE_UNITS_FIELD;
         assert_eq!(EVIDENCE_FIELDS, [DELETE_UNITS_FIELD]);
     }
 

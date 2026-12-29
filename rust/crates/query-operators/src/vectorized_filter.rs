@@ -47,6 +47,7 @@ use {
     },
 };
 
+use crate::expression_execution_step;
 use crate::expression_execution::{ExpressionExecution, ExpressionInputs};
 use crate::morsel::{
     MorselConfig, run_morsels_ordered, slice_arrow_batch_for_filter, slice_arrow_batch_readonly,
@@ -59,6 +60,58 @@ use crate::truth_rows::{Admits, TruthRows, both, chosen, placed, words_for};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod vectorized_filter_step;
 use vectorized_filter_step as step;
+
+impl ExpressionExecution {
+    pub fn eval_program_selection(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+    ) -> Result<PredicateSelection> {
+        self.eval_program_selection_with_config(program, batch, self.context.morsel_config())
+    }
+
+    pub fn eval_program_selection_with_config(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+        config: MorselConfig,
+    ) -> Result<PredicateSelection> {
+        if let Some(selection) = try_eval_predicate_selection_with_config(
+            program, batch, self, config,
+        )? {
+            return Ok(selection);
+        }
+        self.eval_program_selection_fallback(program, batch)
+    }
+
+    pub fn eval_program_truth(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+    ) -> Result<Vec<Option<bool>>> {
+        self.eval_program_truth_with_config(program, batch, self.context.morsel_config())
+    }
+
+    pub fn eval_program_truth_with_config(
+        &self,
+        program: &Program,
+        batch: &ColumnBatch,
+        config: MorselConfig,
+    ) -> Result<Vec<Option<bool>>> {
+        let vectorized = try_eval_truth_with_config(
+            program, batch, self, config,
+        )?;
+        match expression_execution_step::vector_eval_outcome(vectorized.is_some()) {
+            expression_execution_step::VectorEvalOutcome::UseVectorized => {
+                if let Some(truth) = vectorized { return Ok(truth); }
+                self.eval_program_truth_fallback(program, batch)
+            }
+            expression_execution_step::VectorEvalOutcome::FallbackRow => {
+                self.eval_program_truth_fallback(program, batch)
+            }
+        }
+    }
+}
 
 /// Evaluates `program` over `batch` directly on Arrow column arrays using the
 /// execution context's [`MorselConfig`], returning a funded [`PredicateSelection`]

@@ -23,7 +23,7 @@ use rtdb_ipc::{
 use rtdb_value::error::Result;
 
 use super::{event_projection, projection};
-use crate::page_directory::{PageDirectory, verify_frame};
+use crate::published_frames::verify_frame;
 
 #[path = "file_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -212,21 +212,21 @@ impl ArrowFile {
     }
     pub fn page_count(&self) -> usize { self.pages.page_count() }
 
-    /// Holds every page read from here on to the digest `directory` records of it. `footer` is the directory's own copy of
-    /// the file's footer. A file whose footer names another schema or other blocks is refused.
-    pub fn hold_to(&mut self, directory: &PageDirectory, footer: &PageDecoder, memory: &Arc<MemoryBudget>) -> Result<()> {
+    pub(crate) fn hold_frames(
+        &mut self, digests: &[[u8; FRAME_DIGEST_LEN]], footer: &PageDecoder, memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
         if !file_step::directory_matches_footer(
             self.pages.source_schema() == footer.source_schema(),
             self.pages.version() == footer.version(),
             self.pages.blocks() == footer.blocks(),
             self.pages.dictionaries() == footer.dictionaries(),
             footer.page_count(),
-            directory.digests().len(),
+            digests.len(),
         ) {
             return Err(crate::errors::CORRUPT_PAGE_DIRECTORY.because("Arrow file differs from its published page directory"));
         }
-        let charge = memory.reserve(allocation_mul(directory.digests().len(), FRAME_DIGEST_LEN)?)?;
-        self.published = Some(PublishedFrames { digests: directory.digests().to_vec(), _charge: charge });
+        let charge = memory.reserve(allocation_mul(digests.len(), FRAME_DIGEST_LEN)?)?;
+        self.published = Some(PublishedFrames { digests: digests.to_vec(), _charge: charge });
         Ok(())
     }
 

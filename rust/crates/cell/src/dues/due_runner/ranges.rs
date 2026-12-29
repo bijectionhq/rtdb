@@ -6,7 +6,7 @@ use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 
 use super::tenure::{Tenure, TenureAct, TenureNews, TenureSource};
 use super::*;
-use crate::maintenance::due_queue::{DueRegisters, DueRepairCursor, StrayKey};
+use crate::dues::due_queue::{DueRegisters, DueRepairCursor, StrayKey};
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranges_step;
@@ -77,7 +77,7 @@ impl DueRunner {
     /// ranks first for the shard (asked before every batch and again before every fire in it), when a review stops it, or
     /// at cancellation. Whatever it has not fired is still queued, so the next owner fires it.
     ///
-    /// [`DueRegisters::repair_page`]: crate::maintenance::due_queue::DueRegisters::repair_page
+    /// [`DueRegisters::repair_page`]: crate::dues::due_queue::DueRegisters::repair_page
     async fn run_bucket(
         self: &Arc<Self>, shard: DueBucket, split: bool, stop: &CancellationToken, mut review_range: watch::Receiver<RangeRevisions>,
         standby: &mut Option<Standby>, lease: &Arc<WorkerLease>,

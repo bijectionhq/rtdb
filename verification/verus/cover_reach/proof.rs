@@ -13,7 +13,7 @@ mod boxes;
 mod places;
 #[path = "../../../rust/crates/geometry/src/predicates/reach.rs"]
 mod reach;
-#[path = "../../../rust/crates/geometry/src/topology/regions.rs"]
+#[path = "../../../rust/crates/geometry/src/regions.rs"]
 mod regions;
 #[path = "../../../rust/crates/geometry/src/topology/matrix.rs"]
 mod matrix;

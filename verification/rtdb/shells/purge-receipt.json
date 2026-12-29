@@ -100,6 +100,7 @@
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell/src/maintenance/**/*.rs",
+        "rust/crates/cell/src/dues/**/*.rs",
         "rust/crates/writer/src/**/*.rs",
         "rust/crates/restore-plan/src/**/*.rs",
         "rust/crates/fold-persisted/src/obligations/**/*.rs",
@@ -122,7 +123,7 @@
         "rust/crates/adapter-api/src/evidence/cut.rs"
       ],
       "require": {
-        "An erasure certificate must name the requested database and erasure and state a time and known status": "let Some\\(proto::erase_status_reply::Outcome::Certificate\\(certificate\\)\\) = &reply\\.outcome else \\{ return Err\\(malformed\\(\\)\\) \\};\\s+if !super::reply_step::same_database\\(&reply\\.database_id, &self\\.database\\) \\|\\| certificate\\.erasure_id\\.as_ref\\(\\) != erasure \\{\\s+return Err\\(Invalid::Identity\\.anomaly\\(\\)\\);\\s+\\}\\s+certificate\\.erased_at_micros\\.ok_or_else\\(malformed\\)\\?;\\s+proto::erasure_certificate::Status::try_from\\(certificate\\.status\\.ok_or_else\\(malformed\\)\\?\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;"
+        "An erasure certificate must name the requested database and erasure and state a time and known status": "let Some\\(proto::erase_status_reply::Outcome::Certificate\\(certificate\\)\\) = &reply\\.outcome else \\{ return Err\\(malformed\\(\\)\\) \\};\\s+if !crate::reply_step::same_database\\(&reply\\.database_id, &self\\.database\\) \\|\\| certificate\\.erasure_id\\.as_ref\\(\\) != erasure \\{\\s+return Err\\(Invalid::Identity\\.anomaly\\(\\)\\);\\s+\\}\\s+certificate\\.erased_at_micros\\.ok_or_else\\(malformed\\)\\?;\\s+proto::erasure_certificate::Status::try_from\\(certificate\\.status\\.ok_or_else\\(malformed\\)\\?\\)\\.map_err\\(\\|_\\| malformed\\(\\)\\)\\?;"
       }
     },
     {

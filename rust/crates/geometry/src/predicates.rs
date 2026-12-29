@@ -752,7 +752,7 @@ pub fn point_arc_distance_bounds(
                 crate::arcs::nearest_on_arc(crate::arcs::direction(point), from, to);
             Ok(ArcDistanceBounds {
                 lower: segment_distance::lower_bound(angle, arc),
-                upper: point_distance(point, crate::trajectory::position_at(start, end, fraction)),
+                upper: point_distance(point, segment_distance::arc_position(start, end, fraction)),
             })
         })
         .collect()

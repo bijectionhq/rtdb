@@ -10,16 +10,16 @@
 //! other queue. A store without that port, as a test has it, writes them all.
 //!
 //! A write that was not confirmed can stay behind where its process stopped. The runner of that pool hands it over
-//! ([`crate::maintenance::due_runner::DuePlace::Elsewhere`]).
+//! ([`crate::dues::due_runner::DuePlace::Elsewhere`]).
 
 use rtdb_cell_registers::records::RouteStamp;
 use rtdb_store::register::{Cell, Db, Millis, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
-use crate::maintenance::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
-pub use crate::maintenance::due_queue::DatabaseDue;
-use crate::maintenance::due_queue::{DueKind, DueMarker};
-use crate::maintenance::due_store::DueStore;
+use crate::dues::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
+pub use crate::dues::due_queue::DatabaseDue;
+use crate::dues::due_queue::{DueKind, DueMarker};
+use crate::dues::due_store::DueStore;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -31,7 +31,7 @@ const PLACEMENTS: usize = 4;
 
 impl DatabaseDue {
     /// A due that is to wait for `delay` from `now`, the wall clock of this node. It carries the wait, so a reader whose clock is
-    /// right does not let it wait longer where this one was far ahead ([`crate::maintenance::wait_step`]).
+    /// right does not let it wait longer where this one was far ahead ([`crate::dues::wait_step`]).
     pub fn after(pool: &Pool, db: Db, kind: DueKind, now: Millis, delay: Millis, armed_by: &str) -> Self {
         let due = Self::new(DueMarker::of_db(pool.clone(), due_step::due_at(now, delay), kind, db), armed_by);
         Self { body: due.body.waiting_from(now), ..due }
@@ -137,7 +137,7 @@ mod tests {
 
     use super::*;
     use rtdb_fold_persisted::obligations::DueReporter;
-    use crate::maintenance::due_runner::CellDueReporter;
+    use crate::dues::due_runner::CellDueReporter;
 
     /// Control 9 of `RTDB.Erase.MovedCopies`: the ancestor is in another pool, and only that pool runs its erase.
     #[tokio::test]

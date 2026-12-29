@@ -27,7 +27,7 @@ use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
 use crate::type_rules;
-use crate::writer::DictionaryTracker;
+use crate::dictionary::DictionaryTracker;
 use crate::{CONTINUATION_MARKER, KeyValue, Message};
 use DataType::*;
 

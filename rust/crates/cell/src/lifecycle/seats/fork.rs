@@ -13,7 +13,7 @@ use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::ForkImageRequest;
 
 use super::*;
-use crate::maintenance::due_queue::{DueKind, DueMarker};
+use crate::dues::due_queue::{DueKind, DueMarker};
 use rtdb_cell_registers::records::EndingOrder;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

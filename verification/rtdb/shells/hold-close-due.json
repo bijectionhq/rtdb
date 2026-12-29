@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/maintenance/due_queue.rs"
+        "rust/crates/cell/src/dues/due_queue.rs"
       ],
       "require": {
         "H.2.5 the hold close retains the issuer's h-token queue identity": "format!\\(\"\\{\\}\\.h0000000000000000\\-s00000000\\-\\{\\}\",\\ Db\\(issuer\\),\\ issuer\\.simple\\(\\)\\)"

@@ -8,23 +8,23 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::element_place::within_leaf": "rust/crates/format/src/metadata/element_place.rs",
-    "proof::element_place::element_place": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::within_leaf": "rust/crates/format/src/element_place.rs",
+    "proof::element_place::element_place": "rust/crates/format/src/element_place.rs",
     "proof::laws::a_right_place_is_found": "verification/verus/element_place/laws.rs",
     "proof::laws::a_moved_place_answers_nothing": "verification/verus/element_place/laws.rs",
     "proof::laws::two_kinds_answer_nothing": "verification/verus/element_place/laws.rs",
-    "proof::element_place::file_place": "rust/crates/format/src/metadata/element_place.rs",
-    "proof::element_place::summary_index": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::file_place": "rust/crates/format/src/element_place.rs",
+    "proof::element_place::summary_index": "rust/crates/format/src/element_place.rs",
     "proof::laws::summary_place_round_trip": "verification/verus/element_place/laws.rs",
-    "proof::element_place::leaf_distance": "rust/crates/format/src/metadata/element_place.rs",
-    "proof::element_place::moved_child": "rust/crates/format/src/metadata/element_place.rs",
+    "proof::element_place::leaf_distance": "rust/crates/format/src/element_place.rs",
+    "proof::element_place::moved_child": "rust/crates/format/src/element_place.rs",
     "proof::laws::a_moved_leaf_answers_the_same": "verification/verus/element_place/laws.rs"
   },
   "controls": {
     "summary_before_the_leaf": {
       "defect": "The place before the leaf is read as its first column.",
-      "mutate": [{"file":"rust/crates/format/src/metadata/element_place.rs","find":"if index < 0 { None } else { Some(index as usize) }","replace":"if index < 0 { Some(0) } else { Some(index as usize) }"}],
-      "expect": [{"file":"rust/crates/format/src/metadata/element_place.rs","function":"summary_index","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/element_place.rs","find":"if index < 0 { None } else { Some(index as usize) }","replace":"if index < 0 { Some(0) } else { Some(index as usize) }"}],
+      "expect": [{"file":"rust/crates/format/src/element_place.rs","function":"summary_index","category":"postcondition not satisfied"}]
     },
     "summary_rewrite_omits_the_prefix": {
       "defect": "The summary of a later leaf is encoded as if it were the first.",
@@ -35,14 +35,14 @@
       "defect": "A place is followed in a file whose places are moved, so another column's summary lets a read skip a page.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "find": "        Some(last) if last + 1 == position => ",
           "replace": "        Some(_) => "
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "function": "element_place",
           "category": "postcondition not satisfied"
         }
@@ -52,14 +52,14 @@
       "defect": "A place is taken as a place of the leaf although it counts from the start of the file.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "find": "else { Some(place - base) }",
           "replace": "else { Some(place) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "function": "within_leaf",
           "category": "postcondition not satisfied"
         }
@@ -69,14 +69,14 @@
       "defect": "The lists of a column answer for its sets.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "find": "        (Some(child), None) => child,\n",
           "replace": "        (Some(child), _) => child,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "function": "element_place",
           "category": "postcondition not satisfied"
         }
@@ -86,14 +86,14 @@
       "defect": "A leaf behind another one names its summaries as if it were the first.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "find": "Ok(index) => index.checked_add(base),",
           "replace": "Ok(index) => Some(index),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "function": "file_place",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "A leaf that did not start its old file is moved as if it had.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "find": "(to as i64).checked_sub(base)",
           "replace": "(to as i64).checked_sub(0)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "function": "leaf_distance",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "A child that moves past the index width is kept where it was.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "find": "{ child.checked_add(distance) }",
           "replace": "{ if child.checked_add(distance).is_some() { child.checked_add(distance) } else { Some(child) } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/metadata/element_place.rs",
+          "file": "rust/crates/format/src/element_place.rs",
           "function": "moved_child",
           "category": "postcondition not satisfied"
         }

@@ -8,34 +8,34 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::checks_time": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::marks_redaction": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::optional_summary": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::column_named": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::checks_time": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::marks_redaction": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::optional_summary": "rust/crates/format/src/event_columns.rs",
     "proof::laws::event_summary_clocks": "verification/verus/event_columns/laws.rs",
-    "proof::event_columns::place": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::admits": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::optional": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::required": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::one_place": "rust/crates/format/src/batch/event_columns.rs",
-    "proof::event_columns::places": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::place": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::admits": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::optional": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::required": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::one_place": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::places": "rust/crates/format/src/event_columns.rs",
     "proof::laws::a_page_that_passes_can_be_read": "verification/verus/event_columns/laws.rs"
   },
   "controls": {
     "redaction_recorded_without_a_redacted_row": {
       "defect": "The marker follows the declared system column even on an unredacted page.",
-      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"observed && matches!(column, EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::SystemFrom)"}],
-      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"marks_redaction","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/event_columns.rs","find":"observed && matches!(column, EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::SystemFrom)"}],
+      "expect": [{"file":"rust/crates/format/src/event_columns.rs","function":"marks_redaction","category":"postcondition not satisfied"}]
     },
     "valid_to_escapes_summary_check": {
       "defect": "The writer skips the upper validity bound.",
-      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"matches!(column, EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::ValidFrom | EventColumn::SystemFrom)"}],
-      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"checks_time","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/event_columns.rs","find":"matches!(column, EventColumn::ValidFrom | EventColumn::ValidTo | EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::ValidFrom | EventColumn::SystemFrom)"}],
+      "expect": [{"file":"rust/crates/format/src/event_columns.rs","function":"checks_time","category":"postcondition not satisfied"}]
     },
     "missing_iid_accepted": {
       "defect": "The IID is treated as an optional summary.",
-      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"    matches!(column, EventColumn::Recency)\n","replace":"    matches!(column, EventColumn::Recency | EventColumn::Iid)\n"}],
-      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"optional_summary","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/event_columns.rs","find":"    matches!(column, EventColumn::Recency)\n","replace":"    matches!(column, EventColumn::Recency | EventColumn::Iid)\n"}],
+      "expect": [{"file":"rust/crates/format/src/event_columns.rs","function":"optional_summary","category":"postcondition not satisfied"}]
     },
     "system_time_marker_loses_the_observation": {
       "defect": "A redacted page is recorded as unredacted.",
@@ -44,21 +44,21 @@
     },
     "event_position_counts_as_a_commit": {
       "defect": "The event position is mistaken for a commit position.",
-      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"if name == EVENT_POSITION_FIELD { return EventColumn::EventPosition; }","replace":"if name == EVENT_POSITION_FIELD { return EventColumn::CommitPosition; }"}],
-      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"column_named","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/event_columns.rs","find":"if name == EVENT_POSITION_FIELD { return EventColumn::EventPosition; }","replace":"if name == EVENT_POSITION_FIELD { return EventColumn::CommitPosition; }"}],
+      "expect": [{"file":"rust/crates/format/src/event_columns.rs","function":"column_named","category":"postcondition not satisfied"}]
     },
     "a_column_that_is_there_is_not_found": {
       "defect": "A column of the name that is asked for counts as missing.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "if heads[at].column == column { return Some(at); }",
           "replace": "if heads[at].column == column { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -68,14 +68,14 @@
       "defect": "A column whose type is unknown passes.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "let Some(kind) = head.kind else { return false; };",
           "replace": "let Some(kind) = head.kind else { return true; };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -85,14 +85,14 @@
       "defect": "Entity keys pass with nulls.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "EventColumn::EntityKey => matches!(kind, ColumnKind::Binary) && !head.nullable,",
           "replace": "EventColumn::EntityKey => matches!(kind, ColumnKind::Binary),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "admits",
           "category": "postcondition not satisfied"
         }
@@ -102,14 +102,14 @@
       "defect": "A column that a page may lack passes with a type that is not its own.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "        if !admits(heads[at], widths) { return Err(LayoutFault::Unfit(column)); }\n    }",
           "replace": "        if !admits(heads[at], widths) { return Ok(found); }\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "optional",
           "category": "postcondition not satisfied"
         }
@@ -119,14 +119,14 @@
       "defect": "Where a column of every page is missing, the first one is taken for it.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "let Some(at) = found else { return Err(LayoutFault::Missing(column)); };",
           "replace": "let Some(at) = found else { return Ok(0); };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "required",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "Entity keys pass without commit positions.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "    if entity_keys.is_some() && commit_positions.is_none() { return Err(LayoutFault::Ungoverned); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "places",
           "category": "postcondition not satisfied"
         }
@@ -153,14 +153,14 @@
       "defect": "The column just before the first one of a name may have that name too.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "&& forall|before: int| 0 <= before < at ==> (",
           "replace": "&& forall|before: int| 0 <= before < at - 1 ==> ("
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "one_place",
           "category": "postcondition not satisfied"
         }
@@ -187,14 +187,14 @@
       "defect": "EventColumn::tag maps Other to the tag of EventOrdinal.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "            Self::EventOrdinal => 14,\n            Self::Other => 15,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl PartialEq for EventColumn {",
           "replace": "            Self::EventOrdinal => 14,\n            Self::Other => 14,\n        }\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl PartialEq for EventColumn {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "tag",
           "category": "postcondition not satisfied"
         }
@@ -204,14 +204,14 @@
       "defect": "EventColumn::eq treats equal columns as different.",
       "mutate": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "find": "    fn eq(&self, other: &Self) -> bool { self.tag() == other.tag() }",
           "replace": "    fn eq(&self, other: &Self) -> bool { self.tag() != other.tag() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/batch/event_columns.rs",
+          "file": "rust/crates/format/src/event_columns.rs",
           "function": "eq",
           "category": "postcondition not satisfied"
         }

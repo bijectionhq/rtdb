@@ -13,7 +13,7 @@
     "proof::event_projection_step::places_within": "rust/crates/format/src/ipc/event_projection_step.rs",
     "proof::laws::narrower_event": "verification/verus/projection_step/laws.rs",
     "proof::laws::decoded_event": "verification/verus/projection_step/laws.rs",
-    "proof::event_columns::column_named": "rust/crates/format/src/batch/event_columns.rs",
+    "proof::event_columns::column_named": "rust/crates/format/src/event_columns.rs",
     "proof::laws::named_roots": "verification/verus/projection_step/laws.rs",
     "proof::projection_step::a_kept_column_is_found": "rust/crates/format/src/ipc/projection_step.rs",
     "proof::projection_step::root_step": "rust/crates/format/src/ipc/projection_step.rs",
@@ -50,8 +50,8 @@
     },
     "entity_key_replaces_the_iid": {
       "defect": "The projector reads the entity key instead of the IID column.",
-      "mutate": [{"file":"rust/crates/format/src/batch/event_columns.rs","find":"if name == \"_iid\" { return EventColumn::Iid; }","replace":"if name == \"_iid\" { return EventColumn::EntityKey; }"}],
-      "expect": [{"file":"rust/crates/format/src/batch/event_columns.rs","function":"column_named","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/format/src/event_columns.rs","find":"if name == \"_iid\" { return EventColumn::Iid; }","replace":"if name == \"_iid\" { return EventColumn::EntityKey; }"}],
+      "expect": [{"file":"rust/crates/format/src/event_columns.rs","function":"column_named","category":"postcondition not satisfied"}]
     },
     "an_unnamed_identity_is_lost": {
       "defect": "A put loses its identity when the projection does not name it.",

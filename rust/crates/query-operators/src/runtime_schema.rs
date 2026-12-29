@@ -12,6 +12,20 @@ use crate::invalid;
 mod schema_step;
 use schema_step::{BinaryRule, EmittedNode, OperandCheck, SourceRule, UnaryRule};
 
+impl crate::compiled::CompiledQuery {
+    /// The parameter types `relation` declares for `width` parameters.
+    pub fn declared(&self, relation: &Relation, width: usize, mode: EmissionMode) -> Result<Arc<[Option<L>]>> {
+        if !crate::compiled::compiled_step::has_parameters(width) { return Ok(Arc::from([])); }
+        Ok(declared_parameter_types(relation, width, mode).into())
+    }
+
+    /// Emits `physical` for `parameters` in `mode`, charged to `memory`.
+    pub fn emit(&self, physical: &Arc<PhysicalNode>, parameters: &[L], memory: &Arc<MemoryBudget>,
+        mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
+        EmittedRelation::emit(Arc::clone(physical), parameters, memory, mode)
+    }
+}
+
 #[cfg(test)]
 fn parameter_types(relation: &Relation, values: &[rtdb_storage_encoding::value::Value], mode: EmissionMode) -> Vec<L> {
     declared_value_types(&declared_parameter_types(relation, values.len(), mode), values)

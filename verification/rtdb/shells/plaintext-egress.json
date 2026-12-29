@@ -5,6 +5,7 @@
         "rust/crates/adapter-services/src/**/*.rs",
         "rust/crates/catalog/src/**/*.rs",
         "rust/crates/cell/src/maintenance/**/*.rs",
+        "rust/crates/cell/src/dues/**/*.rs",
         "rust/crates/cell-membership/src/**/*.rs",
         "rust/crates/cell-registers/src/**/*.rs",
         "rust/crates/cell/src/**/*.rs",

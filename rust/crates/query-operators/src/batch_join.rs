@@ -27,8 +27,7 @@ use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
 use crate::vectorized_join::{BoundProbe, EqualRows, FlatJoinIndex, array_bytes};
 use crate::keys::combine_cell_hash;
-use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
-use crate::spill::{SpillFile, SpillReader, SpillWriter};
+use crate::join_filters::{PushdownBuilder, Pushdowns};
 use crate::EmittedRelation;
 use crate::{ScalarColumn, ScalarKey};
 use crate::theta::{ThetaTests, zoned_microsecond_arrow};
@@ -206,12 +205,7 @@ impl Residual {
     }
 }
 
-#[async_trait::async_trait]
-pub trait JoinWork: KeyWork + JoinProbe + Send {
-    fn join_build_rows(&self) -> i64;
-    async fn create_spill(&self) -> Result<SpillWriter>;
-    async fn spill_reader(&self, file: &Arc<SpillFile>) -> Result<SpillReader>;
-}
+pub use crate::operator_work::JoinWork;
 
 pub type OpenProbe = Pin<Box<dyn Future<Output = Result<Option<BoxBatchCursor>>> + Send>>;
 

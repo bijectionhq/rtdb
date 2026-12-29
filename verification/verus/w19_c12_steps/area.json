@@ -4,7 +4,7 @@
     "rust/crates/ipc/src/decoded_schema.rs",
     "rust/crates/ipc/src/nulls.rs",
     "rust/crates/read/src/filter/operand.rs",
-    "rust/crates/adapter-api/src/evidence/retired_wire.rs",
+    "rust/crates/adapter-api/src/status/retired_wire.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
   "flags": [
@@ -45,17 +45,17 @@
     "proof::laws::a_read_has_the_query_bound": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::a_longer_retained_frame_never_frees_memory": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::an_unread_reply_never_proves_nonexecution": "verification/verus/w19_c12_steps/laws.rs",
-    "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::same_name": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::read_message": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::queries_field": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::query_limit": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::charge_fits": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::exact_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
-    "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+    "proof::retired_wire_step::unread_effect_unknown": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::same_name": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::read_message": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::queries_field": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::query_limit": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::admit_evidence": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::charge_fits": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::exact_charge": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::capped_charge": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::retained_bytes": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+    "proof::retired_wire_step::request_memory": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
     "proof::fetch_step::fits": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::sum": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::add_weight": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -152,14 +152,14 @@
       "defect": "A different descriptor name passes the comparison.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "name == expected",
           "replace": "name != expected"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "same_name",
           "category": "postcondition not satisfied"
         }
@@ -169,14 +169,14 @@
       "defect": "Reads can send an unbounded query list.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "same_name(message, \".rtdb.v1.QueryRequest\")",
           "replace": "same_name(message, \".rtdb.v1.tables.ReadReply\")"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "read_message",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
       "defect": "The query list escapes its bound because only a different field is recognized.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "same_name(field, \"queries\")",
           "replace": "same_name(field, \"query\")"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "queries_field",
           "category": "postcondition not satisfied"
         }
@@ -203,14 +203,14 @@
       "defect": "The query cap is imposed on every field of a read.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "read_message(message) && queries_field(field)",
           "replace": "read_message(message) || queries_field(field)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "query_limit",
           "category": "postcondition not satisfied"
         }
@@ -220,14 +220,14 @@
       "defect": "An exact fit is mistaken for overflow.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "more <= usize::MAX - held",
           "replace": "more < usize::MAX - held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "charge_fits",
           "category": "postcondition not satisfied"
         }
@@ -237,14 +237,14 @@
       "defect": "Additional bytes are omitted even when the sum fits.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "Some(held + more)",
           "replace": "Some(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "exact_charge",
           "category": "postcondition not satisfied"
         }
@@ -254,14 +254,14 @@
       "defect": "Overflow resets the charge to zero.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "None => usize::MAX,",
           "replace": "None => 0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "capped_charge",
           "category": "postcondition not satisfied"
         }
@@ -271,14 +271,14 @@
       "defect": "The retained message excludes allocation overhead.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "capped_charge(message, overhead)",
           "replace": "message"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "retained_bytes",
           "category": "postcondition not satisfied"
         }
@@ -288,14 +288,14 @@
       "defect": "Allocations counted by the field walk are omitted.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "capped_charge(walked, retained_bytes",
           "replace": "capped_charge(0, retained_bytes"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "request_memory",
           "category": "postcondition not satisfied"
         }
@@ -305,14 +305,14 @@
       "defect": "A status relay tries to admit the evidence while unpacking a refusal.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "Check::Request | Check::Refusal => false,",
           "replace": "Check::Request => false, Check::Refusal => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "admit_evidence",
           "category": "postcondition not satisfied"
         }
@@ -322,14 +322,14 @@
       "defect": "An unread reply is mistaken for proof of nonexecution.",
       "mutate": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "find": "Check::Reply | Check::Refusal => true,",
           "replace": "Check::Reply => false, Check::Refusal => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
           "function": "unread_effect_unknown",
           "category": "postcondition not satisfied"
         }

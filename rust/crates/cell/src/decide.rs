@@ -4,6 +4,11 @@
 //! Nothing here reads or writes a register, a log or storage. [`crate::lifecycle::acts::LifecycleActs`] is the act: it takes
 //! the database's turn, reads, asks here, and executes the answer (the timers, the standing, the name, the writer).
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod succession;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod wake_step;
+
 use std::time::Duration;
 
 use rtdb_store::register::{Db, Pool};
@@ -11,10 +16,10 @@ use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_cell_records::outcome::Outcome;
 
-use crate::lifecycle::succession::{Stand, stand};
+use self::succession::{Stand, stand};
 use crate::tenure::Permit;
-use crate::lifecycle::wake_step::{HeadAt, RefusedStep, WakeStep, refused_step, wake_step};
-pub use crate::lifecycle::wake_step::keeps_writer;
+use self::wake_step::{HeadAt, RefusedStep, WakeStep, refused_step, wake_step};
+pub use self::wake_step::keeps_writer;
 use crate::observed::Observed;
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

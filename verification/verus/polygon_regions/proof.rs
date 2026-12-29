@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/geometry/src/float.rs"]
 mod float;
-#[path = "../../../rust/crates/geometry/src/topology/regions.rs"]
+#[path = "../../../rust/crates/geometry/src/regions.rs"]
 mod regions;
 
 mod laws;

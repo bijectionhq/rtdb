@@ -10,8 +10,8 @@
     "laws"
   ],
   "required_functions": {
-    "proof::pacing::pacing_millis": "rust/crates/cell/src/maintenance/pacing.rs",
-    "proof::pacing::summary_due": "rust/crates/cell/src/maintenance/pacing.rs",
+    "proof::pacing::pacing_millis": "rust/crates/cell/src/dues/pacing.rs",
+    "proof::pacing::summary_due": "rust/crates/cell/src/dues/pacing.rs",
     "proof::laws::a_timer_never_fires_before_its_deadline": "verification/verus/due_pacing/laws.rs",
     "proof::laws::a_positive_deadline_is_paced_at_the_earliest_millisecond": "verification/verus/due_pacing/laws.rs",
     "proof::laws::a_past_deadline_is_paced_at_zero": "verification/verus/due_pacing/laws.rs",
@@ -22,14 +22,14 @@
       "defect": "A shard whose only due work is an invitation still being published never reads as due.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "find": "    next || match first_published {\n",
           "replace": "    next && match first_published {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "function": "summary_due",
           "category": "postcondition not satisfied"
         }
@@ -39,14 +39,14 @@
       "defect": "A deadline is paced by the floor, so a timer fires up to 999 microseconds before its deadline.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "find": "    (if at % 1_000 > 0 { whole + 1 } else { whole }) as i64\n",
           "replace": "    whole as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "function": "pacing_millis",
           "category": "postcondition not satisfied"
         }
@@ -56,14 +56,14 @@
       "defect": "A deadline on a whole millisecond is paced one millisecond late.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "find": "    (if at % 1_000 > 0 { whole + 1 } else { whole }) as i64\n",
           "replace": "    (whole + 1) as i64\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "function": "pacing_millis",
           "category": "postcondition not satisfied"
         }
@@ -73,7 +73,7 @@
       "defect": "The pacing rule promises nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/maintenance/pacing.rs",
+          "file": "rust/crates/cell/src/dues/pacing.rs",
           "find": "verus_spec(out => ensures out as int == pacing_of(at_micros as int))",
           "replace": "verus_spec(out => ensures true)"
         }

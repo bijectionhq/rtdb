@@ -1,7 +1,7 @@
 //! How a node has a due armed in another pool of its cell, and what it admits when another pool asks it.
 //!
 //! The policy of a node lets it write only its own pool's queue. So it asks a node of the pool that holds the database
-//! ([`crate::maintenance::asked_dues`]), and that one decides from its own records
+//! ([`crate::dues::asked_dues`]), and that one decides from its own records
 //! ([`crate::lifecycle::seats::Seats::arm_asked_dues`]).
 
 #[path = "pool_dues_step.rs"]
@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bijection_effects::{Monotonic, Tick, WallClock};
-use crate::maintenance::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
+use crate::dues::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::Membership};
 use rtdb_cell_registers::records::ControlRecords;
 use rtdb_store::register::{Cell, Db, Pool};

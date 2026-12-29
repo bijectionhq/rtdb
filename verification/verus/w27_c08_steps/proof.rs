@@ -13,7 +13,7 @@ pub mod lex_native;
 
 #[path = "../../../rust/crates/storage-encoding/src/index_key/ranges_step.rs"]
 mod ranges_step;
-#[path = "../../../rust/crates/cell/src/maintenance/due_runner/tenure_step.rs"]
+#[path = "../../../rust/crates/cell/src/dues/due_runner/tenure_step.rs"]
 mod tenure_step;
 #[path = "../../../rust/crates/fold-persisted/src/typed_cell_step.rs"]
 mod typed_cell_step;

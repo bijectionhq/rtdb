@@ -19,6 +19,7 @@ use crate::peer::{self, Answer, Handler, Request};
 
 pub use super::relay_admission::RelayAdmission;
 
+mod terminal;
 pub(crate) mod lifecycle_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_step;
@@ -54,26 +55,7 @@ impl AdapterSession {
     }
 }
 
-/// Retains the attachment until the peer reply or the replacement's final standing check.
-#[async_trait::async_trait]
-pub trait WriterHold: Send + Sync {
-    async fn require_active_writer(
-        &self, scope: &rtdb_cell_registers::records::ServingScope, observed: &crate::observed::Observed,
-    ) -> Result<()>;
-}
-
-pub type HeldVerdict = (peer::Verdict, Option<Box<dyn WriterHold>>);
-
-#[async_trait::async_trait]
-pub trait NodeServingPort: Send + Sync {
-    fn acts(&self) -> &Arc<crate::lifecycle::acts::LifecycleActs>;
-    fn seats(&self) -> &Arc<crate::lifecycle::seats::Seats>;
-    fn right_until(&self, deadline: bijection_effects::Tick) -> rtdb_cell_membership::dispatch::DispatchBudget;
-    async fn wake_demand(&self, db: DatabaseId) -> Result<HeldVerdict>;
-    async fn seal_handoff(&self, db: DatabaseId, version: u64, last_writer: [u8; 32]) -> Result<HeldVerdict>;
-    async fn prove_keys(&self, asked: &peer::ProbeKeys, asker: [u8; 32]) -> Result<()>;
-    async fn refresh_park_recovery(&self, db: rtdb_store::register::Db, version: u64) -> Result<()>;
-}
+pub use crate::lifecycle::serving::{HeldVerdict, NodeServingPort, WriterHold};
 
 /// Narrow node-facing port implemented by [`crate::agent::Agent`] for admitted peer dispatch.
 #[async_trait::async_trait]
@@ -84,7 +66,7 @@ pub trait PeerNode: Send + Sync {
     fn residency(&self) -> &dyn NodeServingPort;
     async fn admits_pool_node(&self, peer: &Certified) -> Result<bool>;
     async fn maintain_here(
-        &self, db: rtdb_store::register::Db, work: &crate::maintenance::due_types::MaintenanceWork, claimant: &NodeId,
+        &self, db: rtdb_store::register::Db, work: &crate::dues::due_types::MaintenanceWork, claimant: &NodeId,
     ) -> Result<crate::peer::MaintenanceProgress>;
     async fn scope_job_here(
         &self, db: rtdb_store::register::Db, due: &rtdb_history::attachment::due::ScopeJobDue, claimant: &NodeId,
@@ -136,7 +118,7 @@ impl NodeHandler {
 
     /// Arms in this pool what a live node of another one asks for, whose certificate names the asking pool. This pool's records
     /// say whether it may ask. A request counts against its pool's share before anything about the database is read.
-    async fn arm_asked_dues(&self, peer: &Certified, asked: &crate::maintenance::asked_dues::AskedDues) -> Result<()> {
+    async fn arm_asked_dues(&self, peer: &Certified, asked: &crate::dues::asked_dues::AskedDues) -> Result<()> {
         let from = Pool::new(peer.scope.pool());
         self.asked.take(&from, asked.works.len())?;
         self.node.seats().arm_asked_dues(&from, asked).await
@@ -183,7 +165,7 @@ fn refusal(asks: Asks) -> Anomaly {
 fn for_control() -> Anomaly { Anomaly::from_code(rtdb_cell_registers::errors::NOT_CONTROL, "This request goes to a control process") }
 
 /// The refusal of a request for dues, which the log of this node tells too.
-fn unarmed(peer: &Certified, asked: &crate::maintenance::asked_dues::AskedDues, error: &Anomaly) {
+fn unarmed(peer: &Certified, asked: &crate::dues::asked_dues::AskedDues, error: &Anomaly) {
     tracing::warn!(node = %peer.node, pool = peer.scope.pool(), database = %asked.database, asker = %asked.asker,
         works = asked.works.len(), code = %error.code.name, "This node did not arm the dues that another pool asked for");
 }

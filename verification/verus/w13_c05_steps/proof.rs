@@ -4,7 +4,7 @@
 mod bloom_step;
 #[path = "../../../rust/crates/format/src/entity_history/entity_history_step.rs"]
 mod entity_history_step;
-#[path = "../../../rust/crates/format/src/page_directory/page_directory_step.rs"]
+#[path = "../../../rust/crates/format/src/page_directory_step.rs"]
 mod page_directory_step;
 #[path = "../../../rust/crates/format/src/page_limit/footprint.rs"]
 mod footprint;

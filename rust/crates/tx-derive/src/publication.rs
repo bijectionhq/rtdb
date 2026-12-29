@@ -19,6 +19,8 @@ use sha2::{Digest as _, Sha256};
 use rtdb_tx_contract::proto;
 use crate::family::{array, typed::{guard, guard_of, mutation, mutation_of}};
 
+mod admission;
+
 /// Scope of a publication and its receipt key.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PublicationId {

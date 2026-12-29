@@ -20,6 +20,7 @@ use rtdb_value::error::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use rtdb_scalar::packed_bits::PackedBits;
+use crate::series_pack::{damaged, invalid};
 use crate::packed_cells::PackedCells;
 
 use crate::page_facts::{facts_of_known, flags_of};
@@ -620,12 +621,6 @@ fn misread(why: Misread) -> Anomaly {
         Misread::Trailing => "Trailing bytes after the retractions of a block",
     })
 }
-
-pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(rtdb_schema_vocab::errors::INVALID_EVENT_DATA, message.to_string())
-}
-
-pub(crate) fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_SERIES_BLOCK.says(message) }
 
 #[cfg(test)]
 mod tests {

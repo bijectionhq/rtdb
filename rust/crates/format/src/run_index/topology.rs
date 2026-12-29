@@ -16,7 +16,7 @@ use rtdb_storage_encoding::field;
 
 /// What a branch stores in the place of a child that it does not have.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) const ABSENT_CHILD: u32 = 4294967295;
+pub(crate) const ABSENT_CHILD: u32 = 4294967295;
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]

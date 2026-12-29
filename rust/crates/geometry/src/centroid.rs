@@ -468,7 +468,7 @@ impl Mass {
     /// ∫u dσ = a sin ω + t (1 − cos ω).
     fn add_arc(&mut self, start: Pos, end: Pos, work: &mut GeometryWork) -> Result<(), GeometryRefusal> {
         work.charge(1)?;
-        let (a, t, omega) = crate::measure::arc_frame(start, end)?;
+        let (a, t, omega) = crate::arcs::arc_frame(start, end)?;
         let (sine, rest) = (libm::sin(omega), 1.0 - libm::cos(omega));
         self.add(
             [a[0] * sine + t[0] * rest, a[1] * sine + t[1] * rest, a[2] * sine + t[2] * rest],

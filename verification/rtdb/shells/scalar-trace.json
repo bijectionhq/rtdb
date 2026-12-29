@@ -130,7 +130,7 @@
     },
     {
       "paths": [
-        "rust/crates/query-operators/src/expression_execution.rs"
+        "rust/crates/query-operators/src/vectorized_filter.rs"
       ],
       "require": {
         "vector decline retries the same bound program and original batch": "fn eval_program_selection_with_config[\\s\\S]*?try_eval_predicate_selection_with_config\\(\\s*program, batch, self, config,[\\s\\S]*?self.eval_program_selection_fallback\\(program, batch\\)"

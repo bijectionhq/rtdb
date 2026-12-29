@@ -187,7 +187,7 @@
         "rust/crates/unit-store/src/passthrough.rs",
         "rust/crates/unit-store/src/publication.rs",
         "rust/crates/unit-store/src/unit_store.rs",
-        "rust/crates/cell/src/maintenance/due_queue.rs",
+        "rust/crates/cell/src/dues/due_queue.rs",
         "rust/crates/cell-registers/src/cyclic_inventory.rs",
         "rust/crates/cell-registers/src/records/receipt_watermark.rs",
         "rust/crates/cell-records/src/records.rs",

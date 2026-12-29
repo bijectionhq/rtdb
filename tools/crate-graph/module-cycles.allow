@@ -1,33 +1,17 @@
-rtdb-adapter-api: evidence, status, typed
-rtdb-arrow-ipc: compression, convert, reader, writer
 rtdb-blob: error, key
 rtdb-catalog: cold_manifest, derived, publication, publish, publish_record, taint, trie_catalog, unit_filter, unit_set
-rtdb-cell: decide, lifecycle, maintenance, peer
 rtdb-cell-ingress: front, ingress
 rtdb-erase-ledger: carried, closed_units, erase_ledger, looked_up, masking_mark, purge_archive, retirement, settled
 rtdb-eval: program, selection
-rtdb-format: alp, dod, series_pack, timeseries
-rtdb-format: batch, event
-rtdb-format: ipc, page_directory
-rtdb-format: metadata, run_index, statistics
-rtdb-format: page_instants, trie
 rtdb-format-keys: derived, table_keys
-rtdb-geometry: affine, operations
-rtdb-geometry: arcs, cells, measure, predicates, spatial_tree, sphere, topology, trajectory
-rtdb-geometry: generator, offset
 rtdb-grpc: router, server
 rtdb-identity: node, trust
 rtdb-index: derive, encoding, generation, kept_total, projection, router
 rtdb-ipc: admission, file, funded, read, write
 rtdb-keys: bucket, keyrings
 rtdb-maintenance: key_tables, merge
-rtdb-query-operators: aggregate, group_table, vectorized_agg
-rtdb-query-operators: batch_join, join_spill
-rtdb-query-operators: compiled, runtime_schema
-rtdb-query-operators: expression_execution, vectorized_filter
 rtdb-query-scan: partition, point_settling, source
 rtdb-recovery-proof: cell, verified
 rtdb-series: series_buckets, series_frames
 rtdb-tx-contract: values, write_intent
-rtdb-tx-derive: family, model, publication
 rtdb-wire: grpc, status

@@ -50,20 +50,20 @@
     "proof::tenure::SealOver::version": "rust/crates/cell/src/tenure.rs",
     "proof::laws::another_nodes_writer_needs_evidence_at_the_sealed_version": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_handoff_seals_exactly_its_own_version": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::stand": "rust/crates/cell/src/lifecycle/succession.rs",
-    "proof::succession::end_route": "rust/crates/cell/src/lifecycle/succession.rs",
-    "proof::succession::ends_unplaced": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::stand": "rust/crates/cell/src/decide/succession.rs",
+    "proof::succession::end_route": "rust/crates/cell/src/decide/succession.rs",
+    "proof::succession::ends_unplaced": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_reachable_or_unmarked_fork_never_ends_by_itself": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::loss_call": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_call": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_loss_acts_only_with_its_recorded_plan": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::another_loss_never_answers_the_call": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::loss_can_land": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_can_land": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_loss_that_can_land_keeps_its_successor": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::loss_wait_fits": "rust/crates/cell/src/lifecycle/succession.rs",
-    "proof::succession::loss_budget_fits": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::loss_wait_fits": "rust/crates/cell/src/decide/succession.rs",
+    "proof::succession::loss_budget_fits": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_long_quiet_window_cannot_wrap": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::the_loss_wait_leaves_half_the_call": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::key_act": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::key_act": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_working_key_keeps_the_database": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::no_database_moves_without_a_fresh_proof": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_second_question_waits_a_whole_period": "verification/verus/seat_ownership/laws.rs",
@@ -72,7 +72,7 @@
     "proof::laws::a_serving_head_is_never_ended_directly": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_ended_head_never_ends_again": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_quarantined_head_can_be_dropped": "verification/verus/seat_ownership/laws.rs",
-    "proof::succession::move_refusal": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::move_refusal": "rust/crates/cell/src/decide/succession.rs",
     "proof::laws::a_quarantine_alone_never_refuses_a_move": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::a_retired_move_stays_refused": "verification/verus/seat_ownership/laws.rs",
     "proof::laws::an_adopted_head_is_never_taken_back": "verification/verus/seat_ownership/laws.rs",
@@ -92,8 +92,8 @@
     "proof::receipt_step::has_record": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
     "proof::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
     "proof::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
-    "proof::succession::refusal_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
-    "proof::succession::retire_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::succession::refusal_selection_step": "rust/crates/cell/src/decide/succession.rs",
+    "proof::succession::retire_selection_step": "rust/crates/cell/src/decide/succession.rs",
     "proof::observation_step::visible_writer": "rust/crates/cell/src/observed/observation_step.rs"
   },
   "controls": {
@@ -101,12 +101,12 @@
       "defect": "The contract and implementation delay a repeated question at the exact wait.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",
           "replace": "(if since <= wait_us { KeyAct::Keep } else { KeyAct::Ask })"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "=> if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },",
           "replace": "=> if since <= wait_us { KeyAct::Keep } else { KeyAct::Ask },"
         }
@@ -123,12 +123,12 @@
       "defect": "The contract and implementation reject a proof exactly at the budget.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "(if proved && age_us <= good_us {",
           "replace": "(if proved && age_us < good_us {"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "=> if proved && age_us <= good_us {",
           "replace": "=> if proved && age_us < good_us {"
         }
@@ -371,14 +371,14 @@
       "defect": "Another node's Hot head is treated as this node's.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "        Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n    }\n}",
           "replace": "        Stage::Hot => Stand::Here,\n    }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "stand",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "A serving Hot head ends without a park.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            } else if last {\n                EndRoute::LastHot",
           "replace": "            } else if true {\n                EndRoute::LastHot"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "end_route",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "A marked fork that a route reaches ends by itself.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    quarantined && placed_elsewhere && !routed\n}",
           "replace": "    quarantined && placed_elsewhere\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "ends_unplaced",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "A recorded loss acts on a later head than the one its operator declared lost.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "                if found == version {\n",
           "replace": "                if found >= version {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "loss_call",
           "category": "postcondition not satisfied"
         }
@@ -439,14 +439,14 @@
       "defect": "A call under a key that already has a plan records another successor.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            LostHead::Unread => LossCall::Dispatch { successor, version },\n            LostHead::Open { version: found } => {\n",
           "replace": "            LostHead::Unread => LossCall::Record,\n            LostHead::Open { version: found } => {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "loss_call",
           "category": "postcondition not satisfied"
         }
@@ -456,14 +456,14 @@
       "defect": "A successor may end while the lost head is still at the version that its loss seal replaces.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            Some(sealed) => version <= sealed,\n",
           "replace": "            Some(sealed) => version < sealed,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "loss_can_land",
           "category": "postcondition not satisfied"
         }
@@ -473,14 +473,14 @@
       "defect": "A wait wider than the call clock is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "if wait_us > u64::MAX as u128 { return false; }",
           "replace": "if wait_us > u64::MAX as u128 { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "loss_budget_fits",
           "category": "postcondition not satisfied"
         }
@@ -490,14 +490,14 @@
       "defect": "The quiet window is judged as if a declared loss did nothing but wait.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    wait_us <= call_us / 2\n",
           "replace": "    wait_us <= call_us\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "loss_wait_fits",
           "category": "postcondition not satisfied"
         }
@@ -507,14 +507,14 @@
       "defect": "A node hands a database over although the successor proved nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "                KeyQuestion::Answered { proved, age_us } => if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },\n",
           "replace": "                KeyQuestion::Answered { proved, age_us } => if age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "key_act",
           "category": "postcondition not satisfied"
         }
@@ -524,14 +524,14 @@
       "defect": "A node hands a database over on an answer that has lapsed.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "                KeyQuestion::Answered { proved, age_us } => if proved && age_us <= good_us { KeyAct::Move } else { KeyAct::Alarm },\n",
           "replace": "                KeyQuestion::Answered { proved, age_us } => if proved { KeyAct::Move } else { KeyAct::Alarm },\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "key_act",
           "category": "postcondition not satisfied"
         }
@@ -541,14 +541,14 @@
       "defect": "A node asks its successor again at once.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "                KeyQuestion::Idle { since_us: Some(since) } => if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },\n",
           "replace": "                KeyQuestion::Idle { since_us: Some(_) } => KeyAct::Ask,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "key_act",
           "category": "postcondition not satisfied"
         }
@@ -575,14 +575,14 @@
       "defect": "A quarantine that an operator can clear refuses a move, and the head keeps no mark of it.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    } else if quarantined {\n        MoveRefusal::Retire",
           "replace": "    } else if quarantined {\n        MoveRefusal::Refused"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "move_refusal",
           "category": "postcondition not satisfied"
         }
@@ -694,14 +694,14 @@
       "defect": "A source refuses a move whose destination took the head, and the route goes back to a pool that holds nothing.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            MoveStep::Adopted => MoveRefusal::Stands,\n",
           "replace": "            MoveStep::Adopted => MoveRefusal::Retire,\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "move_refusal",
           "category": "postcondition not satisfied"
         }
@@ -711,12 +711,12 @@
       "defect": "The contract and the decision let a source refuse a move that its destination adopted.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            MoveStep::Adopted => MoveRefusal::Stands,\n",
           "replace": "            MoveStep::Adopted => MoveRefusal::Retire,\n"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Stands },",
           "replace": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Retire },"
         }
@@ -733,12 +733,12 @@
       "defect": "The contract and the decision call a fenced move refused with no mark on the head, so its destination can still adopt it.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            MoveStep::Fenced => MoveRefusal::Retire,\n",
           "replace": "            MoveStep::Fenced => MoveRefusal::Refused,\n"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Retire, MoveStep::Adopted => MoveRefusal::Stands },",
           "replace": "Some(step) => match step { MoveStep::Fenced => MoveRefusal::Refused, MoveStep::Adopted => MoveRefusal::Stands },"
         }
@@ -892,12 +892,12 @@
       "defect": "The contract and the check end a fork that a name still reaches.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "(quarantined && placed_elsewhere && !routed)",
           "replace": "(quarantined && placed_elsewhere)"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    quarantined && placed_elsewhere && !routed\n",
           "replace": "    let _ = routed;\n    quarantined && placed_elsewhere\n"
         }
@@ -914,12 +914,12 @@
       "defect": "The contract and the judgement let a loss act on a head that left the recorded version.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "LostHead::Open { version: found } => if found == version { LossCall::Act } else { LossCall::Superseded },",
           "replace": "LostHead::Open { version: found } => LossCall::Act,"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "                if found == version {\n                    LossCall::Act\n                } else {\n                    LossCall::Superseded\n                }\n",
           "replace": "                let _ = (found, version);\n                LossCall::Act\n"
         }
@@ -936,12 +936,12 @@
       "defect": "The contract and the judgement answer with the End of another order.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "if named == successor && same_order { LossCall::Answer }",
           "replace": "if named == successor { LossCall::Answer }"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "                if named == successor && same_order {\n",
           "replace": "                let _ = same_order;\n                if named == successor {\n"
         }
@@ -958,12 +958,12 @@
       "defect": "The contract and the check let a successor end though nobody recorded the version that its loss seal replaces.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "Some(sealed) => version <= sealed, None => true }",
           "replace": "Some(sealed) => version <= sealed, None => false }"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            None => true,\n",
           "replace": "            None => false,\n"
         }
@@ -980,19 +980,19 @@
       "defect": "The contract and the check leave no room for the work around the wait.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "(2 * wait_us <= call_us)",
           "replace": "(wait_us <= call_us)"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    wait_us <= call_us / 2\n",
           "replace": "    wait_us <= call_us\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "loss_budget_fits",
           "category": "postcondition not satisfied"
         },
@@ -1007,12 +1007,12 @@
       "defect": "The contract and the rule ask another node though this node's key works.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "== match unread_us {\n        None => KeyAct::Keep,",
           "replace": "== match unread_us {\n        None => KeyAct::Ask,"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    match unread_us {\n        None => KeyAct::Keep,",
           "replace": "    match unread_us {\n        None => KeyAct::Ask,"
         }
@@ -1034,12 +1034,12 @@
       "defect": "The contract and the rule move a database on a proof of any age.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "(if proved && age_us <= good_us {",
           "replace": "(if proved {"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "=> if proved && age_us <= good_us {",
           "replace": "=> if proved {"
         }
@@ -1056,12 +1056,12 @@
       "defect": "The contract and the rule ask again at once.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",
           "replace": "KeyAct::Ask"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "=> if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },",
           "replace": "=> { let _ = since; KeyAct::Ask }"
         }
@@ -1078,12 +1078,12 @@
       "defect": "The contract and the judgement take another node's writer for this node's.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n        }\n    },",
           "replace": "            Stage::Hot => Stand::Here,\n        }\n    },"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "        Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n    }\n}",
           "replace": "        Stage::Hot => { let _ = mine; Stand::Here }\n    }\n}"
         }
@@ -1100,12 +1100,12 @@
       "defect": "The contract and the route end a database under its serving writer.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "else if last { EndRoute::LastHot } else { EndRoute::Refused },",
           "replace": "else { EndRoute::LastHot },"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            } else if last {\n                EndRoute::LastHot\n            } else {\n                EndRoute::Refused\n            }\n",
           "replace": "            } else {\n                let _ = last;\n                EndRoute::LastHot\n            }\n"
         }
@@ -1122,12 +1122,12 @@
       "defect": "The contract and the route seal an End over an ended head.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "        Stage::End => EndRoute::Refused,\n        Stage::Hot => if quarantined",
           "replace": "        Stage::End => EndRoute::Parked,\n        Stage::Hot => if quarantined"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "        Stage::End => EndRoute::Refused,\n        Stage::Hot => {\n",
           "replace": "        Stage::End => EndRoute::Parked,\n        Stage::Hot => {\n"
         }
@@ -1144,12 +1144,12 @@
       "defect": "The contract and the route refuse the End of a quarantined hot head.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "if quarantined { EndRoute::Disputed }",
           "replace": "if quarantined { EndRoute::Refused }"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "            if quarantined {\n                EndRoute::Disputed\n",
           "replace": "            if quarantined {\n                EndRoute::Refused\n"
         }
@@ -1166,12 +1166,12 @@
       "defect": "The contract and the decision refuse a move over a quarantine without a mark on the head.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "else if quarantined { MoveRefusal::Retire }",
           "replace": "else if quarantined { MoveRefusal::Refused }"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    } else if quarantined {\n        MoveRefusal::Retire\n",
           "replace": "    } else if quarantined {\n        MoveRefusal::Refused\n"
         }
@@ -1188,12 +1188,12 @@
       "defect": "The contract and the decision forget the mark, so a refused move stands again once the quarantine is cleared.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "if ended || retired { MoveRefusal::Refused }",
           "replace": "if ended { MoveRefusal::Refused }"
         },
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "    if ended || retired {\n",
           "replace": "    let _ = retired;\n    if ended {\n"
         }
@@ -1429,14 +1429,14 @@
       "defect": "A selected move is reported as a competing move.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "Some(true) => Ok(Some(MoveStep::Fenced)),",
           "replace": "Some(true) => Err(OtherMove),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "refusal_selection_step",
           "category": "postcondition not satisfied"
         }
@@ -1446,14 +1446,14 @@
       "defect": "Retirement reports a present selected move as fenced.",
       "mutate": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "find": "Some(true) => Ok(Some(MoveStep::Adopted)),",
           "replace": "Some(true) => Ok(Some(MoveStep::Fenced)),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "file": "rust/crates/cell/src/decide/succession.rs",
           "function": "retire_selection_step",
           "category": "postcondition not satisfied"
         }

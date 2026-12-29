@@ -55,10 +55,10 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-api/src/evidence/retired_wire.rs"
+        "rust/crates/adapter-api/src/status/retired_wire.rs"
       ],
       "require": {
-        "A retired critical placed opening refuses before protobuf decoding": "Fault::Extension => crate::status::extension_refusal\\(super::certificate::unsupported_extension\\(\\)\\),"
+        "A retired critical placed opening refuses before protobuf decoding": "Fault::Extension => crate::status::extension_refusal\\(unsupported_extension\\(\\)\\),"
       }
     }
   ]

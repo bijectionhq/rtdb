@@ -154,9 +154,7 @@ pub fn table(table: Option<&proto::Table>) -> Result<TableName, Status> {
     TableName::new(&table.schema, &table.name).ok_or_else(|| invalid("a typed table is <schema>.<name>, both lowercase identifiers, outside the reserved schemas"))
 }
 
-pub fn table_to_wire(table: &TableName) -> proto::Table {
-    proto::Table { schema: table.schema.clone(), name: table.name.clone() }
-}
+pub use crate::table_name::table_to_wire;
 
 fn table_reference(table: &rtdb_storage_encoding::id::TableRef) -> proto::Table {
     proto::Table { schema: table.schema.clone(), name: table.table.clone() }

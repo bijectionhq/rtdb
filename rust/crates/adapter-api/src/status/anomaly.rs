@@ -222,7 +222,7 @@ fn forbidden_refusal(error: &Anomaly, kind: ForbiddenKind) -> Option<Reason> {
 fn unknown_table(error: &Anomaly) -> Reason {
     let parsed = error.table().map(|name| rtdb_schema::model::TableName::try_from(name.to_owned()));
     let table = anomaly_step::table_name_step(parsed);
-    Reason::UnknownTable(UnknownTable { table: table.as_ref().map(crate::typed::table_to_wire) })
+    Reason::UnknownTable(UnknownTable { table: table.as_ref().map(crate::table_name::table_to_wire) })
 }
 
 fn missing_refusal(error: &Anomaly, missing: NotFoundKind) -> Option<Reason> {

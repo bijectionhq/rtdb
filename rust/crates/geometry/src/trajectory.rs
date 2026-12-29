@@ -37,7 +37,7 @@ pub fn validate_position(point: Pos) -> Result<(), GeometryRefusal> {
 /// Consecutive positions move along the great elliptic arc between them,
 /// which antipodal positions do not fix.
 pub fn validate_motion(a: Pos, b: Pos) -> Result<(), GeometryRefusal> {
-    crate::measure::arc_frame(a, b).map(|_| ())
+    crate::arcs::arc_frame(a, b).map(|_| ())
 }
 
 /// Signed displacement along the shorter longitude arc.
@@ -103,13 +103,7 @@ impl Interpolation {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct Interval {
-    pub from: f64,
-    pub to: f64,
-    pub start: Pos,
-    pub end: Pos,
-}
+pub use crate::arcs::Interval;
 
 /// Maximal closed parameter intervals where a great elliptic arc trajectory
 /// meets an admitted region; fractions are angles along that arc. A tangent

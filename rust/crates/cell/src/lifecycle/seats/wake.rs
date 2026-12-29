@@ -363,7 +363,7 @@ impl Seats {
     async fn arm_next_writer(&self, db: Db) {
         let owed = self.owed_here(db).await;
         if !seating_step::arms_next(owed.as_ref().ok().copied()) { return; }
-        let due = [crate::maintenance::database_dues::DatabaseDue::now(&self.pool, db, DueKind::Awake, self.node.as_str())];
+        let due = [crate::dues::database_dues::DatabaseDue::now(&self.pool, db, DueKind::Awake, self.node.as_str())];
         if let Err(error) = self.registers.arm_database_dues(&self.cell, db, Some(&self.pool), &due).await {
             tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code.name,
                 "A writer withdrew and the due for the next one is not armed; the next request seats it");
@@ -401,7 +401,7 @@ fn unseated(db: Db, expected: u64, why: Unfinished<Anomaly>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::maintenance::due_store::DueStore;
+    use crate::dues::due_store::DueStore;
     use uuid::Uuid;
     use crate::{residency::Residency, test_support::hosted_cell::HostedCell};
     use super::super::movement::tests::TestDatabases;
