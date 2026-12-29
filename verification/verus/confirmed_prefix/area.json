@@ -13,11 +13,48 @@
     "proof::laws::a_captured_answer_is_clear": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::an_answered_read_misses_no_record_and_no_erase": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::a_doubted_seat_answers_nothing": "verification/verus/confirmed_prefix/laws.rs",
+    "proof::laws::a_short_prefix_waits_for_a_newer_decision": "verification/verus/confirmed_prefix/laws.rs",
+    "proof::laws::release_rechecks_the_captured_generation": "verification/verus/confirmed_prefix/laws.rs",
     "proof::laws::a_longer_prefix_still_answers": "verification/verus/confirmed_prefix/laws.rs",
     "proof::prefix_step::after_masks": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs",
     "proof::prefix_step::in_flight": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs"
   },
   "controls": {
+    "a_replaced_seat_answers": {
+      "defect": "A prefix still answers after its publishing seat loses leadership.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "if !self.leads || self.doubted || !self.live {", "replace": "if self.doubted || !self.live {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_withdrawn_decision_answers": {
+      "defect": "A withdrawn decision can still authorize a read or keep it waiting.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "if !self.leads || self.doubted || !self.live {", "replace": "if !self.leads || self.doubted {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "the_current_seat_hides_an_unsettled_append": {
+      "defect": "An unsettled append on the current seat leaves a clean captured prefix eligible.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "(fenced || unknown) || (now_fenced || now_unknown)", "replace": "(fenced || unknown) || now_fenced"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "doubted", "category": "postcondition not satisfied"}]
+    },
+    "a_prefix_at_target_is_short": {
+      "defect": "A read waits or falls back even though the captured end equals the target.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "if self.through < self.target { return", "replace": "if self.through <= self.target { return"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_short_prefix_waits_without_a_write": {
+      "defect": "A reader waits when no decision can advance the short prefix.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "return if self.in_flight { Answers::Later } else { Answers::Never };", "replace": "return Answers::Later;"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "answers", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_generation_releases_the_head": {
+      "defect": "A missing answer after a generation change authorizes release.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "matches!(answer, Some(Answers::Now)) && !closed", "replace": "matches!(answer, None | Some(Answers::Now)) && !closed"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "after_masks", "category": "postcondition not satisfied"}]
+    },
+    "a_pending_answer_releases_the_head": {
+      "defect": "The reader releases the masked head while the target still requires a pending write.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "find": "matches!(answer, Some(Answers::Now)) && !closed", "replace": "matches!(answer, Some(Answers::Now) | Some(Answers::Later)) && !closed"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs", "function": "after_masks", "category": "postcondition not satisfied"}]
+    },
     "a_prefix_is_published_before_its_erase_notice": {
       "defect": "The captured head can serve before readers have been notified of the erase.",
       "mutate": [
