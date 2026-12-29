@@ -209,6 +209,7 @@ proof fn prefix_charge<T, E>(rows: Seq<T>, cost: Measure<T, E>, limit: u64, rema
     },
     decreases rows.len() - i,
 {
+    reveal(measured);
     reveal(spent);
     if i < rows.len() && i < PAGE_OCCURRENCES {
         if let Ok(bytes) = cost(rows[i as int]) {

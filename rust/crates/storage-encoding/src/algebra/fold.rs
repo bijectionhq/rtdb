@@ -144,8 +144,7 @@ pub proof fn sum_from_the_front(amounts: Seq<u64>)
     let one = amounts.take(1);
     sums_join(one, amounts.skip(1));
     assert(one + amounts.skip(1) =~= amounts);
-    assert(sum(one.drop_last()) == 0);
-    assert(sum(one) == amounts[0]);
+    assert(sum(one) == amounts[0]) by { reveal_with_fuel(sum, 2); }
 }
 
 pub proof fn a_part_of_a_sum_fits(amounts: Seq<u64>, count: int)

@@ -20,6 +20,7 @@ struct Page {
     next: u64,
 }
 
+#[verifier::opaque]
 spec fn flat(pages: Seq<Page>) -> Seq<Fields>
     decreases pages.len(),
 {
@@ -51,6 +52,7 @@ proof fn grows(pages: Seq<Page>, count: int)
         grows(pages, count + 1);
         let next = pages.take(count + 1);
         assert(next.drop_last() =~= pages.take(count));
+        assert(flat(next) == flat(pages.take(count)) + next.last().entries@) by { reveal(flat); }
         assert(flat(pages.take(count)) =~= flat(pages).take(flat(pages.take(count)).len() as int));
     }
 }
@@ -121,6 +123,7 @@ fn paged<'a>(
     let mut i = 0;
     proof {
         assert(pages@.take(0) =~= Seq::empty());
+        assert(flat(pages@.take(0)) == Seq::<Fields>::empty()) by { reveal(flat); }
         if chain(origin, full) { chain_page::prefix(origin, full, 0); assert(full.take(0) =~= Seq::empty()); }
     }
     while i < pages.len()
@@ -138,7 +141,7 @@ fn paged<'a>(
         let ghost through = before + pages@[i as int].entries@;
         proof {
             assert(pages@.take(i + 1).drop_last() =~= pages@.take(i as int));
-            assert(flat(pages@.take(i + 1)) == through);
+            assert(flat(pages@.take(i + 1)) == through) by { reveal(flat); }
             grows(pages@, i + 1);
             assert(full.take(through.len() as int) =~= through);
             if chain(origin, full) { chain_page::prefix(origin, full, through.len() as int); }

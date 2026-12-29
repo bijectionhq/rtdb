@@ -146,6 +146,7 @@ pub open spec fn charge_of<T, E, M: Fn(&T) -> Result<u64, E>>(measure: M) -> Mea
 
 /// Consume successive measured occurrences. The first failing measurement
 /// is observable only if the occurrence limit has not already stopped us.
+#[verifier::opaque]
 pub open spec fn measured<T, E>(
     rows: Seq<T>, cost: Measure<T, E>, limit: u64, remaining: u64, i: usize,
 ) -> Result<Option<(usize, u64)>, E>
@@ -209,7 +210,7 @@ where
                 Ok(bytes) => if bytes <= remaining {
                     measured(rows@, cost, limit, (remaining - bytes) as u64, (i + 1) as usize)
                 } else if i == 0 { Ok(None) } else { Ok(Some((i, (limit - remaining) as u64))) },
-            });
+            }) by { reveal(measured); }
         }
         let bytes = match result {
             Err(error) => return Err(error),
@@ -222,6 +223,8 @@ where
         remaining = left;
         i += 1;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(measured); }
     Ok(Some((i, limit - remaining)))
 }
 
