@@ -45,12 +45,12 @@ fn rows_were_probed(left: u64, right: u64, total: u64) {
     assert(valid == (right == 0 && total == left));
 }
 
-fn a_checked_plan_cannot_be_a_refusal(plan: Option<u64>) {
+fn a_checked_plan_cannot_be_a_refusal(plan: Option<u64>, access: i32) {
     let decision = work_step::receipt(true, plan);
-    let refused = work_step::refused(false, plan.is_some(), false, 0, 0, false, false);
-    assert(refused == (decision is Missing));
+    let refused = work_step::refused_access_step(access, false, plan.is_some(), false, 0, 0, (false, false));
+    assert((refused == Some(access)) == (decision is Missing));
     if let Receipt::Check(id) = decision {
-        assert(!refused && plan == Some(id));
+        assert(refused is None && plan == Some(id));
     }
 }
 

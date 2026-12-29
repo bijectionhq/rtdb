@@ -341,13 +341,10 @@ fn check_continuation<'a>(
 
 fn describe_query(query: &Query) -> Result<proto::Query, Status> {
     let predicate = &query.predicate;
-    if !encode_step::describes_alone(
-        predicate.every_place(), predicate.valid == ValidSelect::All, predicate.filter.is_some(),
+    encode_step::describe_table_step(
+        &predicate.table, predicate.every_place(), predicate.valid == ValidSelect::All, predicate.filter.is_some(),
         !query.staged.is_empty(), query.section_after.is_some(),
-    ) {
-        return Err(invalid("Describe selects only a table"));
-    }
-    Ok(super::describe_to_wire(&predicate.table))
+    ).map(super::describe_to_wire).ok_or_else(|| invalid("Describe selects only a table"))
 }
 
 fn measure_to_wire(measure: &Measure) -> proto::Measure {

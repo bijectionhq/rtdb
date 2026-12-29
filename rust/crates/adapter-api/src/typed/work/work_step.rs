@@ -188,15 +188,21 @@ pub(super) fn completed_receipt_step<T>(
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (
-        !submit && !plan && !join && rows == 0 && fallback == 0 && !primary && !secondary
-    ),
+/// Only a refusal free of completion evidence may expose its original access tag for decoding.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !submit && !plan && !join && rows == 0 && fallback == 0 && !indexes.0 && !indexes.1 {
+        Some(access)
+    } else { None },
 ))]
-pub(super) fn refused(
-    submit: bool, plan: bool, join: bool, rows: u64, fallback: i32, primary: bool, secondary: bool,
-) -> bool {
-    !(submit || plan || join || rows != 0 || fallback != 0 || primary || secondary)
+pub(super) fn refused_access_step(
+    access: i32, submit: bool, plan: bool, join: bool, rows: u64, fallback: i32, indexes: (bool, bool),
+) -> Option<i32> {
+    let (primary, secondary) = indexes;
+    if submit || plan || join || rows != 0 || fallback != 0 || primary || secondary {
+        None
+    } else {
+        Some(access)
+    }
 }
 
 /// Only a fused or joined distance plan can use both kinds of vector evidence.

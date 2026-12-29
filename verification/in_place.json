@@ -321,7 +321,7 @@
         "rtdb_adapter_api::typed::encode::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::continuation_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-        "rtdb_adapter_api::typed::encode::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+        "rtdb_adapter_api::typed::encode::encode_step::describe_table_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::keyset_bound_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::series_direction": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -446,7 +446,7 @@
         "rtdb_adapter_api::typed::work::work_step::read_tags": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::reason_fits": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::receipt": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-        "rtdb_adapter_api::typed::work::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::refused_access_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::reported": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::required": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1234,7 +1234,7 @@
           "replace": "items.split_at(limit).1"
         },
         "query_work_rows": {
-          "function": "rtdb_adapter_api::typed::work::work_step::refused",
+          "function": "rtdb_adapter_api::typed::work::work_step::refused_access_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": " || rows != 0 || fallback",
           "replace": " || fallback"
@@ -1245,11 +1245,18 @@
           "find": "Requirement::Scan => whole,",
           "replace": "Requirement::Scan => primary,"
         },
-        "query_work_secondary": {
-          "function": "rtdb_adapter_api::typed::work::work_step::refused",
+        "query_work_lost_refused_access": {
+          "function": "rtdb_adapter_api::typed::work::work_step::refused_access_step",
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "find": " || primary || secondary)",
-          "replace": " || primary)"
+          "find": "    } else {\n        Some(access)\n    }",
+          "replace": "    } else {\n        Some(0)\n    }",
+          "defect": "Replace the access path of an admitted refusal with the unspecified tag."
+        },
+        "query_work_secondary": {
+          "function": "rtdb_adapter_api::typed::work::work_step::refused_access_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || primary || secondary {",
+          "replace": " || primary {"
         },
         "query_work_standalone": {
           "function": "rtdb_adapter_api::typed::work::work_step::precision",
@@ -3020,7 +3027,7 @@
           "defect": "Accept a seal for the same position in a different database."
         },
         "w19_c09_encode_describes_alone": {
-          "function": "rtdb_adapter_api::typed::encode::encode_step::describes_alone",
+          "function": "rtdb_adapter_api::typed::encode::encode_step::describe_table_step",
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
           "find": "!filtered && !staged && !goes_on",
           "replace": "!filtered && !staged"

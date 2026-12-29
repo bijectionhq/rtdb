@@ -1643,6 +1643,9 @@ mod tests {
         let decoded = self::query(&query).unwrap();
         assert_eq!(decoded.query, Query::from(Read::Describe { table }));
         assert_eq!(query_to_wire(&decoded.query, None).unwrap(), query);
+        let mut filtered = decoded.query;
+        filtered.predicate.filter = Some(Filter::IsNull(Column::Id));
+        assert_eq!(query_to_wire(&filtered, None).unwrap_err().message(), "Describe selects only a table");
 
         let code = || rtdb_index::errors::SECTION_MISSING.name.to_owned();
         for failure in [None, Some(StageFailure::Waits { code: code() }), Some(StageFailure::Final { code: code(), row: Iid([7; 16]) })] {

@@ -139,13 +139,11 @@ pub fn validate_wire_read_query_work(
 /// Refused reads must never carry a plan receipt, join breakdown, submit work,
 /// returned rows, exact fallback reason, or index names.
 pub fn validate_wire_refusal_query_work(work: &proto::QueryWork) -> Result<AccessPath, Status> {
-    if !work_step::refused(
-        work.submit.is_some(), work.plan.is_some(), work.join.is_some(), work.rows_returned,
-        work.exact_fallback, work.index.is_some(), work.secondary_index.is_some(),
-    ) {
-        return Err(invalid("refusal query work carries forbidden completion fields"));
-    }
-    access_path_from_wire(work.access)
+    let tag = work_step::refused_access_step(
+        work.access, work.submit.is_some(), work.plan.is_some(), work.join.is_some(), work.rows_returned,
+        work.exact_fallback, (work.index.is_some(), work.secondary_index.is_some()),
+    ).ok_or_else(|| invalid("refusal query work carries forbidden completion fields"))?;
+    access_path_from_wire(tag)
 }
 
 // Both directions of each required tag use one exhaustive table. The numbers checked
@@ -788,7 +786,12 @@ mod tests {
             access: proto::query_work::AccessPath::NoAccess as i32,
             ..Default::default()
         };
-        assert!(validate_wire_refusal_query_work(&refusal_ok).is_ok());
+        assert_eq!(validate_wire_refusal_query_work(&refusal_ok).unwrap(), AccessPath::NoAccess);
+        let mut unknown = proto::QueryWork { access: -1, ..refusal_ok.clone() };
+        assert_eq!(validate_wire_refusal_query_work(&unknown).unwrap_err().message(), "unknown query work access path");
+        unknown.secondary_index = Some(String::new());
+        assert_eq!(validate_wire_refusal_query_work(&unknown).unwrap_err().message(),
+            "refusal query work carries forbidden completion fields");
         assert!(validate_wire_refusal_query_work(&proto::QueryWork {
             plan: Some(place_plan),
             ..refusal_ok.clone()

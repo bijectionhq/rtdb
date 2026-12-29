@@ -24,7 +24,7 @@
     "proof::encode_step::outer_predicate": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::change_fields": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::continuation_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-    "proof::encode_step::describes_alone": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+    "proof::encode_step::describe_table_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::encode_step::staged_form": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
     "proof::join_key_step::sum_of": "rust/crates/query-operators/src/join_key/join_key_step.rs",
     "proof::join_key_step::layout_bytes": "rust/crates/query-operators/src/join_key/join_key_step.rs",
@@ -578,7 +578,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
-          "function": "describes_alone",
+          "function": "describe_table_step",
           "category": "postcondition not satisfied"
         }
       ]

@@ -165,12 +165,14 @@ pub(super) fn continuation_step<S>(
     Ok(Some(cursor))
 }
 
-/// Whether a description asks for its table and nothing else. The wire has no field for the rest, which would be lost.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> every_place && every_time && !(filtered || staged || goes_on),
+/// Describe preserves the selected table only when encoding it would discard no other selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if every_place && every_time && !(filtered || staged || goes_on) { Some(table) } else { None },
 ))]
-pub(super) fn describes_alone(every_place: bool, every_time: bool, filtered: bool, staged: bool, goes_on: bool) -> bool {
-    every_place && every_time && !filtered && !staged && !goes_on
+pub(super) fn describe_table_step<T>(
+    table: T, every_place: bool, every_time: bool, filtered: bool, staged: bool, goes_on: bool,
+) -> Option<T> {
+    if every_place && every_time && !filtered && !staged && !goes_on { Some(table) } else { None }
 }
 
 /// The form of edits that are `empty` or not, of a `series`, and of `rows`.

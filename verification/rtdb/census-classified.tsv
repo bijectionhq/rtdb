@@ -680,7 +680,7 @@ rust/crates/adapter-api/src/typed/encode.rs	component_to_wire	shell	maps the par
 rust/crates/adapter-api/src/typed/encode.rs	compound_filter	shell	Projects keyset bounds, recursive Boolean terms and membership residuals.
 rust/crates/adapter-api/src/typed/encode.rs	correlated_join_to_wire	shell	Packs the checked left selection and right operand with the serialized origin, bounds and cursor.
 rust/crates/adapter-api/src/typed/encode.rs	data_query	shell	Uses outer_predicate for fusion and attaches the original staged edits and sealed cursor.
-rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	describes_alone decides; words the refusal
+rust/crates/adapter-api/src/typed/encode.rs	describe_query	shell	Encodes only the table admitted by describe_table_step.
 rust/crates/adapter-api/src/typed/encode.rs	filter_area	shell	Copies all coordinates, geometry bytes and optional distance to the spatial oneof.
 rust/crates/adapter-api/src/typed/encode.rs	filter_to_wire	shell	Exhaustive filter-to-oneof projection, preserving nested operands, keyset and membership residuals.
 rust/crates/adapter-api/src/typed/encode.rs	guard_to_wire	shell	Projects each predicate or query witness and excludes embedded globals.
@@ -969,7 +969,7 @@ rust/crates/adapter-api/src/typed/work.rs	selection_basis_from_wire	shell	Maps p
 rust/crates/adapter-api/src/typed/work.rs	selection_basis_to_wire	shell	Projects the selection basis through the exhaustive tag table shared with the decoder.
 rust/crates/adapter-api/src/typed/work.rs	validate_plan_for_query_work	shell	Passes the pinned wire tags to access_class and strategy_class before plan_matches judges the executor and precision.
 rust/crates/adapter-api/src/typed/work.rs	validate_wire_read_query_work	shell	Renders completed_receipt_step faults and validates only the admitted plan against the original execution metadata.
-rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	passes completion fields to refused before decoding the access path
+rust/crates/adapter-api/src/typed/work.rs	validate_wire_refusal_query_work	shell	Decodes only the original access tag admitted by refused_access_step.
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_closing_touches	shell	thin change-feed wrapper delegating pure decisions to adapter_changes_step
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_named_erases	shell	reads whether each named erase took a row that the scope read
 rust/crates/adapter-feeds/src/feeds/adapter_changes.rs	add_row_erases	shell	walks the ranges of one table; adapter_changes_w29_step::holds_no_key passes over empty ones

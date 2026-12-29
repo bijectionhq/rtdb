@@ -66,7 +66,7 @@
     "proof::work_step::strategy_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::joined_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-    "proof::work_step::refused": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+    "proof::work_step::refused_access_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::precision": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_access": "rust/crates/adapter-api/src/typed/work/work_step.rs",
     "proof::work_step::permits_strategy": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -176,19 +176,36 @@
         }
       ]
     },
-    "query_work_secondary": {
-      "defect": "A refusal can disclose a secondary index.",
+    "query_work_lost_refused_access": {
+      "defect": "Replace the access path of an admitted refusal with the unspecified tag.",
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "find": " || primary || secondary)",
-          "replace": " || primary)"
+          "find": "    } else {\n        Some(access)\n    }",
+          "replace": "    } else {\n        Some(0)\n    }"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "refused",
+          "function": "refused_access_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "query_work_secondary": {
+      "defect": "A refusal can disclose a secondary index.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": " || primary || secondary {",
+          "replace": " || primary {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "function": "refused_access_step",
           "category": "postcondition not satisfied"
         }
       ]
@@ -205,7 +222,7 @@
       "expect": [
         {
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
-          "function": "refused",
+          "function": "refused_access_step",
           "category": "postcondition not satisfied"
         }
       ]
