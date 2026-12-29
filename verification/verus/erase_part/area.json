@@ -26,6 +26,26 @@
     "proof::part_room::remove_posting": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
+    "retire_without_later_units": {
+      "defect": "Ignore postings carried only by versions beyond the loaded history.",
+      "mutate": [{"file": "verification/verus/erase_part/laws.rs", "find": "let left = units_left(carried, later, named, units);", "replace": "let left = units_left(carried, &[], named, units);"}],
+      "expect": [{"file": "verification/verus/erase_part/laws.rs", "function": "retirement_checks_both_suffixes", "category": "assertion failed"}]
+    },
+    "finish_at_the_loaded_boundary": {
+      "defect": "Report the row as complete when the loaded versions fit but the reader reported more.",
+      "mutate": [{"file": "verification/verus/erase_part/laws.rs", "find": "crate::part_room::row_complete(named, loaded, beyond)", "replace": "crate::part_room::row_complete(named, loaded, 0)"}],
+      "expect": [{"file": "verification/verus/erase_part/laws.rs", "function": "a_part_finishes_only_the_entire_row", "category": "assertion failed"}]
+    },
+    "advance_twice_at_the_part_boundary": {
+      "defect": "Skip the first remaining version when converting a part offset to a row offset.",
+      "mutate": [{"file": "verification/verus/erase_part/laws.rs", "find": "== carried_from(carried, named + more, unit),", "replace": "== carried_from(carried, named + more, unit),\n        carried_from(carried, named + more, unit) == carried_from(carried, named + more + 1, unit),"}],
+      "expect": [{"file": "verification/verus/erase_part/laws.rs", "function": "a_part_sees_the_rest", "category": "postcondition not satisfied"}]
+    },
+    "skip_the_first_unloaded_version": {
+      "defect": "Exclude the first version beyond the loaded prefix from the unit summary.",
+      "mutate": [{"file": "verification/verus/erase_part/laws.rs", "find": "carried_from(rest.subrange(held, rest.len() as int), 0, unit)),", "replace": "carried_from(rest.subrange(held, rest.len() as int), 0, unit)),\n        carried_from(rest, held, unit) == carried_from(rest.subrange(held, rest.len() as int), 1, unit),"}],
+      "expect": [{"file": "verification/verus/erase_part/laws.rs", "function": "the_units_of_the_rest_stand_for_it", "category": "postcondition not satisfied"}]
+    },
     "forget_the_change_at_the_probe": {
       "defect": "Supply the unchanged status for every probed row.",
       "mutate": [
