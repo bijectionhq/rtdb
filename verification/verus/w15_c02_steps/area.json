@@ -16,6 +16,16 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_byte_has_one_spelling": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::inherited_rights_never_widen": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::rights_that_cover_each_other_are_equal": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::versions_are_in_one_order": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::a_longer_prefix_holds_no_fewer_new_versions": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::halves_of_a_span_are_smaller": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::charges_ignore_their_order": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::a_restore_names_no_new_database": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::looks_go_forward": "verification/verus/w15_c02_steps/laws.rs",
+    "proof::laws::a_missing_time_is_the_earliest": "verification/verus/w15_c02_steps/laws.rs",
     "proof::tenant_step::is_nil": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::tenant_step::position_stands": "rust/crates/domain/src/tenant/tenant_step.rs",
     "proof::tenant_step::recordable": "rust/crates/domain/src/tenant/tenant_step.rs",
@@ -77,6 +87,56 @@
     "proof::desk_step::fence_check": "rust/crates/cell/src/lifecycle/desk/desk_step.rs"
   },
   "controls": {
+    "hex_uses_decimal_place": {
+      "defect": "A high digit contributes ten units, so 0a and 10 collide.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"digit(high)->Some_0 * 16","replace":"digit(high)->Some_0 * 10"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"a_byte_has_one_spelling","category":"postcondition not satisfied"}]
+    },
+    "inheritance_checks_only_size": {
+      "defect": "A child may swap erase for export while keeping the same number of rights.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"tenant_step::within(third, second)","replace":"tenant_step::count(third) <= tenant_step::count(second)"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"inherited_rights_never_widen","category":"postcondition not satisfied"}]
+    },
+    "one_way_coverage_implies_equality": {
+      "defect": "A strict subset counts as the same grant.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"tenant_step::within(one, other), tenant_step::within(other, one)","replace":"tenant_step::within(one, other)"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"rights_that_cover_each_other_are_equal","category":"postcondition not satisfied"}]
+    },
+    "tie_breaker_omits_last_coordinate": {
+      "defect": "Two versions that differ only in their final coordinate tie in one direction.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"a != b ==> believed_step::above(a, b)","replace":"a != b ==> believed_step::above((a.0, (a.1.0, b.1.1)), b)"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"versions_are_in_one_order","category":"postcondition not satisfied"}]
+    },
+    "every_version_is_new": {
+      "defect": "The prefix count grows even for a version already seen.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"new_in(new, long) <= believed_step::new_in(new, short) +","replace":"new_in(new, long) == believed_step::new_in(new, short) +"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"a_longer_prefix_holds_no_fewer_new_versions","category":"postcondition not satisfied"}]
+    },
+    "both_halves_charge_middle": {
+      "defect": "The right half counts the middle id again in the combined width.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"+ scan_step::width((middle + 1) as u128, upper)","replace":"+ scan_step::width(middle, upper)"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"halves_of_a_span_are_smaller","category":"postcondition not satisfied"}]
+    },
+    "second_charge_bypasses_cap": {
+      "defect": "The second charge can push an already full account past the cap.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"scan_step::capped(scan_step::capped(held + one) + other)","replace":"(scan_step::capped(held + one) + other)"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"charges_ignore_their_order","category":"postcondition not satisfied"}]
+    },
+    "fork_treated_as_restore": {
+      "defect": "A fork is classified as an order that creates no database.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"order is Restore || order is Other","replace":"order is Restore || order is Other || order is Fork"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"a_restore_names_no_new_database","category":"postcondition not satisfied"}]
+    },
+    "second_look_wraps_back": {
+      "defect": "The second look subtracts the polling interval from the first deadline.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"near(now + providers_step::LOOK_MICROS) + providers_step::LOOK_MICROS","replace":"near(now + providers_step::LOOK_MICROS) - providers_step::LOOK_MICROS"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"looks_go_forward","category":"postcondition not satisfied"}]
+    },
+    "missing_time_defaults_to_epoch": {
+      "defect": "A cut with no timestamp sorts after pre-epoch evidence.",
+      "mutate": [{"file":"verification/verus/w15_c02_steps/laws.rs","find":"evidence_step::read_at(None)","replace":"evidence_step::read_at(Some(0i64))"}],
+      "expect": [{"file":"verification/verus/w15_c02_steps/laws.rs","function":"a_missing_time_is_the_earliest","category":"postcondition not satisfied"}]
+    },
     "authority_position_loses_incarnation": {
       "defect": "A nonzero authority source substitutes for a missing incarnation.",
       "mutate": [
