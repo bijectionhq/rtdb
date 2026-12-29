@@ -13,7 +13,6 @@ mod column_bindings;
 mod scoping;
 mod plan_ids;
 mod period;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod expression;
 mod window;
 mod subquery;

@@ -2,8 +2,39 @@
   "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
   "crates": {
     "rust/crates/adapter-api": {
-      "source": "0515fc489d67f5545550b31a15b8c0754e94be2b5c4632fce94dbcf933d6b924",
+      "source": "c467a70fe7de7acd33625c32ead8332db8628967f2efa8ab0b5c5fdc9ee392d1",
       "functions": {
+        "rust/crates/adapter-api/src/certificate_step.rs": {
+          "33": "rtdb_adapter_api::certificate_step::registry_base",
+          "47": "rtdb_adapter_api::certificate_step::birth_inputs",
+          "56": "rtdb_adapter_api::certificate_step::anchor_matches",
+          "76": "rtdb_adapter_api::certificate_step::birth_root",
+          "85": "rtdb_adapter_api::certificate_step::real_position",
+          "93": "rtdb_adapter_api::certificate_step::inherited_end",
+          "101": "rtdb_adapter_api::certificate_step::birth_end",
+          "109": "rtdb_adapter_api::certificate_step::seal_inlined",
+          "117": "rtdb_adapter_api::certificate_step::digest_sized",
+          "125": "rtdb_adapter_api::certificate_step::origin_stands_alone",
+          "133": "rtdb_adapter_api::certificate_step::signed_time_stands",
+          "145": "rtdb_adapter_api::certificate_step::scan_evidence_bare",
+          "153": "rtdb_adapter_api::certificate_step::completes_window",
+          "166": "rtdb_adapter_api::certificate_step::version_agrees",
+          "174": "rtdb_adapter_api::certificate_step::owner_opening_bare",
+          "182": "rtdb_adapter_api::certificate_step::covers_database",
+          "190": "rtdb_adapter_api::certificate_step::change_page_admitted",
+          "198": "rtdb_adapter_api::certificate_step::inherited_page_admitted",
+          "206": "rtdb_adapter_api::certificate_step::inherited_evidence_bare",
+          "214": "rtdb_adapter_api::certificate_step::owner_page_bounds",
+          "222": "rtdb_adapter_api::certificate_step::event_window_admitted",
+          "234": "rtdb_adapter_api::certificate_step::owner_evidence_bare",
+          "251": "rtdb_adapter_api::certificate_step::owner_route",
+          "262": "rtdb_adapter_api::certificate_step::event_follows",
+          "274": "rtdb_adapter_api::certificate_step::owner_history",
+          "289": "rtdb_adapter_api::certificate_step::scan_item",
+          "295": "rtdb_adapter_api::certificate_step::scan_shape",
+          "304": "rtdb_adapter_api::certificate_step::scan_next",
+          "315": "rtdb_adapter_api::certificate_step::scan_tokens"
+        },
         "rust/crates/adapter-api/src/evidence/answer/answer_step.rs": {
           "22": "rtdb_adapter_api::evidence::answer::answer_step::domain",
           "39": "rtdb_adapter_api::evidence::answer::answer_step::claim_items",
@@ -22,37 +53,6 @@
         },
         "rust/crates/adapter-api/src/evidence/audit/value_step.rs": {
           "48": "rtdb_adapter_api::evidence::audit::value_step::project"
-        },
-        "rust/crates/adapter-api/src/evidence/certificate/certificate_step.rs": {
-          "33": "rtdb_adapter_api::evidence::certificate::certificate_step::registry_base",
-          "47": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_inputs",
-          "56": "rtdb_adapter_api::evidence::certificate::certificate_step::anchor_matches",
-          "76": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_root",
-          "85": "rtdb_adapter_api::evidence::certificate::certificate_step::real_position",
-          "93": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_end",
-          "101": "rtdb_adapter_api::evidence::certificate::certificate_step::birth_end",
-          "109": "rtdb_adapter_api::evidence::certificate::certificate_step::seal_inlined",
-          "117": "rtdb_adapter_api::evidence::certificate::certificate_step::digest_sized",
-          "125": "rtdb_adapter_api::evidence::certificate::certificate_step::origin_stands_alone",
-          "133": "rtdb_adapter_api::evidence::certificate::certificate_step::signed_time_stands",
-          "145": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_evidence_bare",
-          "153": "rtdb_adapter_api::evidence::certificate::certificate_step::completes_window",
-          "166": "rtdb_adapter_api::evidence::certificate::certificate_step::version_agrees",
-          "174": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_opening_bare",
-          "182": "rtdb_adapter_api::evidence::certificate::certificate_step::covers_database",
-          "190": "rtdb_adapter_api::evidence::certificate::certificate_step::change_page_admitted",
-          "198": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_page_admitted",
-          "206": "rtdb_adapter_api::evidence::certificate::certificate_step::inherited_evidence_bare",
-          "214": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_page_bounds",
-          "222": "rtdb_adapter_api::evidence::certificate::certificate_step::event_window_admitted",
-          "234": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_evidence_bare",
-          "251": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_route",
-          "262": "rtdb_adapter_api::evidence::certificate::certificate_step::event_follows",
-          "274": "rtdb_adapter_api::evidence::certificate::certificate_step::owner_history",
-          "289": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_item",
-          "295": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_shape",
-          "304": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_next",
-          "315": "rtdb_adapter_api::evidence::certificate::certificate_step::scan_tokens"
         },
         "rust/crates/adapter-api/src/evidence/cut/ancestry.rs": {
           "44": "rtdb_adapter_api::evidence::cut::ancestry::same",
@@ -121,8 +121,8 @@
           "40": "rtdb_adapter_api::evidence::lineage::lineage_w41_step::is_restore"
         },
         "rust/crates/adapter-api/src/evidence/observation.rs": {
-          "53": "rtdb_adapter_api::evidence::observation::same_challenge",
-          "84": "rtdb_adapter_api::evidence::observation::Asked::judge"
+          "55": "rtdb_adapter_api::evidence::observation::same_challenge",
+          "86": "rtdb_adapter_api::evidence::observation::Asked::judge"
         },
         "rust/crates/adapter-api/src/evidence/pool_step.rs": {
           "9": "rtdb_adapter_api::evidence::pool_step::in_scope",
@@ -167,37 +167,9 @@
           "36": "rtdb_adapter_api::evidence::recovery_envelope::recovery_envelope_step::log_standing",
           "51": "rtdb_adapter_api::evidence::recovery_envelope::recovery_envelope_step::is_restorable"
         },
-        "rust/crates/adapter-api/src/evidence/reply_step.rs": {
-          "8": "rtdb_adapter_api::evidence::reply_step::same_database",
-          "18": "rtdb_adapter_api::evidence::reply_step::is_in_scope",
-          "38": "rtdb_adapter_api::evidence::reply_step::unsigned_header",
-          "48": "rtdb_adapter_api::evidence::reply_step::proof_suffices",
-          "54": "rtdb_adapter_api::evidence::reply_step::policy_matches",
-          "59": "rtdb_adapter_api::evidence::reply_step::seal_is_whole",
-          "64": "rtdb_adapter_api::evidence::reply_step::birth_form_matches",
-          "69": "rtdb_adapter_api::evidence::reply_step::names_any",
-          "75": "rtdb_adapter_api::evidence::reply_step::is_decided_at",
-          "92": "rtdb_adapter_api::evidence::reply_step::erased_form",
-          "107": "rtdb_adapter_api::evidence::reply_step::is_unrecorded",
-          "132": "rtdb_adapter_api::evidence::reply_step::unrecorded_refusal",
-          "148": "rtdb_adapter_api::evidence::reply_step::writer_effect"
-        },
         "rust/crates/adapter-api/src/evidence/request/request_step.rs": {
           "13": "rtdb_adapter_api::evidence::request::request_step::whole_key",
           "24": "rtdb_adapter_api::evidence::request::request_step::unsigned_flag"
-        },
-        "rust/crates/adapter-api/src/evidence/retired_wire_step.rs": {
-          "8": "rtdb_adapter_api::evidence::retired_wire_step::same_name",
-          "15": "rtdb_adapter_api::evidence::retired_wire_step::read_message",
-          "22": "rtdb_adapter_api::evidence::retired_wire_step::queries_field",
-          "35": "rtdb_adapter_api::evidence::retired_wire_step::query_limit",
-          "42": "rtdb_adapter_api::evidence::retired_wire_step::charge_fits",
-          "51": "rtdb_adapter_api::evidence::retired_wire_step::exact_charge",
-          "58": "rtdb_adapter_api::evidence::retired_wire_step::capped_charge",
-          "71": "rtdb_adapter_api::evidence::retired_wire_step::retained_bytes",
-          "81": "rtdb_adapter_api::evidence::retired_wire_step::request_memory",
-          "98": "rtdb_adapter_api::evidence::retired_wire_step::admit_evidence",
-          "109": "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown"
         },
         "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs": {
           "74": "rtdb_adapter_api::evidence::routes::routes_w29_step::names_database",
@@ -247,6 +219,21 @@
         "rust/crates/adapter-api/src/proof/proof_w45_step.rs": {
           "30": "rtdb_adapter_api::proof::proof_w45_step::batch_fits",
           "38": "rtdb_adapter_api::proof::proof_w45_step::start_fits"
+        },
+        "rust/crates/adapter-api/src/reply_step.rs": {
+          "8": "rtdb_adapter_api::reply_step::same_database",
+          "18": "rtdb_adapter_api::reply_step::is_in_scope",
+          "38": "rtdb_adapter_api::reply_step::unsigned_header",
+          "48": "rtdb_adapter_api::reply_step::proof_suffices",
+          "54": "rtdb_adapter_api::reply_step::policy_matches",
+          "59": "rtdb_adapter_api::reply_step::seal_is_whole",
+          "64": "rtdb_adapter_api::reply_step::birth_form_matches",
+          "69": "rtdb_adapter_api::reply_step::names_any",
+          "75": "rtdb_adapter_api::reply_step::is_decided_at",
+          "92": "rtdb_adapter_api::reply_step::erased_form",
+          "107": "rtdb_adapter_api::reply_step::is_unrecorded",
+          "132": "rtdb_adapter_api::reply_step::unrecorded_refusal",
+          "148": "rtdb_adapter_api::reply_step::writer_effect"
         },
         "rust/crates/adapter-api/src/status/admission/step.rs": {
           "203": "rtdb_adapter_api::status::admission::step::unread_detail",
@@ -306,6 +293,23 @@
           "473": "rtdb_adapter_api::status::refusal_step::forbidden_leaf",
           "505": "rtdb_adapter_api::status::refusal_step::service_leaf"
         },
+        "rust/crates/adapter-api/src/status/retired_wire.rs": {
+          "38": "rtdb_adapter_api::status::retired_wire::unsupported_extension",
+          "62": "rtdb_adapter_api::status::retired_wire::most"
+        },
+        "rust/crates/adapter-api/src/status/retired_wire_step.rs": {
+          "8": "rtdb_adapter_api::status::retired_wire_step::same_name",
+          "15": "rtdb_adapter_api::status::retired_wire_step::read_message",
+          "22": "rtdb_adapter_api::status::retired_wire_step::queries_field",
+          "35": "rtdb_adapter_api::status::retired_wire_step::query_limit",
+          "42": "rtdb_adapter_api::status::retired_wire_step::charge_fits",
+          "51": "rtdb_adapter_api::status::retired_wire_step::exact_charge",
+          "58": "rtdb_adapter_api::status::retired_wire_step::capped_charge",
+          "71": "rtdb_adapter_api::status::retired_wire_step::retained_bytes",
+          "81": "rtdb_adapter_api::status::retired_wire_step::request_memory",
+          "98": "rtdb_adapter_api::status::retired_wire_step::admit_evidence",
+          "109": "rtdb_adapter_api::status::retired_wire_step::unread_effect_unknown"
+        },
         "rust/crates/adapter-api/src/status/storage/storage_step.rs": {
           "23": "rtdb_adapter_api::status::storage::storage_step::is_unapplied"
         },
@@ -316,6 +320,9 @@
           "9": "rtdb_adapter_api::status::verdict::step::judged",
           "17": "rtdb_adapter_api::status::verdict::step::project",
           "25": "rtdb_adapter_api::status::verdict::step::final_request"
+        },
+        "rust/crates/adapter-api/src/table_name.rs": {
+          "10": "rtdb_adapter_api::table_name::table_to_wire"
         },
         "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs": {
           "31": "rtdb_adapter_api::typed::analytical::analytical_step::fits",
@@ -15314,7 +15321,7 @@
       }
     },
     "rust/crates/sql": {
-      "source": "31c46b60e1c6e06df826248d0bc22cbf017c8bde44070dbeb82fb027d5c374ca",
+      "source": "cb6425becca61afc7a2f609813e766631728f2482ddfcda5ce238af96731cc3f",
       "functions": {
         "rust/crates/sql/src/bind_step.rs": {
           "54": "rtdb_sql::bind_step::transaction_catalog_action",
@@ -15339,20 +15346,23 @@
           "117": "rtdb_sql::column_bindings::column_bindings_step::settles_wildcard"
         },
         "rust/crates/sql/src/control_step.rs": {
-          "65": "rtdb_sql::control::control_step::lexical_bytes",
-          "76": "rtdb_sql::control::control_step::parser_bytes",
-          "85": "rtdb_sql::control::control_step::starts_transaction",
-          "93": "rtdb_sql::control::control_step::probed",
-          "110": "rtdb_sql::control::control_step::setting",
-          "124": "rtdb_sql::control::control_step::shown",
-          "130": "rtdb_sql::control::control_step::zone_of",
-          "136": "rtdb_sql::control::control_step::copies_out",
-          "144": "rtdb_sql::control::control_step::only_once",
-          "155": "rtdb_sql::control::control_step::latest",
-          "164": "rtdb_sql::control::control_step::value_admitted",
-          "171": "rtdb_sql::control::control_step::options_belong",
-          "184": "rtdb_sql::control::control_step::literal",
-          "202": "rtdb_sql::control::control_step::show_step"
+          "60": "rtdb_sql::control::control_step::lexical_bytes",
+          "71": "rtdb_sql::control::control_step::parser_bytes",
+          "80": "rtdb_sql::control::control_step::starts_transaction",
+          "88": "rtdb_sql::control::control_step::probed",
+          "105": "rtdb_sql::control::control_step::setting",
+          "119": "rtdb_sql::control::control_step::shown",
+          "125": "rtdb_sql::control::control_step::zone_of",
+          "131": "rtdb_sql::control::control_step::copies_out",
+          "139": "rtdb_sql::control::control_step::only_once",
+          "150": "rtdb_sql::control::control_step::latest",
+          "159": "rtdb_sql::control::control_step::value_admitted",
+          "166": "rtdb_sql::control::control_step::options_belong",
+          "179": "rtdb_sql::control::control_step::literal",
+          "197": "rtdb_sql::control::control_step::show_step"
+        },
+        "rust/crates/sql/src/expression.rs": {
+          "1295": "rtdb_sql::expression::arity_refusal_step"
         },
         "rust/crates/sql/src/expression/call_step.rs": {
           "30": "rtdb_sql::expression::call_step::aggregate_operator",
@@ -15382,68 +15392,75 @@
         "rust/crates/sql/src/expression/expression_step.rs": {
           "14": "rtdb_sql::expression::expression_step::occurrence_step",
           "26": "rtdb_sql::expression::expression_step::replacement",
-          "44": "rtdb_sql::expression::expression_step::name_binding",
-          "63": "rtdb_sql::expression::expression_step::column_step",
-          "86": "rtdb_sql::expression::expression_step::quantified_test",
-          "96": "rtdb_sql::expression::expression_step::predicate",
-          "123": "rtdb_sql::expression::expression_step::key_token",
-          "148": "rtdb_sql::expression::expression_step::pattern_children",
-          "213": "rtdb_sql::expression::expression_step::element_demand",
-          "225": "rtdb_sql::expression::expression_step::result_demand",
-          "235": "rtdb_sql::expression::expression_step::still_reaches",
-          "245": "rtdb_sql::expression::expression_step::case_arm",
-          "259": "rtdb_sql::expression::expression_step::case_guard_step",
-          "273": "rtdb_sql::expression::expression_step::case_else_step",
-          "303": "rtdb_sql::expression::expression_step::argument_suffix",
-          "333": "rtdb_sql::expression::expression_step::argument_rule",
-          "355": "rtdb_sql::expression::expression_step::argument_demand",
-          "373": "rtdb_sql::expression::expression_step::sleep_answer",
-          "412": "rtdb_sql::expression::expression_step::bare_name_ok",
-          "439": "rtdb_sql::expression::expression_step::arity_ok",
-          "472": "rtdb_sql::expression::expression_step::constant_written",
-          "504": "rtdb_sql::expression::expression_step::precision_ok",
-          "537": "rtdb_sql::expression::expression_step::name_allowed",
-          "553": "rtdb_sql::expression::expression_step::is_modified",
-          "574": "rtdb_sql::expression::expression_step::scalar_syntax",
-          "642": "rtdb_sql::expression::expression_step::aggregate_call",
-          "677": "rtdb_sql::expression::expression_step::aggregate_order_allowed",
-          "688": "rtdb_sql::expression::expression_step::quantifier",
-          "715": "rtdb_sql::expression::expression_step::sum_widens",
-          "766": "rtdb_sql::expression::expression_step::catalog_step"
+          "42": "rtdb_sql::expression::expression_step::bound_or_step",
+          "56": "rtdb_sql::expression::expression_step::expression_error_step",
+          "80": "rtdb_sql::expression::expression_step::name_binding",
+          "99": "rtdb_sql::expression::expression_step::column_step",
+          "122": "rtdb_sql::expression::expression_step::quantified_test",
+          "132": "rtdb_sql::expression::expression_step::predicate",
+          "159": "rtdb_sql::expression::expression_step::key_token",
+          "184": "rtdb_sql::expression::expression_step::pattern_children",
+          "249": "rtdb_sql::expression::expression_step::element_demand",
+          "261": "rtdb_sql::expression::expression_step::result_demand",
+          "271": "rtdb_sql::expression::expression_step::still_reaches",
+          "281": "rtdb_sql::expression::expression_step::case_arm",
+          "295": "rtdb_sql::expression::expression_step::case_guard_step",
+          "309": "rtdb_sql::expression::expression_step::case_else_step",
+          "339": "rtdb_sql::expression::expression_step::argument_suffix",
+          "369": "rtdb_sql::expression::expression_step::argument_rule",
+          "391": "rtdb_sql::expression::expression_step::argument_demand",
+          "409": "rtdb_sql::expression::expression_step::sleep_answer",
+          "448": "rtdb_sql::expression::expression_step::bare_name_ok",
+          "475": "rtdb_sql::expression::expression_step::arity_ok",
+          "508": "rtdb_sql::expression::expression_step::constant_written",
+          "540": "rtdb_sql::expression::expression_step::precision_ok",
+          "573": "rtdb_sql::expression::expression_step::name_allowed",
+          "589": "rtdb_sql::expression::expression_step::is_modified",
+          "610": "rtdb_sql::expression::expression_step::scalar_syntax",
+          "678": "rtdb_sql::expression::expression_step::aggregate_call",
+          "713": "rtdb_sql::expression::expression_step::aggregate_order_allowed",
+          "724": "rtdb_sql::expression::expression_step::quantifier",
+          "751": "rtdb_sql::expression::expression_step::sum_widens",
+          "802": "rtdb_sql::expression::expression_step::catalog_step"
         },
         "rust/crates/sql/src/expression/lowering_step.rs": {
           "39": "rtdb_sql::expression::lowering_step::aggregate_named",
-          "98": "rtdb_sql::expression::lowering_step::aggregate_operand",
-          "125": "rtdb_sql::expression::lowering_step::percentile_order",
-          "203": "rtdb_sql::expression::lowering_step::fraction_fits",
-          "225": "rtdb_sql::expression::lowering_step::mixes_exact",
-          "236": "rtdb_sql::expression::lowering_step::zone_fits"
+          "66": "rtdb_sql::expression::lowering_step::aggregate_dispatch_step",
+          "130": "rtdb_sql::expression::lowering_step::aggregate_operand",
+          "157": "rtdb_sql::expression::lowering_step::percentile_order",
+          "235": "rtdb_sql::expression::lowering_step::fraction_fits",
+          "257": "rtdb_sql::expression::lowering_step::mixes_exact",
+          "272": "rtdb_sql::expression::lowering_step::aggregate_input_step",
+          "295": "rtdb_sql::expression::lowering_step::trunc_field_step",
+          "331": "rtdb_sql::expression::lowering_step::zone_fits"
         },
         "rust/crates/sql/src/expression/sum_step.rs": {
           "23": "rtdb_sql::expression::sum_step::include_scalar",
           "42": "rtdb_sql::expression::sum_step::cast_shape"
         },
         "rust/crates/sql/src/infix_step.rs": {
-          "33": "rtdb_sql::infix_step::distinct_operator",
-          "71": "rtdb_sql::infix_step::operator",
-          "127": "rtdb_sql::infix_step::plan_operator",
-          "156": "rtdb_sql::infix_step::JsonAccess::takes_path",
-          "161": "rtdb_sql::infix_step::JsonAccess::returns_text",
-          "169": "rtdb_sql::infix_step::regex_flags_step"
+          "37": "rtdb_sql::infix_step::comparison_order_step",
+          "48": "rtdb_sql::infix_step::between_order_step",
+          "71": "rtdb_sql::infix_step::distinct_operator",
+          "109": "rtdb_sql::infix_step::operator",
+          "165": "rtdb_sql::infix_step::plan_operator",
+          "194": "rtdb_sql::infix_step::JsonAccess::takes_path",
+          "199": "rtdb_sql::infix_step::JsonAccess::returns_text",
+          "207": "rtdb_sql::infix_step::regex_flags_step"
         },
         "rust/crates/sql/src/parse_step.rs": {
-          "84": "rtdb_sql::parse_step::cacheable_read_bytes_step",
-          "123": "rtdb_sql::parse_step::allocate_param_step",
-          "158": "rtdb_sql::parse_step::claim_param_count",
-          "172": "rtdb_sql::parse_step::xtql_anonymous_param_end",
-          "186": "rtdb_sql::parse_step::xtql_arity_verdict",
-          "203": "rtdb_sql::parse_step::xtql_metadata_bytes",
-          "226": "rtdb_sql::parse_step::empty_tokens_action",
-          "245": "rtdb_sql::parse_step::syntax_budget_limit",
-          "257": "rtdb_sql::parse_step::one_based_position",
-          "270": "rtdb_sql::parse_step::snapshot_param_index",
-          "283": "rtdb_sql::parse_step::select_projection_order",
-          "302": "rtdb_sql::parse_step::ranked_table_step"
+          "79": "rtdb_sql::parse_step::cacheable_read_bytes_step",
+          "118": "rtdb_sql::parse_step::allocate_param_step",
+          "153": "rtdb_sql::parse_step::claim_param_count",
+          "167": "rtdb_sql::parse_step::xtql_anonymous_param_end",
+          "181": "rtdb_sql::parse_step::xtql_arity_verdict",
+          "198": "rtdb_sql::parse_step::xtql_metadata_bytes",
+          "221": "rtdb_sql::parse_step::empty_tokens_action",
+          "240": "rtdb_sql::parse_step::syntax_budget_limit",
+          "252": "rtdb_sql::parse_step::one_based_position",
+          "265": "rtdb_sql::parse_step::snapshot_param_index",
+          "278": "rtdb_sql::parse_step::select_projection_order",
+          "297": "rtdb_sql::parse_step::ranked_table_step"
         },
         "rust/crates/sql/src/query_bind_step.rs": {
           "25": "rtdb_sql::query_bind_step::cte_requires_materialization",
@@ -15476,69 +15493,69 @@
           "31": "rtdb_sql::sql_step::extraction",
           "68": "rtdb_sql::sql_step::qualifier_field",
           "100": "rtdb_sql::sql_step::extract_name",
-          "423": "rtdb_sql::sql_step::declared_temporal",
-          "804": "rtdb_sql::sql_step::parameter_binding_step",
-          "917": "rtdb_sql::sql_step::with_minus",
-          "1031": "rtdb_sql::sql_step::mixes_byte_kind_masks",
-          "219": "rtdb_sql::sql_step::accepts_arity",
-          "233": "rtdb_sql::sql_step::temporal_call_precision_ok",
-          "270": "rtdb_sql::sql_step::single_prepared_statement_ok",
-          "301": "rtdb_sql::sql_step::sql_decimal_spec",
-          "332": "rtdb_sql::sql_step::float_width",
-          "360": "rtdb_sql::sql_step::decimal_cast",
-          "377": "rtdb_sql::sql_step::temporal_precision_unit",
-          "390": "rtdb_sql::sql_step::cast_precision_unit",
-          "449": "rtdb_sql::sql_step::custom_type",
-          "498": "rtdb_sql::sql_step::temporal_target",
-          "518": "rtdb_sql::sql_step::interval_precision_allowed",
-          "533": "rtdb_sql::sql_step::interval_digits",
-          "564": "rtdb_sql::sql_step::overlaps_arity_valid",
-          "575": "rtdb_sql::sql_step::derived_window_valid",
-          "596": "rtdb_sql::sql_step::window_append_compatible",
-          "612": "rtdb_sql::sql_step::lead_lag_arity_verdict",
-          "654": "rtdb_sql::sql_step::window_argument",
-          "684": "rtdb_sql::sql_step::window_call",
-          "714": "rtdb_sql::sql_step::window_order",
-          "753": "rtdb_sql::sql_step::offset_fits",
-          "764": "rtdb_sql::sql_step::window_offset",
-          "787": "rtdb_sql::sql_step::parameter_one_based_to_zero_based",
-          "830": "rtdb_sql::sql_step::minimum_magnitude",
-          "846": "rtdb_sql::sql_step::hex_literal_len_valid",
-          "854": "rtdb_sql::sql_step::arithmetic_needs_real_widening",
-          "868": "rtdb_sql::sql_step::widening_step",
-          "895": "rtdb_sql::sql_step::signed_i64_literal",
-          "928": "rtdb_sql::sql_step::signed_index",
-          "943": "rtdb_sql::sql_step::path_minus",
-          "975": "rtdb_sql::sql_step::signed_path",
-          "1057": "rtdb_sql::sql_step::regexp_replace_arg_kind",
-          "1075": "rtdb_sql::sql_step::in_list_uses_subquery",
-          "1099": "rtdb_sql::sql_step::subquery_step",
-          "1120": "rtdb_sql::sql_step::in_list_item_step",
-          "1161": "rtdb_sql::sql_step::extended_batch_shape",
-          "1175": "rtdb_sql::sql_step::batch_body",
-          "1191": "rtdb_sql::sql_step::batch_advance",
-          "1207": "rtdb_sql::sql_step::batch_range",
-          "1243": "rtdb_sql::sql_step::prepare_child_layer",
-          "1273": "rtdb_sql::sql_step::interval_literal_fractional",
-          "1291": "rtdb_sql::sql_step::report_bypassed",
-          "1311": "rtdb_sql::sql_step::order_field_step",
-          "1336": "rtdb_sql::sql_step::sort_flags",
-          "1374": "rtdb_sql::sql_step::numeric_shape",
-          "1393": "rtdb_sql::sql_step::window_name_allowed",
-          "1422": "rtdb_sql::sql_step::window_modifiers",
-          "1462": "rtdb_sql::sql_step::type_name_step"
+          "213": "rtdb_sql::sql_step::accepts_arity",
+          "227": "rtdb_sql::sql_step::temporal_call_precision_ok",
+          "264": "rtdb_sql::sql_step::single_prepared_statement_ok",
+          "294": "rtdb_sql::sql_step::sql_decimal_spec",
+          "324": "rtdb_sql::sql_step::float_width",
+          "351": "rtdb_sql::sql_step::decimal_cast",
+          "368": "rtdb_sql::sql_step::temporal_precision_unit",
+          "381": "rtdb_sql::sql_step::cast_precision_unit",
+          "412": "rtdb_sql::sql_step::declared_temporal",
+          "437": "rtdb_sql::sql_step::custom_type",
+          "492": "rtdb_sql::sql_step::temporal_target",
+          "512": "rtdb_sql::sql_step::interval_precision_allowed",
+          "527": "rtdb_sql::sql_step::interval_digits",
+          "558": "rtdb_sql::sql_step::overlaps_arity_valid",
+          "569": "rtdb_sql::sql_step::derived_window_valid",
+          "590": "rtdb_sql::sql_step::window_append_compatible",
+          "606": "rtdb_sql::sql_step::lead_lag_arity_verdict",
+          "644": "rtdb_sql::sql_step::window_argument",
+          "674": "rtdb_sql::sql_step::window_call",
+          "703": "rtdb_sql::sql_step::window_order",
+          "742": "rtdb_sql::sql_step::offset_fits",
+          "753": "rtdb_sql::sql_step::window_offset",
+          "776": "rtdb_sql::sql_step::parameter_one_based_to_zero_based",
+          "793": "rtdb_sql::sql_step::parameter_binding_step",
+          "819": "rtdb_sql::sql_step::minimum_magnitude",
+          "835": "rtdb_sql::sql_step::hex_literal_len_valid",
+          "843": "rtdb_sql::sql_step::arithmetic_needs_real_widening",
+          "857": "rtdb_sql::sql_step::widening_step",
+          "884": "rtdb_sql::sql_step::signed_i64_literal",
+          "906": "rtdb_sql::sql_step::with_minus",
+          "917": "rtdb_sql::sql_step::signed_index",
+          "932": "rtdb_sql::sql_step::path_minus",
+          "962": "rtdb_sql::sql_step::signed_path",
+          "1018": "rtdb_sql::sql_step::mixes_byte_kind_masks",
+          "1044": "rtdb_sql::sql_step::regexp_replace_arg_kind",
+          "1062": "rtdb_sql::sql_step::in_list_uses_subquery",
+          "1086": "rtdb_sql::sql_step::subquery_step",
+          "1107": "rtdb_sql::sql_step::in_list_item_step",
+          "1148": "rtdb_sql::sql_step::extended_batch_shape",
+          "1162": "rtdb_sql::sql_step::batch_body",
+          "1178": "rtdb_sql::sql_step::batch_advance",
+          "1194": "rtdb_sql::sql_step::batch_range",
+          "1230": "rtdb_sql::sql_step::prepare_child_layer",
+          "1260": "rtdb_sql::sql_step::interval_literal_fractional",
+          "1278": "rtdb_sql::sql_step::report_bypassed",
+          "1298": "rtdb_sql::sql_step::order_field_step",
+          "1323": "rtdb_sql::sql_step::sort_flags",
+          "1360": "rtdb_sql::sql_step::numeric_shape",
+          "1379": "rtdb_sql::sql_step::window_name_allowed",
+          "1407": "rtdb_sql::sql_step::window_modifiers",
+          "1447": "rtdb_sql::sql_step::type_name_step"
         },
         "rust/crates/sql/src/subquery/subquery_step.rs": {
-          "79": "rtdb_sql::subquery::subquery_step::is_single",
-          "89": "rtdb_sql::subquery::subquery_step::listed",
-          "104": "rtdb_sql::subquery::subquery_step::stands_once",
-          "110": "rtdb_sql::subquery::subquery_step::matched_by",
-          "120": "rtdb_sql::subquery::subquery_step::writes_out",
-          "126": "rtdb_sql::subquery::subquery_step::joins_once",
-          "132": "rtdb_sql::subquery::subquery_step::constructs_row",
-          "141": "rtdb_sql::subquery::subquery_step::modified",
-          "157": "rtdb_sql::subquery::subquery_step::looks_up",
-          "166": "rtdb_sql::subquery::subquery_step::leg_of"
+          "74": "rtdb_sql::subquery::subquery_step::is_single",
+          "84": "rtdb_sql::subquery::subquery_step::listed",
+          "99": "rtdb_sql::subquery::subquery_step::stands_once",
+          "105": "rtdb_sql::subquery::subquery_step::matched_by",
+          "115": "rtdb_sql::subquery::subquery_step::writes_out",
+          "121": "rtdb_sql::subquery::subquery_step::joins_once",
+          "127": "rtdb_sql::subquery::subquery_step::constructs_row",
+          "136": "rtdb_sql::subquery::subquery_step::modified",
+          "152": "rtdb_sql::subquery::subquery_step::looks_up",
+          "161": "rtdb_sql::subquery::subquery_step::leg_of"
         },
         "rust/crates/sql/src/syntax_walk_step.rs": {
           "23": "rtdb_sql::syntax_walk::syntax_walk_step::binary",
@@ -18214,7 +18231,7 @@
       }
     },
     "rust/crates/telemetry": {
-      "source": "7d7e5f2fc97c30613f8b695973bdef86d8f4f6216e2c98aedc70bf0ed7e6e364",
+      "source": "68ab503850252e7ef39f3401a3df4b15fad290213e20a19debca7abb113a434c",
       "functions": {
         "rust/crates/telemetry/src/logging/logging_step.rs": {
           "73": "rtdb_telemetry::logging::logging_step::is_incident",
@@ -18287,14 +18304,14 @@
           "74": "rtdb_telemetry::metric_export::otlp::ledger_step::gained"
         },
         "rust/crates/telemetry/src/metric_export/otlp/otlp_step.rs": {
-          "52": "rtdb_telemetry::metric_export::otlp::otlp_step::base_bytes",
-          "61": "rtdb_telemetry::metric_export::otlp::otlp_step::row_bytes",
-          "74": "rtdb_telemetry::metric_export::otlp::otlp_step::tag_bytes",
-          "91": "rtdb_telemetry::metric_export::otlp::otlp_step::reserved_bytes",
-          "100": "rtdb_telemetry::metric_export::otlp::otlp_step::point_count",
-          "109": "rtdb_telemetry::metric_export::otlp::otlp_step::delivered",
-          "117": "rtdb_telemetry::metric_export::otlp::otlp_step::left_after",
-          "124": "rtdb_telemetry::metric_export::otlp::otlp_step::buckets_hold"
+          "54": "rtdb_telemetry::metric_export::otlp::otlp_step::base_bytes",
+          "63": "rtdb_telemetry::metric_export::otlp::otlp_step::row_bytes",
+          "76": "rtdb_telemetry::metric_export::otlp::otlp_step::tag_bytes",
+          "93": "rtdb_telemetry::metric_export::otlp::otlp_step::reserved_bytes",
+          "102": "rtdb_telemetry::metric_export::otlp::otlp_step::point_count",
+          "111": "rtdb_telemetry::metric_export::otlp::otlp_step::delivered",
+          "119": "rtdb_telemetry::metric_export::otlp::otlp_step::left_after",
+          "126": "rtdb_telemetry::metric_export::otlp::otlp_step::buckets_hold"
         },
         "rust/crates/telemetry/src/metric_export/otlp/publication_step.rs": {
           "28": "rtdb_telemetry::metric_export::otlp::publication_step::pending_tick",
@@ -18320,8 +18337,8 @@
           "131": "rtdb_telemetry::metric_export::points::points_step::shows_extremes"
         },
         "rust/crates/telemetry/src/metric_export/stepping.rs": {
-          "131": "rtdb_telemetry::metric_export::stepping::Stepping::turn",
-          "145": "rtdb_telemetry::metric_export::stepping::Stepping::is_closing"
+          "129": "rtdb_telemetry::metric_export::stepping::Stepping::turn",
+          "143": "rtdb_telemetry::metric_export::stepping::Stepping::is_closing"
         },
         "rust/crates/telemetry/src/metric_export/stepping_step.rs": {
           "18": "rtdb_telemetry::metric_export::stepping::stepping_step::posture_of",
@@ -19129,7 +19146,7 @@
       }
     },
     "rust/crates/unit-store": {
-      "source": "5ac5174b7f5aa9a5d5f401356b910d78fa437bca6612daffebccabe05c3ed002",
+      "source": "2fe153c8c73211df193e44906a2066ece6384b2ebccb706291ab2035a03d8cb5",
       "functions": {
         "rust/crates/unit-store/src/allocation_step.rs": {
           "28": "rtdb_unit_store::allocation::allocation_step::advanced",
@@ -19143,16 +19160,6 @@
           "25": "rtdb_unit_store::answer_step::unless",
           "50": "rtdb_unit_store::answer_step::compared",
           "64": "rtdb_unit_store::answer_step::read_back"
-        },
-        "rust/crates/unit-store/src/artefact_io/input_step.rs": {
-          "23": "rtdb_unit_store::artefact_io::input::input_step::retained_bytes",
-          "30": "rtdb_unit_store::artefact_io::input::input_step::scratch_request",
-          "37": "rtdb_unit_store::artefact_io::input::input_step::sealed_read",
-          "45": "rtdb_unit_store::artefact_io::input::input_step::range_end",
-          "52": "rtdb_unit_store::artefact_io::input::input_step::length_matches",
-          "59": "rtdb_unit_store::artefact_io::input::input_step::needs_part",
-          "67": "rtdb_unit_store::artefact_io::input::input_step::part_length",
-          "76": "rtdb_unit_store::artefact_io::input::input_step::after_part"
         },
         "rust/crates/unit-store/src/artefact_io/staging_step.rs": {
           "41": "rtdb_unit_store::artefact_io::staging::staging_step::reads",
@@ -19223,16 +19230,34 @@
           "145": "rtdb_unit_store::decoded_cache::decoded_cache_step::freed_after",
           "153": "rtdb_unit_store::decoded_cache::decoded_cache_step::purged_total"
         },
-        "rust/crates/unit-store/src/digest_step.rs": {
-          "15": "rtdb_unit_store::digest_step::digest_is"
+        "rust/crates/unit-store/src/ending/ending_step.rs": {
+          "35": "rtdb_unit_store::ending::ending_step::data_prefix",
+          "42": "rtdb_unit_store::ending::ending_step::progress_prefix",
+          "50": "rtdb_unit_store::ending::ending_step::has_prefix",
+          "69": "rtdb_unit_store::ending::ending_step::after_data",
+          "76": "rtdb_unit_store::ending::ending_step::after_progress",
+          "84": "rtdb_unit_store::ending::ending_step::separator",
+          "103": "rtdb_unit_store::ending::ending_step::after_domain",
+          "113": "rtdb_unit_store::ending::ending_step::owner_end"
         },
         "rust/crates/unit-store/src/ephemeral/ephemeral_step.rs": {
           "22": "rtdb_unit_store::ephemeral::ephemeral_step::lists_leases",
           "32": "rtdb_unit_store::ephemeral::ephemeral_step::reads_register"
         },
         "rust/crates/unit-store/src/ephemeral/fence_step.rs": {
-          "49": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed",
-          "65": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::admits"
+          "23": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::default",
+          "57": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::changed",
+          "73": "rtdb_unit_store::ephemeral::fence_step::WitnessFence::admits"
+        },
+        "rust/crates/unit-store/src/input_io/input_step.rs": {
+          "23": "rtdb_unit_store::input_io::input_step::retained_bytes",
+          "30": "rtdb_unit_store::input_io::input_step::scratch_request",
+          "37": "rtdb_unit_store::input_io::input_step::sealed_read",
+          "45": "rtdb_unit_store::input_io::input_step::range_end",
+          "52": "rtdb_unit_store::input_io::input_step::length_matches",
+          "59": "rtdb_unit_store::input_io::input_step::needs_part",
+          "67": "rtdb_unit_store::input_io::input_step::part_length",
+          "76": "rtdb_unit_store::input_io::input_step::after_part"
         },
         "rust/crates/unit-store/src/layout_step.rs": {
           "25": "rtdb_unit_store::layout::layout_step::single_partition",
@@ -19281,7 +19306,7 @@
         "rust/crates/unit-store/src/lineage/child_edit_run.rs": {
           "223": "rtdb_unit_store::lineage::child_edit_run::begin",
           "261": "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::on",
-          "292": "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::step"
+          "295": "rtdb_unit_store::lineage::child_edit_run::ChildEditRun::step"
         },
         "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs": {
           "35": "rtdb_unit_store::lineage::fork_fence::drain_step::drained",
@@ -19427,7 +19452,8 @@
           "82": "rtdb_unit_store::lineage::owed_erase::owed_erase_step::record_value"
         },
         "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs": {
-          "49": "rtdb_unit_store::lineage::settled_children::settled_children_step::standing"
+          "25": "rtdb_unit_store::lineage::settled_children::settled_children_step::ChildShown::default",
+          "57": "rtdb_unit_store::lineage::settled_children::settled_children_step::standing"
         },
         "rust/crates/unit-store/src/lineage/split_history_step.rs": {
           "27": "rtdb_unit_store::lineage::split_history::split_history_step::high_digits",
@@ -19504,6 +19530,13 @@
           "89": "rtdb_unit_store::passthrough::passthrough_step::mix_last",
           "96": "rtdb_unit_store::passthrough::passthrough_step::delay_ms"
         },
+        "rust/crates/unit-store/src/permanent.rs": {
+          "27": "rtdb_unit_store::permanent::protected",
+          "46": "rtdb_unit_store::permanent::mutation",
+          "75": "rtdb_unit_store::permanent::gated",
+          "85": "rtdb_unit_store::permanent::object",
+          "102": "rtdb_unit_store::permanent::project"
+        },
         "rust/crates/unit-store/src/plaintext_cache/plaintext_cache_step.rs": {
           "64": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::locked_extent",
           "81": "rtdb_unit_store::plaintext_cache::plaintext_cache_step::holds_hugepage",
@@ -19529,16 +19562,6 @@
           "78": "rtdb_unit_store::publication::claims::claims_step::segment",
           "95": "rtdb_unit_store::publication::claims::claims_step::owner_allows"
         },
-        "rust/crates/unit-store/src/publication/ending_step.rs": {
-          "35": "rtdb_unit_store::publication::ending::ending_step::data_prefix",
-          "42": "rtdb_unit_store::publication::ending::ending_step::progress_prefix",
-          "50": "rtdb_unit_store::publication::ending::ending_step::has_prefix",
-          "69": "rtdb_unit_store::publication::ending::ending_step::after_data",
-          "76": "rtdb_unit_store::publication::ending::ending_step::after_progress",
-          "84": "rtdb_unit_store::publication::ending::ending_step::separator",
-          "103": "rtdb_unit_store::publication::ending::ending_step::after_domain",
-          "113": "rtdb_unit_store::publication::ending::ending_step::owner_end"
-        },
         "rust/crates/unit-store/src/publication/lease_step.rs": {
           "44": "rtdb_unit_store::publication::lease_step::Lease::until",
           "47": "rtdb_unit_store::publication::lease_step::Lease::expires",
@@ -19553,14 +19576,10 @@
           "51": "rtdb_unit_store::publication::publication_step::claimed_under",
           "59": "rtdb_unit_store::publication::publication_step::keeps_claims"
         },
-        "rust/crates/unit-store/src/publication/writer_kind.rs": {
-          "85": "rtdb_unit_store::publication::writer_kind::WriterKind::ended_by",
-          "104": "rtdb_unit_store::publication::writer_kind::announcement"
-        },
         "rust/crates/unit-store/src/recovery_point_step.rs": {
-          "48": "rtdb_unit_store::recovery_point::recovery_point_step::kind_of",
-          "59": "rtdb_unit_store::recovery_point::recovery_point_step::digest_or",
-          "70": "rtdb_unit_store::recovery_point::recovery_point_step::is_full"
+          "49": "rtdb_unit_store::recovery_point::recovery_point_step::kind_of",
+          "60": "rtdb_unit_store::recovery_point::recovery_point_step::digest_or",
+          "71": "rtdb_unit_store::recovery_point::recovery_point_step::is_full"
         },
         "rust/crates/unit-store/src/remembered_rows_step.rs": {
           "30": "rtdb_unit_store::remembered_rows::remembered_rows_step::forgets_all"
@@ -19579,14 +19598,14 @@
         "rust/crates/unit-store/src/retirement/close_run.rs": {
           "98": "rtdb_unit_store::retirement::close_run::judged",
           "122": "rtdb_unit_store::retirement::close_run::begin",
-          "138": "rtdb_unit_store::retirement::close_run::CloseRun::step"
+          "141": "rtdb_unit_store::retirement::close_run::CloseRun::step"
         },
         "rust/crates/unit-store/src/retirement/codec.rs": {
-          "161": "rtdb_unit_store::retirement::admission::RecoveryTarget::bytes",
-          "175": "rtdb_unit_store::retirement::admission::RecoveryTarget::read",
-          "200": "rtdb_unit_store::retirement::admission::Admission::payload",
-          "234": "rtdb_unit_store::retirement::admission::Admission::settled_length",
-          "256": "rtdb_unit_store::retirement::admission::Admission::restore"
+          "162": "rtdb_unit_store::retirement::admission::RecoveryTarget::bytes",
+          "176": "rtdb_unit_store::retirement::admission::RecoveryTarget::read",
+          "201": "rtdb_unit_store::retirement::admission::Admission::payload",
+          "235": "rtdb_unit_store::retirement::admission::Admission::settled_length",
+          "257": "rtdb_unit_store::retirement::admission::Admission::restore"
         },
         "rust/crates/unit-store/src/retirement/gate.rs": {
           "70": "rtdb_unit_store::retirement::gate::admits",
@@ -19599,14 +19618,7 @@
         },
         "rust/crates/unit-store/src/retirement/pay_run.rs": {
           "193": "rtdb_unit_store::retirement::pay_run::begin",
-          "210": "rtdb_unit_store::retirement::pay_run::PayRun::step"
-        },
-        "rust/crates/unit-store/src/retirement/permanent.rs": {
-          "27": "rtdb_unit_store::retirement::permanent::protected",
-          "46": "rtdb_unit_store::retirement::permanent::mutation",
-          "75": "rtdb_unit_store::retirement::permanent::gated",
-          "85": "rtdb_unit_store::retirement::permanent::object",
-          "102": "rtdb_unit_store::retirement::permanent::project"
+          "213": "rtdb_unit_store::retirement::pay_run::PayRun::step"
         },
         "rust/crates/unit-store/src/retirement/retirement_step.rs": {
           "37": "rtdb_unit_store::retirement::retirement_step::erase_path",
@@ -19625,27 +19637,11 @@
         },
         "rust/crates/unit-store/src/retirement/send_run.rs": {
           "130": "rtdb_unit_store::retirement::send_run::begin",
-          "134": "rtdb_unit_store::retirement::send_run::SendRun::step"
+          "137": "rtdb_unit_store::retirement::send_run::SendRun::step"
         },
         "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs": {
           "27": "rtdb_unit_store::scoped_path::scoped_path_step::begins_with",
           "56": "rtdb_unit_store::scoped_path::scoped_path_step::name_start"
-        },
-        "rust/crates/unit-store/src/unit/locator.rs": {
-          "32": "rtdb_unit_store::unit::locator::encode",
-          "60": "rtdb_unit_store::unit::locator::decode"
-        },
-        "rust/crates/unit-store/src/unit/unit_step.rs": {
-          "18": "rtdb_unit_store::unit::unit_step::pages_fit",
-          "27": "rtdb_unit_store::unit::unit_step::stored_end",
-          "33": "rtdb_unit_store::unit::unit_step::range_within",
-          "45": "rtdb_unit_store::unit::unit_step::unit_range",
-          "51": "rtdb_unit_store::unit::unit_step::chunk_joins",
-          "60": "rtdb_unit_store::unit::unit_step::chunk_after",
-          "66": "rtdb_unit_store::unit::unit_step::layout_tiles",
-          "75": "rtdb_unit_store::unit::unit_step::cursor_start",
-          "84": "rtdb_unit_store::unit::unit_step::body_start",
-          "93": "rtdb_unit_store::unit::unit_step::seal_capacity"
         },
         "rust/crates/unit-store/src/unit_name/family.rs": {
           "29": "rtdb_unit_store::unit_name::family::component",
@@ -19658,15 +19654,15 @@
           "223": "rtdb_unit_store::unit_name::family::KeyFamily::custody"
         },
         "rust/crates/unit-store/src/unit_name_step.rs": {
-          "52": "rtdb_unit_store::unit_name::unit_name_step::word_end",
-          "84": "rtdb_unit_store::unit_name::unit_name_step::slash",
-          "105": "rtdb_unit_store::unit_name::unit_name_step::part_between",
-          "125": "rtdb_unit_store::unit_name::unit_name_step::family_part",
-          "139": "rtdb_unit_store::unit_name::unit_name_step::closed_part",
-          "148": "rtdb_unit_store::unit_name::unit_name_step::open_part",
-          "161": "rtdb_unit_store::unit_name::unit_name_step::next_part",
-          "169": "rtdb_unit_store::unit_name::unit_name_step::is_archive",
-          "180": "rtdb_unit_store::unit_name::unit_name_step::lies_in"
+          "53": "rtdb_unit_store::unit_name::unit_name_step::word_end",
+          "85": "rtdb_unit_store::unit_name::unit_name_step::slash",
+          "116": "rtdb_unit_store::unit_name::unit_name_step::part_between",
+          "136": "rtdb_unit_store::unit_name::unit_name_step::family_part",
+          "150": "rtdb_unit_store::unit_name::unit_name_step::closed_part",
+          "159": "rtdb_unit_store::unit_name::unit_name_step::open_part",
+          "172": "rtdb_unit_store::unit_name::unit_name_step::next_part",
+          "180": "rtdb_unit_store::unit_name::unit_name_step::is_archive",
+          "191": "rtdb_unit_store::unit_name::unit_name_step::lies_in"
         },
         "rust/crates/unit-store/src/unit_store/unit_store_w35_step.rs": {
           "23": "rtdb_unit_store::unit_store::unit_store_w35_step::part_end"
@@ -19694,6 +19690,10 @@
           "354": "rtdb_unit_store::unit_store_step::list_dispatch",
           "368": "rtdb_unit_store::unit_store_step::list_appends_manifest",
           "376": "rtdb_unit_store::unit_store_step::valid_register_slice"
+        },
+        "rust/crates/unit-store/src/writer_kind.rs": {
+          "85": "rtdb_unit_store::writer_kind::WriterKind::ended_by",
+          "104": "rtdb_unit_store::writer_kind::announcement"
         }
       }
     },
@@ -20029,7 +20029,7 @@
       }
     },
     "rust/crates/wire": {
-      "source": "edbfd82340dc05c2a27255b06dcc04434f954f43c9b160322c98e6a98de8431a",
+      "source": "d7ea3f68b5216543bf9cfc7a17d5fd1fc7714f35e9981985fbb2cc022eedeff5",
       "functions": {
         "rust/crates/wire/src/admission_rule.rs": {
           "39": "rtdb_wire::admission_rule::identifier_bytes",
@@ -20074,37 +20074,48 @@
           "191": "rtdb_wire::error_codec::table::refused_limit_of",
           "211": "rtdb_wire::error_codec::table::overload_number",
           "231": "rtdb_wire::error_codec::table::overload_of",
-          "290": "rtdb_wire::error_codec::table::copied",
-          "305": "rtdb_wire::error_codec::table::kind_form",
-          "331": "rtdb_wire::error_codec::table::remedy_form",
-          "360": "rtdb_wire::error_codec::table::remedy_told",
-          "431": "rtdb_wire::error_codec::table::grpc_code_number",
-          "465": "rtdb_wire::error_codec::table::duration_to_wire",
-          "477": "rtdb_wire::error_codec::table::duration_from_wire",
-          "491": "rtdb_wire::error_codec::table::restore_field",
-          "511": "rtdb_wire::error_codec::table::optional_exact32",
-          "542": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
-          "555": "rtdb_wire::error_codec::table::admits_rejected_grant_root",
-          "570": "rtdb_wire::error_codec::table::rejected_root"
+          "267": "rtdb_wire::error_codec::table::KindForm::default",
+          "301": "rtdb_wire::error_codec::table::copied",
+          "316": "rtdb_wire::error_codec::table::kind_form",
+          "342": "rtdb_wire::error_codec::table::remedy_form",
+          "371": "rtdb_wire::error_codec::table::remedy_told",
+          "442": "rtdb_wire::error_codec::table::grpc_code_number",
+          "476": "rtdb_wire::error_codec::table::duration_to_wire",
+          "488": "rtdb_wire::error_codec::table::duration_from_wire",
+          "502": "rtdb_wire::error_codec::table::restore_field",
+          "522": "rtdb_wire::error_codec::table::optional_exact32",
+          "553": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
+          "566": "rtdb_wire::error_codec::table::admits_rejected_grant_root",
+          "581": "rtdb_wire::error_codec::table::rejected_root"
         },
         "rust/crates/wire/src/fields_rule.rs": {
-          "116": "rtdb_wire::fields_rule::field_kind_of",
-          "131": "rtdb_wire::fields_rule::listed_bytes",
-          "137": "rtdb_wire::fields_rule::memory_of",
-          "189": "rtdb_wire::fields_rule::descend_depth",
-          "195": "rtdb_wire::fields_rule::charge_each",
-          "201": "rtdb_wire::fields_rule::charge_bytes",
-          "221": "rtdb_wire::fields_rule::merge_walks",
-          "232": "rtdb_wire::fields_rule::charge_skipped",
-          "242": "rtdb_wire::fields_rule::count_step",
-          "260": "rtdb_wire::fields_rule::frame_fits",
-          "273": "rtdb_wire::fields_rule::nested_frame",
-          "289": "rtdb_wire::fields_rule::admission_input",
-          "313": "rtdb_wire::fields_rule::field_route"
+          "51": "rtdb_wire::fields_rule::FieldMemory::default",
+          "122": "rtdb_wire::fields_rule::field_kind_of",
+          "137": "rtdb_wire::fields_rule::listed_bytes",
+          "143": "rtdb_wire::fields_rule::memory_of",
+          "195": "rtdb_wire::fields_rule::descend_depth",
+          "201": "rtdb_wire::fields_rule::charge_each",
+          "207": "rtdb_wire::fields_rule::charge_bytes",
+          "225": "rtdb_wire::fields_rule::Walked::default",
+          "233": "rtdb_wire::fields_rule::merge_walks",
+          "244": "rtdb_wire::fields_rule::charge_skipped",
+          "254": "rtdb_wire::fields_rule::count_step",
+          "272": "rtdb_wire::fields_rule::frame_fits",
+          "285": "rtdb_wire::fields_rule::nested_frame",
+          "301": "rtdb_wire::fields_rule::admission_input",
+          "325": "rtdb_wire::fields_rule::field_route"
+        },
+        "rust/crates/wire/src/grpc/header_step.rs": {
+          "15": "rtdb_wire::grpc::header_step::has_rtdb_prefix",
+          "28": "rtdb_wire::grpc::header_step::refuses_header"
         },
         "rust/crates/wire/src/grpc/timeout_step.rs": {
           "79": "rtdb_wire::grpc::timeout_step::timeout_parts",
           "101": "rtdb_wire::grpc::timeout_step::unit_letter"
+        },
+        "rust/crates/wire/src/plain/plain_step.rs": {
+          "70": "rtdb_wire::plain::plain_step::code_of",
+          "97": "rtdb_wire::plain::plain_step::Code::number_step"
         },
         "rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs": {
           "24": "rtdb_wire::pool_relay::pool_relay_w44_step::in_directory"
@@ -20115,8 +20126,9 @@
         "rust/crates/wire/src/pool_rule.rs": {
           "26": "rtdb_wire::pool_rule::check_sole_header"
         },
-        "rust/crates/wire/src/status/plain/plain_step.rs": {
-          "70": "rtdb_wire::status::plain::plain_step::code_of"
+        "rust/crates/wire/src/reply/step.rs": {
+          "17": "rtdb_wire::reply::step::field_refusal",
+          "35": "rtdb_wire::reply::step::admit_frame"
         },
         "rust/crates/wire/src/told/cut.rs": {
           "51": "rtdb_wire::told::cut::named_form",

@@ -152448,7 +152448,10 @@
           "find": "Some(p) if p <= MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),",
           "replace": "Some(p) if p < MAX_SINGLE_PRECISION => Ok(FloatWidth::Single),"
         }
-      }
+      },
+      "in_part": [
+        "rust/crates/sql/src/expression.rs"
+      ]
     },
     "rust/crates/sql-ident": {
       "required": {
