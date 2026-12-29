@@ -1,6 +1,20 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/tx-derive/src/record_codec/codec_step.rs"],
+      "require": {
+        "release covers only positive positions through the same database's root": "fn released\\(at: u64, through: u64\\) -> bool \\{\\s*at != 0 && at <= through\\s*\\}[\\s\\S]*?fn releases_record\\(same_database: bool, at: u64, through: u64\\) -> bool \\{\\s*same_database && released\\(at, through\\)\\s*\\}",
+        "an absent or different frame version fails placement": "fn placed_at\\(derived: Option<u64>, logged: u64\\) -> bool \\{\\s*match derived \\{ Some\\(at\\) => at == logged, None => false \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx-derive/src/record_codec.rs"],
+      "require": {
+        "the release carries the position checked against the installed cursor": "pub struct ReleasedRecord\\(Lsn\\);\\s*impl ReleasedRecord \\{\\s*pub fn under\\(root: &DurableRoot, database: DatabaseId, at: Lsn\\) -> Option<Self> \\{\\s*let cursor = root\\.cursor\\(\\);\\s*codec_step::releases_record\\(cursor\\.database\\(\\) == database, at\\.0, cursor\\.through\\(\\)\\.0\\)\\.then_some\\(Self\\(at\\)\\)\\s*\\}\\s*pub fn at\\(self\\) -> Lsn \\{ self\\.0 \\}\\s*\\}",
+        "the codec checks the frame at the released position before passing its opening and ciphertext to puncture": "fn stored\\(&self, at: Lsn, frame: &Frame\\) -> Result<\\(StoredFrame, FrameCoordinates\\)> \\{\\s*let stored = StoredFrame::decode\\(&frame\\.body\\)\\?;\\s*let header = &stored\\.opening\\.header;\\s*let coordinates = self\\.coordinates\\(header\\)\\?;\\s*let derived = if frame\\.cut\\.database == self\\.database_id\\(\\) \\{ Some\\(coordinates\\.version\\(at\\)\\?\\.0\\) \\} else \\{ None \\};\\s*if !codec_step::placed_at\\(derived, frame\\.cut\\.version\\.0\\) \\{\\s*return Err\\(corrupted\\(\"[^\"]*\"\\)\\);\\s*\\}\\s*Ok\\(\\(stored, coordinates\\)\\)\\s*\\}[\\s\\S]*?pub async fn puncture\\(&self, released: ReleasedRecord, frame: &Frame\\) -> Result<\\(\\)> \\{\\s*let \\(stored, _\\) = self\\.stored\\(released\\.at\\(\\), frame\\)\\?;\\s*self\\.protected\\(\\)\\?\\.puncture\\(released, &stored\\.opening, &stored\\.ciphertext, self\\.record_facts\\)\\.await\\s*\\}"
+      }
+    },
+    {
       "paths": [
         "rust/crates/frame-evidence/src/frame_header/coordinates.rs"
       ],
@@ -36,7 +50,7 @@
       ],
       "require": {
         "opening names the header's address at the frame's log position": "let coordinates = opening\\.header\\.coordinates\\(\\)\\?;\\s+let\\s+Some\\(payload\\)\\s+=\\s+self\\.keys\\.open\\(coordinates\\.address\\(at\\)\\?,\\s+\\&opening\\.header,\\s+commit,\\s+sealed\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\};",
-        "puncture names the header's address at the frame's log position": "async\\s+fn\\s+puncture\\(\\&self,\\s+released:\\s+rtdb_log::ReleasedRecord,\\s+opening:\\s+\\&FrameOpening,\\s+sealed:\\s+\\&\\[u8\\],\\s+_:\\s+&dyn RecordFacts\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+at\\s+=\\s+released\\.at\\(\\);\\s+let\\s+address\\s+=\\s+opening\\.header\\.coordinates\\(\\)\\?\\.address\\(at\\)\\?;[\\s\\S]*?self\\.keys\\.puncture\\(address,\\s+sealed\\)\\.await",
+        "puncture names the header's address at the frame's log position": "use rtdb_tx::\\{log_entry::OpenedBody, record_codec::\\{OpeningPurpose, RecordProtection, ReleasedRecord, SealHeader\\}\\};[\\s\\S]*?impl RecordProtection for LogRecordProtection \\{[\\s\\S]*?async\\s+fn\\s+puncture\\(\\&self,\\s+released:\\s+ReleasedRecord,\\s+opening:\\s+\\&FrameOpening,\\s+sealed:\\s+\\&\\[u8\\],\\s+_:\\s+&dyn RecordFacts\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+at\\s+=\\s+released\\.at\\(\\);\\s+let\\s+address\\s+=\\s+opening\\.header\\.coordinates\\(\\)\\?\\.address\\(at\\)\\?;[\\s\\S]*?self\\.keys\\.puncture\\(address,\\s+sealed\\)\\.await",
         "the record sealer uses the appender's address for every record": "async\\s+fn\\s+seal_payload\\(&self,\\s+address:\\s+FrameAddress,\\s+plain:\\s+&\\[u8\\]\\)\\s+->\\s+Result<\\(RecordPayload,\\s+Bytes\\)>\\s+\\{\\s+let\\s+payload\\s+=\\s+self\\.keys\\.payload\\(plain\\)\\?;\\s+let\\s+sealed\\s+=\\s+self\\.keys\\.seal\\(address,\\s+&payload\\)\\.await\\?;\\s+Ok\\(\\(payload,\\s+sealed\\)\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+seal\\(\\s+&self,\\s+at:\\s+Lsn,\\s+address:\\s+FrameAddress,\\s+header:\\s+SealHeader<'_>,\\s+plain:\\s+&\\[u8\\],\\s+\\)[^{]*\\{\\s+let\\s+\\(payload,\\s+sealed\\)\\s+=\\s+self\\.seal_payload\\(address,\\s+plain\\)\\.await\\?;"
       }
     },
@@ -74,7 +88,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a genesis frame is sealed under home's aligned coordinates": "let at_birth = match birth\\.forked\\(\\) \\{\\s*None => coordinates\\.version\\(lsn\\)\\?\\.0 == lsn\\.0,\\s*Some\\(fork\\) => fork\\.open_import\\(lsn\\.0, coordinates\\.place\\(\\)\\)\\.is_some\\(\\) \\|\\| fork\\.opens_line\\(lsn\\.0, coordinates\\.place\\(\\)\\),\\s*\\};\\s*if !matches!\\(entry\\.record, Record::Beacon\\) \\|\\| !at_birth \\{ return Err\\(invalid_genesis\\(\\)\\); \\}\\s*Ok\\(\\(\\)\\)[\\s\\S]*?pub async fn encode_genesis\\(\\s*&self, slot: FrameSlot, entry: &mut Entry<Record>, genesis: &GenesisAppend,\\s*\\) -> Result<PreparedFrame> \\{\\s*let \\(at, coordinates\\) = \\(slot\\.at, slot\\.coordinates\\.require_aligned\\(\\)\\?\\);\\s*let sections = genesis_qualifiers\\(&entry\\.sections, matches!\\(genesis, GenesisAppend::Forked\\)\\)\\?;[\\s\\S]*?GenesisAppend::require_place\\(at, coordinates, entry, birth\\)\\?;\\s*require_birth_fields\\(self\\.database\\(\\), at, entry\\.epoch, birth\\)\\?;\\s*let frame = self\\.seal\\(slot, entry\\.epoch, &sections\\.encode\\(\\)\\?, false, HeaderInput::Genesis \\{ birth \\}\\)\\.await\\?;\\s*entry\\.witnessed = frame\\.witnessed\\.clone\\(\\);\\s*entry\\.coordinates = coordinates;\\s*entry\\.fork = fork;\\s*Ok\\(frame\\)"
+        "a genesis frame is sealed under home's aligned coordinates": "let at_birth = match birth\\.forked\\(\\) \\{\\s*None => coordinates\\.version\\(lsn\\)\\?\\.0 == lsn\\.0,\\s*Some\\(fork\\) => fork\\.open_import\\(lsn\\.0, coordinates\\.place\\(\\)\\)\\.is_some\\(\\) \\|\\| fork\\.opens_line\\(lsn\\.0, coordinates\\.place\\(\\)\\),\\s*\\};\\s*if !matches!\\(entry\\.record, Record::Beacon\\) \\|\\| !at_birth \\{ return Err\\(invalid_genesis\\(\\)\\); \\}\\s*Ok\\(\\(\\)\\)[\\s\\S]*?pub async fn encode_genesis\\(\\s*codec: &RecordCodec, slot: FrameSlot, entry: &mut Entry<Record>, genesis: &GenesisAppend,\\s*\\) -> Result<PreparedFrame> \\{\\s*let \\(at, coordinates\\) = \\(slot\\.at, slot\\.coordinates\\.require_aligned\\(\\)\\?\\);\\s*let sections = genesis_qualifiers\\(&entry\\.sections, matches!\\(genesis, GenesisAppend::Forked\\)\\)\\?;[\\s\\S]*?GenesisAppend::require_place\\(at, coordinates, entry, birth\\)\\?;\\s*require_birth_fields\\(codec\\.database\\(\\), at, entry\\.epoch, birth\\)\\?;\\s*let frame = codec\\.seal\\(slot, entry\\.epoch, &sections\\.encode\\(\\)\\?, false, HeaderInput::Genesis \\{ birth \\}\\)\\.await\\?;\\s*entry\\.witnessed = frame\\.witnessed\\.clone\\(\\);\\s*entry\\.coordinates = coordinates;\\s*entry\\.fork = fork;\\s*Ok\\(frame\\)"
       }
     }
   ]

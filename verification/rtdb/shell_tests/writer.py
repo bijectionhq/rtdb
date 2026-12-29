@@ -2986,6 +2986,38 @@ class WriterShellTests(ShellCase):
             ("(Some(at), None, _) => edit.at_stage_decision(Timestamp(at), None),",),
         )
 
+    def test_puncture_follows_the_released_position_and_checked_frame(self):
+        bounds = "release covers only positive positions through the same database's root"
+        release = "the release carries the position checked against the installed cursor"
+        stored = "the codec checks the frame at the released position before passing its opening and ciphertext to puncture"
+        for law, original, replacement in (
+            (bounds, "at != 0 && at <= through", "at <= through"),
+            (bounds, "at != 0 && at <= through", "at != 0"),
+            (bounds, "same_database && released(at, through)", "released(at, through)"),
+            ("an absent or different frame version fails placement",
+             "Some(at) => at == logged, None => false", "Some(at) => at == logged, None => true"),
+            (release, "cursor.database() == database", "true"),
+            (release, ".then_some(Self(at))", ".then_some(Self(cursor.through()))"),
+            (stored, "frame.cut.database == self.database_id()", "true"),
+            (stored, "self.stored(released.at(), frame)?", "self.stored(Lsn(1), frame)?"),
+            (stored, "codec_step::placed_at(derived, frame.cut.version.0)", "derived.is_some()"),
+            ("puncture names the header's address at the frame's log position",
+             "let at = released.at();", "let at = Lsn(1);"),
+        ):
+            self.check_rejected_replacements("frame-address", law, original, (replacement,))
+
+    def test_sealing_refuses_malformed_headers_and_puncture_uses_the_released_address(self):
+        for law, original, replacement in (
+            ("a malformed sealed header raises the plaintext commitment anomaly",
+             'rtdb_frame_evidence::errors::PLAIN_COMMITMENT, "The sealed header',
+             'rtdb_log::errors::LOG_CORRUPTED, "The sealed header'),
+            ("the writer binds public frame metadata to the payload digest and leaf",
+             ".ok_or_else(malformed)?;", '.expect("unchecked header");'),
+            ("puncture names the unit at the frame's address",
+             "self.keys.puncture(address, sealed).await", "self.keys.puncture(FrameAddress::birth(at), sealed).await"),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (replacement,))
+
     def test_a_frame_payload_opens_only_at_its_version_line_address(self):
         shell = "frame-address"
         for law, original, replacement in (
@@ -3023,6 +3055,10 @@ class WriterShellTests(ShellCase):
         self.check_rejected_replacements(
             "frame-address", "a genesis frame is sealed under home's aligned coordinates",
             "slot.coordinates.require_aligned()?", ("slot.coordinates",))
+        self.check_rejected_replacements(
+            "frame-address", "a genesis frame is sealed under home's aligned coordinates",
+            "codec.seal(slot, entry.epoch, &sections.encode()?, false, HeaderInput::Genesis { birth })",
+            ("codec.seal(slot, entry.epoch, &[], false, HeaderInput::Genesis { birth })",))
 
     def test_a_staged_fork_filter_is_named_on_the_line_of_its_root(self):
         self.check_rejected_replacements(
