@@ -485,7 +485,7 @@ rust/crates/blob/src/spaces.rs	rust/crates/blob	kernel+test	106	0	0	14	0	0	2	82	
 rust/crates/blob/src/spaces_step.rs	rust/crates/blob	kernel	15	13	0	0	0	0	0	0	0	2	13	0	w9_ffcb_steps
 rust/crates/blob/src/store.rs	rust/crates/blob	kernel	26	0	0	0	0	0	0	26	0	0	0	0	-
 rust/crates/blob/src/store/store_step.rs	rust/crates/blob	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w14_c03_steps
-rust/crates/blob/src/upload.rs	rust/crates/blob	kernel+test	6	2	0	0	0	0	0	0	4	0	2	0	cargo-verus rust/crates/blob
+rust/crates/blob/src/upload.rs	rust/crates/blob	kernel+test	6	0	0	2	0	0	0	0	4	0	0	0	-
 rust/crates/blob/src/upload/upload_step.rs	rust/crates/blob	kernel	15	11	0	0	0	0	0	0	0	4	11	0	w37_c02_steps;w38_c09_steps
 rust/crates/bounds/src/bound.rs	rust/crates/bounds	kernel+test	59	0	0	4	0	0	0	48	7	0	0	0	-
 rust/crates/bounds/src/bound/account.rs	rust/crates/bounds	kernel	28	25	0	0	0	0	0	0	0	3	25	0	bound_account
@@ -876,8 +876,8 @@ rust/crates/cell/src/decide/evidence_step.rs	rust/crates/cell	kernel	2	2	0	0	0	0
 rust/crates/cell/src/decide/quiet_window.rs	rust/crates/cell	kernel	2	0	0	0	0	0	0	1	0	1	0	0	-
 rust/crates/cell/src/decide/terminal_step.rs	rust/crates/cell	kernel+test	6	3	0	0	0	0	0	0	3	0	3	0	terminal_step
 rust/crates/cell/src/decide/tests.rs	rust/crates/cell	test	14	0	0	0	0	0	0	0	14	0	0	0	-
-rust/crates/cell/src/disposable.rs	rust/crates/cell	kernel	5	0	0	1	0	0	0	4	0	0	0	0	-
-rust/crates/cell/src/disposable/disposable_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	cell_head_checks
+rust/crates/cell/src/disposable.rs	rust/crates/cell	kernel	5	0	0	2	0	0	0	3	0	0	0	0	-
+rust/crates/cell/src/disposable/disposable_step.rs	rust/crates/cell	kernel	4	2	0	0	0	0	0	0	0	2	2	0	cell_head_checks
 rust/crates/cell/src/disposal.rs	rust/crates/cell	kernel+test	46	0	0	0	0	0	0	29	16	1	0	0	-
 rust/crates/cell/src/disposal/cleanup_step.rs	rust/crates/cell	kernel	3	3	0	0	0	0	0	0	0	0	3	0	cell_head_checks
 rust/crates/cell/src/disposal/disposal_step.rs	rust/crates/cell	kernel	18	12	5	0	0	0	0	0	0	1	17	0	w13_c09_steps
@@ -918,7 +918,7 @@ rust/crates/cell/src/lifecycle/acts/create_run.rs	rust/crates/cell	kernel	8	4	0	
 rust/crates/cell/src/lifecycle/acts/drop_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	2	0	drop_run
 rust/crates/cell/src/lifecycle/acts/loss_run.rs	rust/crates/cell	kernel	9	2	2	0	0	0	0	0	0	5	3	0	loss_run
 rust/crates/cell/src/lifecycle/acts/movement.rs	rust/crates/cell	kernel	6	0	0	1	0	0	0	5	0	0	0	0	-
-rust/crates/cell/src/lifecycle/acts/movement_step.rs	rust/crates/cell	kernel	8	7	0	0	0	0	0	0	0	1	7	0	w25_c17_steps
+rust/crates/cell/src/lifecycle/acts/movement_step.rs	rust/crates/cell	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w25_c17_steps
 rust/crates/cell/src/lifecycle/acts/on_writer.rs	rust/crates/cell	kernel	8	0	0	0	0	0	0	8	0	0	0	0	-
 rust/crates/cell/src/lifecycle/acts/on_writer_step.rs	rust/crates/cell	kernel+test	16	5	3	0	0	0	0	0	2	6	8	0	w26_c13_steps
 rust/crates/cell/src/lifecycle/acts/parking.rs	rust/crates/cell	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
@@ -948,7 +948,7 @@ rust/crates/cell/src/lifecycle/acts/verbs.rs	rust/crates/cell	kernel	16	0	0	1	0	
 rust/crates/cell/src/lifecycle/acts/verbs_step.rs	rust/crates/cell	kernel	12	8	0	0	0	0	0	0	0	4	8	0	w22_c12_steps
 rust/crates/cell/src/lifecycle/acts/verbs_w50_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	w50_a09_steps
 rust/crates/cell/src/lifecycle/acts/wake.rs	rust/crates/cell	kernel	25	0	0	0	0	0	0	24	0	1	0	0	-
-rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs	rust/crates/cell	kernel	5	4	0	0	0	0	0	0	0	1	4	0	w18_c08_steps
+rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs	rust/crates/cell	kernel	6	5	0	0	0	0	0	0	0	1	5	0	w18_c08_steps
 rust/crates/cell/src/lifecycle/acts/wake/wake_w50_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w50_a10_steps
 rust/crates/cell/src/lifecycle/acts/wake_run.rs	rust/crates/cell	kernel	11	5	0	0	0	0	0	0	0	6	4	0	wake_run
 rust/crates/cell/src/lifecycle/acts_w50_step.rs	rust/crates/cell	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w50_a09_steps
@@ -966,7 +966,7 @@ rust/crates/cell/src/lifecycle/desk/admission/admission_w29_step.rs	rust/crates/
 rust/crates/cell/src/lifecycle/desk/admission/admission_w41_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w41_c04_steps
 rust/crates/cell/src/lifecycle/desk/admission/admission_w49_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w49_a08_steps
 rust/crates/cell/src/lifecycle/desk/admission/admission_w50_step.rs	rust/crates/cell	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w50_a03_steps
-rust/crates/cell/src/lifecycle/desk/desk_step.rs	rust/crates/cell	kernel	10	8	0	0	0	0	0	0	0	2	8	0	w15_c02_steps
+rust/crates/cell/src/lifecycle/desk/desk_step.rs	rust/crates/cell	kernel	12	9	0	0	0	0	0	0	0	3	9	0	w15_c02_steps
 rust/crates/cell/src/lifecycle/desk/desk_w50_step.rs	rust/crates/cell	kernel	2	1	0	0	0	0	0	0	0	1	1	0	w50_a10_steps
 rust/crates/cell/src/lifecycle/desk/genesis.rs	rust/crates/cell	kernel	17	0	0	2	0	0	0	14	0	1	0	0	-
 rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs	rust/crates/cell	kernel+test	10	6	0	0	0	0	0	0	1	3	6	0	w34_c05_steps
@@ -1008,7 +1008,7 @@ rust/crates/cell/src/lifecycle/region_recovery.rs	rust/crates/cell	kernel+test	2
 rust/crates/cell/src/lifecycle/region_recovery/assembly.rs	rust/crates/cell	kernel	5	0	0	1	0	0	0	3	0	1	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/assembly_step.rs	rust/crates/cell	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w27_c15_steps
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	rust/crates/cell	kernel+test	23	0	0	2	0	0	0	18	2	1	0	0	-
-rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs	rust/crates/cell	kernel	7	7	0	0	0	0	0	0	0	0	7	0	w17_c03_steps
+rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs	rust/crates/cell	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w17_c03_steps
 rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	3	0	bucket_run
 rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	rust/crates/cell	kernel+test	29	0	0	1	0	0	0	15	13	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/buckets/bucket_ledger_step.rs	rust/crates/cell	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w19_c18_steps;w20_c01_steps
@@ -1061,7 +1061,7 @@ rust/crates/cell/src/lifecycle/seats/movement.rs	rust/crates/cell	kernel+test	26
 rust/crates/cell/src/lifecycle/seats/movement_step.rs	rust/crates/cell	kernel+test	9	6	0	0	0	0	0	0	1	2	6	0	leave_run
 rust/crates/cell/src/lifecycle/seats/park_run.rs	rust/crates/cell	kernel+test	11	4	0	0	0	0	0	0	3	4	3	0	park_run
 rust/crates/cell/src/lifecycle/seats/parking.rs	rust/crates/cell	kernel	29	0	0	2	0	0	0	26	0	1	0	0	-
-rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs	rust/crates/cell	kernel+test	14	11	0	0	0	0	0	0	2	1	11	0	w19_c09_steps
+rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs	rust/crates/cell	kernel+test	18	13	0	0	0	0	0	0	2	3	13	0	w19_c09_steps
 rust/crates/cell/src/lifecycle/seats/physical.rs	rust/crates/cell	out-of-scope	18	0	0	0	0	0	0	0	18	0	0	0	-
 rust/crates/cell/src/lifecycle/seats/quarantine.rs	rust/crates/cell	kernel+test	3	0	0	0	0	0	0	2	1	0	0	0	-
 rust/crates/cell/src/lifecycle/seats/quarantine_step.rs	rust/crates/cell	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	quarantine_bound
@@ -1071,13 +1071,13 @@ rust/crates/cell/src/lifecycle/seats/restore.rs	rust/crates/cell	kernel	14	0	0	0
 rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs	rust/crates/cell	kernel	11	8	0	0	0	0	0	0	0	3	8	0	w16_c06_steps
 rust/crates/cell/src/lifecycle/seats/retire_run.rs	rust/crates/cell	kernel	7	3	0	0	0	0	0	0	0	4	2	0	retire_run
 rust/crates/cell/src/lifecycle/seats/seat_run.rs	rust/crates/cell	kernel	10	5	0	0	0	0	0	0	0	5	4	0	seat_run
-rust/crates/cell/src/lifecycle/seats/seats_step.rs	rust/crates/cell	kernel	12	9	0	0	0	0	0	0	0	3	9	0	w11_cchb_steps;w50_a09_steps
+rust/crates/cell/src/lifecycle/seats/seats_step.rs	rust/crates/cell	kernel	13	10	0	0	0	0	0	0	0	3	10	0	w11_cchb_steps;w50_a09_steps
 rust/crates/cell/src/lifecycle/seats/terminal.rs	rust/crates/cell	kernel+test	14	0	0	0	0	0	0	11	3	0	0	0	-
 rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs	rust/crates/cell	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w50_a10_steps
 rust/crates/cell/src/lifecycle/seats/terminal_step.rs	rust/crates/cell	kernel	9	7	2	0	0	0	0	0	0	0	9	0	w22_c19_steps
 rust/crates/cell/src/lifecycle/seats/terminal_w34_step.rs	rust/crates/cell	kernel	4	4	0	0	0	0	0	0	0	0	4	0	w34_c02_steps
-rust/crates/cell/src/lifecycle/seats/wake.rs	rust/crates/cell	kernel+test	30	0	0	1	0	0	1	22	4	2	0	0	-
-rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs	rust/crates/cell	kernel+test	10	8	0	0	0	0	0	0	1	1	8	0	w18_c09_steps
+rust/crates/cell/src/lifecycle/seats/wake.rs	rust/crates/cell	kernel+test	33	0	0	1	0	0	1	26	4	1	0	0	-
+rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs	rust/crates/cell	kernel+test	13	10	0	0	0	0	0	0	1	2	10	0	w18_c09_steps
 rust/crates/cell/src/lifecycle/started.rs	rust/crates/cell	kernel+test	18	0	0	0	0	0	4	9	5	0	0	0	-
 rust/crates/cell/src/lifecycle/started_step.rs	rust/crates/cell	kernel	5	4	1	0	0	0	0	0	0	0	5	0	given_back
 rust/crates/cell/src/lifecycle/succession.rs	rust/crates/cell	kernel+test	30	2	9	0	0	0	0	0	9	10	11	0	loss_run;retire_run;seat_ownership
@@ -1137,9 +1137,9 @@ rust/crates/cell/src/maintenance/succession.rs	rust/crates/cell	kernel	5	0	0	0	0
 rust/crates/cell/src/maintenance/succession/succession_w46_step.rs	rust/crates/cell	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w46_a03_steps
 rust/crates/cell/src/maintenance/wait_step.rs	rust/crates/cell	kernel+test	7	6	0	0	0	0	0	0	1	0	6	0	due_wait
 rust/crates/cell/src/observed.rs	rust/crates/cell	kernel	16	0	0	2	0	0	0	13	0	1	0	0	-
-rust/crates/cell/src/observed/observation_step.rs	rust/crates/cell	kernel	9	5	1	0	0	0	0	0	0	3	6	0	seat_ownership
+rust/crates/cell/src/observed/observation_step.rs	rust/crates/cell	kernel	10	6	1	0	0	0	0	0	0	3	7	0	seat_ownership
 rust/crates/cell/src/observed_line.rs	rust/crates/cell	kernel	3	0	0	0	0	0	0	3	0	0	0	0	-
-rust/crates/cell/src/observed_line/observed_line_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	w12_csde_steps
+rust/crates/cell/src/observed_line/observed_line_step.rs	rust/crates/cell	kernel	5	3	0	0	0	0	0	0	0	2	3	0	w12_csde_steps
 rust/crates/cell/src/passes.rs	rust/crates/cell	kernel+test	10	0	0	0	0	0	1	4	5	0	0	0	-
 rust/crates/cell/src/peer.rs	rust/crates/cell	kernel+test	86	0	0	4	0	0	5	37	34	6	0	0	-
 rust/crates/cell/src/peer/ask_step.rs	rust/crates/cell	kernel	3	1	0	0	0	0	0	0	0	2	1	0	ask_step;peer_opening;peer_order;w42_a19_steps
@@ -1165,7 +1165,7 @@ rust/crates/cell/src/peer/peer_w50_step.rs	rust/crates/cell	kernel	1	1	0	0	0	0	0
 rust/crates/cell/src/peer/pool_dues.rs	rust/crates/cell	kernel+test	11	0	0	1	0	0	0	8	2	0	0	0	-
 rust/crates/cell/src/peer/pool_dues_step.rs	rust/crates/cell	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w22_c20_steps
 rust/crates/cell/src/peer/refusal_step.rs	rust/crates/cell	kernel	3	3	0	0	0	0	0	0	0	0	3	0	refusal_told
-rust/crates/cell/src/peer/relay_admission.rs	rust/crates/cell	kernel	5	4	0	0	0	0	0	0	0	1	4	0	relay_admission
+rust/crates/cell/src/peer/relay_admission.rs	rust/crates/cell	kernel	6	5	0	0	0	0	0	0	0	1	5	0	relay_admission
 rust/crates/cell/src/peer/served_claims.rs	rust/crates/cell	kernel	12	0	0	0	0	0	0	12	0	0	0	0	-
 rust/crates/cell/src/peer/served_claims_step.rs	rust/crates/cell	kernel+test	14	8	0	0	0	0	0	0	2	4	8	0	w25_c09_steps
 rust/crates/cell/src/pool_ceiling.rs	rust/crates/cell	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
@@ -4012,7 +4012,7 @@ rust/crates/plan/src/selection_step.rs	rust/crates/plan	kernel+test	2	1	0	0	0	0	
 rust/crates/plan/src/side_index.rs	rust/crates/plan	kernel+test	46	0	0	0	0	0	0	29	16	1	0	0	-
 rust/crates/plan/src/side_index/spatial_step.rs	rust/crates/plan	kernel+test	19	12	0	0	0	0	0	0	5	2	12	0	plan_access
 rust/crates/plan/src/side_index_step.rs	rust/crates/plan	kernel	10	9	0	0	0	0	0	0	0	1	9	0	w27_c17_steps
-rust/crates/plan/src/sorted_prefix.rs	rust/crates/plan	kernel+test	6	2	0	0	0	0	0	0	4	0	2	0	sorted_prefix;w19_c16_steps
+rust/crates/plan/src/sorted_prefix.rs	rust/crates/plan	kernel+test	8	3	0	0	0	0	0	0	5	0	3	0	sorted_prefix;w19_c16_steps
 rust/crates/plan/src/statement.rs	rust/crates/plan	kernel	9	0	0	0	0	0	0	4	0	5	0	0	-
 rust/crates/plan/src/statement_step.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	0	0	1	1	5	0	w25_c14_steps
 rust/crates/plan/src/test_places.rs	rust/crates/plan	test	6	0	0	0	0	0	0	0	6	0	0	0	-
@@ -5058,7 +5058,7 @@ rust/crates/sql/src/expression/call_step.rs	rust/crates/sql	kernel+test	48	23	0	
 rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	58	32	0	0	0	0	0	0	12	14	32	0	aggregate_types;w19_c07_steps;w20_c04_steps
 rust/crates/sql/src/expression/lowering_step.rs	rust/crates/sql	kernel+test	16	7	0	0	0	0	0	0	4	5	7	0	aggregate_types;w20_c04_steps
 rust/crates/sql/src/expression/sum_step.rs	rust/crates/sql	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	aggregate_types
-rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel+test	9	6	0	0	0	0	0	0	1	2	6	0	sql_infix
+rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel+test	12	8	0	0	0	0	0	0	2	2	8	0	sql_infix
 rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/sql/src/lib.rs	rust/crates/sql	kernel+test	12	0	0	0	0	0	0	3	9	0	0	0	-
 rust/crates/sql/src/literal_admission.rs	rust/crates/sql	kernel	10	0	0	1	0	0	0	8	0	1	0	0	-
@@ -6259,7 +6259,8 @@ rust/crates/writer/src/pipeline/suspension_step.rs	rust/crates/writer	kernel+tes
 rust/crates/writer/src/pipeline/test_support.rs	rust/crates/writer	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/cases.rs	rust/crates/writer	test	37	0	0	0	0	0	0	0	37	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/cell.rs	rust/crates/writer	test	71	0	0	0	0	0	0	0	71	0	0	0	-
-rust/crates/writer/src/pipeline/test_support/cell_logs.rs	rust/crates/writer	test	43	0	0	0	0	0	0	0	43	0	0	0	-
+rust/crates/writer/src/pipeline/test_support/cell_logs.rs	rust/crates/writer	test	36	0	0	0	0	0	0	0	36	0	0	0	-
+rust/crates/writer/src/pipeline/test_support/cell_writers.rs	rust/crates/writer	test	7	0	0	0	0	0	0	0	7	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/gated.rs	rust/crates/writer	test	10	0	0	0	0	0	0	0	10	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/region.rs	rust/crates/writer	test	9	0	0	0	0	0	0	0	9	0	0	0	-
 rust/crates/writer/src/pipeline/test_support/replayed.rs	rust/crates/writer	test	1	0	0	0	0	0	0	0	1	0	0	0	-
