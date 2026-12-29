@@ -1,5 +1,9 @@
 //! The gRPC codec of a client, which admits the fields of an answer before Prost drops any.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod step;
+
+use step::{Admission, FieldRefusal};
 use std::marker::PhantomData;
 
 use bytes::Buf;
@@ -27,11 +31,13 @@ impl ReplyFields for WireFields {
     }
 
     fn check(bytes: &[u8], schema: &'static Self::Schema) -> Result<Walked, Status> {
-        fields::OWN.walk(schema, bytes, false).map_err(|fault| match fault {
-            Fault::NoField { .. } => crate::grpc::anomaly(
-                rtdb_value::error::Anomaly::from_code(fields::UNREAD_ANSWER, fault.to_string()).with_prior_use_unknown(),
-            ),
-            _ => Status::invalid_argument(fault.to_string()),
+        fields::OWN.walk(schema, bytes, false).map_err(|fault| {
+            match step::field_refusal(matches!(fault, Fault::NoField { .. }), fault.to_string()) {
+                FieldRefusal::UnreadAnswer(detail) => crate::grpc::anomaly(
+                    rtdb_value::error::Anomaly::from_code(fields::UNREAD_ANSWER, detail).with_prior_use_unknown(),
+                ),
+                FieldRefusal::InvalidArgument(detail) => Status::invalid_argument(detail),
+            }
         })
     }
 }
@@ -91,11 +97,12 @@ impl<R: Name + Default, F: ReplyFields> Decoder for CheckedReply<R, F> {
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<R>, Status> {
         let bytes = frame.copy_to_bytes(frame.remaining());
         let schema = self.schema.as_ref().map_err(Clone::clone)?;
-        let walked = F::check(&bytes, schema)?;
-        if !(self.affordable)(bytes.len(), &walked) {
-            return Err(Status::out_of_range("The answer takes more memory than its reader has for one"));
+        let checked = F::check(&bytes, schema).map(|walked| (self.affordable)(bytes.len(), &walked));
+        match step::admit_frame(bytes, checked) {
+            Admission::Refused(status) => Err(status),
+            Admission::OverBudget => Err(Status::out_of_range("The answer takes more memory than its reader has for one")),
+            Admission::Decode(frame) => R::decode(frame).map(Some).map_err(|error| Status::invalid_argument(error.to_string())),
         }
-        R::decode(bytes).map(Some).map_err(|error| Status::invalid_argument(error.to_string()))
     }
 }
 

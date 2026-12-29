@@ -36489,14 +36489,30 @@ rust/crates/wire/src/grpc.rs	encode_timeout	shell	writes the count of timeout_st
 rust/crates/wire/src/grpc.rs	foreign_anomaly	shell	passes the number of the status to foreign_kind and keeps the message
 rust/crates/wire/src/grpc.rs	from	shell	Passes the shared number_step result to tonic::Code::from_i32.
 rust/crates/wire/src/grpc.rs	grpc_code	shell	passes grpc_code_number to the shared plain_step::code_of through PlainCode::from_i32 and converts the result to tonic
+rust/crates/wire/src/grpc.rs	invalid_request_status	shell	Wraps the local invalid request message in the native IncorrectKind::Invalid anomaly.
 rust/crates/wire/src/grpc.rs	refuse_unknown_rtdb_headers	shell	Reads ASCII and binary tonic keys in order and returns the first name refused by header_step using has_rtdb_prefix and allowlist membership.
 rust/crates/wire/src/grpc.rs	set_timeout	shell	puts the text of encode_timeout into one metadata entry; digits and a letter are always a valid value
 rust/crates/wire/src/grpc.rs	with_error_detail	shell	writes the encoded detail into one metadata entry
 rust/crates/wire/src/grpc/database.rs	take_database_target	shell	checks one canonical database selector with check_sole_header and exact_bytes before consuming it
 rust/crates/wire/src/grpc/database.rs	target_database	shell	encodes the id and the told generation into the request metadata
 rust/crates/wire/src/lib.rs	from	shell	copies the encoded cut into the message
+rust/crates/wire/src/operator_client.rs	fmt	shell	Formats the inner tonic client without exposing phantom fields.
+rust/crates/wire/src/operator_client.rs	founder_bound	shell	Dispatches the call selected by OperatorOrders::founder_call and hands the original order and reply to OperatorOrders::founder_bound.
+rust/crates/wire/src/operator_client.rs	max_decoding_message_size	shell	Forwards the reply size limit to tonic and returns the client.
+rust/crates/wire/src/operator_client.rs	max_encoding_message_size	shell	Forwards the request size limit to tonic and returns the client.
+rust/crates/wire/src/operator_client.rs	new	shell	Wraps the service in WholeAnswers and sets the tonic decode limit to MAX_MESSAGE_BYTES.
+rust/crates/wire/src/operator_client.rs	ready	shell	Maps a tonic readiness failure to an unavailable status with the connection error.
+rust/crates/wire/src/operator_client.rs	reply_codec	shell	Invokes the codec constructor supplied by the client macro.
 rust/crates/wire/src/pool_relay.rs	authorized_pool_feature	shell	names the owner relay feature for the path that owner_feed_path admits
 rust/crates/wire/src/pool_relay.rs	ingress_only_path	shell	Passes the directory and request as complete byte slices to in_directory.
+rust/crates/wire/src/reply.rs	check	shell	Walks the frame and renders the field_refusal result as an unread answer with unknown prior use or an invalid argument.
+rust/crates/wire/src/reply.rs	decode	shell	Passes the field check and reader budget result to admit_frame and invokes Prost only on its Decode arm.
+rust/crates/wire/src/reply.rs	decoder	shell	Resolves the stream schema once and copies the reader callback into CheckedReply.
+rust/crates/wire/src/reply.rs	default	shell	Delegates to CheckedReplyCodec::new.
+rust/crates/wire/src/reply.rs	encoder	shell	Borrows the encoder from the underlying ProstCodec.
+rust/crates/wire/src/reply.rs	new	shell	Supplies an unrestricted reader budget to within.
+rust/crates/wire/src/reply.rs	schema	shell	Looks up the reply descriptor by prost name and reports a missing schema as an internal status.
+rust/crates/wire/src/reply.rs	within	shell	Stores the reader callback alongside a new ProstCodec.
 rust/crates/wire/src/status/plain.rs	anomaly	shell	code_of decides; encodes an anomaly and keeps it beside its status
 rust/crates/wire/src/status/plain.rs	anomaly_with_details	shell	puts the given details in place of those of anomaly
 rust/crates/wire/src/status/plain.rs	cancelled	shell	names the code Cancelled and hands the text to new
