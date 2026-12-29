@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for rank certificates, pending deadline scopes and the carry of revocations. The predecessor_step area owns the binding decisions.",
+  "summary": "Rank certificate admission and the retry interval for carrying revocations.",
   "caller_sources": [
     "rust/crates/text/src/score/stability.rs",
     "rust/crates/cell/src/control/revocation_carry.rs"
@@ -18,8 +18,14 @@
     "proof::laws::empty_rank_admits_exactly_the_valid_counts": "verification/verus/w25_c02_steps/laws.rs",
     "proof::counts::raised": "rust/crates/text/src/score/counts.rs",
     "proof::stability_step::lower_weight": "rust/crates/text/src/score/stability/stability_step.rs",
-    "proof::laws::a_recorded_revision_has_both_fields": "verification/verus/w25_c02_steps/laws.rs",
-    "proof::laws::a_written_revision_reads_back": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::counts::TextStatistics::exact_center": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::admits_counts": "rust/crates/text/src/score/counts.rs",
+    "proof::counts::TextBounds::inside_box": "rust/crates/text/src/score/counts.rs",
+    "proof::laws::only_an_empty_rank_is_unbounded": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::an_unsound_center_admits_only_itself": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::a_center_admits_itself_exactly_when_valid": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::a_box_requires_both_checks": "verification/verus/w25_c02_steps/laws.rs",
+    "proof::laws::more_patience_keeps_the_pace": "verification/verus/w25_c02_steps/laws.rs",
     "proof::revocation_carry_step::tries_again_first": "rust/crates/cell/src/control/revocation_carry/revocation_carry_step.rs"
   },
   "controls": {
@@ -57,39 +63,45 @@
         }
       ]
     },
-    "retirement_forgets_a_policy_version": {
-      "defect": "A present version is lost in the decoder.",
-      "mutate": [
-        {
-          "file": "verification/verus/w25_c02_steps/laws.rs",
-          "find": "retirement::read_policy(digest, version)",
-          "replace": "retirement::read_policy(digest, None)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w25_c02_steps/laws.rs",
-          "function": "a_recorded_revision_has_both_fields",
-          "category": "postcondition not satisfied"
-        }
-      ]
+    "center_ignores_length": {
+      "defect": "Accept a changed corpus length at an exact center.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "now.documents != self.documents || now.length != self.length", "replace": "now.documents != self.documents"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "exact_center", "category": "postcondition not satisfied"}]
     },
-    "retirement_opens_a_different_revision": {
-      "defect": "Every retirement is reopened at revision zero.",
-      "mutate": [
-        {
-          "file": "verification/verus/w25_c02_steps/laws.rs",
-          "find": "retirement::read_policy(bytes, at)",
-          "replace": "retirement::read_policy(bytes, Some(0))"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w25_c02_steps/laws.rs",
-          "function": "a_written_revision_reads_back",
-          "category": "postcondition not satisfied"
-        }
-      ]
+    "counts_check_length_as_documents": {
+      "defect": "Check the corpus length against the document count band.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "now.frequencies.len() == terms && self.documents.contains(now.documents)", "replace": "now.frequencies.len() == terms && self.documents.contains(now.length)"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "admits_counts", "category": "postcondition not satisfied"}]
+    },
+    "box_uses_observed_width": {
+      "defect": "Use the observed term count instead of the original query width.",
+      "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "self.admits_counts(now, terms) && average_inside", "replace": "self.admits_counts(now, now.frequencies.len()) && average_inside"}],
+      "expect": [{"file": "rust/crates/text/src/score/counts.rs", "function": "inside_box", "category": "postcondition not satisfied"}]
+    },
+    "singleton_unbounded": {
+      "defect": "Give a single candidate an unbounded certificate.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "is Unbounded <==> candidates == 0,", "replace": "is Unbounded <==> candidates <= 1,"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "only_an_empty_rank_is_unbounded", "category": "postcondition not satisfied"}]
+    },
+    "unsound_center_narrowed": {
+      "defect": "Allow a narrowed box when the center cannot support one.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "boxed(candidates as int, false) is Exact,", "replace": "boxed(candidates as int, false) is Narrowed,"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "an_unsound_center_admits_only_itself", "category": "postcondition not satisfied"}]
+    },
+    "center_always_accepted": {
+      "defect": "Accept the original center even with invalid counts.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "center.exact_center(center)", "replace": "true"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_center_admits_itself_exactly_when_valid", "category": "postcondition not satisfied"}]
+    },
+    "either_check_suffices": {
+      "defect": "Accept either the count bands or the rounded average alone.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "assert(accepted <==> (counts_inside && average_inside));", "replace": "assert(accepted <==> (counts_inside || average_inside));"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "a_box_requires_both_checks", "category": "assertion failed"}]
+    },
+    "retry_after_alarm": {
+      "defect": "Exchange the retry interval and the longer alarm delay.",
+      "mutate": [{"file": "verification/verus/w25_c02_steps/laws.rs", "find": "ensures carry::paced(every, longer),", "replace": "ensures carry::paced(longer, every),"}],
+      "expect": [{"file": "verification/verus/w25_c02_steps/laws.rs", "function": "more_patience_keeps_the_pace", "category": "postcondition not satisfied"}]
     },
     "w25_c02_text_boxing": {
       "defect": "Boxes a rank whose center cannot carry a box.",

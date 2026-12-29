@@ -1,6 +1,10 @@
 //! Composition laws for the production decisions mounted here.
 
-use crate::{counts::{self, TextBounds, TextStatistics}, revocation_carry_step as carry, stability_step::{self as stability, Boxing}};
+use crate::{
+    counts::{self, TextBounds, TextStatistics},
+    revocation_carry_step as carry,
+    stability_step::{self as stability, Boxing},
+};
 use vstd::prelude::*;
 
 verus! {
@@ -37,23 +41,19 @@ proof fn an_unsound_center_admits_only_itself(candidates: nat)
 {
 }
 
-/// A revision is taken only with both of its fields, and the fields are the ones that were read.
-fn a_recorded_revision_has_both_fields<D>(digest: Option<D>, version: Option<u64>)
-    -> (opened: Result<Option<(D, u64)>, ()>)
-    ensures
-        opened matches Ok(Some((d, v))) ==> digest == Some(d) && version == Some(v),
-        opened == Ok(None) <==> digest is None && version is None,
-        opened is Err <==> (digest is Some) != (version is Some),
+/// Rechecking the original center still requires valid corpus counts.
+fn a_center_admits_itself_exactly_when_valid(center: &TextStatistics) -> (accepted: bool)
+    ensures accepted <==> counts::valid(center),
 {
-    retirement::read_policy(digest, version)
+    center.exact_center(center)
 }
 
-/// A revision that was written is read back.
-fn a_written_revision_reads_back<D>(digest: D, version: u64) -> (opened: Result<Option<(D, u64)>, ()>)
-    ensures opened == Ok(Some((digest, version))),
+/// The scorer's average and the integer counts must both fit the witness.
+fn a_box_requires_both_checks(bounds: &TextBounds, now: &TextStatistics, terms: usize, average_inside: bool)
 {
-    let (bytes, at) = retirement::write_policy(Some((digest, version)));
-    retirement::read_policy(bytes, at)
+    let counts_inside = bounds.admits_counts(now, terms);
+    let accepted = bounds.inside_box(now, terms, average_inside);
+    assert(accepted <==> (counts_inside && average_inside));
 }
 
 /// More patience keeps a pace that fits.

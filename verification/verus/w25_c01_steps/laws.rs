@@ -2,7 +2,7 @@
 
 use crate::counter_step::{in_time, position_after, stands};
 use crate::principal_revocations_step::{addition, before, preserves, same_front};
-use crate::removals::{Step, Told, tells, then};
+use crate::removals::{all_due, expired_at};
 use vstd::prelude::*;
 
 verus! {
@@ -43,11 +43,14 @@ proof fn the_order_of_principals_passes_on(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     assert(a[at] < c[at]);
 }
 
-/// A deadline that a write told is told by no later write of the batch.
-proof fn no_deadline_is_told_twice(told: Told, step: Step, later: Step)
-    requires tells(told, step),
-    ensures !tells(then(told, step), later),
+/// Every entry of an admitted sweep folds at its own deadline, including at the commit instant.
+fn an_admitted_sweep_folds_each_deadline(deadlines: &[i64], index: usize, now: i64)
+    requires index < deadlines@.len(),
 {
+    let admitted = all_due(deadlines, now);
+    let end = deadlines[index];
+    let folded = expired_at(Some(end), now);
+    assert(admitted ==> folded == Some(end));
 }
 
 /// The close shows the step that is still open, and no later poll takes it away.

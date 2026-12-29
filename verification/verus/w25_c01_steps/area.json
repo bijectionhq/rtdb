@@ -49,10 +49,30 @@
     "proof::laws::only_the_first_observation_adds_a_row": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::no_principal_stands_before_itself": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::the_order_of_principals_passes_on": "verification/verus/w25_c01_steps/laws.rs",
-    "proof::laws::no_deadline_is_told_twice": "verification/verus/w25_c01_steps/laws.rs",
+    "proof::laws::an_admitted_sweep_folds_each_deadline": "verification/verus/w25_c01_steps/laws.rs",
     "proof::laws::a_close_shows_the_open_step_for_good": "verification/verus/w25_c01_steps/laws.rs"
   },
   "controls": {
+    "principal_precedes_itself": {
+      "defect": "Allow a principal to precede itself.",
+      "mutate": [{"file": "verification/verus/w25_c01_steps/laws.rs", "find": "ensures !before(principal, principal),", "replace": "ensures before(principal, principal),"}],
+      "expect": [{"file": "verification/verus/w25_c01_steps/laws.rs", "function": "no_principal_stands_before_itself", "category": "postcondition not satisfied"}]
+    },
+    "reverse_principal_order": {
+      "defect": "Reverse the comparison across the middle principal.",
+      "mutate": [{"file": "verification/verus/w25_c01_steps/laws.rs", "find": "ensures before(a, c),", "replace": "ensures before(c, a),"}],
+      "expect": [{"file": "verification/verus/w25_c01_steps/laws.rs", "function": "the_order_of_principals_passes_on", "category": "postcondition not satisfied"}]
+    },
+    "fold_at_commit": {
+      "defect": "Replace the original expiry time with the commit time.",
+      "mutate": [{"file": "verification/verus/w25_c01_steps/laws.rs", "find": "expired_at(Some(end), now)", "replace": "expired_at(Some(now), now)"}],
+      "expect": [{"file": "verification/verus/w25_c01_steps/laws.rs", "function": "an_admitted_sweep_folds_each_deadline", "category": "assertion failed"}]
+    },
+    "close_without_sealing": {
+      "defect": "Treat a closing poll as an ordinary poll when advancing the meter.",
+      "mutate": [{"file": "verification/verus/w25_c01_steps/laws.rs", "find": "position_after(position, now, true) == i64::MAX,", "replace": "position_after(position, now, false) == i64::MAX,"}],
+      "expect": [{"file": "verification/verus/w25_c01_steps/laws.rs", "function": "a_close_shows_the_open_step_for_good", "category": "postcondition not satisfied"}]
+    },
     "fold_nominated": {
       "defect": "An absent row nominates expiry.",
       "mutate": [

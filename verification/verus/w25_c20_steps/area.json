@@ -48,6 +48,21 @@
     "proof::cut_views_step::basis_time": "rust/crates/cell/src/cut_views_step.rs"
   },
   "controls": {
+    "discard_view_cap": {
+      "defect": "Use the raw request as the result even when it exceeds the view limit.",
+      "mutate": [{"file": "verification/verus/w25_c20_steps/laws.rs", "find": "== cut_views_step::clamped(request, maximum),", "replace": "== request,"}],
+      "expect": [{"file": "verification/verus/w25_c20_steps/laws.rs", "function": "configured_limits_are_stable", "category": "postcondition not satisfied"}]
+    },
+    "delay_probe_expiry": {
+      "defect": "Keep the probe live at the exact expiry instant.",
+      "mutate": [{"file": "verification/verus/w25_c20_steps/laws.rs", "find": "probe_step::age(elapsed) >= expiry", "replace": "probe_step::age(elapsed) > expiry"}],
+      "expect": [{"file": "verification/verus/w25_c20_steps/laws.rs", "function": "clamping_age_preserves_expiry", "category": "postcondition not satisfied"}]
+    },
+    "release_from_old_count": {
+      "defect": "Release a guard from the count before acquisition.",
+      "mutate": [{"file": "verification/verus/w25_c20_steps/laws.rs", "find": "leave_step::lowered(next) == Some(count)", "replace": "leave_step::lowered(count) == Some(count)"}],
+      "expect": [{"file": "verification/verus/w25_c20_steps/laws.rs", "function": "dropping_one_guard_restores_the_count", "category": "postcondition not satisfied"}]
+    },
     "w25_c20_cut_views_cache_minimum": {
       "defect": "Reduces the cache minimum to one KiB.",
       "mutate": [
