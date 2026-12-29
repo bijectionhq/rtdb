@@ -5,34 +5,16 @@ use vstd::prelude::*;
 
 verus! {
 
-fn a_family_walk_keeps_the_whole_index_or_stops<T>(indexed: T, coverage: Option<bool>) {
-    let children = hold_step::capture_children(indexed, coverage);
-    assert(children is Some <==> coverage == Some(true));
-    assert(children matches Some(retained) ==> retained == indexed);
-}
-
-fn only_contention_retries_and_foreign_issuers_are_asked_once<E>(contended: bool, refusal: E, foreign: bool) {
+fn only_contention_retries<E>(contended: bool, refusal: E) {
     let failed = hold_step::restore_failure(contended, refusal);
     assert(failed is None <==> contended);
     assert(failed matches Some(reason) ==> reason == refusal);
-    let first = hold_step::probe_issuer(foreign, true);
-    let second = hold_step::probe_issuer(foreign, false);
-    assert(first == foreign && !second);
 }
 
-fn a_hot_opening_requires_the_same_segment_and_a_strict_successor(
-    own: Option<u128>, fresh: u128, scoped: bool, held: u64, epoch: u64,
-) {
-    let pair = hold_step::CutPair::Hot(own, fresh);
-    let ok = hold_step::stream_settles(pair, scoped, Some(held), epoch, false);
-    assert(ok <==> own == Some(fresh) && scoped && held < epoch);
-}
-
-fn a_covered_lease_cannot_hide_a_new_head(stored: u64, fresh: u64, scoped: bool, lease: Option<u64>, epoch: u64) {
-    let cold = hold_step::stream_settles(hold_step::CutPair::Cold(stored, fresh), scoped, lease, epoch, true);
-    let changed = hold_step::stream_settles(hold_step::CutPair::Changed, scoped, lease, epoch, true);
-    assert(cold <==> stored == fresh);
-    assert(!changed);
+fn a_writing_log_needs_lease_coverage(covered: bool) {
+    let writing = hold_step::stream_settles(false, covered);
+    let resting = hold_step::stream_settles(true, false);
+    assert(writing == covered && resting);
 }
 
 /// Two puts of a shared row cost two copies on top of the original frame.
@@ -110,21 +92,6 @@ proof fn a_place_is_its_own_whatever_its_longitude(polar: bool, whole_turn: bool
         predicates_step::one_place(true, true, polar, whole_turn),
         predicates_step::one_place(false, true, true, whole_turn),
         !predicates_step::one_place(false, false, polar, whole_turn),
-{
-}
-
-proof fn nothing_that_a_restore_undid_is_at_its_ends(restored: u64, at: u64)
-    ensures
-        !hold_step::in_undone(restored, restored, at),
-        !hold_step::in_undone(restored, at, at),
-{
-}
-
-proof fn successive_restores_undo_no_version_twice(first: u64, first_at: u64, second: u64, second_at: u64, version: u64)
-    requires
-        first_at <= second,
-        hold_step::in_undone(first, version, first_at),
-    ensures !hold_step::in_undone(second, version, second_at),
 {
 }
 

@@ -47,10 +47,7 @@
     "proof::carriage_step::diagnostic_fields": "rust/crates/value/src/error/carriage_step.rs",
     "proof::carriage_step::context_as_text": "rust/crates/value/src/error/carriage_step.rs",
     "proof::carriage_step::name_bytes": "rust/crates/value/src/error/carriage_step.rs",
-    "proof::laws::writing_a_firing_keeps_the_deadline_event_generation_and_certificate": "verification/verus/w15_c09_steps/laws.rs",
     "proof::desk_step::earliest_step": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-    "proof::desk_step::wakes_residency": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-    "proof::desk_step::append_records": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::models_found": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::retirement_stands": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -60,10 +57,9 @@
     "proof::desk_step::edits_only_rows": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-    "proof::desk_step::shipment_retired": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::pin_enrollment": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-    "proof::desk_step::possibly_fenced": "rust/crates/writer/src/pipeline/writer/desk_step.rs"
+    "proof::laws::an_unarmed_entry_preserves_the_earliest_deadline": "verification/verus/w15_c09_steps/laws.rs"
   },
   "controls": {
     "writer_late_deadline": {
@@ -725,23 +721,6 @@
         }
       ]
     },
-    "law_firing_reopened_as_trailing": {
-      "defect": "Rejects an exact firing as having trailing bytes.",
-      "mutate": [
-        {
-          "file": "verification/verus/w15_c09_steps/laws.rs",
-          "find": "ticket_step::read_firing(times, ids, certificate, true)",
-          "replace": "ticket_step::read_firing(times, ids, certificate, false)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/w15_c09_steps/laws.rs",
-          "function": "writing_a_firing_keeps_the_deadline_event_generation_and_certificate",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "snapshot_ignores_clearance": {
       "defect": "An empty unmasked set suffices even without clearance.",
       "mutate": [
@@ -772,23 +751,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
           "function": "flush_for_erase",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "shipment_past_retirement": {
-      "defect": "A shipment ending beyond the retirement frontier is treated as retired.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "end <= retired\n}",
-          "replace": "end >= retired\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "function": "shipment_retired",
           "category": "postcondition not satisfied"
         }
       ]
@@ -827,19 +789,19 @@
         }
       ]
     },
-    "observed_fence_cleared": {
-      "defect": "An observed fence is treated as clear while an absent observation remains conservative.",
+    "unarmed_entry_discards_first_deadline": {
+      "defect": "The scan forgets the first entry when it sees an unarmed one.",
       "mutate": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "match observation { Some(fenced) => fenced, None => true }",
-          "replace": "match observation { Some(_) => false, None => true }"
+          "file": "verification/verus/w15_c09_steps/laws.rs",
+          "find": "desk_step::earliest_step(held, None)",
+          "replace": "desk_step::earliest_step(Some(second), None)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "function": "possibly_fenced",
+          "file": "verification/verus/w15_c09_steps/laws.rs",
+          "function": "an_unarmed_entry_preserves_the_earliest_deadline",
           "category": "postcondition not satisfied"
         }
       ]

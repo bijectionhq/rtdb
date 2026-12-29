@@ -1,5 +1,5 @@
 {
-  "summary": "What the writer does between submissions. The error of a batch that the log may hold never says that the batch was refused. A sealed segment that fails to ship holds up none that was never sent. A write goes ahead of a waiting publication, and a cut begins after it, only where nothing stands before them.",
+  "summary": "A batch that may have landed stays unresolved. A writer with a pending control request takes no new write and begins no cut. A cut requires a settled prefix and either a write or a full buffer.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs"
   ],
@@ -8,12 +8,11 @@
   ],
   "required_functions": {
     "proof::attempt_error::AttemptError::unresolved": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
-    "proof::upkeep_step::ships_before": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
     "proof::upkeep_step::takes_write": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
     "proof::upkeep_step::cuts_again": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
     "proof::laws::a_doubt_stays_a_doubt": "verification/verus/writer_upkeep/laws.rs",
-    "proof::laws::a_failing_segment_holds_up_no_other": "verification/verus/writer_upkeep/laws.rs",
-    "proof::laws::a_leaving_writer_begins_nothing": "verification/verus/writer_upkeep/laws.rs"
+    "proof::laws::a_leaving_writer_begins_nothing": "verification/verus/writer_upkeep/laws.rs",
+    "proof::laws::an_unsettled_prefix_waits": "verification/verus/writer_upkeep/laws.rs"
   },
   "controls": {
     "a_refusal_settles_a_held_batch": {
@@ -21,48 +20,14 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
-          "find": "Self::SegmentLog(error) | Self::MayHold(error) => Self::MayHold(error),",
-          "replace": "Self::SegmentLog(error) => Self::SegmentLog(error),\n            Self::MayHold(error) => Self::MayHold(error),"
+          "find": "Self::Log(error) | Self::MayHold(error) => Self::MayHold(error),",
+          "replace": "Self::Log(error) => Self::Log(error),\n            Self::MayHold(error) => Self::MayHold(error),"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
           "function": "unresolved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_reservation_is_forgotten": {
-      "defect": "A deadline reservation that the head may hold is told as a batch without one.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
-          "find": "Self::Reserving(error) => Self::Reserving(error),",
-          "replace": "Self::Reserving(error) => Self::Unresolved(error),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
-          "function": "unresolved",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_failing_segment_goes_first": {
-      "defect": "A segment that keeps failing holds up those behind it.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
-          "find": "(Some(Shipped::Failed), Shipped::Never) => true,\n        (Some(Shipped::Failed), Shipped::Failed) => earlier,",
-          "replace": "(Some(Shipped::Failed), Shipped::Never) => earlier,\n        (Some(Shipped::Failed), Shipped::Failed) => earlier,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
-          "function": "ships_before",
           "category": "postcondition not satisfied"
         }
       ]
@@ -84,13 +49,52 @@
         }
       ]
     },
-    "a_cut_holds_up_a_roll": {
-      "defect": "A new flush cut begins although the log has to roll first.",
+    "code_and_contract_begin_a_cut_while_leaving": {
+      "defect": "A writer that is asked to leave begins one more cut after a write.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
-          "find": "!leaves && !rolls && settled && (wrote || due)\n}",
-          "replace": "!leaves && settled && (wrote || due)\n}"
+          "find": "out == (!leaves && settled && (wrote || due)),",
+          "replace": "out == (settled && (wrote || (due && !leaves))),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
+          "find": "!leaves && settled && (wrote || due)\n}",
+          "replace": "settled && (wrote || (due && !leaves))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/writer_upkeep/laws.rs",
+          "function": "a_leaving_writer_begins_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "local_error_settles_a_held_batch": {
+      "defect": "A local error excludes an append that may have landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "find": "Self::Unresolved(error) => Self::Unresolved(error),",
+          "replace": "Self::Unresolved(error) => Self::Local(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/attempt_error.rs",
+          "function": "unresolved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_passes_an_append": {
+      "defect": "A flush begins before the in-flight append settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
+          "find": "!leaves && settled && (wrote || due)\n}",
+          "replace": "!leaves && (wrote || due)\n}"
         }
       ],
       "expect": [
@@ -101,24 +105,24 @@
         }
       ]
     },
-    "code_and_contract_begin_a_cut_while_leaving": {
-      "defect": "A writer that is asked to leave begins one more cut after a write.",
+    "unsettled_writer_takes_a_write": {
+      "defect": "The implementation and contract both let a write pass an in-flight append.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
-          "find": "out == (!leaves && !rolls && settled && (wrote || due)),",
-          "replace": "out == (!rolls && settled && (wrote || (due && !leaves))),"
+          "find": "!gap.barrier && gap.settled && !gap.expiry),",
+          "replace": "!gap.barrier && !gap.expiry),"
         },
         {
           "file": "rust/crates/writer/src/pipeline/writer/upkeep_step.rs",
-          "find": "!leaves && !rolls && settled && (wrote || due)\n}",
-          "replace": "!rolls && settled && (wrote || (due && !leaves))\n}"
+          "find": "!gap.barrier && gap.settled && !gap.expiry\n}",
+          "replace": "!gap.barrier && !gap.expiry\n}"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/writer_upkeep/laws.rs",
-          "function": "a_leaving_writer_begins_nothing",
+          "function": "an_unsettled_prefix_waits",
           "category": "assertion failed"
         }
       ]

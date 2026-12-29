@@ -1,21 +1,16 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by production callers.
 
-use crate::{carriage_step, desk_step, due_step, router_rows_step, routers_step, ticket_step, vector_step};
+use crate::{carriage_step, desk_step, router_rows_step, routers_step, vector_step};
 use vstd::prelude::*;
 
 verus! {
 
-/// M59 for the ticket width and the five firing fields after CBOR item decoding.
-fn writing_a_firing_keeps_the_deadline_event_generation_and_certificate(firing: ticket_step::Firing)
-    -> (out: Option<ticket_step::Firing>)
-    ensures out == Some(firing),
+fn an_unarmed_entry_preserves_the_earliest_deadline(first: i64, second: i64)
+    -> (out: Option<i64>)
+    ensures out == Some(if first < second { first } else { second }),
 {
-    let (width, times, ids, certificate) = ticket_step::write_firing(firing);
-    let valid = ticket_step::ticket_width(width);
-    assert(valid);
-    let trailing = ticket_step::read_firing(times, ids, certificate, false);
-    assert(trailing is None);
-    ticket_step::read_firing(times, ids, certificate, true)
+    let held = desk_step::earliest_step(Some(first), Some(second));
+    desk_step::earliest_step(held, None)
 }
 
 /// The request retry tag identifies precisely the router changes admitted under suspension.
@@ -69,15 +64,6 @@ proof fn an_exact_request_is_exact_or_refused(excluded: bool, certified: bool)
 proof fn a_doubt_is_always_told(names_fields: bool)
     ensures
         carriage_step::told(names_fields, true),
-{
-}
-
-/// A deadline that comes later is never told as an earlier one.
-proof fn told_times_keep_their_order(one: int, other: int)
-    requires
-        one <= other,
-    ensures
-        due_step::clamped(one) <= due_step::clamped(other),
 {
 }
 

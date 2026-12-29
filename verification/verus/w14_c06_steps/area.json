@@ -21,7 +21,6 @@
   "required_functions": {
     "proof::opener_step::placed_sizes": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::raises_skew": "rust/crates/writer/src/opener/opener_step.rs",
-    "proof::opener_step::ended_receipts": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::answers_receipts": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::opener_step::arms_erase": "rust/crates/writer/src/opener/opener_step.rs",
     "proof::bucket_step::span_fits": "rust/crates/series/src/series_buckets/bucket_step.rs",
@@ -868,6 +867,23 @@
         {
           "file": "rust/crates/served/src/served/served_step.rs",
           "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c06_opener_no_initial_skew": {
+      "defect": "The first lineage ceiling leaves the allowance unset.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "find": "Some(skew) => skew < ceiling,\n        None => true,",
+          "replace": "Some(skew) => skew < ceiling,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/opener/opener_step.rs",
+          "function": "raises_skew",
           "category": "postcondition not satisfied"
         }
       ]

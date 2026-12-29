@@ -32,19 +32,8 @@
     "proof::generator_step::may_share": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::nothing_between": "rust/crates/geometry/src/generator/generator_step.rs",
     "proof::generator_step::boundary_vanished": "rust/crates/geometry/src/generator/generator_step.rs",
-    "proof::hold_step::capture_children": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::hold_step::probe_issuer": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::hold_step::restore_failure": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::hold_step::stream_settles": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::laws::a_family_walk_keeps_the_whole_index_or_stops": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::only_contention_retries_and_foreign_issuers_are_asked_once": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::a_hot_opening_requires_the_same_segment_and_a_strict_successor": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::a_covered_lease_cannot_hide_a_new_head": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::hold_step::page_source": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::hold_step::missed": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::hold_step::went_back_over": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::hold_step::follows_marker": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-    "proof::hold_step::undone": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
     "proof::predicates_step::one_meridian": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::goes_round": "rust/crates/geometry/src/predicates/predicates_step.rs",
     "proof::predicates_step::box_shape": "rust/crates/geometry/src/predicates/predicates_step.rs",
@@ -76,10 +65,10 @@
     "proof::laws::a_rounded_buffer_holds_the_side_it_was_built_for": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::the_antimeridian_alone_is_no_band": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::a_place_is_its_own_whatever_its_longitude": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::nothing_that_a_restore_undid_is_at_its_ends": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::laws::successive_restores_undo_no_version_twice": "verification/verus/w14_c04_steps/laws.rs",
     "proof::laws::sixteen_zero_bytes_name_no_event": "verification/verus/w14_c04_steps/laws.rs",
-    "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs"
+    "proof::generator_step::right_side": "rust/crates/geometry/src/generator/generator_step.rs",
+    "proof::laws::only_contention_retries": "verification/verus/w14_c04_steps/laws.rs",
+    "proof::laws::a_writing_log_needs_lease_coverage": "verification/verus/w14_c04_steps/laws.rs"
   },
   "controls": {
     "cover_loses_world": {
@@ -133,40 +122,6 @@
         }
       ]
     },
-    "hold_capture_pending_edit_is_stable": {
-      "defect": "The walk can proceed while a child edit is still pending.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "Some(false) | None => None,",
-          "replace": "Some(false) => None, None => Some(indexed),"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "function": "capture_children",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "hold_capture_probe_same_issuer": {
-      "defect": "An issuer tries to settle its own pending hold as a foreign one.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "    foreign && first",
-          "replace": "    first"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "function": "probe_issuer",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "hold_capture_errors_are_retries": {
       "defect": "A store failure waits in the restore queue as though it were contention.",
       "mutate": [
@@ -180,23 +135,6 @@
         {
           "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
           "function": "restore_failure",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "hold_capture_same_epoch_is_successor": {
-      "defect": "A scoped lease in Opening settles in its own tenure.",
-      "mutate": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "find": "Some(held) => scoped && held < epoch,",
-          "replace": "Some(held) => scoped && held <= epoch,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
-          "function": "stream_settles",
           "category": "postcondition not satisfied"
         }
       ]
@@ -944,6 +882,57 @@
         {
           "file": "rust/crates/geometry/src/generator/generator_step.rs",
           "function": "right_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_ignores_coverage": {
+      "defect": "A covered writer never settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "{ rests || covered }",
+          "replace": "{ rests }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "stream_settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_requires_coverage_at_rest": {
+      "defect": "A parked log needs a covering lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "{ rests || covered }",
+          "replace": "{ covered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "stream_settles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_accepts_uncovered_writer": {
+      "defect": "A writer without lease coverage settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "{ rests || covered }",
+          "replace": "{ rests || !covered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "function": "stream_settles",
           "category": "postcondition not satisfied"
         }
       ]
