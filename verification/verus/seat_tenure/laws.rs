@@ -1,59 +1,53 @@
-// What the judgements of a tenure give together. Each law calls the shipped functions.
-use crate::occupancy::move_keeps_writer;
-use crate::recovery_cause::RecoveryCause;
-use crate::tenure_step::{EndHeard, fence_sent, next_cause, read_stands, read_through, reads_on};
+//! Tenure and residency read the epoch of the writer that the seat admitted.
+use crate::occupancy::{SeatEpochs, SeatOccupancy};
 use vstd::prelude::*;
 
 verus! {
 
-fn a_move_exports_only_a_successor_of_the_applied_prefix(applied: u64, end: u64, named: bool, seen: bool, held: bool) {
-    let follows = crate::occupancy::fence_follows(applied, end, named);
-    assert(follows ==> applied <= end);
-    assert(follows && applied == end ==> named);
-    let sent = fence_sent(follows, seen);
-    let kept = move_keeps_writer(sent, held);
-    assert(kept <==> held && !follows && !seen);
-}
-
-/// No writer stays on a segment that a fence of its own move may close.
-fn a_marked_fence_leaves_no_writer(confirmed: bool, held: bool) {
-    let kept = move_keeps_writer(fence_sent(confirmed, true), held);
-    assert(!kept);
-}
-
-/// A move that sent no fence costs the writer nothing.
-fn a_move_without_a_fence_keeps_its_writer() {
-    let kept = move_keeps_writer(fence_sent(false, false), true);
-    assert(kept);
-}
-
-/// However many failures follow, a reservation that the head is owed stays the cause.
-fn a_reservation_outlasts_later_failures(second: RecoveryCause, third: RecoveryCause) {
-    let held = next_cause(None, RecoveryCause::Reservation);
-    let held = next_cause(Some(held), second);
-    let held = next_cause(Some(held), third);
-    assert(held is Reservation);
-}
-
-/// A reader at a recorded cut that has passed it is refused: it reads no further and does not answer.
-fn a_reader_past_its_cut_is_refused(seated: bool, head: u64, through: u64)
-    requires head > through,
-{
-    let on = reads_on(true, seated, head, through);
-    let stands = read_stands(true, head, through);
-    assert(!on && !stands);
-}
-
-/// A reader that opens on the segment of an awake database and answers holds every commit that was acknowledged before the
-/// round. The premise is the log's: the end that a round names on a segment that still stands holds them all.
-fn an_opened_reader_misses_no_acknowledged_commit(cut: u64, heard: Option<EndHeard>, head: u64, acknowledged: u64)
-    requires heard matches Some(EndHeard::At(end)) ==> acknowledged <= end,
-{
-    if let Some(through) = read_through(false, true, cut, heard) {
-        if read_stands(false, head, through) {
-            assert(acknowledged <= head);
-        }
+fn a_fresh_seat_accepts_any_epoch(epoch: u64) {
+    let mut marks = SeatEpochs::fresh();
+    let token = marks.seat(epoch);
+    assert(token is Some);
+    if let Some(seated) = token {
+        let admitted = seated.epoch();
+        assert(admitted == epoch);
     }
+}
+
+fn an_epoch_is_spent_once(epoch: u64, next: u64) {
+    let mut marks = SeatEpochs::fresh();
+    let first = marks.occupy(epoch);
+    let second = marks.seat(next);
+    assert(first && (second is Some <==> epoch < next));
+}
+
+fn refusal_leaves_the_next_epoch_available(epoch: u64, refused: u64, next: u64)
+    requires refused <= epoch < next,
+{
+    let mut marks = SeatEpochs::fresh();
+    let first = marks.occupy(epoch);
+    let rejected = marks.seat(refused);
+    let later = marks.seat(next);
+    assert(first && rejected is None && later is Some);
+}
+
+fn the_held_epoch_is_the_reported_one(seat: SeatOccupancy, epoch: u64) {
+    let owner = seat.epoch();
+    let held = seat.holds(epoch);
+    assert(held == (owner == Some(epoch)));
+}
+
+fn a_handoff_keeps_its_residency(epoch: u64) {
+    let releases = SeatOccupancy::HandedOff.releases(epoch);
+    let vacant = SeatOccupancy::Vacated.releases(epoch);
+    assert(!releases && vacant);
+}
+
+fn only_an_unrelated_occupant_releases_a_writing_seat(held: u64, epoch: u64) {
+    let seat = SeatOccupancy::Occupied(crate::coord::WriterEpoch(held));
+    let releases = seat.releases(epoch);
+    let holds = seat.holds(epoch);
+    assert(releases == (held != epoch) && holds == !releases);
 }
 
 }

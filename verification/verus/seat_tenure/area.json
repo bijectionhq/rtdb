@@ -1,27 +1,146 @@
 {
-  "summary": "The small judgements of a writer's tenure. A reservation that the head is owed stays the cause of a recovery. A roll starts only when it is due and never waits for the cut that it ends. A reader at a recorded cut answers at exactly that cut. A reader of the latest head reads through the end that a round named, and does not open on a segment that was replaced. A fence that may still land is never told as one that was not sent, so no writer stays behind it.",
+  "summary": "The seat serves strictly increasing epochs. A failed attempt leaves the next epoch available. A credential names the epoch that was admitted. Residency releases a vacated seat or an unrelated occupant and keeps a handoff for redirection.",
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/park.rs",
-    "rust/crates/writer/src/pipeline/seat.rs"
+    "rust/crates/writer/src/pipeline/seat.rs",
+    "rust/crates/writer/src/pipeline/seat/phase.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::occupancy::fence_follows": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-    "proof::laws::a_move_exports_only_a_successor_of_the_applied_prefix": "verification/verus/seat_tenure/laws.rs",
-    "proof::tenure_step::next_cause": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::tenure_step::roll_waits": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::tenure_step::roll_starts": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::tenure_step::read_through": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::tenure_step::reads_on": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::tenure_step::read_stands": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::tenure_step::fence_sent": "rust/crates/writer/src/pipeline/seat/tenure_step.rs",
-    "proof::laws::a_marked_fence_leaves_no_writer": "verification/verus/seat_tenure/laws.rs",
-    "proof::laws::a_move_without_a_fence_keeps_its_writer": "verification/verus/seat_tenure/laws.rs",
-    "proof::laws::a_reservation_outlasts_later_failures": "verification/verus/seat_tenure/laws.rs",
-    "proof::laws::a_reader_past_its_cut_is_refused": "verification/verus/seat_tenure/laws.rs",
-    "proof::laws::an_opened_reader_misses_no_acknowledged_commit": "verification/verus/seat_tenure/laws.rs"
+    "proof::occupancy::SeatEpochs::fresh": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatEpochs::occupy": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatEpochs::seat": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::holds": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::SeatOccupancy::releases": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "proof::laws::a_fresh_seat_accepts_any_epoch": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::an_epoch_is_spent_once": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::refusal_leaves_the_next_epoch_available": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::the_held_epoch_is_the_reported_one": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::a_handoff_keeps_its_residency": "verification/verus/seat_tenure/laws.rs",
+    "proof::laws::only_an_unrelated_occupant_releases_a_writing_seat": "verification/verus/seat_tenure/laws.rs"
   },
-  "controls": {}
+  "controls": {
+    "zero_already_spent": {
+      "defect": "Deny the first writer epoch zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self { served: None }",
+          "replace": "Self { served: Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_current_epoch": {
+      "defect": "Admit the same epoch twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "if high >= epoch {",
+          "replace": "if high > epoch {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "occupy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_records_zero": {
+      "defect": "Return a credential for another epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Some(Seated { epoch })",
+          "replace": "Some(Seated { epoch: 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "token_forgets_epoch": {
+      "defect": "Read zero from every credential.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "fn epoch(&self) -> u64 {\n        self.epoch\n",
+          "replace": "fn epoch(&self) -> u64 {\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hide_occupant": {
+      "defect": "Hide the current occupant.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => Some(held.0),",
+          "replace": "Self::Occupied(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hold_an_older_epoch": {
+      "defect": "Retain a residency of an earlier writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::Occupied(held) => held.0 == epoch,",
+          "replace": "Self::Occupied(held) => held.0 >= epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_redirection": {
+      "defect": "Lose the redirect to a successor after a handoff.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "find": "Self::HandedOff => false,",
+          "replace": "Self::HandedOff => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+          "function": "releases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
 }

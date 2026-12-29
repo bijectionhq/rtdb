@@ -16,10 +16,6 @@ pub mod coord {
 
 #[path = "../../../rust/crates/writer/src/pipeline/seat/occupancy.rs"]
 mod occupancy;
-#[path = "../../../rust/crates/writer/src/pipeline/seat/recovery_cause.rs"]
-mod recovery_cause;
-#[path = "../../../rust/crates/writer/src/pipeline/seat/tenure_step.rs"]
-mod tenure_step;
 
 mod laws;
 
