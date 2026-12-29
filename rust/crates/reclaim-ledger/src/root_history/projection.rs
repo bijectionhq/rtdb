@@ -278,7 +278,7 @@ fn dense(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, last: 
         let record = entries[i];
         let at = record.root.0;
         #[cfg(verus_keep_ghost)]
-        let prior = verus_exec_expr! { Ghost(out@) };
+        proof_decl! { let ghost prior = out@; }
         if record.coverage_visible_at(through) {
             let wanted = required.contains(&at);
             #[cfg(verus_keep_ghost)]
@@ -299,7 +299,7 @@ fn dense(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, last: 
                     assert(j < i + 1);
                 }
             }
-            step(entries@, through, required@, at, next, prior@, out@);
+            step(entries@, through, required@, at, next, prior, out@);
         }
         i += 1;
     }
@@ -351,62 +351,64 @@ fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit
     proof! { key_order(); }
     let mut iter = required.iter();
     #[cfg(verus_keep_ghost)]
-    let keys = verus_exec_expr! { Ghost(into_iter_btree_keys(iter)) };
-    #[cfg(verus_keep_ghost)]
-    let mut n = verus_exec_expr! { Ghost(0int) };
+    proof_decl! {
+        let ghost keys = into_iter_btree_keys(iter);
+        let ghost mut n = 0int;
+    }
     #[cfg(verus_keep_ghost)]
     proof! {
         requests(IteratorSpec::remaining(&iter));
-        assert(keys@.to_set() == required@);
-        assert forall|p: u64| p < cursor(keys@, 0, limit) implies !#[trigger] required@.contains(p) by {
-            request_gap(keys@, 0, limit, p);
+        assert(keys.to_set() == required@);
+        assert forall|p: u64| p < cursor(keys, 0, limit) implies !#[trigger] required@.contains(p) by {
+            request_gap(keys, 0, limit, p);
         }
-        assert(before(entries@, through, required@, cursor(keys@, 0, limit), out@));
-        assert(keys@ =~= keys@.skip(0));
+        assert(before(entries@, through, required@, cursor(keys, 0, limit), out@));
+        assert(keys =~= keys.skip(0));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            ordered(entries@), limit <= through, keys@.to_set() == required@,
-            super::search::ordered(keys@, |k: u64| k),
-            0 <= n@ <= keys@.len(),
-            IteratorSpec::remaining(&iter).unref() == keys@.skip(n@),
-            before(entries@, through, required@, cursor(keys@, n@, limit), out@),
-        decreases keys@.len() - n@,
+            ordered(entries@), limit <= through, keys.to_set() == required@,
+            super::search::ordered(keys, |k: u64| k),
+            0 <= n <= keys.len(),
+            IteratorSpec::remaining(&iter).unref() == keys.skip(n),
+            before(entries@, through, required@, cursor(keys, n, limit), out@),
+        decreases keys.len() - n,
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
-        let prior = verus_exec_expr! { Ghost(out@) };
-        #[cfg(verus_keep_ghost)]
-        let previous = verus_exec_expr! { Ghost(iter) };
+        proof_decl! {
+            let ghost prior = out@;
+            let ghost previous = iter;
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(IteratorSpec::remaining(&iter).unref().len() == IteratorSpec::remaining(&iter).len());
-            assert(keys@.skip(n@).len() == keys@.len() - n@);
-            assert(IteratorSpec::remaining(&iter).len() == keys@.len() - n@);
+            assert(keys.skip(n).len() == keys.len() - n);
+            assert(IteratorSpec::remaining(&iter).len() == keys.len() - n);
         }
         let Some(&at) = iter.next() else {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(IteratorSpec::remaining(&previous@).len() == 0);
-                assert(n@ == keys@.len());
+                assert(IteratorSpec::remaining(&previous).len() == 0);
+                assert(n == keys.len());
             }
             return out;
         };
         #[cfg(verus_keep_ghost)]
         proof! {
-            let old = IteratorSpec::remaining(&previous@);
+            let old = IteratorSpec::remaining(&previous);
             assert(old.len() > 0);
-            assert(n@ < keys@.len());
+            assert(n < keys.len());
             assert(at == *old[0]);
             assert(old.unref()[0] == at);
-            assert(at == keys@[n@]);
+            assert(at == keys[n]);
             assert(required@.contains(at));
-            assert(IteratorSpec::remaining(&iter).unref() =~= keys@.skip(n@ + 1)) by {
+            assert(IteratorSpec::remaining(&iter).unref() =~= keys.skip(n + 1)) by {
                 assert(IteratorSpec::remaining(&iter) == old.drop_first());
                 assert forall|i: int| 0 <= i < old.len() - 1 implies
-                    #[trigger] IteratorSpec::remaining(&iter).unref()[i] == keys@.skip(n@ + 1)[i] by {
+                    #[trigger] IteratorSpec::remaining(&iter).unref()[i] == keys.skip(n + 1)[i] by {
                     assert(IteratorSpec::remaining(&iter)[i] == old[i + 1]);
-                    assert(old.unref()[i + 1] == keys@[n@ + i + 1]);
+                    assert(old.unref()[i + 1] == keys[n + i + 1]);
                 }
             }
         }
@@ -425,17 +427,14 @@ fn sparse(entries: &[CoveredRoot], through: u64, required: &BTreeSet<u64>, limit
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            let next = cursor(keys@, n@ + 1, limit);
-            if n@ + 1 < keys@.len() { assert(at < keys@[n@ + 1]); }
+            let next = cursor(keys, n + 1, limit);
+            if n + 1 < keys.len() { assert(at < keys[n + 1]); }
             assert forall|p: u64| at < p < next && #[trigger] required@.contains(p)
                 implies lookup(entries@, p).is_none() by {
-                request_gap(keys@, n@ + 1, limit, p);
+                request_gap(keys, n + 1, limit, p);
             }
-            step(entries@, through, required@, at, next, prior@, out@);
-        }
-        #[cfg(verus_keep_ghost)]
-        {
-            n = verus_exec_expr! { Ghost(n@ + 1) };
+            step(entries@, through, required@, at, next, prior, out@);
+            n = n + 1;
         }
     }
 }

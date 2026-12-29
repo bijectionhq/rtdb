@@ -644,10 +644,10 @@ impl RootRegister {
         ))]
         while i < self.covered.len() {
             #[cfg(verus_keep_ghost)]
-            let before = verus_exec_expr! { Ghost(history.covered@) };
+            proof_decl! { let ghost before = history.covered@; }
             if let Some(installed) = self.covered[i].seal() { history.resume_seal(installed); }
             #[cfg(verus_keep_ghost)]
-            proof! { self.resume_step(old(history).covered@, before@, history.covered@, i as int); }
+            proof! { self.resume_step(old(history).covered@, before, history.covered@, i as int); }
             i += 1;
         }
         #[cfg(verus_keep_ghost)]
@@ -752,7 +752,7 @@ impl RootRegister {
         while i < self.pending.len() {
             let root = self.pending[i];
             #[cfg(verus_keep_ghost)]
-            let before = verus_exec_expr! { Ghost(*next) };
+            proof_decl! { let ghost before = *next; }
             let needed = required.contains(&root.0);
             #[cfg(verus_keep_ghost)]
             proof! { lemma_btree_set_contains_ensures_if_obeys_cmp_concrete_eq(required, &root.0, needed); }
@@ -763,10 +763,10 @@ impl RootRegister {
                 assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
                     (Self::requested(required@, newest, staging, r) &&
                         self.pending@.take(i + 1).contains(r) && next.lookup(r).is_none()) by {
-                    before@.same_publications(next, r);
+                    before.same_publications(next, r);
                     vstd::seq_lib::lemma_seq_contains_after_push(self.pending@.take(i as int), root, r);
-                    assert(before@.withheld(r) == (Self::requested(required@, newest, staging, r) &&
-                        self.pending@.take(i as int).contains(r) && before@.lookup(r).is_none()));
+                    assert(before.withheld(r) == (Self::requested(required@, newest, staging, r) &&
+                        self.pending@.take(i as int).contains(r) && before.lookup(r).is_none()));
                 }
             }
             i += 1;
@@ -795,21 +795,21 @@ impl RootRegister {
         let mut next = Self { epoch, covered, pending: Vec::new() };
         if self.epoch == epoch { self.carry_pending(&mut next, required, newest, staging); }
         #[cfg(verus_keep_ghost)]
-        let carried = verus_exec_expr! { Ghost(next) };
+        proof_decl! { let ghost carried = next; }
         let winner = match newest { Some(root) => next.protect(root), None => None };
         #[cfg(verus_keep_ghost)]
-        let selected = verus_exec_expr! { Ghost(next) };
+        proof_decl! { let ghost selected = next; }
         if let Some(root) = staging { next.hold(root); }
         #[cfg(verus_keep_ghost)]
         proof! {
-            if let Some(root) = newest { carried@.same_winner(&next, root.0); }
+            if let Some(root) = newest { carried.same_winner(&next, root.0); }
             assert forall|r: RegisteredRoot| #[trigger] next.withheld(r) ==
                 (((self.epoch == epoch && self.withheld(r) && required@.contains(r.0))
                     || newest == Some(r) || staging == Some(r)) && next.lookup(r).is_none()) by {
-                carried@.same_publications(&next, r);
-                selected@.same_publications(&next, r);
-                assert(selected@.withheld(r) == (carried@.withheld(r) ||
-                    (newest == Some(r) && carried@.lookup(r).is_none())));
+                carried.same_publications(&next, r);
+                selected.same_publications(&next, r);
+                assert(selected.withheld(r) == (carried.withheld(r) ||
+                    (newest == Some(r) && carried.lookup(r).is_none())));
             }
             if self.epoch == epoch && self.covered@ == covered@ && self.settled_holds(required@, newest, staging) {
                 assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == #[trigger] next.withheld(r) by {
@@ -1009,11 +1009,11 @@ impl RootRegister {
         let Ok(winner) = self.winner(root.0, true) else { return None; };
         self.hold(root);
         #[cfg(verus_keep_ghost)]
-        let held = verus_exec_expr! { Ghost(*self) };
+        proof_decl! { let ghost held = *self; }
         self.epoch = epoch;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == held@.withheld(r) by {}
+            assert forall|r: RegisteredRoot| #[trigger] self.withheld(r) == held.withheld(r) by {}
         }
         Some(winner.unwrap_or(root))
     }

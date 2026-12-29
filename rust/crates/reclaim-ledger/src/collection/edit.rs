@@ -256,7 +256,7 @@ impl RootRegister {
     pub(super) fn edited(self, epoch: u64, edit: RootEdit<'_>) -> Result<Edited, Refused> {
         let mut next = self;
         #[cfg(verus_keep_ghost)]
-        let prior = verus_exec_expr! { Ghost(next) };
+        proof_decl! { let ghost prior = next; }
         if !next.permits(epoch) { return Err(Refused::Fenced); }
         let held = next.newest_cut();
         let answer = match edit {
@@ -267,7 +267,7 @@ impl RootRegister {
                 let (taken, answer) = next.for_writer(epoch, history, newest, staging, required);
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    winners::sourced(prior@.covered@, prior@.epoch == epoch, history.covered@,
+                    winners::sourced(prior.covered@, prior.epoch == epoch, history.covered@,
                         winners::demands(required@, newest, staging), taken.covered@);
                 }
                 next = taken;
@@ -276,15 +276,15 @@ impl RootRegister {
             RootEdit::Stage(root) => {
                 let answer = next.stage(epoch, root);
                 #[cfg(verus_keep_ghost)]
-                proof! { extended(prior@.covered@, next.covered@); }
+                proof! { extended(prior.covered@, next.covered@); }
                 answer
             }
             RootEdit::Boundary { record, requires_stage } => {
                 let answer = next.boundary(epoch, record, requires_stage);
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    if answer.is_some() { prior@.promotion_consistent(&next, epoch, record); }
-                    extended(prior@.covered@, next.covered@);
+                    if answer.is_some() { prior.promotion_consistent(&next, epoch, record); }
+                    extended(prior.covered@, next.covered@);
                 }
                 answer
             }
@@ -300,11 +300,11 @@ impl RootRegister {
         };
         #[cfg(verus_keep_ghost)]
         proof! {
-            newest_decides(prior@.covered@, held, next.covered@);
+            newest_decides(prior.covered@, held, next.covered@);
             assert forall|i: int| 0 <= i < next.covered@.len() implies
-                prior@.covered@.contains(#[trigger] next.covered@[i]) || edit.brings(next.covered@[i]) by {
-                if i < prior@.covered@.len() && next.covered@[i] == prior@.covered@[i] {
-                    assert(prior@.covered@.contains(prior@.covered@[i]));
+                prior.covered@.contains(#[trigger] next.covered@[i]) || edit.brings(next.covered@[i]) by {
+                if i < prior.covered@.len() && next.covered@[i] == prior.covered@[i] {
+                    assert(prior.covered@.contains(prior.covered@[i]));
                 }
             }
         }
