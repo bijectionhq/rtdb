@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::bit_stream::placed_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::word_bits::no_bit_of_zero": "rust/crates/scalar/src/word_bits.rs",
+    "proof::word_bits::same_value": "rust/crates/scalar/src/word_bits.rs",
     "proof::bit_stream::taken_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::bit_stream::joined_piece": "rust/crates/format/src/float_xor/bit_stream.rs",
     "proof::bit_stream::joined_is_narrow": "rust/crates/format/src/float_xor/bit_stream.rs",
@@ -25,6 +26,46 @@
     "proof::laws::what_is_written_reads_back": "verification/verus/bit_stream/laws.rs"
   },
   "controls": {
+    "placement_skips_lowest_bit": {
+      "defect": "Omit the lowest bit of the piece being placed.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "find": "&&& (byte | piece) <= 0xff", "replace": "&&& (byte | piece) <= 0xff\n        &&& one(byte | piece, gap as int) == one(byte, gap as int)"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "function": "placed_piece", "category": "postcondition not satisfied"}]
+    },
+    "take_reads_from_byte_origin": {
+      "defect": "Ignore the gap below the requested bits.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "find": "== one(byte, gap + at),", "replace": "== one(byte, gap + at),\n        one((byte >> gap) & (0xffu64 >> sub(8, take)), at as int) == one(byte, at as int),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "function": "taken_piece", "category": "postcondition not satisfied"}]
+    },
+    "join_loses_first_old_bit": {
+      "defect": "Give the first bit above the new piece to the piece itself.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "find": "if at < take { one(piece, at as int) } else { one(value, at - take) },", "replace": "if at < take { one(piece, at as int) } else { one(value, at - take) },\n        at == take ==> one((value << take) | piece, at as int) == one(piece, at as int),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "function": "joined_piece", "category": "postcondition not satisfied"}]
+    },
+    "join_uses_one_bit_less": {
+      "defect": "Reserve one fewer bit than the combined width.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "find": "ensures narrow((value << take) | piece, done + take),", "replace": "ensures narrow((value << take) | piece, done + take), narrow((value << take) | piece, done + take - 1),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "function": "joined_is_narrow", "category": "postcondition not satisfied"}]
+    },
+    "written_width_is_minimal": {
+      "defect": "Require a set leading bit even when the stream permits leading zeros.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "find": "ensures a == b,", "replace": "ensures a == b, count > 0 ==> one(a, count - 1),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/bit_stream.rs", "function": "same_value", "category": "postcondition not satisfied"}]
+    },
+    "zero_has_a_low_bit": {
+      "defect": "Interpret a zero word as having a set low bit.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "ensures !one(0, at as int),", "replace": "ensures !one(0, at as int), one(0, at as int) == (at == 0),"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "no_bit_of_zero", "category": "postcondition not satisfied"}]
+    },
+    "empty_word_forbidden": {
+      "defect": "Exclude equal words of width zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "ensures a == b,", "replace": "ensures a == b, count > 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "same_value", "category": "postcondition not satisfied"}]
+    },
+    "read_values_swapped": {
+      "defect": "Expect the second value before the first.",
+      "mutate": [{"file": "verification/verus/bit_stream/laws.rs", "find": "assert(a == Some(first) && b == Some(second));", "replace": "assert(a == Some(second) && b == Some(first));"}],
+      "expect": [{"file": "verification/verus/bit_stream/laws.rs", "function": "what_is_written_reads_back", "category": "assertion failed"}]
+    },
     "a_new_writer_has_used_a_bit": {
       "defect": "A new writer of bits has used one.",
       "mutate": [

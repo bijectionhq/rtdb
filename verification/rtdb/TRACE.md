@@ -820,10 +820,10 @@ The table says what is registered. A run record says what passed.
 | [`birth_release`](../verus/birth_release/area.json) | 2 | 5 | `rust/crates/reclaim/src/birth_release.rs` |
 | [`birth_step`](../verus/birth_step/area.json) | 6 | 8 | `rust/crates/fold-persisted/src/durable_roots/birth_step.rs` |
 | [`births_run`](../verus/births_run/area.json) | 5 | 7 | `rust/crates/writer/src/pipeline/cut_evidence/births_run.rs` |
-| [`bit_lanes`](../verus/bit_lanes/area.json) | 12 | 4 | `rust/crates/format/src/series_pack/bit_lanes.rs`, `rust/crates/scalar/src/word_bits.rs` |
+| [`bit_lanes`](../verus/bit_lanes/area.json) | 12 | 12 | `rust/crates/format/src/series_pack/bit_lanes.rs`, `rust/crates/scalar/src/word_bits.rs` |
 | [`bit_laws`](../verus/bit_laws/area.json) | 5 | 2 | - |
 | [`bit_run`](../verus/bit_run/area.json) | 12 | 13 | `rust/crates/columnar/src/bit_run.rs` |
-| [`bit_stream`](../verus/bit_stream/area.json) | 16 | 9 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/scalar/src/word_bits.rs` |
+| [`bit_stream`](../verus/bit_stream/area.json) | 17 | 17 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/scalar/src/word_bits.rs` |
 | [`bitmap_layout`](../verus/bitmap_layout/area.json) | 14 | 14 | `rust/crates/format/src/bloom/layout.rs`, `rust/crates/storage-encoding/src/field.rs` |
 | [`bits`](../verus/bits/area.json) | 7 | 11 | `rust/crates/lang/src/bits.rs` |
 | [`blob_evidence`](../verus/blob_evidence/area.json) | 22 | 18 | `rust/crates/blob/src/object/delete_outcome.rs`, `rust/crates/blob/src/object/walked.rs`, `rust/crates/blob/src/read_back.rs` |

@@ -21,6 +21,46 @@
     "proof::laws::what_is_packed_reads_back": "verification/verus/bit_lanes/laws.rs"
   },
   "controls": {
+    "carry_claims_first_new_bit": {
+      "defect": "Treat the first appended bit as part of the old carry.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "find": "&&& word >> ((used + width) as u128) == 0", "replace": "&&& word >> ((used + width) as u128) == 0\n        &&& at == used ==> wide(word, at as int) == wide(bits, at as int)"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "split_skips_one_bit": {
+      "defect": "Resume at bit nine after emitting one byte.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "find": "at < 64 ==> wide(word >> 8u128, at as int) == wide(word, at + 8),", "replace": "at < 64 ==> wide(word >> 8u128, at as int) == wide(word, at + 8),\n        at < 64 ==> wide(word >> 8u128, at as int) == wide(word, at + 9),"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "last_used_bit_is_padding": {
+      "defect": "Treat the highest occupied carry bit as clear.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "find": "ensures !wide(word, at as int),", "replace": "ensures !wide(word, at as int), used > 0 ==> !wide(word, used - 1),"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "function": "no_bit_past", "category": "postcondition not satisfied"}]
+    },
+    "take_ignores_start_offset": {
+      "defect": "Read the bit within each byte as though the lane were byte aligned.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "find": "&&& one(value, k as int) == one(b[(shift + k) / 8], (shift + k) % 8)", "replace": "&&& one(value, k as int) == one(b[(shift + k) / 8], (shift + k) % 8)\n        &&& one(value, k as int) == one(b[(shift + k) / 8], k % 8)"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
+    "byte_order_reversed": {
+      "defect": "Read the eight bytes of the packed word in reverse order.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "find": "== (b[at as int] >> rest) & 1u64,", "replace": "== (b[at as int] >> rest) & 1u64,\n        (word >> ((8 * at + rest) as u64)) & 1u64 == (b[7 - at] >> rest) & 1u64,"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/bit_lanes.rs", "function": "byte_of", "category": "postcondition not satisfied"}]
+    },
+    "zero_has_a_sign_bit": {
+      "defect": "Treat the top bit of a zero word as set.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "ensures !one(0, at as int),", "replace": "ensures !one(0, at as int), one(0, at as int) == (at == 63),"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "no_bit_of_zero", "category": "postcondition not satisfied"}]
+    },
+    "full_width_excludes_top_bit": {
+      "defect": "Assume that two equal full-width words fit in 63 bits.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "ensures a == b,", "replace": "ensures a == b, count == 64 ==> narrow(a, 63),"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "same_value", "category": "postcondition not satisfied"}]
+    },
+    "last_lane_reads_first": {
+      "defect": "Expect the last input lane in the first output position.",
+      "mutate": [{"file": "verification/verus/bit_lanes/laws.rs", "find": "assert(read@ =~= values@);", "replace": "assert(read@[0] == values@[7]);"}],
+      "expect": [{"file": "verification/verus/bit_lanes/laws.rs", "function": "what_is_packed_reads_back", "category": "assertion failed"}]
+    },
     "a_new_carry_holds_a_bit": {
       "defect": "A new carry holds one bit.",
       "mutate": [
