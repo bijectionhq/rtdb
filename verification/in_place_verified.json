@@ -10549,6 +10549,67 @@
         }
       }
     },
+    "rust/crates/pool-feed": {
+      "source": "dae38accf2923fe0dfb59758403aa52fdeaf6c0c2fe69f7fb478e421fc048309",
+      "functions": {
+        "rust/crates/pool-feed/src/cursor_step.rs": {
+          "12": "rtdb_pool_feed::cursor_step::body_complete"
+        },
+        "rust/crates/pool-feed/src/feed_step.rs": {
+          "71": "rtdb_pool_feed::feed_step::classify_head_step",
+          "91": "rtdb_pool_feed::feed_step::backoff_shift",
+          "107": "rtdb_pool_feed::feed_step::page_disposition"
+        },
+        "rust/crates/pool-feed/src/following.rs": {
+          "110": "rtdb_pool_feed::following::Following::new",
+          "116": "rtdb_pool_feed::following::Following::end",
+          "140": "rtdb_pool_feed::following::Following::turn",
+          "170": "rtdb_pool_feed::following::Following::settling",
+          "183": "rtdb_pool_feed::following::Following::ending",
+          "197": "rtdb_pool_feed::following::Following::step"
+        },
+        "rust/crates/pool-feed/src/head_read.rs": {
+          "106": "rtdb_pool_feed::head_read::HeadReads::default",
+          "112": "rtdb_pool_feed::head_read::HeadSweeps::default",
+          "119": "rtdb_pool_feed::head_read::FeedPoint::covers",
+          "127": "rtdb_pool_feed::head_read::HeadReads::new",
+          "134": "rtdb_pool_feed::head_read::HeadReads::unread",
+          "145": "rtdb_pool_feed::head_read::HeadReads::overdue",
+          "159": "rtdb_pool_feed::head_read::HeadReads::read",
+          "175": "rtdb_pool_feed::head_read::Claim::through_us",
+          "179": "rtdb_pool_feed::head_read::Claim::pages",
+          "185": "rtdb_pool_feed::head_read::HeadSweeps::new",
+          "192": "rtdb_pool_feed::head_read::HeadSweeps::begin",
+          "210": "rtdb_pool_feed::head_read::HeadSweeps::settled",
+          "223": "rtdb_pool_feed::head_read::HeadSweeps::missed",
+          "239": "rtdb_pool_feed::head_read::HeadSweeps::finish",
+          "256": "rtdb_pool_feed::head_read::HeadSweeps::claim"
+        },
+        "rust/crates/pool-feed/src/page_step.rs": {
+          "20": "rtdb_pool_feed::page_step::page_budget",
+          "30": "rtdb_pool_feed::page_step::commit_budget",
+          "39": "rtdb_pool_feed::page_step::commits_each",
+          "54": "rtdb_pool_feed::page_step::pause_factor",
+          "67": "rtdb_pool_feed::page_step::request_size",
+          "75": "rtdb_pool_feed::page_step::admit_commits",
+          "84": "rtdb_pool_feed::page_step::charge_commits",
+          "89": "rtdb_pool_feed::page_step::keeper_open",
+          "94": "rtdb_pool_feed::page_step::caught_up",
+          "102": "rtdb_pool_feed::page_step::page_due",
+          "126": "rtdb_pool_feed::page_step::wait_page",
+          "142": "rtdb_pool_feed::page_step::poll_refusal"
+        },
+        "rust/crates/pool-feed/src/position_step.rs": {
+          "20": "rtdb_pool_feed::position_step::presence_tag",
+          "26": "rtdb_pool_feed::position_step::is_present"
+        },
+        "rust/crates/pool-feed/src/ring_step.rs": {
+          "63": "rtdb_pool_feed::ring_step::owe",
+          "73": "rtdb_pool_feed::ring_step::takes",
+          "85": "rtdb_pool_feed::ring_step::taken"
+        }
+      }
+    },
     "rust/crates/query-operators": {
       "source": "0b580716f7203d1509d08bd1cc8d28c7ec2f0851fc93891bd0b5bfc6b6b8cb8e",
       "functions": {
