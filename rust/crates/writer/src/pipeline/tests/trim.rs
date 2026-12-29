@@ -46,6 +46,7 @@ async fn a_held_trim_preserves_the_suffix_until_retry_on_the_same_admin_handle()
     let log = Adapter::bind(RetentionHold { log: cluster.log(Node(0)), held: held.clone() });
     let database = DatabaseId([4; 16]);
     log.birth(database, root_digest(b"empty")).await.unwrap();
+    let initial_root = log.durable_root(database).await.unwrap();
     let writer = log.open_writer(database).await.unwrap();
     let generation = writer.generation();
     let frame = Frame { cut: Cut::new(database.0, 1), epoch: generation.epoch(), body: "payload".into() };
@@ -57,7 +58,7 @@ async fn a_held_trim_preserves_the_suffix_until_retry_on_the_same_admin_handle()
     let admin = log.admin();
     let refused = admin.trim(receipt.cursor(), digest).await.unwrap_err();
     assert_eq!(refused, MutationError::Refused(StorageRefusal::StillNeeded { through: Lsn(1) }));
-    assert_eq!(log.durable_root(database).await.unwrap(), None);
+    assert_eq!(log.durable_root(database).await.unwrap(), initial_root);
     let read = log.read(database, Lsn(1), Lsn(1)).unwrap().try_collect::<Vec<_>>().await.unwrap();
     assert_eq!(read, vec![(Lsn(1), frame)]);
 

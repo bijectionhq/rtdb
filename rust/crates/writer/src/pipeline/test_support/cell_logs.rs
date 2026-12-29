@@ -252,7 +252,7 @@ impl CellLogs {
         }
         let last_masking = self.storage.newest_root(db).await?.map_or(Lsn(0), |image| image.last_masking);
         if !matches!(self.state(db).await?, State::Closed { .. }) {
-            self.close_log(db).await?;
+            self.observer.admin().retire_log(DatabaseId::from_uuid(db)).await.map_err(rtdb_log::MutationError::anomaly)?;
         }
         self.standings.end(db, End::Dropped);
         let state = self.state(db).await?;

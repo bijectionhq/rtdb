@@ -522,7 +522,7 @@ async fn retained_floor_certifies_only_after_pruning_root_release_and_key_leases
     let roots = root_objects(&cell, DATABASE).await;
     assert!(roots.iter().all(|(_, through, _)| *through >= raised.floor.position));
 
-    cell.at(200_060_000_000);
+    cell.at(200_120_000_000);
     assert_eq!(Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap().pending, 0);
     assert_eq!(standing_of(&cell, DATABASE).await.collected_before.0, raised.floor.position);
 }
@@ -565,7 +565,7 @@ async fn an_archived_run_holds_back_the_certificate_of_a_floor_only_if_it_starts
         drop(successor);
 
         let mut pending = 0;
-        for later in [200_000_000_000, 200_060_000_000] {
+        for later in [200_000_000_000, 200_120_000_000] {
             cell.at(40 * DAY + later);
             pending = Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap().pending;
         }

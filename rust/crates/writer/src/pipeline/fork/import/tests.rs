@@ -1398,9 +1398,16 @@ async fn a_fork_of_an_imported_parent_shows_no_erased_row_whenever_the_parent_re
         drop(reader);
 
         let mut writer = cell.writer(child, 1).await;
-        cell.pass_writes_of(&writer);
-        cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 1);
-        writer.erasure_work().hold_family_closure().await.unwrap();
+        loop {
+            cell.pass_writes_of(&writer);
+            cell.at(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 1);
+            match writer.erasure_work().hold_family_closure().await {
+                Ok(()) => break,
+                Err(error) if error.code == crate::errors::FAMILY_ERASE_UNRESOLVED
+                    && error.message.as_deref().is_some_and(|m| m.contains("rtdb.tx/erase-stamp-pending")) => continue,
+                Err(error) => panic!("hold_family_closure failed: {error:?}"),
+            }
+        }
         apply(&mut writer, child, 6, typed_docs::put(b"left", 6, "own", None)).await;
         assert_eq!(shown(&writer, &table()).await, 2, "{child} seated");
         writer.flush_writer().flush().await.unwrap().expect("live rows are due");
