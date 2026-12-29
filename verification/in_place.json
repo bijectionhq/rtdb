@@ -52529,6 +52529,195 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_birth_order_at_start": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_order::Done::at_start",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "rechecked: settled, admitted: false",
+          "replace": "rechecked: false, admitted: false",
+          "defect": "Forgets the source recheck when resuming a settled birth."
+        },
+        "fold_birth_order_and": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_order::Done::and",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "Step::Admit => Self { admitted: true, ..self }",
+          "replace": "Step::Admit => Self { stored: true, ..self }",
+          "defect": "Records admission as storage of the birth root."
+        },
+        "fold_birth_order_next": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_order::Attempt::next",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_order.rs",
+          "find": "if self.borrows && !done.rechecked { return Some(Step::Recheck); }",
+          "replace": "if self.borrows && !done.rechecked { return Some(Step::Store); }",
+          "defect": "Stores a borrowed root before rechecking the reference."
+        },
+        "fold_birth_step_of": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_step::Birth::of",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "Named::Stated { lost: Some(lost), at } => Self::Successor { lost, begins: Begins::At(at) }",
+          "replace": "Named::Stated { lost: Some(lost), .. } => Self::Successor { lost, begins: Begins::At(Version(0)) }",
+          "defect": "Resets a successor's stated starting version to zero."
+        },
+        "fold_birth_step_parent": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_step::Birth::parent",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "Self::Successor { lost, .. } => Some(lost)",
+          "replace": "Self::Successor { .. } => None",
+          "defect": "Omits the lost database whose manifest admits the successor."
+        },
+        "fold_birth_step_begins": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_step::Birth::begins",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "Self::Founder => Begins::At(Version(0))",
+          "replace": "Self::Founder => Begins::At(Version(1))",
+          "defect": "Starts a founder at version one."
+        },
+        "fold_birth_step_family_of": {
+          "function": "rtdb_fold_persisted::durable_roots::birth_step::family_of",
+          "file": "rust/crates/fold-persisted/src/durable_roots/birth_step.rs",
+          "find": "None => Err(Stray::OtherFamily)",
+          "replace": "None => Ok(Family::Inherits(founder))",
+          "defect": "Accepts a successor import without a recorded family for the lost database."
+        },
+        "fold_fork_catalog_judge": {
+          "function": "rtdb_fold_persisted::durable_roots::fork_catalog::judge",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "if facts.frontier < facts.at {",
+          "replace": "if facts.frontier <= facts.at {",
+          "defect": "Rejects a frontier equal to the inherited log position."
+        },
+        "fold_fork_catalog_read_version": {
+          "function": "rtdb_fold_persisted::durable_roots::fork_catalog::read_version",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "CutFacts::Loss { inherited: Some(position), .. } => Some(position)",
+          "replace": "CutFacts::Loss { inherited: Some(_), .. } => Some(facts.frontier)",
+          "defect": "Reads the frontier in place of the lost child's inherited cut."
+        },
+        "fold_fork_catalog_hands_on_cut": {
+          "function": "rtdb_fold_persisted::durable_roots::fork_catalog::hands_on_cut",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
+          "find": "facts.filtered.is_none() && facts.shared.is_none()",
+          "replace": "facts.filtered.is_none() || facts.shared.is_none()",
+          "defect": "Passes on a cut already held by a projected or shared catalog."
+        },
+        "fold_publication_stored_same": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::Name::same",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "self.d == other.d && self.seq == other.seq",
+          "replace": "self.d == other.d",
+          "defect": "Conflates different sequence numbers from the same producer."
+        },
+        "fold_publication_stored_is_stored": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::is_stored",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "return true;",
+          "replace": "return false;",
+          "defect": "Reports a matching stored name as missing."
+        },
+        "fold_publication_stored_all_stored": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::all_stored",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "return false;",
+          "replace": "return true;",
+          "defect": "Accepts a record when a named object is missing."
+        },
+        "fold_publication_stored_names_agree": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::names_agree",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "    known && used",
+          "replace": "    known || used",
+          "defect": "Accepts one-sided containment as equality of the catalog and stored names."
+        },
+        "fold_publication_stored_claim_outlasts": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::claim_outlasts",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "needed < expires as i64",
+          "replace": "needed <= expires as i64",
+          "defect": "Treats a claim ending exactly at the required margin as still protective."
+        },
+        "fold_publication_stored_stored": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::stored",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "Stored { named, claim }",
+          "replace": "Stored { named, claim: Claim { expires: 0, ..claim } }",
+          "defect": "Erases the deadline from a confirmed put."
+        },
+        "fold_publication_stored_expires": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::expires",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "{ self.claim.expires }",
+          "replace": "{ 0 }",
+          "defect": "Reports every stored claim as having no deadline."
+        },
+        "fold_publication_stored_outlasting": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::Stored::outlasting",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "if claim_outlasts(self.claim.expires, needed) {",
+          "replace": "if self.claim.expires != 0 && claim_outlasts(self.claim.expires, needed) {",
+          "defect": "Rejects a claim with no deadline even though it outlasts the margin."
+        },
+        "fold_publication_stored_append_by": {
+          "function": "rtdb_fold_persisted::durable_roots::publication::stored::PublishableNow::append_by",
+          "file": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
+          "find": "claimed.0 != epoch.0 || expires > i64::MAX as u64",
+          "replace": "claimed.0 < epoch.0 || expires > i64::MAX as u64",
+          "defect": "Lets an earlier writer epoch append under a later epoch's claim."
+        },
+        "fold_root_choice_of": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::Standing::of",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "else if supplies { Self::Superseded }",
+          "replace": "else if supplies { Self::Held }",
+          "defect": "Treats a superseded root as still held."
+        },
+        "fold_root_choice_newest_owned": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::newest_owned",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "held.through < root.through ||",
+          "replace": "held.through <= root.through ||",
+          "defect": "Lets a later fork-only entry displace a registered root at the same position."
+        },
+        "fold_root_choice_opens": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::opens",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Some(Standing::Superseded) => self.damaged.is_none()",
+          "replace": "Some(Standing::Superseded) => true",
+          "defect": "Opens a superseded root after encountering damage."
+        },
+        "fold_root_choice_needs_empty_birth": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::needs_empty_birth",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "birth && published && self.damaged.is_some()",
+          "replace": "birth && (published || self.damaged.is_some())",
+          "defect": "Requires an empty birth after publication even when no damage was encountered."
+        },
+        "fold_root_choice_pass_damaged": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::RootSearch::pass_damaged",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "if self.damaged.is_none() { self.damaged = Some(error); }",
+          "replace": "self.damaged = Some(error);",
+          "defect": "Overwrites the newest failure with an older one."
+        },
+        "fold_root_choice_any": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::Found::any",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "Some(image) => Ok(Some(image))",
+          "replace": "Some(_) => Ok(None)",
+          "defect": "Reports no image even when the search found one."
+        },
+        "fold_root_choice_undamaged": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::Found::undamaged",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "None => Ok(self.image)",
+          "replace": "None => Ok(None)",
+          "defect": "Drops the selected image on a damage-free search."
+        },
+        "fold_root_choice_or_older": {
+          "function": "rtdb_fold_persisted::durable_roots::root_choice::Found::or_older",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_choice.rs",
+          "find": "{ (self.image, self.damaged) }",
+          "replace": "{ (self.image, None) }",
+          "defect": "Returns the older image without the reason the newer one was skipped."
+        },
         "fold_durable_roots_empty_birth_lineage": {
           "function": "rtdb_fold_persisted::durable_roots::roots_step::empty_birth_lineage",
           "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
