@@ -109654,6 +109654,27 @@
           "replace": "    pub fn bytes(self) -> [u8; 24] { [0; 24] }",
           "defect": "Collapses distinct generation identifiers to zero."
         },
+        "log_cursor_database_returns_zero": {
+          "function": "rtdb_log::proof::cursor::LogCursor::database",
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "        out\n    }",
+          "replace": "        DatabaseId::from_log_number(0)\n    }",
+          "defect": "Returns database zero regardless of the verified log identity."
+        },
+        "log_cursor_through_returns_zero": {
+          "function": "rtdb_log::proof::cursor::LogCursor::through",
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "pub fn through(&self) -> Lsn { Lsn(self.0.through().0) }",
+          "replace": "pub fn through(&self) -> Lsn { Lsn(0) }",
+          "defect": "Reports position zero even for a cursor that has advanced."
+        },
+        "durable_root_cursor_excludes_installed_cursor": {
+          "function": "rtdb_log::proof::cursor::DurableRoot::cursor",
+          "file": "rust/crates/log/src/proof/cursor.rs",
+          "find": "ensures out == self.spec_cursor()",
+          "replace": "ensures out != self.spec_cursor()",
+          "defect": "Requires the returned cursor to differ from the installed root cursor."
+        },
         "durable_root_digest_returns_zero": {
           "function": "rtdb_log::proof::cursor::DurableRoot::digest",
           "file": "rust/crates/log/src/proof/cursor.rs",
