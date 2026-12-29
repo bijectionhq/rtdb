@@ -48,7 +48,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-member-actor`](shells/authz-member-actor.json) | 2 | 0 | - | `adapter-api`, `crypto` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-read-release`](shells/authz-read-release.json) | 99 | 4 | - | `adapter-services`, `cell-ingress`, `cell`, `database`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
-| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 63 | 3 | - | `cell-membership`, `cell-records`, `cell-registers`, `cell`, `domain`, `host`, `iam`, `maintenance`, `native-api`, `session`, `writer`, every crate |
+| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 66 | 3 | - | `cell-membership`, `cell-records`, `cell-registers`, `cell`, `domain`, `host`, `iam`, `maintenance`, `native-api`, `session`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 2 | 0 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `auth`, `cell-registers` |
@@ -438,6 +438,13 @@ Every section after this one records what became of an earlier law at the commit
 | [`xact-grouped`](shells/xact-grouped.json) | 2 | 0 | - | `writer` |
 
 <!-- end index: live-shells -->
+
+## Receipt lookup after a declared loss
+
+The `authz-receipt-birth` shell follows the database comparison and optional feed key into `births_step::current_birth`.
+The host verifies each declared loss against the database it is leaving and sends the full chain to the last successor.
+Before returning a receipt or reporting a miss, the host rechecks the binding, the principal's scope and access to that successor.
+The controls substitute a different database, ignore the feed, skip inherited lookup or omit the final checks.
 
 ## Parked floors and loss evidence during collection
 
