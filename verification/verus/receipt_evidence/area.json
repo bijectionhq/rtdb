@@ -6,6 +6,11 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::open_at": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::from_log": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::from_confirmation": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::from_lease": "verification/verus/receipt_evidence/laws.rs",
+    "proof::laws::from_owner": "verification/verus/receipt_evidence/laws.rs",
     "proof::algebra_join::reaches": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::algebra_join::raised": "rust/crates/storage-encoding/src/algebra/join.rs",
     "proof::replay_order::following": "rust/crates/tx/src/replay/replay_order.rs",
@@ -44,6 +49,61 @@
     "proof::log_end::LedNow::is_of": "rust/crates/writer/src/log_end.rs"
   },
   "controls": {
+    "discard_open_receipt": {
+      "defect": "A matching receipt is discarded after opening.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "Some(now) => recorded.open(&now),", "replace": "Some(now) => { let _ = recorded.open(&now); None },"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "open_at", "category": "postcondition not satisfied"}]
+    },
+    "relabel_recorded_prefix": {
+      "defect": "The receipt is relabelled with the current prefix.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "open_at(at, receipt, ReceiptsNow::of_log(&end, current))", "replace": "open_at(current, receipt, ReceiptsNow::of_log(&end, current))"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_log", "category": "postcondition not satisfied"}]
+    },
+    "substitute_applied_head": {
+      "defect": "The applied position replaces the end reported by the log.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "LogEnd::answered(database, head)", "replace": "LogEnd::answered(database, current.applied)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_log", "category": "postcondition not satisfied"}]
+    },
+    "substitute_log_database": {
+      "defect": "A log answer for another database is attributed to the prefix.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "LogEnd::answered(database, head)", "replace": "LogEnd::answered(current.database, head)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_log", "category": "postcondition not satisfied"}]
+    },
+    "ignore_supersession": {
+      "defect": "A superseded writer asks for confirmation as a reader.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "confirm(owns, applied, end, database)", "replace": "confirm(None, applied, end, database)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_confirmation", "category": "postcondition not satisfied"}]
+    },
+    "confirm_later_position": {
+      "defect": "A later prefix hides a shortfall at confirmation time.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "confirm(owns, applied, end, database)", "replace": "confirm(owns, Some(current.applied.0), end, database)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_confirmation", "category": "postcondition not satisfied"}]
+    },
+    "reuse_recorded_read": {
+      "defect": "Confirmation checks the recorded prefix after the current prefix changes.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "Confirm::Answer(read) => open_at(at, receipt, ReceiptsNow::of_read(&read, current)),", "replace": "Confirm::Answer(read) => open_at(at, receipt, ReceiptsNow::of_read(&read, at)),"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_confirmation", "category": "postcondition not satisfied"}]
+    },
+    "forget_lease_position": {
+      "defect": "A lease confirms position zero regardless of the applied head.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "leased(led, database, applied)", "replace": "leased(led, database, 0)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_lease", "category": "postcondition not satisfied"}]
+    },
+    "redirect_lease": {
+      "defect": "The lease is checked for the current database in place of the requested database.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "leased(led, database, applied)", "replace": "leased(led, current.database, applied)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_lease", "category": "postcondition not satisfied"}]
+    },
+    "reuse_recorded_owner": {
+      "defect": "Owner evidence is formed for the recorded prefix even after the writer advances.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "ReceiptsNow::of_owner(led, Some(&now), current)", "replace": "ReceiptsNow::of_owner(led, Some(&now), at)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_owner", "category": "postcondition not satisfied"}]
+    },
+    "withhold_serving_mode": {
+      "defect": "The owner loses the evidence lent by a serving writer.",
+      "mutate": [{"file": "verification/verus/receipt_evidence/laws.rs", "find": "ReceiptsNow::of_owner(led, Some(&now), current)", "replace": "ReceiptsNow::of_owner(led, None, current)"}],
+      "expect": [{"file": "verification/verus/receipt_evidence/laws.rs", "function": "from_owner", "category": "postcondition not satisfied"}]
+    },
     "reject_equal_coverage": {
       "defect": "Replay rejects a root already covered exactly.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "(Some(have), Some(need)) => need <= have,", "replace": "(Some(have), Some(need)) => need < have,"}],
