@@ -172916,6 +172916,195 @@
           "find": "pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {\n    depth == 0 && !has_lost\n}",
           "replace": "pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {\n    depth == 0\n}"
         },
+        "writer_speculation_adoption_eligible": {
+          "function": "rtdb_writer::speculation::adoption::eligible",
+          "file": "rust/crates/writer/src/speculation/adoption.rs",
+          "find": "q.entries()[i].position() <= through",
+          "replace": "q.entries()[i].position() < through",
+          "defect": "Excludes the decision exactly at the adoption boundary."
+        },
+        "writer_speculation_adoption_prepare": {
+          "function": "rtdb_writer::speculation::adoption::prepare",
+          "file": "rust/crates/writer/src/speculation/adoption.rs",
+          "find": "Ok((candidate, receipts))\n}",
+          "replace": "Ok((None, receipts))\n}",
+          "defect": "Drops the prepared state even when adoption produced receipts."
+        },
+        "writer_speculation_adoption_apply": {
+          "function": "rtdb_writer::speculation::adoption::apply",
+          "file": "rust/crates/writer/src/speculation/adoption.rs",
+          "find": "let _ = order::pop(q, order::End::First);",
+          "replace": "let _ = order::pop(q, order::End::Last);",
+          "defect": "Removes the newest pending decision instead of the adopted head."
+        },
+        "writer_speculation_order_pending_owns_original": {
+          "function": "rtdb_writer::speculation::order::Pending::owns_original",
+          "file": "rust/crates/writer/src/speculation/applied.rs",
+          "find": "self.owns(write, receipt, namespace)",
+          "replace": "!self.owns(write, receipt, namespace)",
+          "defect": "Rejects an original receipt owned by the pending decision."
+        },
+        "writer_speculation_applied_at_head": {
+          "function": "rtdb_writer::speculation::applied::at_head",
+          "file": "rust/crates/writer/src/speculation/applied.rs",
+          "find": "last.system_time.0 == folded.system_time.0",
+          "replace": "last.system_time.0 <= folded.system_time.0",
+          "defect": "Accepts a folded cut with a later system time than the prefix endpoint."
+        },
+        "writer_speculation_applied_commit": {
+          "function": "rtdb_writer::speculation::applied::commit",
+          "file": "rust/crates/writer/src/speculation/applied.rs",
+          "find": "return Err(Failure::Predecessor);",
+          "replace": "return Err(Failure::Receipt);",
+          "defect": "Reports a stale predecessor as a receipt failure."
+        },
+        "writer_speculation_conflict_window_kept_run_from": {
+          "function": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::from",
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "Self { end: Some(position) }",
+          "replace": "Self { end: None }",
+          "defect": "Starts a retained run without its initial position."
+        },
+        "writer_speculation_conflict_window_kept_run_then": {
+          "function": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::then",
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "at < position && position - at == 1",
+          "replace": "at < position && position - at >= 1",
+          "defect": "Lets a retained run skip a decision."
+        },
+        "writer_speculation_conflict_window_kept_run_reaches": {
+          "function": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::reaches",
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "Some(at) => at == position,",
+          "replace": "Some(at) => at >= position,",
+          "defect": "Reports a run ending beyond the requested position as an exact match."
+        },
+        "writer_speculation_conflict_window_kept_run_finish": {
+          "function": "rtdb_writer::speculation::conflict_window::kept_run::KeptRun::finish",
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "if self.reaches(through) { Some(history) }",
+          "replace": "if !self.reaches(through) { Some(history) }",
+          "defect": "Returns history only when the run misses the requested endpoint."
+        },
+        "writer_speculation_conflict_window_kept_run_required_count": {
+          "function": "rtdb_writer::speculation::conflict_window::kept_run::required_count",
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "if !same_generation || through < from",
+          "replace": "if !same_generation || through <= from",
+          "defect": "Rejects a zero-length interval in the same generation."
+        },
+        "writer_speculation_conflict_window_kept_run_suffix_start": {
+          "function": "rtdb_writer::speculation::conflict_window::kept_run::suffix_start",
+          "file": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
+          "find": "if count > end { None }",
+          "replace": "if count >= end { None }",
+          "defect": "Rejects a suffix that covers the entire history."
+        },
+        "writer_speculation_conflict_window_window_step_window_verdict": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::window_verdict",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "let Some(history) = kept else { return Ok(WindowVerdict::Conflict) };",
+          "replace": "let Some(history) = kept else { return Ok(WindowVerdict::Clean) };",
+          "defect": "Treats missing retained history as a clean window."
+        },
+        "writer_speculation_conflict_window_window_step_allow_rebind": {
+          "function": "rtdb_writer::speculation::conflict_window::window_step::allow_rebind",
+          "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+          "find": "Ok(WindowVerdict::Conflict) => Ok(false),",
+          "replace": "Ok(WindowVerdict::Conflict) => Ok(true),",
+          "defect": "Allows rebinding after a conflict."
+        },
+        "writer_speculation_durable_forward": {
+          "function": "rtdb_writer::speculation::durable::forward",
+          "file": "rust/crates/writer/src/speculation/durable.rs",
+          "find": "    durable <= next",
+          "replace": "    durable < next",
+          "defect": "Refuses a publication at the current durable position."
+        },
+        "writer_speculation_order_candidate_position": {
+          "function": "rtdb_writer::speculation::order::candidate_position",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "if at != position { return None; }",
+          "replace": "if at > position { return None; }",
+          "defect": "Accepts a footprint behind the issued position."
+        },
+        "writer_speculation_order_pending_position": {
+          "function": "rtdb_writer::speculation::order::Pending::position",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "fn position(&self) -> u64 { self.cut.basis.position() }",
+          "replace": "fn position(&self) -> u64 { 0 }",
+          "defect": "Reports position zero for every pending decision."
+        },
+        "writer_speculation_order_pending_owns": {
+          "function": "rtdb_writer::speculation::order::Pending::owns",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "self.key.matches_staged(self.cut, write, receipt, namespace)",
+          "replace": "!self.key.matches_staged(self.cut, write, receipt, namespace)",
+          "defect": "Inverts the staged receipt ownership check."
+        },
+        "writer_speculation_order_queue_last_decided": {
+          "function": "rtdb_writer::speculation::order::Queue::last_decided",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "if pending == 0 { durable } else { self.entries[pending - 1].cut() }",
+          "replace": "if pending == 0 { durable } else { self.entries[0].cut() }",
+          "defect": "Uses the oldest pending cut as the last decision."
+        },
+        "writer_speculation_order_queue_next_position": {
+          "function": "rtdb_writer::speculation::order::Queue::next_position",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "candidate_position(self.last_decided(durable), cut, issued, footprint)",
+          "replace": "candidate_position(durable, cut, issued, footprint)",
+          "defect": "Checks progress against the durable cut even when pending decisions extend it."
+        },
+        "writer_speculation_order_queue_is_deciding": {
+          "function": "rtdb_writer::speculation::order::Queue::is_deciding",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "        present\n    }",
+          "replace": "        !present\n    }",
+          "defect": "Reports an occupied transaction slot as free."
+        },
+        "writer_speculation_order_queue_edit": {
+          "function": "rtdb_writer::speculation::order::Queue::edit",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "let p = &mut self.entries[i];",
+          "replace": "let p = &mut self.entries[0];",
+          "defect": "Edits the head even when a later decision was selected."
+        },
+        "writer_speculation_order_stage": {
+          "function": "rtdb_writer::speculation::order::stage",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "if q.is_deciding(&decision.key) { return Err(Refused::Occupied); }",
+          "replace": "if q.is_deciding(&decision.key) { return Err(Refused::Regressed); }",
+          "defect": "Misclassifies a duplicate transaction slot as a position regression."
+        },
+        "writer_speculation_order_prefix": {
+          "function": "rtdb_writer::speculation::order::prefix",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "if count == 0 || count > q.entries.len()",
+          "replace": "if count == 0 || count >= q.entries.len()",
+          "defect": "Rejects an exact prefix spanning the entire queue."
+        },
+        "writer_speculation_order_pop": {
+          "function": "rtdb_writer::speculation::order::pop",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "End::First => q.entries.pop_front()?,",
+          "replace": "End::First => q.entries.pop_back()?,",
+          "defect": "Pops the tail when the caller requests the head."
+        },
+        "writer_speculation_order_retire": {
+          "function": "rtdb_writer::speculation::order::retire",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "retired.push(pop(q, End::First).unwrap());",
+          "replace": "retired.push(pop(q, End::Last).unwrap());",
+          "defect": "Retires the newest decisions before the oldest."
+        },
+        "writer_speculation_order_withdraw_from": {
+          "function": "rtdb_writer::speculation::order::withdraw_from",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "q.entries[q.entries.len() - 1].position() >= position",
+          "replace": "q.entries[q.entries.len() - 1].position() > position",
+          "defect": "Leaves the decision exactly at the withdrawal boundary in the queue."
+        },
         "w11_speculation_step_append_room_available_allows_at_max": {
           "function": "rtdb_writer::speculation::speculation_step::append_room_available",
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
