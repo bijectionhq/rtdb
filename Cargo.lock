@@ -4404,6 +4404,7 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "async-trait",
+ "bytes",
  "half",
  "rtdb-arrow-ipc",
  "rtdb-budget",

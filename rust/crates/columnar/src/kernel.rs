@@ -178,18 +178,15 @@ fn wrap_output_column(
 ) -> Result<FundedColumn> {
     let mut col_owners = Vec::new();
     let wrapped = rewrap_array_data(array.to_data(), &mut |buffer| {
-        if buffer.capacity() == 0 {
-            return buffer.clone();
-        }
         let base = buffer.data_ptr().as_ptr() as usize;
         if let Some(inherited) = inputs.get(base) {
             col_owners.extend(inherited.iter().cloned());
-            buffer.clone()
+            None
         } else if let Some(owner) = new_owners.get(&base) {
             col_owners.push(Arc::clone(owner));
-            FundedAllocation::wrap_slice(owner, buffer)
+            Some(owner)
         } else {
-            buffer.clone()
+            None
         }
     })?;
     Ok(FundedColumn::from_parts(make_array(wrapped), col_owners))

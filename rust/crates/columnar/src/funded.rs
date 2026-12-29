@@ -63,8 +63,8 @@ enum AllocationBacking {
 }
 
 /// Immutable owner of one Arrow buffer's backing memory, carrying both its exact byte charge
-/// and any typed custody. Handed directly to `Buffer::from_custom_allocation` as `Arc<dyn Allocation>`
-/// without `AssertUnwindSafe` or copying.
+/// and any typed custody. Frozen vectors use this owner directly, while adopted slices retain
+/// their own immutable view alongside the shared charge.
 pub struct FundedAllocation {
     _backing: AllocationBacking,
     custody: Option<Arc<dyn FundedCustody>>,
@@ -158,7 +158,6 @@ impl FundedAllocation {
 
     /// Adopts an existing Arrow [`Buffer`] under a pre-drawn [`MemoryReservation`] (for example from a
     /// bounded kernel output or transport/FFI admission) without copying. Zero-capacity buffers carry no owner.
-    #[allow(unsafe_code)]
     pub fn adopt_buffer(
         buffer: &Buffer,
         reservation: Arc<MemoryReservation>,
@@ -167,22 +166,8 @@ impl FundedAllocation {
         if !funded_step::buffer_has_backing(buffer.capacity()) {
             return (buffer.clone(), None);
         }
-        let charged_bytes = reservation.bytes();
-        let start = NonNull::from(buffer.as_slice()).cast::<u8>();
-        let len = buffer.len();
-        let owner = Arc::new(Self {
-            _backing: AllocationBacking::Adopted {
-                _buffers: vec![buffer.clone()],
-                reservation,
-            },
-            custody,
-            charged_bytes,
-        });
-        let allocation: Arc<dyn Allocation> = owner.clone();
-        // SAFETY: `owner` retains the immutable backing buffer for the lifetime of the custom allocation,
-        // keeping `start..start + len` valid until drop.
-        let wrapped = unsafe { Buffer::from_custom_allocation(start, len, allocation) };
-        (wrapped, Some(owner))
+        let owner = Self::adopt_group(vec![buffer.clone()], reservation, custody);
+        (Self::wrap_slice(&owner, buffer), Some(owner))
     }
 
     /// Creates one shared [`FundedAllocation`] owning a group of immutable [`Buffer`]s covered by one
@@ -204,17 +189,19 @@ impl FundedAllocation {
         })
     }
 
-    /// Wraps `buffer` (which must be retained by `owner`) as a custom Arrow [`Buffer`] sharing `owner`.
-    /// Zero-capacity buffers are returned unchanged without attaching an owner.
-    #[allow(unsafe_code)]
-    pub(crate) fn wrap_slice(owner: &Arc<Self>, buffer: &Buffer) -> Buffer {
-        if !funded_step::buffer_has_backing(buffer.capacity()) {
-            return buffer.clone();
+    /// Retain the exact slice independently of which backing the charge owner holds.
+    fn wrap_slice(owner: &Arc<Self>, buffer: &Buffer) -> Buffer {
+        struct FundedSlice {
+            view: Buffer,
+            _owner: Arc<FundedAllocation>,
         }
-        let start = NonNull::from(buffer.as_slice()).cast::<u8>();
-        let allocation: Arc<dyn Allocation> = owner.clone();
-        // SAFETY: caller guarantees `owner` retains `buffer`'s backing immutably until drop.
-        unsafe { Buffer::from_custom_allocation(start, buffer.len(), allocation) }
+        impl AsRef<[u8]> for FundedSlice {
+            fn as_ref(&self) -> &[u8] { self.view.as_slice() }
+        }
+        Buffer::from(bytes::Bytes::from_owner(FundedSlice {
+            view: buffer.clone(),
+            _owner: Arc::clone(owner),
+        }))
     }
 
     /// Exact byte capacity charged for this allocation.
@@ -510,7 +497,7 @@ impl FundedColumn {
             return Ok(Self { array, owners: Arc::from([]) });
         }
         let owner = FundedAllocation::adopt_group(retained, reservation, custody);
-        let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
+        let wrapped = rewrap_array_data(data, &mut |_| Some(&owner))?;
         Ok(Self::from_parts(make_array(wrapped), [owner]))
     }
 
@@ -581,14 +568,11 @@ impl FundedColumn {
             None
         };
         let wrapped = rewrap_array_data(data, &mut |buffer| {
-            if !funded_step::buffer_has_backing(buffer.capacity()) {
-                return buffer.clone();
-            }
             let base = buffer.data_ptr().as_ptr() as usize;
             if funded_step::relayout_buffer_shared(share_all, source_bases.contains(&base)) {
-                shared_owner.as_ref().map_or_else(|| buffer.clone(), |owner| FundedAllocation::wrap_slice(owner, buffer))
+                shared_owner.as_ref()
             } else {
-                FundedAllocation::wrap_slice(new_owner.as_ref().expect("new buffers have a new owner"), buffer)
+                Some(new_owner.as_ref().expect("new buffers have a new owner"))
             }
         })?;
         let mut owners = Vec::new();
@@ -805,7 +789,7 @@ impl FundedBatch {
         let mut columns = Vec::with_capacity(batch.num_columns());
         for (array, (data, col_has_backing)) in batch.columns().iter().zip(column_datas) {
             if col_has_backing {
-                let wrapped = rewrap_array_data(data, &mut |buffer| FundedAllocation::wrap_slice(&owner, buffer))?;
+                let wrapped = rewrap_array_data(data, &mut |_| Some(&owner))?;
                 columns.push(FundedColumn { array: make_array(wrapped), owners: Arc::clone(&shared_owners) });
             } else {
                 columns.push(FundedColumn { array: Arc::clone(array), owners: Arc::clone(&empty) });
@@ -990,14 +974,20 @@ fn data_has_nonempty_buffer(data: &ArrayData) -> bool {
 }
 
 #[allow(unsafe_code)]
-pub(crate) fn rewrap_array_data(
+pub(crate) fn rewrap_array_data<'a>(
     data: ArrayData,
-    wrap: &mut impl FnMut(&Buffer) -> Buffer,
+    owner_for: &mut impl FnMut(&Buffer) -> Option<&'a Arc<FundedAllocation>>,
 ) -> Result<ArrayData> {
     if !data_has_nonempty_buffer(&data) {
         return Ok(data);
     }
-    let buffers = data.buffers().iter().map(&mut *wrap).collect::<Vec<_>>();
+    let mut wrap = |buffer: &Buffer| {
+        if !funded_step::buffer_has_backing(buffer.capacity()) {
+            return buffer.clone();
+        }
+        owner_for(buffer).map_or_else(|| buffer.clone(), |owner| FundedAllocation::wrap_slice(owner, buffer))
+    };
+    let buffers = data.buffers().iter().map(&mut wrap).collect::<Vec<_>>();
     let nulls = data.nulls().map(|nulls| {
         let buffer = wrap(nulls.buffer());
         NullBuffer::new(BooleanBuffer::new(buffer, nulls.offset(), nulls.len()))
@@ -1009,15 +999,16 @@ pub(crate) fn rewrap_array_data(
             .iter()
             .map(|child| {
                 if data_has_nonempty_buffer(child) {
-                    rewrap_array_data(child.clone(), wrap)
+                    rewrap_array_data(child.clone(), owner_for)
                 } else {
                     Ok(child.clone())
                 }
             })
             .collect::<Result<Vec<_>>>()?
     };
-    // SAFETY: `data` is already a validated `ArrayData` and `wrap` preserves every buffer's exact
-    // pointer, byte length, alignment, and contents while replacing only its allocation owner.
+    // SAFETY: The callback can only select a charge owner. Each value and validity buffer is
+    // cloned or retained as the exact same immutable slice, preserving its address, alignment,
+    // length and contents. Children preserve the same layout recursively.
     Ok(unsafe {
         data.into_builder()
             .buffers(buffers)
@@ -1039,6 +1030,48 @@ pub(crate) fn check_slice(offset: usize, length: usize, total: usize) -> Result<
 
 pub(crate) fn builder_overflow() -> Anomaly {
     Anomaly::from_code(rtdb_budget::errors::RTDB_ALLOCATION_OVERFLOW, "Arrow builder offset or size exceeds limit")
+}
+
+#[cfg(test)]
+mod adopted_slice_tests {
+    use super::*;
+    use arrow_array::Int32Array;
+
+    #[test]
+    fn a_slice_retains_its_bytes_even_when_the_charge_owner_holds_another_view() {
+        let budget = MemoryBudget::new(8);
+        let owner = FundedAllocation::adopt_group(
+            vec![Buffer::from_vec(vec![0u8; 4])], budget.reserve(8).unwrap(), None,
+        );
+        let view = Buffer::from_vec(vec![1u8, 2, 3, 4]).slice_with_length(1, 2);
+        let wrapped = FundedAllocation::wrap_slice(&owner, &view);
+        assert!(wrapped.ptr_eq(&view));
+        assert_eq!(view.strong_count(), 2);
+        drop((owner, view));
+        assert_eq!(budget.used_bytes(), 8);
+        assert_eq!(wrapped.as_slice(), &[2, 3]);
+        drop(wrapped);
+        assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn a_sliced_validity_bitmap_alone_keeps_the_charge_live() {
+        let budget = MemoryBudget::new(1024);
+        let input = Int32Array::from(vec![Some(1), None, Some(3)]).slice(1, 2);
+        let data = input.to_data();
+        let owner = FundedAllocation::adopt_group(
+            vec![data.buffers()[0].clone()], budget.reserve(1024).unwrap(), None,
+        );
+        let wrapped = rewrap_array_data(data, &mut |_| Some(&owner)).unwrap();
+        let nulls = wrapped.nulls().unwrap().clone();
+        assert!(nulls.buffer().ptr_eq(input.nulls().unwrap().buffer()));
+        drop((wrapped, input, owner));
+        assert!(nulls.is_null(0));
+        assert!(nulls.is_valid(1));
+        assert_eq!(budget.used_bytes(), 1024);
+        drop(nulls);
+        assert_eq!(budget.used_bytes(), 0);
+    }
 }
 
 #[cfg(test)]
