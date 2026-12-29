@@ -48,7 +48,6 @@ impl ClockBounds {
     pub const DEFAULT: Self = Self {
         max_behind_us: DEFAULT_MAX_BEHIND_US, max_ahead_us: DEFAULT_MAX_AHEAD_US, max_rate_ppm: DEFAULT_MAX_RATE_PPM,
     };
-    pub const EXACT: Self = Self { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
 }
 
 /// `duration` in whole microseconds, rounded up; a duration past `u64::MAX` µs saturates.

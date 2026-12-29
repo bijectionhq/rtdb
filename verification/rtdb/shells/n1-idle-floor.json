@@ -71,6 +71,7 @@
         "rust/crates/frame-evidence/src/frame_header/idle_bound.rs"
       ],
       "require": {
+        "the signed bounds pass from Logkeeper to RTDB field by field": "fn rtdb_bounds\\(bounds: logkeeper_law::ClockBounds\\) \\-> ClockBounds \\{\\s*ClockBounds \\{ max_behind_us: bounds\\.max_behind_us, max_ahead_us: bounds\\.max_ahead_us, max_rate_ppm: bounds\\.max_rate_ppm \\}\\s*\\}",
         "a fresh idle round proves keepers have yet to accept the Beacon position": "if\\s+round\\.through\\.0\\s+!=\\s+at\\.0\\s+\\|\\|\\s+is_unasked\\(\\&round\\.stamps\\.nonce\\)\\s+\\{\\s+return\\s+false;\\s+\\}[\\s\\S]*?if\\s+votes\\[i\\]\\.accepted\\.0\\s+>=\\s+at\\.0\\s+\\{"
       }
     },
@@ -81,7 +82,7 @@
       "require": {
         "the asked stamps authenticate the nonce with the selected trust and widening floor": "let\\s+nonce\\s+=\\s+stamps\\.nonce\\.as_ref\\(\\)\\?;\\s+let\\s+bounds\\s+=\\s+match\\s+self\\s+\\{\\s+Self::Fresh\\(verifier\\)\\s+=>\\s+stamps\\.offline_bounds\\(segment,\\s+nonce,\\s+verifier,\\s+keeper_bounds\\(floor\\)\\),\\s+Self::Kept\\(verifier\\)\\s+=>\\s+stamps\\.offline_bounds_kept\\(segment,\\s+nonce,\\s+verifier,\\s+keeper_bounds\\(floor\\)\\),\\s+\\};\\s+rtdb_lower_bound\\(bounds\\.ok\\(\\)\\?\\.lower_bound\\(\\)\\)",
         "append stamps authenticate the segment under the same trust and floor": "pub\\(super\\)\\s+fn\\s+append_bound\\(self,\\s+stamps:\\s+\\&Stamps,\\s+segment:\\s+\\&SegmentHeader,\\s+floor:\\s+ClockBounds\\)\\s+\\->\\s+Option<SafeLowerBound>\\s+\\{\\s+let\\s+bound\\s+=\\s+match\\s+self\\s+\\{\\s+Self::Fresh\\(verifier\\)\\s+=>\\s+stamps\\.append_lower_bound\\(segment,\\s+verifier,\\s+keeper_bounds\\(floor\\)\\),\\s+Self::Kept\\(verifier\\)\\s+=>\\s+stamps\\.append_lower_bound_kept\\(segment,\\s+verifier,\\s+keeper_bounds\\(floor\\)\\),\\s+\\};\\s+rtdb_lower_bound\\(bound\\.ok\\(\\)\\?\\)",
-        "the widening floor and the signed bounds pass between RTDB and Logkeeper field by field": "fn keeper_bounds\\(bounds: ClockBounds\\) \\-> logkeeper_law::ClockBounds \\{\\s*logkeeper_law::ClockBounds \\{ max_behind_us: bounds\\.max_behind_us, max_ahead_us: bounds\\.max_ahead_us, max_rate_ppm: bounds\\.max_rate_ppm \\}\\s*\\}[\\s\\S]*?fn rtdb_bounds\\(bounds: logkeeper_law::ClockBounds\\) \\-> ClockBounds \\{\\s*ClockBounds \\{ max_behind_us: bounds\\.max_behind_us, max_ahead_us: bounds\\.max_ahead_us, max_rate_ppm: bounds\\.max_rate_ppm \\}\\s*\\}[\\s\\S]*?SafeLowerBound::from_widened\\(bound\\.as_micros\\(\\), rtdb_bounds\\(bound\\.clock_bounds\\(\\)\\)\\)"
+        "the widening floor passes to Logkeeper field by field and a signed bound comes back through its one conversion": "fn keeper_bounds\\(bounds: ClockBounds\\) \\-> logkeeper_law::ClockBounds \\{\\s*logkeeper_law::ClockBounds \\{ max_behind_us: bounds\\.max_behind_us, max_ahead_us: bounds\\.max_ahead_us, max_rate_ppm: bounds\\.max_rate_ppm \\}\\s*\\}[\\s\\S]*?SafeLowerBound::from_widened\\(bound\\.as_micros\\(\\), rtdb_bounds\\(bound\\.clock_bounds\\(\\)\\)\\)"
       }
     },
     {

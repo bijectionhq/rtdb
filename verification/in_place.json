@@ -67855,6 +67855,7 @@
         "rtdb_frame_evidence::frame_header::idle_bound::is_whole": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
         "rtdb_frame_evidence::frame_header::idle_bound::joined_both_ways": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
         "rtdb_frame_evidence::frame_header::idle_bound::lower_bound": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+        "rtdb_frame_evidence::frame_header::idle_bound::rtdb_bounds": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
         "rtdb_frame_evidence::frame_header::idle_bound::same": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
         "rtdb_frame_evidence::frame_header::idle_bound::signed_bounds": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
         "rtdb_frame_evidence::frame_header::idle_bound::strictly_ascending_segment": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
@@ -68463,6 +68464,12 @@
           "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "        None => false,\n",
           "replace": "        None => true,\n"
+        },
+        "idle_bound_takes_the_signed_lag_as_the_lead": {
+          "function": "rtdb_frame_evidence::frame_header::idle_bound::rtdb_bounds",
+          "file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+          "find": "ClockBounds {\n    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }\n}\n\n/// The bounds of the floor",
+          "replace": "ClockBounds {\n    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_behind_us, max_rate_ppm: bounds.max_rate_ppm }\n}\n\n/// The bounds of the floor"
         },
         "w27_c02_rounds_asked_stands": {
           "function": "rtdb_frame_evidence::frame_header::idle::rounds_step::asked_stands",

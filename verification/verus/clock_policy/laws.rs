@@ -44,7 +44,7 @@ fn a_replay_order_moves_no_floor(one: DurableTimeFact, other: DurableTimeFact) {
 fn a_stamp_takes_nothing_from_its_floor(ceiling: Option<Timestamp>, one: Timestamp, other: Timestamp) {
     let first = stamp(ceiling, one);
     let second = stamp(ceiling, other);
-    assert(first matches Some(a) && second matches Some(b) ==> a.at() == b.at());
+    assert(first matches Some(a) ==> second matches Some(b) ==> a.at() == b.at());
 }
 
 /// CLOCK-POLICY-5: a deadline that true time has not reached is never judged past by the round that saw it.

@@ -89,10 +89,10 @@ pub open spec fn latest(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat) -> i
     decreases n,
 {
     if n == 0 {
-        asked.at()
+        asked.floor()
     } else {
         let earlier = latest(asked, rounds, (n - 1) as nat);
-        if rounds[n - 1].bound.at() > earlier { rounds[n - 1].bound.at() } else { earlier }
+        if rounds[n - 1].bound.floor() > earlier { rounds[n - 1].bound.floor() } else { earlier }
     }
 }
 
@@ -100,7 +100,7 @@ pub open spec fn latest(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat) -> i
 pub open spec fn widest(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat) -> ClockBounds
     decreases n,
 {
-    if n == 0 { asked.under() } else { widest(asked, rounds, (n - 1) as nat).merged(rounds[n - 1].bound.under()) }
+    if n == 0 { asked.policy() } else { widest(asked, rounds, (n - 1) as nat).joined(rounds[n - 1].bound.policy()) }
 }
 
 /// The append round `i` stands at its place: before the Beacon, behind the round before it, and on a segment whose
@@ -109,7 +109,7 @@ pub open spec fn stands(rounds: Seq<Folded>, i: int, own: SegmentId, at: Lsn, ol
     &&& rounds[i].through.0 < at.0
     &&& i > 0 ==> rounds[i - 1].through.0 < rounds[i].through.0
     &&& rounds[i].segment == own || older.contains(rounds[i].segment)
-    &&& rounds[i].bound.under().valid()
+    &&& rounds[i].bound.policy().stands()
 }
 
 /// The Beacon names no membership that it does not need.
@@ -122,11 +122,16 @@ pub open spec fn in_order(own: SegmentId, at: Lsn, older: Seq<SegmentId>, rounds
     &&& forall|j: int| 0 <= j < older.len() ==> #[trigger] needed(older[j], own, rounds)
 }
 
+/// The clock bounds that a keeper signed, field by field as RTDB's policy.
+pub open spec fn of_keeper(bounds: logkeeper_law::ClockBounds) -> ClockBounds {
+    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
+}
+
 /// The bounds of the first `n` votes, joined to `floor`.
 pub open spec fn votes_widen(floor: ClockBounds, votes: Seq<SignedPosition>, n: nat) -> ClockBounds
     decreases n,
 {
-    if n == 0 { floor } else { votes_widen(floor, votes, (n - 1) as nat).merged(votes[n - 1].clock_bounds) }
+    if n == 0 { floor } else { votes_widen(floor, votes, (n - 1) as nat).joined(of_keeper(votes[n - 1].clock_bounds)) }
 }
 
 pub open spec fn rounds_widen(floor: ClockBounds, rounds: Seq<IdleRound>, n: nat) -> ClockBounds
@@ -402,12 +407,12 @@ fn is_needed(segment: SegmentId, own: SegmentId, rounds: &[Folded]) -> bool {
 /// segments whose membership the Beacon names. There has to be room for a commit above the time.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == {
-        &&& asked.under().valid() && in_order(own, at, older@, rounds@)
+        &&& asked.policy().stands() && in_order(own, at, older@, rounds@)
         &&& latest(asked, rounds@, rounds@.len()) < i64::MAX - 1
     },
     out matches Some(proven) ==> {
-        &&& proven.at() == latest(asked, rounds@, rounds@.len())
-        &&& proven.under() == widest(asked, rounds@, rounds@.len())
+        &&& proven.floor() == latest(asked, rounds@, rounds@.len())
+        &&& proven.policy() == widest(asked, rounds@, rounds@.len())
     },
 ))]
 pub(super) fn lower_bound(
@@ -419,7 +424,7 @@ pub(super) fn lower_bound(
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= rounds@.len(), under.valid(),
+            i <= rounds@.len(), under.stands(),
             proven == latest(asked, rounds@, i as nat), under == widest(asked, rounds@, i as nat),
             forall|k: int| 0 <= k < i ==> #[trigger] stands(rounds@, k, own, at, older@),
         decreases rounds@.len() - i,
@@ -456,14 +461,20 @@ pub(super) fn lower_bound(
     SafeLowerBound::from_widened(proven, under)
 }
 
+/// RTDB's form of the clock bounds that a keeper signed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == of_keeper(bounds)))]
+pub(super) fn rtdb_bounds(bounds: logkeeper_law::ClockBounds) -> ClockBounds {
+    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
+}
+
 /// The bounds of the floor and of every signature in `rounds`, together.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(bounds) ==> bounds.valid() && bounds == rounds_widen(floor, rounds@, rounds@.len()),
+    out matches Some(bounds) ==> bounds.stands() && bounds == rounds_widen(floor, rounds@, rounds@.len()),
     (out is Some) == {
-        &&& floor.valid()
+        &&& floor.stands()
         &&& exists|i: int| 0 <= i < rounds@.len() && (#[trigger] rounds@[i]).stamps.stamps@.len() > 0
         &&& forall|i: int, k: int| 0 <= i < rounds@.len() && 0 <= k < rounds@[i].stamps.stamps@.len()
-            ==> (#[trigger] rounds@[i].stamps.stamps@[k]).clock_bounds.valid()
+            ==> of_keeper((#[trigger] rounds@[i].stamps.stamps@[k]).clock_bounds).stands()
     },
 ))]
 pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<ClockBounds> {
@@ -473,10 +484,10 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= rounds@.len(), floor.valid(), under.valid(), under == rounds_widen(floor, rounds@, i as nat),
+            i <= rounds@.len(), floor.stands(), under.stands(), under == rounds_widen(floor, rounds@, i as nat),
             signed == (exists|m: int| 0 <= m < i && (#[trigger] rounds@[m]).stamps.stamps@.len() > 0),
             forall|m: int, k: int| 0 <= m < i && 0 <= k < rounds@[m].stamps.stamps@.len()
-                ==> (#[trigger] rounds@[m].stamps.stamps@[k]).clock_bounds.valid(),
+                ==> of_keeper((#[trigger] rounds@[m].stamps.stamps@[k]).clock_bounds).stands(),
         decreases rounds@.len() - i,
     ))]
     while i < rounds.len() {
@@ -487,14 +498,14 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 k <= votes@.len(), i < rounds@.len(), votes@ == rounds@[i as int].stamps.stamps@,
-                under.valid(), under == votes_widen(start, votes@, k as nat),
-                forall|n: int| 0 <= n < k ==> (#[trigger] votes@[n]).clock_bounds.valid(),
+                under.stands(), under == votes_widen(start, votes@, k as nat),
+                forall|n: int| 0 <= n < k ==> of_keeper((#[trigger] votes@[n]).clock_bounds).stands(),
             decreases votes@.len() - k,
         ))]
         while k < votes.len() {
-            let Some(wider) = under.union(super::idle::rtdb_bounds(votes[k].clock_bounds)) else {
+            let Some(wider) = under.union(rtdb_bounds(votes[k].clock_bounds)) else {
                 #[cfg(verus_keep_ghost)]
-                proof! { assert(!rounds@[i as int].stamps.stamps@[k as int].clock_bounds.valid()); }
+                proof! { assert(!of_keeper(rounds@[i as int].stamps.stamps@[k as int].clock_bounds).stands()); }
                 return None;
             };
             under = wider;

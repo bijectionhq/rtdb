@@ -1,6 +1,6 @@
 // What a grant, a reader and an owner of time rely on when they take the time of an idle Beacon.
 
-use crate::{ClockBounds, Lsn, SafeLowerBound, SegmentId, SignedPosition, idle::IdleRound, idle_bound::*};
+use crate::{Lsn, SegmentId, SignedPosition, lapse::{ClockBounds, SafeLowerBound}, idle::IdleRound, idle_bound::*};
 use vstd::prelude::*;
 
 verus! {
@@ -142,27 +142,27 @@ pub open spec fn covers(wide: ClockBounds, bounds: ClockBounds) -> bool {
 proof fn none_is_later(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat, i: int)
     requires n <= rounds.len(), 0 <= i < n,
     ensures
-        latest(asked, rounds, n) >= asked.at(), latest(asked, rounds, n) >= rounds[i].bound.at(),
-        covers(widest(asked, rounds, n), asked.under()), covers(widest(asked, rounds, n), rounds[i].bound.under()),
+        latest(asked, rounds, n) >= asked.floor(), latest(asked, rounds, n) >= rounds[i].bound.floor(),
+        covers(widest(asked, rounds, n), asked.policy()), covers(widest(asked, rounds, n), rounds[i].bound.policy()),
     decreases n,
 {
     if n > 1 {
         none_is_later(asked, rounds, (n - 1) as nat, if i == n - 1 { 0 } else { i });
     } else {
-        assert(latest(asked, rounds, 0) == asked.at() && widest(asked, rounds, 0) == asked.under());
+        assert(latest(asked, rounds, 0) == asked.floor() && widest(asked, rounds, 0) == asked.policy());
     }
 }
 
 proof fn one_of_them_proves_it(asked: SafeLowerBound, rounds: Seq<Folded>, n: nat)
     requires n <= rounds.len(),
     ensures
-        latest(asked, rounds, n) == asked.at()
-            || exists|i: int| 0 <= i < n && latest(asked, rounds, n) == (#[trigger] rounds[i]).bound.at(),
+        latest(asked, rounds, n) == asked.floor()
+            || exists|i: int| 0 <= i < n && latest(asked, rounds, n) == (#[trigger] rounds[i]).bound.floor(),
     decreases n,
 {
     if n > 0 {
         one_of_them_proves_it(asked, rounds, (n - 1) as nat);
-        assert(rounds[n - 1].bound.at() == rounds[n - 1].bound.at());
+        assert(rounds[n - 1].bound.floor() == rounds[n - 1].bound.floor());
     }
 }
 
@@ -177,10 +177,10 @@ fn a_beacon_takes_the_latest_time(
         none_is_later(asked, rounds@, rounds@.len(), i as int);
         one_of_them_proves_it(asked, rounds@, rounds@.len());
     }
-    assert(proven.at() >= asked.at() && proven.at() >= rounds@[i as int].bound.at());
-    assert(proven.at() == asked.at() || exists|k: int| 0 <= k < rounds@.len() && proven.at() == (#[trigger] rounds@[k]).bound.at());
-    assert(covers(proven.under(), asked.under()) && covers(proven.under(), rounds@[i as int].bound.under()));
-    assert(proven.at() < i64::MAX - 1);
+    assert(proven.floor() >= asked.floor() && proven.floor() >= rounds@[i as int].bound.floor());
+    assert(proven.floor() == asked.floor() || exists|k: int| 0 <= k < rounds@.len() && proven.floor() == (#[trigger] rounds@[k]).bound.floor());
+    assert(covers(proven.policy(), asked.policy()) && covers(proven.policy(), rounds@[i as int].bound.policy()));
+    assert(proven.floor() < i64::MAX - 1);
 }
 
 proof fn rounds_ascend(own: SegmentId, at: Lsn, older: Seq<SegmentId>, rounds: Seq<Folded>, i: int, j: int)
@@ -206,7 +206,7 @@ proof fn votes_are_covered(floor: ClockBounds, votes: Seq<SignedPosition>, n: na
     requires n <= votes.len(),
     ensures
         covers(votes_widen(floor, votes, n), floor),
-        forall|k: int| 0 <= k < n ==> covers(votes_widen(floor, votes, n), (#[trigger] votes[k]).clock_bounds),
+        forall|k: int| 0 <= k < n ==> covers(votes_widen(floor, votes, n), of_keeper((#[trigger] votes[k]).clock_bounds)),
     decreases n,
 {
     if n > 0 { votes_are_covered(floor, votes, (n - 1) as nat); }
@@ -214,7 +214,7 @@ proof fn votes_are_covered(floor: ClockBounds, votes: Seq<SignedPosition>, n: na
 
 proof fn rounds_are_covered(floor: ClockBounds, rounds: Seq<IdleRound>, n: nat, i: int, k: int)
     requires n <= rounds.len(), 0 <= i < n, 0 <= k < rounds[i].stamps.stamps@.len(),
-    ensures covers(rounds_widen(floor, rounds, n), rounds[i].stamps.stamps@[k].clock_bounds),
+    ensures covers(rounds_widen(floor, rounds, n), of_keeper(rounds[i].stamps.stamps@[k].clock_bounds)),
     decreases n,
 {
     let votes = rounds[n - 1].stamps.stamps@;
@@ -227,7 +227,7 @@ fn no_signed_bound_shrinks(floor: ClockBounds, rounds: &[IdleRound], i: usize, k
     let Some(bounds) = signed_bounds(floor, rounds) else { return; };
     if i >= rounds.len() || k >= rounds[i].stamps.stamps.len() { return; }
     proof { rounds_are_covered(floor, rounds@, rounds@.len(), i as int, k as int); }
-    assert(covers(bounds, rounds@[i as int].stamps.stamps@[k as int].clock_bounds));
+    assert(covers(bounds, of_keeper(rounds@[i as int].stamps.stamps@[k as int].clock_bounds)));
 }
 
 }

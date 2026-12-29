@@ -22,6 +22,7 @@
     "proof::idle_bound::is_needed": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
     "proof::idle_bound::lower_bound": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
     "proof::idle_bound::signed_bounds": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
+    "proof::idle_bound::rtdb_bounds": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs",
     "proof::laws::carries_over": "verification/verus/idle_bound/laws.rs",
     "proof::laws::the_order_of_the_votes_decides_nothing": "verification/verus/idle_bound/laws.rs",
     "proof::laws::a_replay_is_never_fresh": "verification/verus/idle_bound/laws.rs",
@@ -49,8 +50,8 @@
       "mutate": [
         {
           "file": "verification/verus/idle_bound/proof.rs",
-          "find": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US\n                && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM",
-          "replace": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.valid(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US"
+          "find": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.stands(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US\n                && self.max_rate_ppm <= MAX_CLOCK_RATE_PPM",
+          "replace": "pub fn is_valid(self) -> (out: bool)\n            ensures out == self.stands(),\n        {\n            self.max_behind_us <= self.max_ahead_us && self.max_ahead_us <= MAX_CLOCK_BOUND_US"
         }
       ],
       "expect": [

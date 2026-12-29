@@ -85,6 +85,10 @@ pub proof fn a_wire_spells_one_policy(a: ClockBounds, b: ClockBounds)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ClockBounds {
+    /// The policy of a clock that is never wrong.
+    #[cfg_attr(verus_keep_ghost, verus_spec)]
+    pub const EXACT: Self = Self { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             (out is Some) == (max_behind_us <= max_ahead_us <= 600_000_000 && max_rate_ppm <= 5_000),

@@ -35,9 +35,9 @@ fn length_of(high: u8, low: u8) -> usize {
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
     final(out)@.len() == old(out)@.len() + 2 + part@.len(),
     final(out)@.take(old(out)@.len() as int) == old(out)@,
-    final(out)@.skip(old(out)@.len() + 2) == part@,
+    final(out)@.skip((old(out)@.len() + 2) as int) == part@,
     part@.len() <= 65535 ==>
-        length(final(out)@[old(out)@.len() as int], final(out)@[old(out)@.len() + 1]) == part@.len(),
+        length(final(out)@[old(out)@.len() as int], final(out)@[(old(out)@.len() + 1) as int]) == part@.len(),
 ))]
 pub(super) fn put(out: &mut Vec<u8>, part: &[u8]) {
     out.extend_from_slice(&length_bytes(part.len()));
@@ -45,7 +45,7 @@ pub(super) fn put(out: &mut Vec<u8>, part: &[u8]) {
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(out@.take(old(out)@.len() as int) =~= old(out)@);
-        assert(out@.skip(old(out)@.len() + 2) =~= part@);
+        assert(out@.skip((old(out)@.len() + 2) as int) =~= part@);
     }
 }
 

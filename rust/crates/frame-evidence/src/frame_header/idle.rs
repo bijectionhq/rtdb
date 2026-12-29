@@ -8,7 +8,7 @@ use rtdb_storage_encoding::budget::ByteBudget;
 use rtdb_value::codec;
 use sha2::{Digest, Sha256};
 
-use super::{Result, malformed};
+use super::{Result, idle_bound::rtdb_bounds, malformed};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -61,11 +61,6 @@ impl RoundJudge<'_> {
 /// Logkeeper's form of an RTDB clock policy, which its stamp checks take.
 pub(crate) fn keeper_bounds(bounds: ClockBounds) -> logkeeper_law::ClockBounds {
     logkeeper_law::ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
-}
-
-/// RTDB's form of the clock bounds that a keeper signed.
-pub(super) fn rtdb_bounds(bounds: logkeeper_law::ClockBounds) -> ClockBounds {
-    ClockBounds { max_behind_us: bounds.max_behind_us, max_ahead_us: bounds.max_ahead_us, max_rate_ppm: bounds.max_rate_ppm }
 }
 
 /// RTDB's form of a lower bound that Logkeeper widened, none where its bounds are not valid.
