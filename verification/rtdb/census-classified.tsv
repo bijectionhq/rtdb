@@ -5613,7 +5613,7 @@ rust/crates/cell/src/lifecycle/acts/birth.rs	execute_birth	shell	takes the turn 
 rust/crates/cell/src/lifecycle/acts/birth.rs	fence_refused_fork_slot	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	fence_unborn	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	finish_birth_locked	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
-rust/crates/cell/src/lifecycle/acts/birth.rs	fork	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
+rust/crates/cell/src/lifecycle/acts/birth.rs	fork	shell	Calls fork_under_turn and passes a refusal with its parent and requested cut to refused_fork.
 rust/crates/cell/src/lifecycle/acts/birth.rs	fork_id_spent	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	fork_under_turn	shell	Checks birth_w46_step::distinct_child before reading parent terms and passing the inherited record to execute_birth.
 rust/crates/cell/src/lifecycle/acts/birth.rs	give_name_back	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
@@ -5628,7 +5628,7 @@ rust/crates/cell/src/lifecycle/acts/birth.rs	publish_act_seal	shell	thin orchest
 rust/crates/cell/src/lifecycle/acts/birth.rs	publish_birth	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	publish_standing	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	record_birth	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
-rust/crates/cell/src/lifecycle/acts/birth.rs	refused_fork	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
+rust/crates/cell/src/lifecycle/acts/birth.rs	refused_fork	shell	Passes settlement and the typed ID_TAKEN detail to fork_refusal, reports a spent id or logs an inconclusive read.
 rust/crates/cell/src/lifecycle/acts/birth.rs	require_fork_of	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	same_birth	shell	thin orchestration/IO shell delegating pure decisions to birth_step and verified kernels
 rust/crates/cell/src/lifecycle/acts/birth.rs	spend_refused_fork	shell	asks the head store in order and fences the slot
@@ -5660,8 +5660,8 @@ rust/crates/cell/src/lifecycle/acts/reads.rs	read	shell	dispatches parameterized
 rust/crates/cell/src/lifecycle/acts/reads.rs	read_database	shell	dispatches database queries and selects the head plan through the read rule
 rust/crates/cell/src/lifecycle/acts/reads.rs	read_for_caller	shell	runs a read under the right of its caller, and one that can seat a writer as a started act; open callees: read (this file)
 rust/crates/cell/src/lifecycle/acts/reads.rs	read_verified_terminal_evidence	shell	reads the kept evidence and refuses it unless its digest is that of the head
-rust/crates/cell/src/lifecycle/acts/reads.rs	replay_act	shell	carries out one act of replay_run, which decides, and maps its answer; open callees: fork_end, fork_told (this file)
-rust/crates/cell/src/lifecycle/acts/reads.rs	replay_fork	shell	drives replay_run, which decides, and maps what was heard to the answer; open callees: replay_act (this file)
+rust/crates/cell/src/lifecycle/acts/reads.rs	replay_act	shell	Carries out one birth, end or spent-id read chosen by replay_run and returns its observation.
+rust/crates/cell/src/lifecycle/acts/reads.rs	replay_fork	shell	Drives replay_run for the requested child and maps its final answer or typed read failure.
 rust/crates/cell/src/lifecycle/acts/reads.rs	replay_terminal	shell	maps the standing decision to its replay beside its verified evidence; open callees: read_verified_terminal_evidence (this file)
 rust/crates/cell/src/lifecycle/acts/reads.rs	replay_unheard	shell	maps the two failures of a replay to their anomalies
 rust/crates/cell/src/lifecycle/acts/reads.rs	restore_time	shell	resolves a restore time under the turn and refuses an ended database

@@ -17033,6 +17033,7 @@
         "rtdb_cell::head_evidence::head_evidence_w33_step::bound_to": "rust/crates/cell/src/head_evidence_w33_step.rs",
         "rtdb_cell::lifecycle::acts::acts_step::asks_report": "rust/crates/cell/src/lifecycle/acts/acts_step.rs",
         "rtdb_cell::lifecycle::acts::acts_w50_step::effects": "rust/crates/cell/src/lifecycle/acts_w50_step.rs",
+        "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::birth_admission_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::bound_head_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
         "rtdb_cell::lifecycle::acts::birth::birth_step::clear_unbound_timer_needed": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -20212,6 +20213,13 @@
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
           "find": "    !is_sealed_or_split || digest_eq\n}",
           "replace": "    true\n}"
+        },
+        "cell_inconclusive_fork_spent": {
+          "function": "rtdb_cell::lifecycle::acts::birth::birth_step::fork_refusal",
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "Err((false, cause)) => ForkRefusal::Unsettled { refused, cause },",
+          "replace": "Err((false, _)) => ForkRefusal::Spent,",
+          "defect": "A failed settlement read permanently spends the id of a refused fork."
         },
         "w12_bir_admission_fresh_when_bound": {
           "function": "rtdb_cell::lifecycle::acts::birth::birth_step::birth_admission_kind",

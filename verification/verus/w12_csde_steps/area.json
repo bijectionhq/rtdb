@@ -113,6 +113,7 @@
     "proof::head_access_step::signed_binding_terms_valid": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::route_confirmation_matches": "rust/crates/cell/src/head_access/head_access_step.rs",
     "proof::head_access_step::pool_feed_matches_pool": "rust/crates/cell/src/head_access/head_access_step.rs",
+    "proof::birth_step::fork_refusal": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::birth_admission_kind": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::clear_unbound_timer_needed": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
     "proof::birth_step::post_birth_wake_needed": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
@@ -154,6 +155,23 @@
     "proof::observed_line_step::frame_position": "rust/crates/cell/src/observed_line/observed_line_step.rs"
   },
   "controls": {
+    "cell_inconclusive_fork_spent": {
+      "defect": "A failed settlement read permanently spends the id of a refused fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "find": "Err((false, cause)) => ForkRefusal::Unsettled { refused, cause },",
+          "replace": "Err((false, _)) => ForkRefusal::Spent,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/birth/birth_step.rs",
+          "function": "fork_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cell_floor_accepts_foreign_head": {
       "defect": "A foreign head bypasses the departure register.",
       "mutate": [

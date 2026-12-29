@@ -497,16 +497,18 @@ impl LifecycleActs {
     /// taken one ([`Self::require_fork_of`]). The answer is read from what lasts and never from this attempt, so a retry after
     /// a crash or a lost reply gets the same one.
     pub(super) async fn refused_fork(&self, child: Db, origin: ForkSource, refused: Anomaly) -> Anomaly {
+        use birth_step::ForkRefusal;
         let parent = origin.parent;
-        match self.spend_refused_fork(child, origin).await {
-            Ok(true) => {
+        let settlement = self.spend_refused_fork(child, origin).await
+            .map_err(|error| (error.has_detail(public::ID_TAKEN), error));
+        match birth_step::fork_refusal(refused, settlement) {
+            ForkRefusal::Spent => {
                 crate::lifecycle::nothing_stands();
                 fork_id_spent(child)
             }
-            Err(taken) if taken.has_detail(public::ID_TAKEN) => taken,
-            Ok(false) => refused,
-            Err(error) => {
-                tracing::warn!(%child, %parent, code = %error.code.name, "Could not settle whether a refused fork spent its id; the next retry settles it");
+            ForkRefusal::Report(error) => error,
+            ForkRefusal::Unsettled { refused, cause } => {
+                tracing::warn!(%child, %parent, code = %cause.code.name, "Could not settle whether a refused fork spent its id; the next retry settles it");
                 refused
             }
         }

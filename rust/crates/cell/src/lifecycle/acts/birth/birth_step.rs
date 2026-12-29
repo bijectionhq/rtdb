@@ -12,6 +12,31 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// What to report after trying to settle a refused fork.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum ForkRefusal<E> {
+    Spent,
+    Report(E),
+    Unsettled { refused: E, cause: E },
+}
+
+/// An id held by another origin supersedes the first refusal. An inconclusive read leaves it intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match settlement {
+        Ok(spent) => if spent { ForkRefusal::Spent } else { ForkRefusal::Report(refused) },
+        Err((taken, cause)) => if taken { ForkRefusal::Report(cause) }
+            else { ForkRefusal::Unsettled { refused, cause } },
+    },
+))]
+pub(super) fn fork_refusal<E>(refused: E, settlement: Result<bool, (bool, E)>) -> ForkRefusal<E> {
+    match settlement {
+        Ok(true) => ForkRefusal::Spent,
+        Ok(false) => ForkRefusal::Report(refused),
+        Err((true, taken)) => ForkRefusal::Report(taken),
+        Err((false, cause)) => ForkRefusal::Unsettled { refused, cause },
+    }
+}
+
 /// Pure tag mirroring `BirthAdmission`.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]

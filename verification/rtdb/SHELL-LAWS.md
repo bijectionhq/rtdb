@@ -521,6 +521,15 @@ Only an absent standing leaves the id free.
 `route-journal` checks the slot before arming a birth and `founder-authority` checks that a route takes precedence over a fresh slot read.
 A sealed or lost database keeps its founder, a dropped database also spends its fork id, and an unborn fence refuses a fresh birth.
 
+## Fork refusal and replay after the scoped log cutover
+
+A refused fork still has its parent and cut.
+`fork-discard-fence` follows that request through the spent-id check, including the origin check before a spent id can be reported.
+The scoped `ForkBirth` read takes only the child id.
+The former log-cut replay with a parent and a separate origin judgment was removed in 78767b8ebc7.
+The current caller, `restore_loss_birth`, uses a local declared-loss receipt, addresses the successor in its recorded pool and extracts only the birth bytes.
+The replay driver sends birth, end and spent observations for that child to `replay_run`, whose contract gives an observed end precedence.
+
 ## Route changes at the observed standing
 
 `route-journal` follows a Drop without an order from the unbound standing check to the conditional End at the same revision.
