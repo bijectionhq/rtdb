@@ -791,8 +791,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/admit_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn awaits_register(selected: Option<bool>) -> bool {\n    match selected {\n        Some(selected) => !selected,\n        None => true,",
+          "replace": "fn awaits_register(selected: Option<bool>) -> bool {\n    match selected {\n        Some(selected) => !selected,\n        None => false,"
         }
       ],
       "expect": [

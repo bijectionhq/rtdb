@@ -250,8 +250,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/keyed_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn leaves_room(crossed: Option<bool>) -> bool {\n    match crossed {\n        Some(crossed) => !crossed,\n        None => true,",
+          "replace": "fn leaves_room(crossed: Option<bool>) -> bool {\n    match crossed {\n        Some(crossed) => !crossed,\n        None => false,"
         }
       ],
       "expect": [

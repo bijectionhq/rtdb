@@ -152,8 +152,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/bound_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn collects(key: Timestamp, end: Option<Timestamp>) -> bool {\n    match end {\n        Some(last) => key.0 <= last.0,\n        None => true,",
+          "replace": "fn collects(key: Timestamp, end: Option<Timestamp>) -> bool {\n    match end {\n        Some(last) => key.0 <= last.0,\n        None => false,"
         }
       ],
       "expect": [

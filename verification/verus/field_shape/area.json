@@ -74,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-services/src/protocol/fields/shape_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn token(size: Option<usize>, most: usize) -> bool {\n    match size {\n        None => true,",
+          "replace": "fn token(size: Option<usize>, most: usize) -> bool {\n    match size {\n        None => false,"
         }
       ],
       "expect": [

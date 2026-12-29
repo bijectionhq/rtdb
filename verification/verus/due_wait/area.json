@@ -64,8 +64,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/maintenance/wait_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn stands_ahead(at: i64, waits: Option<i64>, now: i64, apart: i64) -> bool {\n    match waits {\n        Some(waits) => at as i128 > now as i128 + waits as i128 + apart as i128,\n        None => false,",
+          "replace": "fn stands_ahead(at: i64, waits: Option<i64>, now: i64, apart: i64) -> bool {\n    match waits {\n        Some(waits) => at as i128 > now as i128 + waits as i128 + apart as i128,\n        None => true,"
         }
       ],
       "expect": [

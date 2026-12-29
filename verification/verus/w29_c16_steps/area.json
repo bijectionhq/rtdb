@@ -228,8 +228,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/fresh/fresh_w29_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn names_other_pool(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => !same,\n        None => false,",
+          "replace": "fn names_other_pool(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => !same,\n        None => true,"
         }
       ],
       "expect": [

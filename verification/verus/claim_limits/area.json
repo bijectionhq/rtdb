@@ -48,8 +48,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/claim/footprint/limits.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn footprint_fits(measured: Option<usize>) -> bool {\n    match measured {\n        Some(bytes) => bytes <= MAX_FOOTPRINT_BYTES,\n        None => false,",
+          "replace": "fn footprint_fits(measured: Option<usize>) -> bool {\n    match measured {\n        Some(bytes) => bytes <= MAX_FOOTPRINT_BYTES,\n        None => true,"
         }
       ],
       "expect": [

@@ -352,8 +352,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/node_heads_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn reads_basis(refused: Option<bool>) -> bool {\n    match refused {\n        Some(busy) => busy,\n        None => false,",
+          "replace": "fn reads_basis(refused: Option<bool>) -> bool {\n    match refused {\n        Some(busy) => busy,\n        None => true,"
         }
       ],
       "expect": [
@@ -403,8 +403,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/typed/router_maintenance_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn may_serve(read: Option<bool>) -> bool {\n    match read {\n        Some(serves) => serves,\n        None => true,",
+          "replace": "fn may_serve(read: Option<bool>) -> bool {\n    match read {\n        Some(serves) => serves,\n        None => false,"
         }
       ],
       "expect": [

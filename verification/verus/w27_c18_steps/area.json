@@ -197,8 +197,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/pins/placing/placing_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn contributes(arm: Option<(bool, bool)>) -> bool {\n    match arm {\n        Some((refusal, same)) => released(refusal, same),\n        None => false,",
+          "replace": "fn contributes(arm: Option<(bool, bool)>) -> bool {\n    match arm {\n        Some((refusal, same)) => released(refusal, same),\n        None => true,"
         }
       ],
       "expect": [

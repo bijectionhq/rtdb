@@ -369,8 +369,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/page_merge.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "let out = comes_first(before, stop, at);\n            out\n        }\n        None => false,",
+          "replace": "let out = comes_first(before, stop, at);\n            out\n        }\n        None => true,"
         }
       ],
       "expect": [

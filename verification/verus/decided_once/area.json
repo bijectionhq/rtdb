@@ -263,8 +263,8 @@
       "mutate": [
         {
           "file": "verification/verus/decided_once/proof.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "cap.includes(row.time, Some(row.position))\n        }\n        None => true,",
+          "replace": "cap.includes(row.time, Some(row.position))\n        }\n        None => false,"
         }
       ],
       "expect": [

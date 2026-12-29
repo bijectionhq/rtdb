@@ -415,8 +415,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/principal_revocations_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn may_follow(last: Option<&[u8; 32]>, next: &[u8; 32]) -> bool {\n    match last {\n        Some(held) => stands_before(held, next),\n        None => true,",
+          "replace": "fn may_follow(last: Option<&[u8; 32]>, next: &[u8; 32]) -> bool {\n    match last {\n        Some(held) => stands_before(held, next),\n        None => false,"
         }
       ],
       "expect": [

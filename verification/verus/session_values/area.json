@@ -404,8 +404,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/query_basis/applied.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "match head {\n        Some(head) => requested.at_or_before(head.system_time),\n        None => false,",
+          "replace": "match head {\n        Some(head) => requested.at_or_before(head.system_time),\n        None => true,"
         }
       ],
       "expect": [

@@ -101,8 +101,8 @@
       "mutate": [
         {
           "file": "rust/crates/changes/src/changes/feed_page.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "let last = match rows[at] {\n            None => true,",
+          "replace": "let last = match rows[at] {\n            None => false,"
         }
       ],
       "expect": [

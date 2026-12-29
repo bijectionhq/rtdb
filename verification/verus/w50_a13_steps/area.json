@@ -25,8 +25,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/index_w50_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "runs.push(value);\n            true\n        }\n        None => false,",
+          "replace": "runs.push(value);\n            true\n        }\n        None => true,"
         }
       ],
       "expect": [

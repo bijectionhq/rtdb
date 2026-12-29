@@ -356,8 +356,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/acts/verbs_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn serving(seat: Option<Seat>) -> bool {\n    match seat {\n        Some(state) => held(state),\n        None => false,",
+          "replace": "fn serving(seat: Option<Seat>) -> bool {\n    match seat {\n        Some(state) => held(state),\n        None => true,"
         }
       ],
       "expect": [

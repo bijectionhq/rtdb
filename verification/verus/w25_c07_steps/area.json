@@ -186,8 +186,8 @@
       "mutate": [
         {
           "file": "rust/crates/aws-dr/src/key_bucket_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn spans_regions(told: Option<bool>) -> bool {\n    match told {\n        Some(told) => told,\n        None => false,",
+          "replace": "fn spans_regions(told: Option<bool>) -> bool {\n    match told {\n        Some(told) => told,\n        None => true,"
         }
       ],
       "expect": [

@@ -1082,8 +1082,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn covers(from: Option<u64>, first: u64) -> bool {\n    match from {\n        Some(from) => from <= first,\n        None => false,",
+          "replace": "fn covers(from: Option<u64>, first: u64) -> bool {\n    match from {\n        Some(from) => from <= first,\n        None => true,"
         }
       ],
       "expect": [

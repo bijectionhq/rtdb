@@ -489,8 +489,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn above_erased(version: (i64, (u128, u64)), erased: Option<(i64, (u128, u64))>) -> bool {\n    match erased {\n        None => true,",
+          "replace": "fn above_erased(version: (i64, (u128, u64)), erased: Option<(i64, (u128, u64))>) -> bool {\n    match erased {\n        None => false,"
         }
       ],
       "expect": [
@@ -982,8 +982,8 @@
       "mutate": [
         {
           "file": "rust/crates/restore-plan/src/evidence_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn stands_unwoken(unwoken: Option<bool>) -> bool {\n    match unwoken {\n        Some(stands) => stands,\n        None => false,",
+          "replace": "fn stands_unwoken(unwoken: Option<bool>) -> bool {\n    match unwoken {\n        Some(stands) => stands,\n        None => true,"
         }
       ],
       "expect": [

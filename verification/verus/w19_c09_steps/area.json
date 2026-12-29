@@ -312,8 +312,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/capture/capture_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn asks_anew(held_stop: Option<bool>) -> bool {\n    match held_stop {\n        Some(stopped) => stopped,\n        None => false,",
+          "replace": "fn asks_anew(held_stop: Option<bool>) -> bool {\n    match held_stop {\n        Some(stopped) => stopped,\n        None => true,"
         }
       ],
       "expect": [

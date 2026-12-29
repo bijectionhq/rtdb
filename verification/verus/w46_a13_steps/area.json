@@ -58,8 +58,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/index_rows_w46_step.rs",
-          "find": "None => true,",
-          "replace": "None => false,"
+          "find": "fn whole(recorded: Option<bool>) -> bool {\n    match recorded {\n        Some(whole) => whole,\n        None => true,",
+          "replace": "fn whole(recorded: Option<bool>) -> bool {\n    match recorded {\n        Some(whole) => whole,\n        None => false,"
         }
       ],
       "expect": [

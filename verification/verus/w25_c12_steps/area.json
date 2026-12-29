@@ -472,8 +472,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/row_batch_policy_step.rs",
-          "find": "None => false,",
-          "replace": "None => true,"
+          "find": "fn scan_input(first: Option<bool>) -> bool {\n    match first {\n        Some(scan) => scan,\n        None => false,",
+          "replace": "fn scan_input(first: Option<bool>) -> bool {\n    match first {\n        Some(scan) => scan,\n        None => true,"
         }
       ],
       "expect": [
