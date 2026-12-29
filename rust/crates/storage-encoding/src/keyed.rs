@@ -612,7 +612,7 @@ pub fn alter<K, V, M: Rows<K, V>, Change: FnOnce(Option<V>) -> Option<V>>(map: &
     if let Some(made) = change(held) { map.set(key, made); }
 }
 
-#[cfg(any(test, verus_keep_ghost))]
+#[cfg_attr(not(test), expect(dead_code, reason = "All builds compile the same oracle, but only the collection tests call it."))]
 #[path = "keyed/oracle.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod oracle;
