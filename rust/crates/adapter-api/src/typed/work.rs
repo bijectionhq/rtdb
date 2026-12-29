@@ -155,7 +155,6 @@ pub fn validate_wire_refusal_query_work(work: &proto::QueryWork) -> Result<Acces
 macro_rules! encode_tag {
     ($value:expr, $native:ident, $wire:path, { $($from:ident => $to:ident = $number:literal,)* }) => {{
         use $wire as Wire;
-        const _: () = { $(assert!(Wire::$to as i32 == $number);)* };
         match $value { $($native::$from => Wire::$to,)* }
     }};
 }
@@ -163,6 +162,10 @@ macro_rules! encode_tag {
 macro_rules! decode_tag {
     ($value:expr, $native:ident, $wire:path, { $($from:ident => $to:ident = $number:literal,)* }) => {{
         use $wire as Wire;
+        const _: () = {
+            assert!(Wire::Unspecified as i32 == 0);
+            $(assert!(Wire::$to as i32 == $number);)*
+        };
         match $value {
             Wire::Unspecified => None,
             $(Wire::$to => Some($native::$from),)*
@@ -202,26 +205,24 @@ fn access_path_from_wire(wire: i32) -> Result<AccessPath, Status> {
 }
 
 fn executor_from_wire(wire: i32) -> Result<Option<Executor>, Status> {
-    use proto::query_work::Executor as Wire;
-    match Wire::try_from(wire).map_err(|_| invalid("unknown query work executor"))? {
-        Wire::Unspecified => Ok(None),
-        Wire::TypedPages => Ok(Some(Executor::TypedPages)),
-        Wire::IndexOnlyCount => Ok(Some(Executor::IndexOnlyCount)),
-        Wire::IndexOnlyRows => Ok(Some(Executor::IndexOnlyRows)),
-        Wire::LateMaterialize => Ok(Some(Executor::LateMaterialize)),
-        Wire::PrimaryColumnar => Ok(Some(Executor::PrimaryColumnar)),
-        Wire::PrimaryArrowFilter => Ok(Some(Executor::PrimaryArrowFilter)),
-        Wire::StrictScan => Ok(Some(Executor::StrictScan)),
-    }
+    let decoded = proto::query_work::Executor::try_from(wire).map(|tag| decode_tag!(tag, Executor, proto::query_work::Executor, {
+        TypedPages => TypedPages = 1,
+        IndexOnlyCount => IndexOnlyCount = 2,
+        IndexOnlyRows => IndexOnlyRows = 3,
+        LateMaterialize => LateMaterialize = 4,
+        PrimaryColumnar => PrimaryColumnar = 5,
+        PrimaryArrowFilter => PrimaryArrowFilter = 6,
+        StrictScan => StrictScan = 7,
+    }));
+    work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work executor"))
 }
 
 fn exact_fallback_from_wire(wire: i32) -> Result<Option<ExactFallback>, Status> {
-    use proto::query_work::ExactFallback as Wire;
-    match Wire::try_from(wire).map_err(|_| invalid("unknown query work exact fallback"))? {
-        Wire::Unspecified => Ok(None),
-        Wire::ReaderScope => Ok(Some(ExactFallback::ReaderScope)),
-        Wire::NoActiveRouter => Ok(Some(ExactFallback::NoActiveRouter)),
-    }
+    let decoded = proto::query_work::ExactFallback::try_from(wire).map(|tag| decode_tag!(tag, ExactFallback, proto::query_work::ExactFallback, {
+        ReaderScope => ReaderScope = 1,
+        NoActiveRouter => NoActiveRouter = 2,
+    }));
+    work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work exact fallback"))
 }
 
 macro_rules! plan_domain_tags {
@@ -379,8 +380,14 @@ mod tests {
         assert_eq!(access_path_from_wire(-1).unwrap_err().message(), "unknown query work access path");
         assert_eq!(executor_from_wire(0).unwrap(), None);
         assert_eq!(exact_fallback_from_wire(0).unwrap(), None);
-        assert!(executor_from_wire(-1).is_err());
-        assert!(exact_fallback_from_wire(-1).is_err());
+        for unknown in [i32::MIN, -1, 8, i32::MAX] {
+            assert_eq!(executor_from_wire(unknown).unwrap_err().message(), "unknown query work executor");
+        }
+        for unknown in [i32::MIN, -1, 3, i32::MAX] {
+            assert_eq!(exact_fallback_from_wire(unknown).unwrap_err().message(), "unknown query work exact fallback");
+        }
+        assert_eq!(exact_fallback_from_wire(1).unwrap(), Some(ExactFallback::ReaderScope));
+        assert_eq!(exact_fallback_from_wire(2).unwrap(), Some(ExactFallback::NoActiveRouter));
         for retired in (8..=19).chain(21..=24).chain(31..=33) {
             assert!(physical_strategy_from_wire(retired).is_err());
             assert!(work_step::strategy_class(retired).is_none());

@@ -428,6 +428,7 @@
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::rest_of": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::valid_start": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
         "rtdb_adapter_api::typed::wire_ipc::wire_ipc_step::value_charge": "rust/crates/adapter-api/src/typed/wire_ipc/wire_ipc_step.rs",
+        "rtdb_adapter_api::typed::work::work_step::optional_tag_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::requirement_step": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::access_class": "rust/crates/adapter-api/src/typed/work/work_step.rs",
         "rtdb_adapter_api::typed::work::work_step::alternatives_fit": "rust/crates/adapter-api/src/typed/work/work_step.rs",
@@ -1264,6 +1265,13 @@
           "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
           "find": "exact, fallback, join, matches!(choice, Choice::Distance)",
           "replace": "exact, fallback, true, matches!(choice, Choice::Distance)"
+        },
+        "query_work_unknown_optional_tag": {
+          "function": "rtdb_adapter_api::typed::work::work_step::optional_tag_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Err(TagFault::Unknown) => Err(TagFault::Unknown),",
+          "replace": "Err(TagFault::Unknown) => Ok(None),",
+          "defect": "Discard an unknown executor or fallback as if it were unspecified."
         },
         "query_work_unknown_tag": {
           "function": "rtdb_adapter_api::typed::work::work_step::required",

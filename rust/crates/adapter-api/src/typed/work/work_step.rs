@@ -33,6 +33,22 @@ pub(super) fn required<T, E>(decoded: Result<Option<T>, E>) -> Result<T, TagFaul
     }
 }
 
+/// Optional query evidence relaxes only the unspecified-tag refusal.
+/// A number outside the protobuf enum is still an error.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match decoded {
+        Err(_) => out == Err::<Option<T>, TagFault>(TagFault::Unknown),
+        Ok(value) => out == Ok::<Option<T>, TagFault>(value),
+    },
+))]
+pub(super) fn optional_tag_step<T, E>(decoded: Result<Option<T>, E>) -> Result<Option<T>, TagFault> {
+    match required(decoded) {
+        Ok(value) => Ok(Some(value)),
+        Err(TagFault::Unspecified) => Ok(None),
+        Err(TagFault::Unknown) => Err(TagFault::Unknown),
+    }
+}
+
 /// Encoding preserves the first alternatives in their original order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == if items@.len() <= limit { items@ } else { items@.take(limit as int) },

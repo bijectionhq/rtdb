@@ -2150,8 +2150,8 @@ class ProtocolsShellTests(ShellCase):
             (bounds, "reported(&receipt.rejected, MAX_REJECTED_ALTERNATIVES)", "reported(&receipt.rejected, usize::MAX)"),
             (bounds, "alternatives_fit(wire.rejected.len(),", "alternatives_fit(0,"),
             (bounds, "if !receipt.is_well_formed()", "if false"),
-            (absent, 'map_err(|_| invalid("unknown query work executor"))?', 'unwrap_or(Wire::Unspecified)'),
-            (absent, 'map_err(|_| invalid("unknown query work exact fallback"))?', 'unwrap_or(Wire::Unspecified)'),
+            (absent, 'work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work executor"))', 'Ok(decoded.unwrap_or(None))'),
+            (absent, 'work_step::optional_tag_step(decoded).map_err(|_| invalid("unknown query work exact fallback"))', 'Ok(decoded.unwrap_or(None))'),
         ):
             self.check_rejected_replacements("read-consistency", law, original, (mutant,))
 
