@@ -318,7 +318,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`restore-chain`](shells/restore-chain.json) | 34 | 0 | - | `adapter-feeds`, `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `writer` |
 | [`restore-fork-cut-t-regression`](shells/restore-fork-cut-t-regression.json) | 2 | 0 | - | `fold-persisted` |
 | [`restore-mark-versions`](shells/restore-mark-versions.json) | 1 | 0 | - | `cell-records` |
-| [`restore-order`](shells/restore-order.json) | 4 | 0 | - | `writer` |
+| [`restore-order`](shells/restore-order.json) | 5 | 0 | - | `writer` |
 | [`restore-receipt-coordinates`](shells/restore-receipt-coordinates.json) | 9 | 0 | - | `adapter-services`, `cell-registers`, `cell`, `tx`, `writer` |
 | [`restore-scales`](shells/restore-scales.json) | 39 | 2 | - | `catalog`, `cell`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `tx`, `writer-retention`, `writer` |
 | [`resumable-tokens`](shells/resumable-tokens.json) | 6 | 0 | - | `adapter-services`, `cell-registers` |
@@ -396,7 +396,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`strict-scan-producer`](shells/strict-scan-producer.json) | 6 | 0 | - | `adapter-api`, `adapter-feeds`, `adapter-services` |
 | [`sub-reader-common-to`](shells/sub-reader-common-to.json) | 3 | 0 | - | `adapter-services` |
 | [`submit-reader-scope`](shells/submit-reader-scope.json) | 9 | 0 | - | `adapter-services`, `rust/proto`, `trust`, `wire`, `writer` |
-| [`suspension`](shells/suspension.json) | 126 | 3 | - | `adapter-services`, `cell-bridge`, `cell-registers`, `cell`, `domain`, `erasure`, `reclaim-ledger`, `tx-contract`, `tx`, `unit-store`, `writer` |
+| [`suspension`](shells/suspension.json) | 128 | 3 | - | `adapter-services`, `cell-bridge`, `cell-registers`, `cell`, `domain`, `erasure`, `reclaim-ledger`, `tx-contract`, `tx`, `unit-store`, `writer` |
 | [`synced-answers`](shells/synced-answers.json) | 13 | 1 | - | `store-fs` |
 | [`system-xact`](shells/system-xact.json) | 4 | 1 | - | `adapter-api`, `bounds`, `query`, `read`, `tx-contract`, `tx` |
 | [`telemetry-network`](shells/telemetry-network.json) | 5 | 1 | - | `host`, `outbound`, `telemetry` |
@@ -484,6 +484,12 @@ The loss path compares the imported image with the birth packet’s placement, p
 An exact cut uses the frame at the target’s log position and seals its opening with that same packet.
 The scoped marker check follows the recorded time and proof from the exact cut into the restore section encoded beside the census.
 Its controls include discarding the scope during encoding and writing the census in place of the restore.
+
+`suspension` follows the admitted version through parking and seat acquisition.
+The seated writer must recheck the standing and last commit before submitting the ordered cut.
+`hold-undone-everywhere` checks that the time and exact paths each hold the lineage party throughout the rewind.
+`restore-order` follows both requests into the same writer and checks the selected version, retained root and marker position.
+For an exact request at the head the writer first appends a beacon so the marker can point back to the requested cut.
 
 ## Receipt refresh and replay failures
 
