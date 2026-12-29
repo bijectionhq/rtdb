@@ -96535,6 +96535,216 @@
         "rtdb_lang::volatility::Volatility::is_volatile": "rust/crates/lang/src/volatility.rs"
       },
       "controls": {
+        "clock_mix_misses_day_local": {
+          "function": "rtdb_lang::aggregate_inputs::mixes_clocks",
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "day && (local || zoned) || local && zoned",
+          "replace": "day && zoned || local && zoned",
+          "defect": "Accept a date and a local timestamp as a single clock kind."
+        },
+        "shift_reverses_direction": {
+          "function": "rtdb_lang::bits::shifted",
+          "file": "rust/crates/lang/src/bits.rs",
+          "find": "Some(if left { ((value << by) << spare) >> spare } else { value >> by })",
+          "replace": "Some(if !left { ((value << by) << spare) >> spare } else { value >> by })",
+          "defect": "Shift right when the caller requests a left shift."
+        },
+        "text_boolean_is_total": {
+          "function": "rtdb_lang::cast_table::cast_of",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Bool | Kind::Signed(_) | Kind::Unsigned(_) => Cast::Total,\n            Kind::Text => Cast::Checked",
+          "replace": "Kind::Bool | Kind::Signed(_) | Kind::Unsigned(_) => Cast::Total,\n            Kind::Text => Cast::Total",
+          "defect": "Treat every text value as a valid boolean."
+        },
+        "interval_integer_is_total": {
+          "function": "rtdb_lang::cast_table::qualified_interval_of",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Kind::Signed(_) | Kind::Unsigned(_) => Cast::Checked,\n        _ => cast_of(from, Kind::Interval)",
+          "replace": "Kind::Signed(_) | Kind::Unsigned(_) => Cast::Total,\n        _ => cast_of(from, Kind::Interval)",
+          "defect": "Skip range checks for integer counts in qualified intervals."
+        },
+        "row_cast_trusts_plan_width": {
+          "function": "rtdb_lang::cast_table::is_total_for_rows",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "is_total(planned, to) && is_total(Kind::Signed(Width::W64), to)",
+          "replace": "is_total(planned, to)",
+          "defect": "Ignore rows that exceed the planned integer width."
+        },
+        "checked_cast_is_total": {
+          "function": "rtdb_lang::cast_table::is_total",
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "find": "Cast::Total => true,\n        Cast::Checked | Cast::Missing => false",
+          "replace": "Cast::Total | Cast::Checked => true,\n        Cast::Missing => false",
+          "defect": "Classify checked narrowing casts as total."
+        },
+        "zone_keeps_conflicting_name": {
+          "function": "rtdb_lang::common_type::common_zone",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "if same { CommonZone::Named } else { CommonZone::Utc }",
+          "replace": "if same { CommonZone::Utc } else { CommonZone::Named }",
+          "defect": "Keep a named zone when two timestamps name different zones."
+        },
+        "decimal_shortens_u64": {
+          "function": "rtdb_lang::common_type::exact_digits",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "Width::W64 => 20,",
+          "replace": "Width::W64 => 19,",
+          "defect": "Reserve only nineteen decimal digits for a 64-bit unsigned integer."
+        },
+        "unit_loses_nanos": {
+          "function": "rtdb_lang::common_type::finer_unit",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "(TimeUnit::Nanosecond, _) | (_, TimeUnit::Nanosecond) => TimeUnit::Nanosecond",
+          "replace": "(TimeUnit::Nanosecond, _) | (_, TimeUnit::Nanosecond) => TimeUnit::Microsecond",
+          "defect": "Round nanosecond precision down to microseconds."
+        },
+        "half_is_exact": {
+          "function": "rtdb_lang::common_type::float",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "Number::Half | Number::Real | Number::Double => true",
+          "replace": "Number::Real | Number::Double => true",
+          "defect": "Exclude half precision from floating point types."
+        },
+        "long_omits_unsigned_word": {
+          "function": "rtdb_lang::common_type::long",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "Number::Unsigned(Width::W32 | Width::W64) => true",
+          "replace": "Number::Unsigned(Width::W64) => true",
+          "defect": "Treat unsigned 32-bit operands as short numbers."
+        },
+        "mixed_signs_skip_widening": {
+          "function": "rtdb_lang::common_type::mixed_signs",
+          "file": "rust/crates/lang/src/common_type.rs",
+          "find": "if !widens(signed, unsigned) { return Number::Signed(signed); }",
+          "replace": "if widens(signed, unsigned) { return Number::Signed(signed); }",
+          "defect": "Retain the signed width when the unsigned operand needs another sign bit."
+        },
+        "days_reverse_difference": {
+          "function": "rtdb_lang::date_shift::days_between",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "let days = left as i128 - right as i128;",
+          "replace": "let days = right as i128 - left as i128;",
+          "defect": "Count days in the opposite direction."
+        },
+        "shift_reverses_offset": {
+          "function": "rtdb_lang::date_shift::moved",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "tick_of(if back { from - by } else { from + by }, output)",
+          "replace": "tick_of(if back { from + by } else { from - by }, output)",
+          "defect": "Add the offset for a backward date shift."
+        },
+        "tick_millisecond_too_short": {
+          "function": "rtdb_lang::date_shift::tick_nanos",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "fn tick_nanos(unit: TimeUnit) -> i128 {\n    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000_000,",
+          "replace": "fn tick_nanos(unit: TimeUnit) -> i128 {\n    match unit {\n        TimeUnit::Second => 1_000_000_000,\n        TimeUnit::Millisecond => 1_000,",
+          "defect": "Use 1,000 nanoseconds for a millisecond."
+        },
+        "tick_rejects_maximum": {
+          "function": "rtdb_lang::date_shift::tick_of",
+          "file": "rust/crates/lang/src/date_shift.rs",
+          "find": "ticks > i64::MAX as i128 { None } else { Some(ticks as i64) }",
+          "replace": "ticks >= i64::MAX as i128 { None } else { Some(ticks as i64) }",
+          "defect": "Reject the largest representable tick."
+        },
+        "integer_skips_word": {
+          "function": "rtdb_lang::integer_result::result_width",
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "None => Ok(wider),",
+          "replace": "None => Ok(Width::W64),",
+          "defect": "Promote an overflowing byte sum to BIGINT even when INTEGER suffices."
+        },
+        "negation_keeps_sign": {
+          "function": "rtdb_lang::integer_result::sign_changed",
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "if value == least { None } else { Some(-value) }",
+          "replace": "if value == least { None } else { Some(value) }",
+          "defect": "Return a negative operand unchanged when taking its absolute value."
+        },
+        "every_accepts_one": {
+          "function": "rtdb_lang::junction::joins",
+          "file": "rust/crates/lang/src/junction.rs",
+          "find": "if every { previous && value } else { previous || value }",
+          "replace": "if every { previous || value } else { previous && value }",
+          "defect": "Use disjunction for EVERY and conjunction for ANY."
+        },
+        "operator_loses_result_kind": {
+          "function": "rtdb_lang::operator_type::both",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "(Some(computation), Some(gives)) => Some(Operator { computation, gives })",
+          "replace": "(Some(computation), Some(_)) => Some(Operator { computation, gives: Kind::Date })",
+          "defect": "Replace every available result type with a date."
+        },
+        "span_drops_right_nanos": {
+          "function": "rtdb_lang::operator_type::joined_span",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "(_, Span::Nano) => Span::Nano",
+          "replace": "(_, Span::Nano) => Span::Micro",
+          "defect": "Discard nanoseconds supplied only by the right interval."
+        },
+        "date_uses_timestamp_kernel": {
+          "function": "rtdb_lang::operator_type::moving",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "(Kind::Date, Kind::Duration(_) | Kind::Interval(_)) => Some(Computation::MovedDate)",
+          "replace": "(Kind::Date, Kind::Duration(_) | Kind::Interval(_)) => Some(Computation::MovedTimestamp)",
+          "defect": "Dispatch date shifts to the timestamp kernel."
+        },
+        "date_difference_is_bigint": {
+          "function": "rtdb_lang::operator_type::operator_of",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "computation: Computation::BetweenDates, gives: Kind::Number(Number::Signed(Width::W32))",
+          "replace": "computation: Computation::BetweenDates, gives: Kind::Number(Number::Signed(Width::W64))",
+          "defect": "Give date subtraction a 64-bit day count."
+        },
+        "one_integer_selects_integer_kernel": {
+          "function": "rtdb_lang::operator_type::over_numbers",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "if whole(left) && whole(right) { Computation::Integers }",
+          "replace": "if whole(left) || whole(right) { Computation::Integers }",
+          "defect": "Send mixed decimal and integer operands to integer arithmetic."
+        },
+        "remainder_swaps_scale_precision": {
+          "function": "rtdb_lang::operator_type::rest_type",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "match remainder_shape(precision, scale, bit_width)",
+          "replace": "match remainder_shape(scale, precision, bit_width)",
+          "defect": "Swap decimal precision and scale when typing a remainder."
+        },
+        "scale_accepts_fraction": {
+          "function": "rtdb_lang::operator_type::scaled",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "Arithmetic::Multiply => if whole(by)",
+          "replace": "Arithmetic::Multiply => if !whole(by)",
+          "defect": "Allow fractional scale factors and refuse whole numbers."
+        },
+        "unsigned_is_fractional": {
+          "function": "rtdb_lang::operator_type::whole",
+          "file": "rust/crates/lang/src/operator_type.rs",
+          "find": "Number::Signed(_) | Number::Unsigned(_) => true",
+          "replace": "Number::Signed(_) => true",
+          "defect": "Exclude unsigned operands from whole numbers."
+        },
+        "schema_omits_create": {
+          "function": "rtdb_lang::privilege_words::allows",
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "Object::Schema => matches!(privilege, Privilege::Usage | Privilege::Create)",
+          "replace": "Object::Schema => matches!(privilege, Privilege::Usage)",
+          "defect": "Reject CREATE as an unknown schema privilege."
+        },
+        "privilege_returns_last": {
+          "function": "rtdb_lang::privilege_words::any_held",
+          "file": "rust/crates/lang/src/privilege_words.rs",
+          "find": "any = any || has;",
+          "replace": "any = has;",
+          "defect": "Forget an earlier held privilege when the last one is absent."
+        },
+        "series_reverses_stride": {
+          "function": "rtdb_lang::series_members::member_at",
+          "file": "rust/crates/lang/src/series_members.rs",
+          "find": "(start as i128 + step as i128 * index as i128) as i64",
+          "replace": "(start as i128 - step as i128 * index as i128) as i64",
+          "defect": "Subtract the stride at each step of the integer series."
+        },
         "like_skips_two_starts": {
           "function": "rtdb_lang::like_runs::skipped_one_more",
           "file": "rust/crates/lang/src/like_runs.rs",
