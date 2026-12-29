@@ -9,8 +9,8 @@ use vstd::prelude::*;
 use rtdb_lang::IntervalField;
 use rtdb_sql_syntax::ast::{DateTimeField, DateTimeField as A};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Extraction<T> { Named, Second, Epoch, MissingOffset, DateEpoch(T) }
 
 /// Only offset parts inspect zone support. EPOCH reports the full offending date type.
@@ -144,18 +144,16 @@ pub(crate) const MAX_DOUBLE_PRECISION: u64 = 53;
 pub(crate) const IN_LIST_INLINE_LIMIT: usize = 8;
 
 /// Pure temporal precision resolution (`Microsecond` for `0..=6`, `Nanosecond` for `7..=9`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TemporalUnit {
     Microsecond,
     Nanosecond,
 }
 
 /// Pure validation verdict for a derived SQL window inheriting from a named base window.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DerivedWindowVerdict {
     Ok,
     HasPartitionBy,
@@ -164,9 +162,8 @@ pub(crate) enum DerivedWindowVerdict {
 }
 
 /// Pure validation verdict for `LEAD`/`LAG` argument count and null-treatment modifiers.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LeadLagVerdict {
     BadArity,
     HasDefault,
@@ -175,9 +172,8 @@ pub(crate) enum LeadLagVerdict {
 }
 
 /// Pure argument-kind rule for `REGEXP_REPLACE` literal validation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RegexpArgKind {
     StringOnly,
     IntegerOnly,
@@ -185,9 +181,8 @@ pub(crate) enum RegexpArgKind {
 }
 
 /// Pure statement-count and `PREPARE` classification for extended SQL Parse requests.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExtendedShape<T> {
     Empty,
     Multiple,
@@ -196,9 +191,8 @@ pub(crate) enum ExtendedShape<T> {
 }
 
 /// SQL grammar restrictions checked before resolving an overload.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ScalarArity {
     Unary,
     Binary,
@@ -271,9 +265,8 @@ pub(crate) fn single_prepared_statement_ok(count: usize) -> bool {
     count == 1
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DecimalIssue { Precision(u64), NegativeScale, ScaleOverflow }
 
 /// A declaration checks precision before scale and defaults bare DECIMAL to (64, 9).
@@ -315,9 +308,8 @@ pub(crate) fn sql_decimal_spec(
     Ok((p as i32, s as i32, bit_width))
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FloatWidth { Single, Double }
 
 /// FLOAT(p) takes the narrowest IEEE width with `p` binary digits, and a bare FLOAT is a double. The refused precision is
@@ -337,9 +329,8 @@ pub(crate) fn float_width(precision: Option<u64>) -> Result<FloatWidth, u64> {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DecimalCast {
     NegativeScale,
     UnsupportedPrecision(u64),
@@ -394,14 +385,12 @@ pub(crate) fn cast_precision_unit(precision: Option<u64>) -> TemporalUnit {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TemporalSyntax { Time(bool), Timestamp(bool), Duration }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DeclaredTemporal {
     ZonedTime, ExcessPrecision, Time(TemporalUnit), Local(TemporalUnit), Utc(TemporalUnit), Duration(TemporalUnit),
 }
@@ -432,9 +421,8 @@ pub(crate) fn declared_temporal(syntax: TemporalSyntax, precision: Option<u64>) 
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CustomType<'a> { Text, Row, Unknown(&'a str), Qualified }
 
 /// Only a single normalized identifier can designate a built-in text alias.
@@ -459,6 +447,13 @@ fn declarations_preserve_error_priority_and_storage() {
     use DeclaredTemporal as D;
     use TemporalSyntax::{Time, Timestamp, Duration};
     use TemporalUnit::{Microsecond, Nanosecond};
+    assert_eq!(float_width(None), Ok(FloatWidth::Double));
+    assert_eq!(float_width(Some(0)), Err(0));
+    assert_eq!(float_width(Some(1)), Ok(FloatWidth::Single));
+    assert_eq!(float_width(Some(24)), Ok(FloatWidth::Single));
+    assert_eq!(float_width(Some(25)), Ok(FloatWidth::Double));
+    assert_eq!(float_width(Some(53)), Ok(FloatWidth::Double));
+    assert_eq!(float_width(Some(54)), Err(54));
     assert_eq!(sql_decimal_spec(Some(65), Some(-1)), Err(DecimalIssue::Precision(65)));
     assert_eq!(sql_decimal_spec(Some(64), Some(-1)), Err(DecimalIssue::NegativeScale));
     assert_eq!(sql_decimal_spec(None, Some(i64::MAX)), Err(DecimalIssue::ScaleOverflow));
@@ -476,9 +471,8 @@ fn declarations_preserve_error_priority_and_storage() {
     assert_eq!(custom_type(Some("Name")), CustomType::Unknown("Name"));
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TemporalTarget<T> { Time, Local, Session, Explicit(T), Duration }
 
 /// Both zoned spellings yield a timestamp. An explicit zone overrides the session only there.
@@ -621,27 +615,23 @@ pub(crate) fn lead_lag_arity_verdict(arg_count: usize, has_null_treatment: bool)
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Direction { Lead, Lag }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowKind { RowNumber, Offset(Direction), Unsupported }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowCall<T> {
     RowNumber,
     Offset { direction: Direction, value: T, offset: Option<T> },
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowRefusal { Wildcard, RowNumberArguments, BadArity, HasDefault, HasNullTreatment, Unsupported }
 
 /// COUNT(*) is recognized grammar even though aggregate windows are unsupported.
@@ -700,9 +690,8 @@ pub(crate) fn window_call<T: Copy>(kind: WindowKind, args: &[T], treatment: bool
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OrderRefusal { Ordinal, Subquery }
 
 /// Window keys never refer to output positions and use the same null placement rules as ordinary sorts.
@@ -944,14 +933,12 @@ pub(crate) fn path_minus(signs: IndexSigns, immediate_minimum: bool) -> Option<I
     if immediate_minimum { None } else { Some(with_minus(signs)) }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PathStep<T> { Field(T), Index(i64) }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PathRefusal { NonLiteral, Overflow }
 
 /// A field takes no minus, even a pair that would cancel on an integer.
@@ -1357,9 +1344,8 @@ fn explicit_null_placement_overrides_both_sort_directions() {
 }
 
 /// Classification before Rust parses the payload. A point needs digits on both sides.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NumericShape {
     Integer,
     Float,
@@ -1395,9 +1381,8 @@ pub(crate) fn window_name_allowed(quoted: bool, implemented: bool, reference: bo
 }
 
 /// Frames take diagnostic priority over call modifiers, then argument modifiers.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WindowModifiers {
     Plain,
     Frame,
