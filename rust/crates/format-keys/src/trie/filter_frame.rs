@@ -38,7 +38,8 @@ pub fn bits_for(entries: usize) -> u32 {
 }
 
 /// Why bytes are no filter.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Misread {
     /// The bit count is not whole.
@@ -116,6 +117,7 @@ proof fn one_more_word(words: Seq<u64>, next: u64)
 
 /// The filter that `input` is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out matches Err(Misread::Count)) <==> input@.len() < 4,
     out matches Ok(marks) ==> marks.well() && proper(marks.size() as u32, marks.packed()) && 0 <= marks.size() <= MAX_BITS
         && input@ == stored(marks.size() as u32, marks.packed()),
     out is Err ==> forall|bits: u32, words: Seq<u64>| proper(bits, words) ==> input@ != #[trigger] stored(bits, words),
@@ -223,4 +225,24 @@ pub fn write_filter(marks: &PackedBits) -> Vec<u8> {
     #[cfg(verus_keep_ghost)]
     proof! { assert(words@.take(at as int) =~= words@); }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Misread, read_filter};
+
+    #[test]
+    fn only_a_truncated_header_is_missing_its_count() {
+        let frame = [1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
+        for end in 0..=frame.len() {
+            let result = read_filter(&frame[..end]);
+            let expected = match end {
+                0..=3 => Misread::Count,
+                4..=11 => Misread::Length,
+                _ => Misread::Spare,
+            };
+            assert_eq!(result.as_ref().err().copied(), Some(expected));
+        }
+        assert_eq!(read_filter(&[0; 4]).err(), Some(Misread::Size));
+    }
 }

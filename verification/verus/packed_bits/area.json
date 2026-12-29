@@ -44,6 +44,11 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "filter_truncated_count_reported_as_length": {
+      "defect": "A truncated bit count is reported as a mismatch in the number of words.",
+      "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_frame.rs","find":"None => return Err(Misread::Count),","replace":"None => return Err(Misread::Length),"}],
+      "expect": [{"file":"rust/crates/format-keys/src/trie/filter_frame.rs","function":"read_filter","category":"postcondition not satisfied"}]
+    },
     "iid_reverses_words": {
       "defect": "The stored filter reads the low IID word last.",
       "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","find":"(u64::from_le_bytes(low), u64::from_le_bytes(high))","replace":"(u64::from_le_bytes(high), u64::from_le_bytes(low))"}],

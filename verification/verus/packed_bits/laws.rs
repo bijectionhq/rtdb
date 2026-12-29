@@ -101,7 +101,10 @@ fn a_refused_input_stores_no_filter(input: &[u8], marks: &PackedBits)
     requires marks.well(), 1 <= marks.size() <= MAX_BITS,
 {
     let bytes = write_filter(marks);
-    if read_filter(input).is_err() {
+    let result = read_filter(input);
+    if let Err(reason) = &result {
+        let fault = *reason;
+        assert((fault is Count) <==> input@.len() < 4);
         proof {
             marks.its_words_are_the_one_form();
             assert(proper(marks.size() as u32, marks.packed()));
