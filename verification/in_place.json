@@ -171090,6 +171090,265 @@
           "replace": "== Some((value, Seq::<u8>::empty())),",
           "defect": "Loses the bytes behind a field."
         },
+        "room_refuses_deepest_level": {
+          "function": "rtdb_tx::family::nesting::Room::at",
+          "file": "rust/crates/tx/src/family/nesting.rs",
+          "find": "if level <= DEEPEST {",
+          "replace": "if level < DEEPEST {",
+          "defect": "Reject a message exactly at the nesting limit."
+        },
+        "recorded_request_discards_log_bytes": {
+          "function": "rtdb_tx::family::request::canonical::RecordedRequest::from_log",
+          "file": "rust/crates/tx/src/family/request/canonical.rs",
+          "find": "Self { Self(bytes) }",
+          "replace": "Self { Self(Vec::new()) }",
+          "defect": "Replace a logged request with an empty encoding."
+        },
+        "erase_reports_write": {
+          "function": "rtdb_tx::model::effects::RowEffect::is_erase",
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "matches!(self.does(), Does::Erases)",
+          "replace": "matches!(self.does(), Does::Writes)",
+          "defect": "Classify ordinary writes as erasures."
+        },
+        "row_branch_drops_effects": {
+          "function": "rtdb_tx::model::effects::Effects::rows",
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "Self { catalog: Vec::new(), rows }",
+          "replace": "Self { catalog: Vec::new(), rows: Vec::new() }",
+          "defect": "Discard the supplied row effects."
+        },
+        "catalog_branch_drops_declarations": {
+          "function": "rtdb_tx::model::effects::Effects::catalog",
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "Self { catalog, rows: Vec::new() }",
+          "replace": "Self { catalog: Vec::new(), rows: Vec::new() }",
+          "defect": "Discard the supplied catalog declarations."
+        },
+        "assigned_time_returns_epoch": {
+          "function": "rtdb_tx::model::granted::AssignedTime::time",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "fn time(self) -> Timestamp { self.time }",
+          "replace": "fn time(self) -> Timestamp { Timestamp(0) }",
+          "defect": "Report the epoch for a nonzero assignment."
+        },
+        "assigned_grant_forgets_predecessor": {
+          "function": "rtdb_tx::model::granted::AssignedTime::grant",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "fn grant(self) -> GrantedTime { self.grant }",
+          "replace": "fn grant(self) -> GrantedTime { GrantedTime { predecessor: None, ..self.grant } }",
+          "defect": "Erase the predecessor from the original grant."
+        },
+        "order_returns_receipt_as_head": {
+          "function": "rtdb_tx::model::granted::RecordOrder::head",
+          "file": "rust/crates/tx/src/model/granted.rs",
+          "find": "-> TimedCut { self.head }",
+          "replace": "-> TimedCut { self.receipt }",
+          "defect": "Return the receipt cut in place of its predecessor."
+        },
+        "adapter_submission_hidden": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::adapter_submit",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(submission) => Some((&submission.principal, &submission.submit)),",
+          "replace": "Some(_) => None,",
+          "defect": "Hide the principal and submit of a typed write."
+        },
+        "publication_deadline_hidden": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::publication_live_until",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(adapter) => adapter.publication_live_until,",
+          "replace": "Some(_) => None,",
+          "defect": "Hide the adapter’s publication deadline."
+        },
+        "closed_ancestors_left_open": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_closed_ancestors",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { closed_ancestors: true, ..held })",
+          "replace": "Some(AdapterSubmission { closed_ancestors: false, ..held })",
+          "defect": "Leave the ancestors marked open after closure."
+        },
+        "expected_incarnation_cleared": {
+          "function": "rtdb_tx::model::submission::GuardedWrite::with_expected_incarnation",
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(AdapterSubmission { expected_incarnation, ..held })",
+          "replace": "Some(AdapterSubmission { expected_incarnation: None, ..held })",
+          "defect": "Clear a supplied database incarnation."
+        },
+        "part_span_includes_exclusive_end": {
+          "function": "rtdb_tx::publication::address::PartCell::span",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if end <= start { return None; }\n                end - 1",
+          "replace": "if end <= start { return None; }\n                end",
+          "defect": "Include the exclusive upper endpoint in the cell range."
+        },
+        "part_cell_excludes_last": {
+          "function": "rtdb_tx::publication::address::PartCell::holds",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "            (Some((start, last)), Some(cell)) => start <= cell && cell <= last,",
+          "replace": "            (Some((start, last)), Some(cell)) => start <= cell && cell < last,",
+          "defect": "Exclude the last cell of an inclusive range."
+        },
+        "part_range_omits_tag_length": {
+          "function": "rtdb_tx::publication::address::PartCell::encoded_len",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if self.0.is_none() { 1 } else { 17 }",
+          "replace": "if self.0.is_none() { 1 } else { 16 }",
+          "defect": "Omit the range tag from the reported byte count."
+        },
+        "part_range_repeats_start": {
+          "function": "rtdb_tx::publication::address::PartCell::encode",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "bytes.extend_from_slice(&big_endian::encode(last));",
+          "replace": "bytes.extend_from_slice(&big_endian::encode(start));",
+          "defect": "Encode the start twice for a range with distinct endpoints."
+        },
+        "part_entry_wrong_separator": {
+          "function": "rtdb_tx::publication::address::PartKey::encode_entry",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "bytes.push(0);",
+          "replace": "bytes.push(1);",
+          "defect": "Separate the receipt and cell with a nonzero byte."
+        },
+        "part_rejects_singleton_range": {
+          "function": "rtdb_tx::publication::address::parse_part",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if last < start { return None; }",
+          "replace": "if last <= start { return None; }",
+          "defect": "Reject a valid one-cell range."
+        },
+        "part_entry_rejects_zero_separator": {
+          "function": "rtdb_tx::publication::address::parse_entry",
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "find": "if rest.is_empty() || rest[0] != 0",
+          "replace": "if rest.is_empty() || rest[0] == 0",
+          "defect": "Reject a correctly separated receipt and part."
+        },
+        "version_erasure_targets_whole_row": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::row_change",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "Self::EraseVersions => Some(RowChange::Versions),",
+          "replace": "Self::EraseVersions => Some(RowChange::Row),",
+          "defect": "Treat version erasure as a whole-row change."
+        },
+        "unnamed_row_end_ignored": {
+          "function": "rtdb_tx::record_effect::kind::EffectKind::ends_unnamed_rows",
+          "file": "rust/crates/tx/src/record_effect/kind.rs",
+          "find": "            Self::FamilyErase | Self::RowsOwed => true,",
+          "replace": "            Self::FamilyErase | Self::RowsOwed => false,",
+          "defect": "Ignore unnamed row endings for family erasure and owed rows."
+        },
+        "batch_offers_stale_rows": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::installable",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "{ self.judged.installable() }",
+          "replace": "{ Some(self.judged.rows()) }",
+          "defect": "Offer rows for installation even after a receipt rewrite."
+        },
+        "batch_settlement_invalidates_kept_rows": {
+          "function": "rtdb_tx::replay::batch::StagedBatch::settle",
+          "file": "rust/crates/tx/src/replay/batch.rs",
+          "find": "self.judged.settle(record, kept);",
+          "replace": "self.judged.settle(record, false);",
+          "defect": "Invalidate current rows even when settlement keeps their inputs."
+        },
+        "rollback_removes_oldest_charge": {
+          "function": "rtdb_tx::replay::charges::Charges::rollback",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "self.rows.pop_back().expect(\"nonempty suffix\")",
+          "replace": "self.rows.pop_front().expect(\"nonempty suffix\")",
+          "defect": "Remove charges from the retained prefix during rollback."
+        },
+        "trim_removes_newest_charge": {
+          "function": "rtdb_tx::replay::charges::Charges::trim",
+          "file": "rust/crates/tx/src/replay/charges.rs",
+          "find": "self.rows.pop_front().expect(\"nonempty prefix\")",
+          "replace": "self.rows.pop_back().expect(\"nonempty prefix\")",
+          "defect": "Remove the newest charge when trimming the oldest."
+        },
+        "record_span_reverses_cuts": {
+          "function": "rtdb_tx::transact::held::Records::of",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "let (from, through) = order.cuts();",
+          "replace": "let (through, from) = order.cuts();",
+          "defect": "Reverse the predecessor and receipt cuts."
+        },
+        "record_join_loses_prefix": {
+          "function": "rtdb_tx::transact::held::Records::then",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "Some(Self { from: self.from, through: next.through })",
+          "replace": "Some(Self { from: next.from, through: next.through })",
+          "defect": "Start a joined span at the second record."
+        },
+        "replacement_refuses_same_cut": {
+          "function": "rtdb_tx::transact::held::Held::replaced",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "if !same_cut(cut(&next), cut(&self.head))",
+          "replace": "if same_cut(cut(&next), cut(&self.head))",
+          "defect": "Refuse a replacement at the held cut."
+        },
+        "append_accepts_one_matching_cut": {
+          "function": "rtdb_tx::transact::held::Held::appended",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "!same_cut(records.from, cut(&self.head)) || !same_cut(records.through, cut(&next))",
+          "replace": "!same_cut(records.from, cut(&self.head)) && !same_cut(records.through, cut(&next))",
+          "defect": "Accept an append with just one matching endpoint."
+        },
+        "successor_skips_bound_fold": {
+          "function": "rtdb_tx::transact::held::Held::succeeding",
+          "file": "rust/crates/tx/src/transact/held.rs",
+          "find": "Self { head: keep(self.head, &previous.head) }",
+          "replace": "Self { head: self.head }",
+          "defect": "Skip folding the previous head’s bound into its successor."
+        },
+        "stage_marks_fresh_rows_stale": {
+          "function": "rtdb_tx::transact::judged::Judged::stage",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "Ok((Self { record, rows, own: true }, rest))",
+          "replace": "Ok((Self { record, rows, own: false }, rest))",
+          "defect": "Mark newly staged rows as stale."
+        },
+        "rebind_marks_patched_rows_stale": {
+          "function": "rtdb_tx::transact::judged::Judged::rebind",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "Ok(Some((Self { record, rows, own: true }, rest)))",
+          "replace": "Ok(Some((Self { record, rows, own: false }, rest)))",
+          "defect": "Mark a successfully rebound pair as stale."
+        },
+        "holder_loses_current_status": {
+          "function": "rtdb_tx::transact::judged::Judged::held",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "Judged { record: hold(self.record), rows: self.rows, own: self.own }",
+          "replace": "Judged { record: hold(self.record), rows: self.rows, own: false }",
+          "defect": "Invalidate current rows when changing record holders."
+        },
+        "settlement_revives_stale_rows": {
+          "function": "rtdb_tx::transact::judged::Judged::settle",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "let own = self.own && kept;",
+          "replace": "let own = kept;",
+          "defect": "Renew stale rows when a later settlement keeps its inputs."
+        },
+        "judged_withholds_current_rows": {
+          "function": "rtdb_tx::transact::judged::Judged::installable",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "if self.own { Some(&self.rows) } else { None }",
+          "replace": "if !self.own { Some(&self.rows) } else { None }",
+          "defect": "Offer only stale rows for installation."
+        },
+        "first_record_loses_notice": {
+          "function": "rtdb_tx::transact::one_step::GroupChange::first",
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "find": "        Self { records, rows: all, meta, events, owed }",
+          "replace": "        Self { records, rows: all, meta, events, owed: None }",
+          "defect": "Drop the first record’s owed notice."
+        },
+        "group_accepts_prior_notice": {
+          "function": "rtdb_tx::transact::one_step::GroupChange::then",
+          "file": "rust/crates/tx/src/transact/one_step.rs",
+          "find": "|| earlier_owed.is_some() || owed.is_some()",
+          "replace": "|| owed.is_some()",
+          "defect": "Extend a group whose earlier record owes a notice."
+        },
         "receipt_intent_is_lost": {
           "function": "rtdb_tx::transact::receipts::body::recover_fields",
           "file": "rust/crates/tx/src/transact/receipts/body.rs",
