@@ -168967,6 +168967,230 @@
           "replace": "== Some((Some(receipt), Some(fp@), tail)),",
           "defect": "Reads the receipt as the fingerprint of a record."
         },
+        "tx_integer_repeats_input": {
+          "function": "rtdb_tx::transact::recorded::read",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "Some((value, rest))\n}",
+          "replace": "Some((value, input))\n}",
+          "defect": "Return the consumed integer again as part of the unread suffix."
+        },
+        "tx_cut_drops_position": {
+          "function": "rtdb_tx::transact::recorded::read_cut",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "Some((database, position))\n}",
+          "replace": "Some((database, 0))\n}",
+          "defect": "Reset a decoded database position to zero."
+        },
+        "tx_origin_omits_tag_cost": {
+          "function": "rtdb_tx::transact::recorded::Origin::len",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "self.key.len().checked_add(23 +",
+          "replace": "self.key.len().checked_add(22 +",
+          "defect": "Undercharge the origin prefix by one tag byte."
+        },
+        "tx_origin_reuses_position_tag": {
+          "function": "rtdb_tx::transact::recorded::Origin::append",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "out.push(24);",
+          "replace": "out.push(16);",
+          "defect": "Write the timestamp with the position tag."
+        },
+        "tx_origin_reads_unsigned_time": {
+          "function": "rtdb_tx::transact::recorded::Origin::read_time",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "time: varint::unzigzag(code)",
+          "replace": "time: code as i64",
+          "defect": "Read a zigzag timestamp as a raw integer."
+        },
+        "tx_origin_leaves_time_unconsumed": {
+          "function": "rtdb_tx::transact::recorded::Origin::split",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "Some((origin, answer))\n    }\n}",
+          "replace": "Some((origin, next))\n    }\n}",
+          "defect": "Include the encoded timestamp in the answer suffix."
+        },
+        "tx_optional_requires_presence": {
+          "function": "rtdb_tx::transact::recorded::optional",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "return Some((None, input));",
+          "replace": "return None;",
+          "defect": "Reject an absent optional field."
+        },
+        "tx_envelope_swaps_fields": {
+          "function": "rtdb_tx::transact::recorded::split_record",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "Some((fingerprint, receipt, tail))\n}",
+          "replace": "Some((receipt, fingerprint, tail))\n}",
+          "defect": "Exchange the decoded fingerprint and receipt."
+        },
+        "tx_record_accepts_short_tail": {
+          "function": "rtdb_tx::transact::recorded::encode_record",
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "if bytes.len() != size as usize",
+          "replace": "if bytes.len() > size as usize",
+          "defect": "Accept a tail shorter than its declared length."
+        },
+        "tx_receipt_requires_adapter": {
+          "function": "rtdb_tx::transact::receipts::body::Fields::admits",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "self.intent.is_none() || adapter",
+          "replace": "self.intent.is_none() && adapter",
+          "defect": "Reject a non-adapter receipt with no intent."
+        },
+        "tx_receipt_mistags_intent": {
+          "function": "rtdb_tx::transact::receipts::body::Fields::encode",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "submessage::append(&mut bytes, 34, &intent);",
+          "replace": "submessage::append(&mut bytes, 26, &intent);",
+          "defect": "Encode the intent under the namespace tag."
+        },
+        "tx_receipt_word_keeps_payload": {
+          "function": "rtdb_tx::transact::receipts::body::read",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "Some((word, rest))\n}",
+          "replace": "Some((word, bytes))\n}",
+          "defect": "Return the decoded word bytes as the unread suffix."
+        },
+        "tx_receipt_allows_trailing_byte": {
+          "function": "rtdb_tx::transact::receipts::body::fields",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "if !next.is_empty() { return None; }",
+          "replace": "if next.len() > 1 { return None; }",
+          "defect": "Allow a stray byte after the final intent."
+        },
+        "tx_receipt_returns_metadata": {
+          "function": "rtdb_tx::transact::receipts::body::decode",
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "Some((receipt, fields))\n}",
+          "replace": "Some((rest, fields))\n}",
+          "defect": "Return the metadata suffix as the receipt payload."
+        },
+        "tx_restore_redacts_live_answer": {
+          "function": "rtdb_tx::transact::receipts::retained::Retained::after_restore",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "if undone { return Self::Redacted",
+          "replace": "if !undone { return Self::Redacted",
+          "defect": "Redact a live answer and preserve an undone one."
+        },
+        "tx_mapping_expires_redaction": {
+          "function": "rtdb_tx::transact::receipts::retained::Retained::try_map",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },",
+          "replace": "Self::Redacted { system_time, .. } => Retained::Expired { horizon: system_time },",
+          "defect": "Turn a redaction into an expiration during projection."
+        },
+        "tx_floor_frees_expired_key": {
+          "function": "rtdb_tx::transact::receipts::retained::above_floor",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Some(horizon) => Ok(Some(Retained::Expired { horizon })),",
+          "replace": "Some(_) => Ok(None),",
+          "defect": "Report a key whose horizon the retry floor reached as absent."
+        },
+        "tx_failed_read_frees_key": {
+          "function": "rtdb_tx::transact::receipts::retained::selected_row",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Err(error) => Err(error),\n        Ok(None) => Ok(None),",
+          "replace": "Err(_) => Ok(None),\n        Ok(None) => Ok(None),",
+          "defect": "Treat a failed receipt read as an empty row."
+        },
+        "tx_receipt_resets_body_position": {
+          "function": "rtdb_tx::transact::receipts::retained::from_read",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Retained::Body((decode(cells)?, position, system_time))",
+          "replace": "Retained::Body((decode(cells)?, 0, system_time))",
+          "defect": "Lose the recorded position when decoding a receipt body."
+        },
+        "tx_publication_reopens_expired_key": {
+          "function": "rtdb_tx::transact::receipts::retained::publication",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "Some(Retained::Expired { .. }) => ReceiptState::Expired,",
+          "replace": "Some(Retained::Expired { .. }) => ReceiptState::Absent,",
+          "defect": "Permit fresh publication against an expired key."
+        },
+        "tx_receipt_matches_other_anchor": {
+          "function": "rtdb_tx::transact::receipts::retained::same_row",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "anchor == place && same_slot(key, namespace, recorded, owner)",
+          "replace": "same_slot(key, namespace, recorded, owner)",
+          "defect": "Accept a matching retry slot at a different anchor."
+        },
+        "tx_adapter_ignores_event_time": {
+          "function": "rtdb_tx::transact::receipts::retained::origin_matches",
+          "file": "rust/crates/tx/src/transact/receipts/retained.rs",
+          "find": "!adapter || (body.0 == event.0 && body.1.0 == event.1.0)",
+          "replace": "!adapter || body.0 == event.0",
+          "defect": "Accept adapter evidence recorded at a different time."
+        },
+        "tx_guards_allow_duplicate_index": {
+          "function": "rtdb_tx::transact::failed_guards::declare",
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "failed[i - 1] >= next",
+          "replace": "failed[i - 1] > next",
+          "defect": "Admit duplicate failed guard indices."
+        },
+        "tx_guards_charge_per_index": {
+          "function": "rtdb_tx::transact::failed_guards::Packed::len",
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "fn len(self) -> usize { self.len }",
+          "replace": "fn len(self) -> usize { self.failed.len() }",
+          "defect": "Charge one byte even for a multibyte guard index."
+        },
+        "tx_guards_write_ordinal": {
+          "function": "rtdb_tx::transact::failed_guards::Packed::append",
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "varint::append(out, next as u64);",
+          "replace": "varint::append(out, i as u64);",
+          "defect": "Write the list offset instead of the failed guard index."
+        },
+        "tx_guards_accept_empty_list": {
+          "function": "rtdb_tx::transact::failed_guards::decode",
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "if failed.is_empty() { return None; }\n    #[cfg(verus_keep_ghost)]",
+          "replace": "if failed.is_empty() { return Some(failed); }\n    #[cfg(verus_keep_ghost)]",
+          "defect": "Decode empty input as a valid empty failure list."
+        },
+        "tx_refusal_skips_zero_tag": {
+          "function": "rtdb_tx::transact::refusal_label::lookup",
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "find": "if table[i].0 == tag {",
+          "replace": "if table[i].0 == tag && tag != 0 {",
+          "defect": "Skip a declared wire tag of zero."
+        },
+        "tx_refusal_loses_declared_tag": {
+          "function": "rtdb_tx::transact::refusal_label::declared",
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "find": "return Some(table[i].0);",
+          "replace": "return Some(0);",
+          "defect": "Replace the first matching refusal tag with zero."
+        },
+        "tx_refusal_allows_tag_mismatch": {
+          "function": "rtdb_tx::transact::refusal_label::canonical_tag",
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "find": "if tag != canonical { return None; }",
+          "replace": "if tag != canonical { return Some(tag); }",
+          "defect": "Accept a received tag that disagrees with the canonical tag."
+        },
+        "tx_row_step_resets_count": {
+          "function": "rtdb_tx::transact::row_step::RowStep::at",
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "fn at(staged: u64) -> Self { Self { staged } }",
+          "replace": "fn at(staged: u64) -> Self { Self { staged: 0 } }",
+          "defect": "Start every row step with zero staged rows."
+        },
+        "tx_row_step_allows_later_end": {
+          "function": "rtdb_tx::transact::row_step::RowStep::after",
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "Some(end) if end == staged => {}",
+          "replace": "Some(end) if end >= staged => {}",
+          "defect": "Accept a table end beyond the newly staged row."
+        },
+        "tx_edits_require_both_kinds": {
+          "function": "rtdb_tx::transact::entry::entry_step::metadata_has_stored_edits",
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    has_non_staging || has_staging\n}",
+          "replace": "    has_non_staging && has_staging\n}",
+          "defect": "Miss stored edits when only one class of edits is present."
+        },
         "tx_answer_admits_a_second_field": {
           "function": "rtdb_tx::transact::answer::no_second_field",
           "file": "rust/crates/tx/src/transact/answer.rs",
