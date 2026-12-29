@@ -75,6 +75,66 @@
     "proof::transitions::revisit": "verification/verus/physical_admission/transitions.rs"
   },
   "controls": {
+    "send_reserves_only_request": {
+      "defect": "Reserve one revision for a send and leave none for its answer.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(next.is_some() == (state is Open && consumed(state) + 2 <= u64::MAX));", "replace": "assert(next.is_some() == (state is Open && consumed(state) + 1 <= u64::MAX));"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "capacity", "category": "assertion failed"}]
+    },
+    "answer_after_close": {
+      "defect": "Accept a late answer after closing the admission.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(answered.is_none());", "replace": "assert(answered.is_some());"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "slow_sender", "category": "assertion failed"}]
+    },
+    "retry_pays_older_debt": {
+      "defect": "Allow a readable close despite the original unanswered send.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(stopped == Closing::Pending);", "replace": "assert(stopped != Closing::Pending);"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "retries", "category": "assertion failed"}]
+    },
+    "last_revision_for_send": {
+      "defect": "Give the last prepaid revision to another send.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(result.is_some() == (change is Answer));", "replace": "assert(result.is_some() == (change is Send));"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "last_reply", "category": "assertion failed"}]
+    },
+    "retry_can_retarget": {
+      "defect": "Allow a retry to select a different bucket.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(retry.is_some() == (bucket@ == second@));", "replace": "assert(retry.is_some());"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "selected_bucket", "category": "assertion failed"}]
+    },
+    "prefix_consumes_remainder": {
+      "defect": "Treat a parsed record as consuming the entire input.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "ensures parse(input) matches Some((record, rest)) ==> input == record.wire() + rest,", "replace": "ensures parse(input) matches Some((record, rest)) ==> input == record.wire(),"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "complete_with_trailing_bytes": {
+      "defect": "Accept a complete admission record followed by extra bytes.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "!complete(record.wire() + extra),", "replace": "complete(record.wire() + extra),"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "strict", "category": "postcondition not satisfied"}]
+    },
+    "substituted_tag_is_valid": {
+      "defect": "Accept a record after replacing its leading tag.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "ensures !complete(seq![tag] + record.wire().skip(1)),", "replace": "ensures complete(seq![tag] + record.wire().skip(1)),"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "wrong_tag", "category": "postcondition not satisfied"}]
+    },
+    "maximum_width_omits_tag": {
+      "defect": "Exclude the record tag from the maximum open record width.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "20 + varint::bytes(bucket.len() as u64).len() + bucket.len(),", "replace": "19 + varint::bytes(bucket.len() as u64).len() + bucket.len(),"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "full_width", "category": "postcondition not satisfied"}]
+    },
+    "equal_bytes_cross_target_kinds": {
+      "defect": "Identify a local target and a bucket by identical installed bytes.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "(a is Local) == (b is Local),", "replace": "(a is Local) != (b is Local),"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "same_target", "category": "postcondition not satisfied"}]
+    },
+    "restore_strips_terminator": {
+      "defect": "Require a trailing zero outside the reencoded admission.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(input@ == wire@);", "replace": "assert(input@ == wire@.push(0u8));"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "reencode", "category": "assertion failed"}]
+    },
+    "closed_name_is_reusable": {
+      "defect": "Classify only settled names as retired.",
+      "mutate": [{"file": "verification/verus/physical_admission/proof.rs", "find": "assert(retired == (state is Closed || state is Settled));", "replace": "assert(retired == (state is Settled));"}],
+      "expect": [{"file": "verification/verus/physical_admission/proof.rs", "function": "refusal", "category": "assertion failed"}]
+    },
     "a_payment_is_refused": {
       "defect": "a closed admission is not paid",
       "mutate": [

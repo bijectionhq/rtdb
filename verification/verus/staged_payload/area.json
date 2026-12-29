@@ -80,6 +80,86 @@
     "proof::balance::prefix_cost": "rust/crates/writer-index/src/publication/balance.rs"
   },
   "controls": {
+    "round_trip_clears_mark": {
+      "defect": "Drop the through mark when opening a freshly written prefix.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(read matches Some((id, mark)) && id@ == database@ && mark == through);", "replace": "assert(read matches Some((id, mark)) && id@ == database@ && mark is None);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "prefix_round_trip", "category": "assertion failed"}]
+    },
+    "rewrite_resets_mark": {
+      "defect": "Rewrite every accepted prefix with a zero through mark.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(original is Some && bytes is Some && bytes->0@ == original->0@ && limit == through);", "replace": "assert(original is Some && bytes is Some && bytes->0@ == original->0@ && limit == Some(0));"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "canonical_prefix", "category": "assertion failed"}]
+    },
+    "lineage_descends": {
+      "defect": "Require each issuer to precede its predecessor.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(lex::precedes(a, b) && a != b);", "replace": "assert(lex::precedes(b, a) && a != b);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "issuer_order", "category": "assertion failed"}]
+    },
+    "allow_duplicate_second_copy": {
+      "defect": "Accept a second copy at the same position as the first.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(accepted == (retained && first < next)) by {", "replace": "assert(accepted == (retained && first <= next)) by {"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "first_and_next_copy", "category": "assertion failed"}]
+    },
+    "length_without_field_tag": {
+      "defect": "Charge only the length groups and payload for a present prefix.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(charged matches Some(cost) ==> cost == 1 + k + n);", "replace": "assert(charged matches Some(cost) ==> cost == k + n);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "smallest_width", "category": "assertion failed"}]
+    },
+    "renew_as_unleased": {
+      "defect": "Compute every renewal delta as if no lease existed.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "let extra = extensions::renewal_growth(leased);", "replace": "let extra = extensions::renewal_growth(false);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "renew_extension", "category": "assertion failed"}]
+    },
+    "single_byte_length_at_128": {
+      "defect": "Keep a one-byte length when the prefix reaches 128 bytes.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(short == Some(129) && longer == Some(131));", "replace": "assert(short == Some(129) && longer == Some(130));"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "extension_presence", "category": "assertion failed"}]
+    },
+    "reopen_next_sequence": {
+      "defect": "Reopen the allocation immediately after the encoded sequence.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(root.header.allocation.sequence == reopened.header.allocation.sequence);", "replace": "assert(root.header.allocation.sequence + 1 == reopened.header.allocation.sequence);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "reference_round_trip", "category": "assertion failed"}]
+    },
+    "direct_reference_omits_length": {
+      "defect": "Count only one framing byte in a direct reference.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(bytes@.len() + 2 == 75);", "replace": "assert(bytes@.len() + 1 == 75);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "canonical_reference", "category": "assertion failed"}]
+    },
+    "extra_reference_for_inventory": {
+      "defect": "Charge a sentinel reference after the last protected page.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(total == size && charge == 75 * rows@.len());", "replace": "assert(total == size && charge == 75 * (rows@.len() + 1));"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "reference_stock", "category": "assertion failed"}]
+    },
+    "keep_replaced_contribution": {
+      "defect": "Add the new contribution without removing the old one.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "amount(charges.update(slot, next)) == amount(charges) - charges[slot] + next,", "replace": "amount(charges.update(slot, next)) == amount(charges) + next,"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "contribution", "category": "postcondition not satisfied"}]
+    },
+    "growth_at_higher_balance": {
+      "defect": "Check growth against the lower balance twice and lose the distinction at the limit.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "let refused = balance::revise(high, 0, 1, limit);", "replace": "let refused = balance::revise(low, 0, 1, limit);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "balance_witness", "category": "assertion failed"}]
+    },
+    "credit_wrong_slot": {
+      "defect": "Credit the larger contribution when replacing the smaller slot at capacity.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "let refused = balance::revise(used, low, high, used);", "replace": "let refused = balance::revise(used, high, high, used);"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "contribution_witness", "category": "assertion failed"}]
+    },
+    "reserve_one_byte_per_chunk": {
+      "defect": "Reserve one byte of every 64 KiB chunk for overhead.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "ensures amount(chunks) <= 65536 * chunks.len(),", "replace": "ensures amount(chunks) <= 65535 * chunks.len(),"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "capacity", "category": "postcondition not satisfied"}]
+    },
+    "smaller_reference_budget": {
+      "defect": "Budget only 74 bytes per reference for an arbitrary decomposition.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(charge <= 75 * chunks.len());", "replace": "assert(charge <= 74 * chunks.len());"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "minimum_charge", "category": "assertion failed"}]
+    },
+    "equal_cost_accepts_short_first_page": {
+      "defect": "Accept a short first page when the second page makes up the difference.",
+      "mutate": [{"file": "verification/verus/staged_payload/proof.rs", "find": "assert(bad is None);", "replace": "assert(bad == Some(65537));"}],
+      "expect": [{"file": "verification/verus/staged_payload/proof.rs", "function": "equal_cost_is_insufficient", "category": "assertion failed"}]
+    },
     "copy_at_the_database_mark": {
       "defect": "A closure covered by the mark requires separate evidence.",
       "mutate": [
