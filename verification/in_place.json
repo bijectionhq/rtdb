@@ -140578,6 +140578,258 @@
           "find": "run[(lo - first) as usize]",
           "replace": "run[0]"
         },
+        "storage_encoding_period_relation_period_lower": {
+          "function": "rtdb_storage_encoding::period_relation::Period::lower",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "        self.lower\n    }",
+          "replace": "        self.upper\n    }",
+          "defect": "Returns the excluded end as the start."
+        },
+        "storage_encoding_period_relation_period_new": {
+          "function": "rtdb_storage_encoding::period_relation::Period::new",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "None => i64::MIN };",
+          "replace": "None => 0 };",
+          "defect": "Starts an open period at the epoch."
+        },
+        "storage_encoding_period_relation_period_upper": {
+          "function": "rtdb_storage_encoding::period_relation::Period::upper",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "        self.upper\n    }",
+          "replace": "        self.lower\n    }",
+          "defect": "Returns the start as the excluded end."
+        },
+        "storage_encoding_period_relation_contains": {
+          "function": "rtdb_storage_encoding::period_relation::contains",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "inner_upper: i64) -> bool {\n    outer_lower <= inner_lower",
+          "replace": "inner_upper: i64) -> bool {\n    outer_lower < inner_lower",
+          "defect": "Rejects a contained period with the same start."
+        },
+        "storage_encoding_period_relation_contains_point": {
+          "function": "rtdb_storage_encoding::period_relation::contains_point",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "point < upper as i128",
+          "replace": "point <= upper as i128",
+          "defect": "Includes the excluded end instant."
+        },
+        "storage_encoding_period_relation_narrow": {
+          "function": "rtdb_storage_encoding::period_relation::narrow",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": ", if upper <= to { upper } else { to })",
+          "replace": ", if upper >= to { upper } else { to })",
+          "defect": "Uses the later end for the intersection."
+        },
+        "storage_encoding_period_relation_nonempty": {
+          "function": "rtdb_storage_encoding::period_relation::nonempty",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "pub fn nonempty(lower: i64, upper: i64) -> bool {\n    lower < upper",
+          "replace": "pub fn nonempty(lower: i64, upper: i64) -> bool {\n    lower <= upper",
+          "defect": "Reports an empty period as holding an instant."
+        },
+        "storage_encoding_period_relation_relates": {
+          "function": "rtdb_storage_encoding::period_relation::relates",
+          "file": "rust/crates/storage-encoding/src/period_relation.rs",
+          "find": "Relation::StrictlyPrecedes => upper < other_lower,",
+          "replace": "Relation::StrictlyPrecedes => upper <= other_lower,",
+          "defect": "Treats touching periods as strictly separated."
+        },
+        "storage_encoding_restore_interval_restore_link_below_floor": {
+          "function": "rtdb_storage_encoding::restore_interval::RestoreLink::below_floor",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "Some(time) => time.0 <= floor.0",
+          "replace": "Some(time) => time.0 < floor.0",
+          "defect": "Retains a marker committed exactly at the floor."
+        },
+        "storage_encoding_restore_interval_restore_link_checked_time": {
+          "function": "rtdb_storage_encoding::restore_interval::RestoreLink::checked_time",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "if cap.0 >= time.0 { return None; }",
+          "replace": "if cap.0 > time.0 { return None; }",
+          "defect": "Accepts a cap committed at the marker instant."
+        },
+        "storage_encoding_restore_interval_restore_link_follows": {
+          "function": "rtdb_storage_encoding::restore_interval::RestoreLink::follows",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "at == p.marker.0 && start.0 < time.0",
+          "replace": "at == p.marker.0 && start.0 <= time.0",
+          "defect": "Allows consecutive markers with equal commit times."
+        },
+        "storage_encoding_restore_interval_restore_link_mark": {
+          "function": "rtdb_storage_encoding::restore_interval::RestoreLink::mark",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "RestoreMark { position: self.cap.0, cap, at: self.marker.0 }",
+          "replace": "RestoreMark { position: self.cap.0, cap, at: self.cap.0 }",
+          "defect": "Records the cap version as the marker."
+        },
+        "storage_encoding_restore_interval_restore_mark_cap_time_micros": {
+          "function": "rtdb_storage_encoding::restore_interval::RestoreMark::cap_time_micros",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "if self.position > 0 && self.cap.0 != i64::MIN",
+          "replace": "if self.cap.0 != i64::MIN",
+          "defect": "Gives a genesis cap a data instant."
+        },
+        "storage_encoding_restore_interval_restore_mark_link": {
+          "function": "rtdb_storage_encoding::restore_interval::RestoreMark::link",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "cap: Version(self.position), cap_time, marker: Version(self.at)",
+          "replace": "cap: Version(self.at), cap_time, marker: Version(self.at)",
+          "defect": "Uses the marker version as the restore cap."
+        },
+        "storage_encoding_restore_interval_undone_span_advance": {
+          "function": "rtdb_storage_encoding::restore_interval::UndoneSpan::advance",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "if self.contains(position) { self.marker }",
+          "replace": "if self.contains(position) { self.cap }",
+          "defect": "Moves an undone position backward to the cap."
+        },
+        "storage_encoding_restore_interval_undone_span_contains": {
+          "function": "rtdb_storage_encoding::restore_interval::UndoneSpan::contains",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "self.cap < position && position < self.marker",
+          "replace": "self.cap <= position && position < self.marker",
+          "defect": "Undoes the surviving cap version."
+        },
+        "storage_encoding_restore_interval_undone_span_reaches": {
+          "function": "rtdb_storage_encoding::restore_interval::UndoneSpan::reaches",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "        self.cap <= cut\n",
+          "replace": "        self.cap < cut\n",
+          "defect": "Misses a history cut exactly at the cap."
+        },
+        "storage_encoding_restore_interval_undone_span_retained_prefix": {
+          "function": "rtdb_storage_encoding::restore_interval::UndoneSpan::retained_prefix",
+          "file": "rust/crates/storage-encoding/src/restore_interval.rs",
+          "find": "if older.marker <= cap { break; }",
+          "replace": "if older.marker < cap { break; }",
+          "defect": "Rejects a restore at a surviving marker."
+        },
+        "storage_encoding_calendar_civil_date_leap_year": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::leap_year",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)\n",
+          "replace": "    year % 4 == 0 && year % 100 != 0\n",
+          "defect": "Drops leap days in years divisible by 400."
+        },
+        "storage_encoding_calendar_civil_date_year_length": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::year_length",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "if leap_year(year) { 366 } else { 365 }",
+          "replace": "if leap_year(year) { 365 } else { 366 }",
+          "defect": "Swaps the lengths of leap and common years."
+        },
+        "storage_encoding_calendar_civil_date_day_of": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::day_of",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "let day_of_year = (153 * months + 2) / 5 + day - 1;",
+          "replace": "let day_of_year = (153 * months + 2) / 5 + day;",
+          "defect": "Counts March first as day one of a zero-based cycle."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_on_day": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::on_day",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "if epoch_day < MIN_EPOCH_DAY ||",
+          "replace": "if epoch_day <= MIN_EPOCH_DAY ||",
+          "defect": "Rejects the first representable day."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_on_date": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::on_date",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "day == 0 || day > Self::month_length(year, month)",
+          "replace": "day == 0 || day >= Self::month_length(year, month)",
+          "defect": "Refuses the final day of every month."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_month_length": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::month_length",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "4 | 6 | 9 | 11 => 30,",
+          "replace": "4 | 6 | 9 => 30,\n            11 => 31,",
+          "defect": "Gives November a thirty-first day."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_epoch_day": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::epoch_day",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "pub fn epoch_day(self) -> i64 { self.epoch_day }",
+          "replace": "pub fn epoch_day(self) -> i64 { if self.epoch_day < 0 { 0 } else { self.epoch_day } }",
+          "defect": "Clamps dates before the epoch to day zero."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_iso_day_of_week": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::iso_day_of_week",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "((self.epoch_day + 365_243_219_169) as u64 % 7) as u32 + 1",
+          "replace": "((self.epoch_day + 365_243_219_169) as u64 % 7) as u32",
+          "defect": "Numbers Monday as zero."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_day_of_year": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::day_of_year",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "(self.epoch_day - day_of(date.0, 1, 1)) as u32 + 1",
+          "replace": "(self.epoch_day - day_of(date.0, 1, 1)) as u32",
+          "defect": "Numbers January first as day zero."
+        },
+        "storage_encoding_calendar_civil_date_civil_date_iso_week": {
+          "function": "rtdb_storage_encoding::calendar::civil_date::CivilDate::iso_week",
+          "file": "rust/crates/storage-encoding/src/calendar/civil_date.rs",
+          "find": "        week\n    }",
+          "replace": "        if week == 53 { 52 } else { week }\n    }",
+          "defect": "Folds the last week of a 53-week ISO year into week 52."
+        },
+        "storage_encoding_order_local_time_local_time_cmp_instant": {
+          "function": "rtdb_storage_encoding::order::local_time::LocalTime::cmp_instant",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "instants(transition, instant), Order::Less",
+          "replace": "instants(transition, instant), Order::Greater",
+          "defect": "Orders a skipped reading after its transition."
+        },
+        "storage_encoding_order_local_time_local_time_instant": {
+          "function": "rtdb_storage_encoding::order::local_time::LocalTime::instant",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "pub const fn instant(self) -> Instant { self.instant }",
+          "replace": "pub const fn instant(self) -> Instant { self.reading }",
+          "defect": "Returns the clock reading as the resolved instant."
+        },
+        "storage_encoding_order_local_time_local_time_place": {
+          "function": "rtdb_storage_encoding::order::local_time::LocalTime::place",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "Some(_) => TimePlace::Skipped { seconds: self.reading.seconds()",
+          "replace": "Some(_) => TimePlace::At { seconds: self.reading.seconds()",
+          "defect": "Places a skipped reading at an ordinary instant."
+        },
+        "storage_encoding_order_local_time_local_time_reading": {
+          "function": "rtdb_storage_encoding::order::local_time::LocalTime::reading",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "fn reading(self) -> Instant { self.reading }",
+          "replace": "fn reading(self) -> Instant { self.instant }",
+          "defect": "Reports the resolved instant as the clock reading."
+        },
+        "storage_encoding_order_local_time_time_place_at": {
+          "function": "rtdb_storage_encoding::order::local_time::TimePlace::at",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "seconds: instant.seconds() as i128, nanos: instant.nanos()",
+          "replace": "seconds: instant.seconds() as i128, nanos: 0",
+          "defect": "Discards fractional seconds when placing an instant."
+        },
+        "storage_encoding_order_local_time_time_place_of_day": {
+          "function": "rtdb_storage_encoding::order::local_time::TimePlace::of_day",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "seconds: (day as i128) * 86_400, nanos: 0",
+          "replace": "seconds: (day as i128) * 86_400, nanos: 1",
+          "defect": "Places midnight one nanosecond late."
+        },
+        "storage_encoding_order_local_time_day_instant": {
+          "function": "rtdb_storage_encoding::order::local_time::day_instant",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "scalar_order::integers(0, instant.nanos() as i128)",
+          "replace": "scalar_order::integers(instant.nanos() as i128, 0)",
+          "defect": "Orders midnight after later instants in its first second."
+        },
+        "storage_encoding_order_local_time_instants": {
+          "function": "rtdb_storage_encoding::order::local_time::instants",
+          "file": "rust/crates/storage-encoding/src/order/local_time.rs",
+          "find": "scalar_order::integers(left.nanos() as i128, right.nanos() as i128)",
+          "replace": "scalar_order::integers(right.nanos() as i128, left.nanos() as i128)",
+          "defect": "Reverses the nanosecond tie-break between instants."
+        },
         "a_link_undoes_nothing": {
           "function": "rtdb_storage_encoding::restore_interval::RestoreLink::span",
           "file": "rust/crates/storage-encoding/src/restore_interval.rs",
