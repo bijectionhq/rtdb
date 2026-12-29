@@ -141,6 +141,10 @@
     "proof::job_plan_step::historical_window_nominated": "rust/crates/maintenance/src/job_plan_step.rs",
     "proof::job_plan_step::before_drop_file": "rust/crates/maintenance/src/job_plan_step.rs",
     "proof::job_plan_step::cold_graduation_candidate": "rust/crates/maintenance/src/job_plan_step.rs",
+    "proof::job_plan_step::index_mask_applies": "rust/crates/maintenance/src/job_plan_step.rs",
+    "proof::job_plan_step::index_cleanup_version": "rust/crates/maintenance/src/job_plan_step.rs",
+    "proof::job_plan_step::index_cleanup_due": "rust/crates/maintenance/src/job_plan_step.rs",
+    "proof::job_plan_step::index_cleanup_witness": "rust/crates/maintenance/src/job_plan_step.rs",
     "proof::laws::cow_tree_budget_and_walk_sound": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::laws::hosted_lifecycle_auth_and_replay_sound": "verification/verus/w11_awmhc_steps/laws.rs",
     "proof::laws::interests_authority_and_scan_sound": "verification/verus/w11_awmhc_steps/laws.rs",
@@ -162,6 +166,31 @@
     "proof::publication_flow_step::check_stage_rights": "rust/crates/writer-index/src/publication_flow_step.rs"
   },
   "controls": {
+    "w11_awmhc_ignore_closed_units": {
+      "defect": "Skip index cleanup when only closed units mask rows.",
+      "mutate": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "find": "    named || inherited || closed_units\n}", "replace": "    named || inherited\n}"}],
+      "expect": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "function": "index_mask_applies", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_earlier_index_erase": {
+      "defect": "Clean through the earlier of two known erase versions.",
+      "mutate": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "find": "(Some(i), Some(o)) => if i >= o { i } else { o },", "replace": "(Some(i), Some(o)) => if i <= o { i } else { o },"}],
+      "expect": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "function": "index_cleanup_version", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_zero_cleanup_fallback": {
+      "defect": "Use version zero when neither erase version is known.",
+      "mutate": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "find": "(None, Some(o)) => o,\n        (None, None) => 1,", "replace": "(None, Some(o)) => o,\n        (None, None) => 0,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "function": "index_cleanup_version", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_repeat_index_cleanup": {
+      "defect": "Rewrite an index already admitted at the cleanup version.",
+      "mutate": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "find": "    admitted < clean_through\n}", "replace": "    admitted <= clean_through\n}"}],
+      "expect": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "function": "index_cleanup_due", "category": "postcondition not satisfied"}]
+    },
+    "w11_awmhc_clean_input_absorbs_erase": {
+      "defect": "Carry the table erase witness even for a clean input.",
+      "mutate": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "find": "    if tainted { witness } else { None }\n}", "replace": "    witness\n}"}],
+      "expect": [{"file": "rust/crates/maintenance/src/job_plan_step.rs", "function": "index_cleanup_witness", "category": "postcondition not satisfied"}]
+    },
     "w11_awmhc_disclose_foreign_end": {
       "defect": "Disclose the end to a fork whose signed parent differs.",
       "mutate": [{"file": "verification/verus/w11_awmhc_steps/laws.rs", "find": "replay_end(proof, different_parent, unread, lost)", "replace": "replay_end(proof, true, unread, lost)"}],

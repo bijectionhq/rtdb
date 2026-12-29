@@ -78,6 +78,8 @@
     "proof::merge_step::ends_empty": "rust/crates/maintenance/src/merge_step.rs",
     "proof::merge_step::spills_to_normalize": "rust/crates/maintenance/src/merge_step.rs",
     "proof::merge_step::leaves_cold_form": "rust/crates/maintenance/src/merge_step.rs",
+    "proof::merge_step::keep_index_entry": "rust/crates/maintenance/src/merge_step.rs",
+    "proof::merge_step::inspect_index_row": "rust/crates/maintenance/src/merge_step.rs",
     "proof::sql_time_step::names_zone": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::misses_zone": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
     "proof::sql_time_step::offset_decides": "rust/crates/storage-encoding/src/sql_time/sql_time_step.rs",
@@ -134,6 +136,26 @@
     "proof::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
   },
   "controls": {
+    "w14_c07_drop_unknown_index_entry": {
+      "defect": "Remove an index entry without knowing whether its row survived.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge_step.rs", "find": "Some(found) => found,\n        None => true,", "replace": "Some(found) => found,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge_step.rs", "function": "keep_index_entry", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_keep_erased_index_entry": {
+      "defect": "Keep a decoded reference even when its row has no survivor.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge_step.rs", "find": "Some(found) => found,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge_step.rs", "function": "keep_index_entry", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_ignore_index_fork_cap": {
+      "defect": "Inspect puts beyond the fork cap for erasure units.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge_step.rs", "find": "Some(visible) => put && visible,", "replace": "Some(_) => put,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge_step.rs", "function": "inspect_index_row", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_skip_uncapped_puts": {
+      "defect": "Skip erasure inspection for puts with no fork cap.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge_step.rs", "find": "None => put,", "replace": "None => false,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge_step.rs", "function": "inspect_index_row", "category": "postcondition not satisfied"}]
+    },
     "w14_c07_process_needs_summary": {
       "defect": "Reads a summary for a classified node before it stands.",
       "mutate": [
