@@ -236,7 +236,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
 | [`multi-replay`](shells/multi-replay.json) | 57 | 1 | - | `cell`, `fold-persisted`, `frame-evidence`, `session`, `tx-contract`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
-| [`n1-idle-floor`](shells/n1-idle-floor.json) | 38 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `rust/proto`, `wire`, `writer` |
+| [`n1-idle-floor`](shells/n1-idle-floor.json) | 40 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
 | [`native-decisions`](shells/native-decisions.json) | 40 | 2 | - | `fold-core`, `fold-persisted`, `tx`, `writer` |
 | [`no-place-owner`](shells/no-place-owner.json) | 0 | 1 | - | `cell-ingress`, `cell-membership`, `cell-registers`, `cell`, `database`, `host`, `tx` |
@@ -445,6 +445,11 @@ Every section after this one records what became of an earlier law at the commit
 The archive verifies the frame against that database before copying its identity and the certified version into the owner certificate.
 Only Home can disclose that identity, and a counter must match the full database identifier as well as the Home ordinal.
 The live owner refuses a departure and reports an installed revision only for a writing log, using the standing revision from the same observation.
+
+`n1-idle-floor` requires a writing log in the requested pool before a remote Beacon request.
+The writer checks its epoch after reading the log clock and records the window against the acknowledged position.
+The shared append path offers the outstanding reading to the continuing record and releases it if the record carries none.
+An idle reply follows root publication and uses the committed lower bound only when it exceeds both the previous witness and the head system time.
 
 ## History boundaries and restore predecessors
 
