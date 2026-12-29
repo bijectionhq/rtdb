@@ -166,7 +166,7 @@ fn mutation(change: wire::Change) -> Answer<Mutation> {
             }
         }
         Change::Erase(erase) => {
-            if erase.scope_keys.is_empty() { return Err(crate::invalid("An erase needs at least one scope key")); }
+            if erase.scope_keys.is_empty() { return Err(crate::invalid("An erase needs at least one scope key").into()); }
             Mutation::Erase(EraseScope { scope_keys: erase.scope_keys.iter().map(|unit| unit.to_vec()).collect() })
         }
     })

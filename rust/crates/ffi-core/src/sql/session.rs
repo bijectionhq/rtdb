@@ -20,7 +20,7 @@ fn commit_result(result: rtdb_session::session::CommitResult) -> wire::CommitRes
     use wire::commit_result::Outcome;
 
     match result {
-        CommitResult::NoTransaction => wire::CommitResult { outcome: Outcome::NoTransaction.into(), ..Default::default() },
+        CommitResult::NoTransaction => wire::CommitResult { outcome: Outcome::None.into(), ..Default::default() },
         CommitResult::Submitted(tx) => {
             wire::CommitResult { outcome: Outcome::Submitted.into(), tx_id: Some(tx.tx_id().0), ..Default::default() }
         }
