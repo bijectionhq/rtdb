@@ -11,6 +11,8 @@ use rtdb_writer_retention::standing::{
     CollectionPass, CommittedRestore, DatabaseStanding, End, LastRestore, Phase, RaisedFloor, StandingRevision, Standings,
 };
 use uuid::Uuid;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::verus_spec;
 
 #[path = "standings_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -49,17 +51,27 @@ fn phase(record: &StandingRecord) -> Result<Phase> {
     })
 }
 
-fn floor(recorded: RecordedFloor) -> Option<RaisedFloor> {
-    step::floor(recorded.position, recorded.time_micros, recorded.frame)
-        .map(|(position, time_micros, frame)| RaisedFloor { position: Version(position), time_micros, frame: Lsn(frame) })
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match frame {
+        Some(at) => Some((Version(position), time_micros, Lsn(at))),
+        None => None,
+    },
+))]
+fn floor(position: u64, time_micros: Option<i64>, frame: Option<u64>) -> Option<(Version, Option<i64>, Lsn)> {
+    match step::floor(position, time_micros, frame) {
+        Some((version, time, at)) => Some((Version(version), time, Lsn(at))),
+        None => None,
+    }
 }
 
 fn view(record: &StandingRecord) -> Result<DatabaseStanding> {
     let restore = record.last_restore();
+    let recorded = record.retained().floor;
     Ok(DatabaseStanding {
         revision: StandingRevision(record.revision()),
         phase: phase(record)?,
-        floor: floor(record.retained().floor),
+        floor: floor(recorded.position, recorded.time_micros, recorded.frame)
+            .map(|(position, time_micros, frame)| RaisedFloor { position, time_micros, frame }),
         collected_before: Version(record.retained().collected_before),
         restore: LastRestore {
             committed: restore.committed.map(|held| CommittedRestore {

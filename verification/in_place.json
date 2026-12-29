@@ -17692,6 +17692,7 @@
         "rtdb_cell::lifecycle::seats::loss::loss_step::is_reserved": "rust/crates/cell/src/lifecycle/seats/loss/loss_step.rs",
         "rtdb_cell::lifecycle::seats::restore::restore_step::admits_restore": "rust/crates/cell/src/lifecycle/seats/restore/restore_step.rs",
         "rtdb_cell::maintenance::due_kind::DueKind::advances_when_armed": "rust/crates/cell/src/maintenance/due_kind.rs",
+        "rtdb_cell::standings::floor": "rust/crates/cell/src/standings.rs",
         "rtdb_cell::standings::standings_step::cause": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::refusal": "rust/crates/cell/src/standings_step.rs",
         "rtdb_cell::standings::standings_step::unwritten": "rust/crates/cell/src/standings_step.rs",
@@ -24773,6 +24774,13 @@
           "find": "        Some(p) => Some((successor, p)),",
           "replace": "        Some(p) => None,",
           "defect": "Discards a witnessed loss."
+        },
+        "standing_wrap_frame_as_version": {
+          "function": "rtdb_cell::standings::floor",
+          "file": "rust/crates/cell/src/standings.rs",
+          "find": "Some((version, time, at)) => Some((Version(version), time, Lsn(at))),",
+          "replace": "Some((version, time, at)) => Some((Version(at), time, Lsn(version))),",
+          "defect": "Uses the physical frame as the restore version and the version as the log position."
         },
         "standing_floor_swaps_frame_and_version": {
           "function": "rtdb_cell::standings::standings_step::floor",
