@@ -461,6 +461,18 @@ After `cd2ecd5a1fa`, `exact-replica-admission` checks tenant membership before e
 The controls bypass each decision, conflate refusal with cancellation and release a receipt without checking its attachment.
 Separate controls target submission and lookup so that either path can fail independently.
 
+## Erase searches and declared-loss predecessors
+
+After `0081c82e4cb`, `erase-retirement` distinguishes a key lease from an open upload when deciding whether to search an ended issuer's relatives.
+Only success or a key lease clears the upload check.
+The issuer must still have closed writer claims and no remaining roots.
+
+`shared-reach` checks each relative named by a missing line before recording an unproven erase.
+Only the issuer's declared-loss predecessor can count as destroyed before disposal settles.
+It needs a recorded loss cut and a settled lost log whose last key lease has expired.
+Each object, catalog page and erasure patch in its final retirement must be missing with retirement settled, and none may appear in the inventory of objects and claims.
+The controls challenge the predecessor identity, both sources of row data and the issuer and predecessor lease checks independently.
+
 ## Protected catalogs after disposal
 
 After `3b89ebc3603`, `erase-shards` checks the protected image on disposal and when the covered image is absent or empty.

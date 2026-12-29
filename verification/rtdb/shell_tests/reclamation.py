@@ -261,6 +261,38 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("reclaim-wiring", law, original, (mutant,))
 
+    def test_only_the_destroyed_loss_predecessor_can_stand_in_for_settled_disposal(self):
+        self.check_rejected_replacements(
+            "shared-reach", "only a declared loss birth names a lost predecessor",
+            "parent.birth == rtdb_lineage::Birth::DeclaredLoss", ("true",),
+        )
+        law = "the word includes each open line and the settlement of each named relative"
+        for original, mutant in (
+            ("self.lost_predecessor(issuer).await?", "None"),
+            ("ledger.disposal_settled(database).await?.is_some()", "true"),
+            ("lost_predecessor == Some(database)", "lost_predecessor.is_some()"),
+            ("self.predecessor_destroyed(database).await?", "true"),
+            ("word::include_relative(destroyed, relative_gone)", "relative_gone"),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+        law = "a lost predecessor requires a recorded cut, no remaining row data and an expired log lease"
+        for original, mutant in (
+            ("ledger.lost_cut(database).await?.is_none()", "false"),
+            ("for key in final_record.retired_keys() {", "for key in final_record.retired_keys().take(0) {"),
+            ("Err(rtdb_blob::error::Error::MissingObject(_))", "Err(_)"),
+            ("if !missing || !settled {", "if !missing {"),
+            ("if !missing || !settled {", "if !settled {"),
+            ("for key in &inv.objects_and_claims {", "for key in inv.objects_and_claims.iter().take(0) {"),
+            ("KeyFamily::of(&key)?,\n                    KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch",
+             "KeyFamily::of(&key)?, KeyFamily::Object | KeyFamily::CatalogPage"),
+            ("KeyFamily::of(key)?,\n                KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch",
+             "KeyFamily::of(key)?, KeyFamily::Object | KeyFamily::ErasurePatch"),
+            ("self.lost_log_settled(database).await? else { return Ok(false) };", "self.lost_log_settled(database).await? else { return Ok(true) };"),
+            ("self.lost_log_settled(database).await? else { return Ok(false) };\n        Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)",
+             "self.lost_log_settled(database).await? else { return Ok(false) };\n        Ok(true)"),
+        ):
+            self.check_rejected_replacements("shared-reach", law, original, (mutant,))
+
     def test_no_claim_is_admitted_beside_a_closed_disposal(self):
         ask = "        ending::require_open(store, self.database, self.claimant.kind()).await?;\n"
         put = "        store.put(&claim_key, Bytes::from_static(&[1])).await?;\n"
@@ -379,7 +411,8 @@ class ReclamationShellTests(ShellCase):
             ("content is gone once no object is stored and the last lease on a key of the log is past",
              "let Some(leased_until) = leased_until else { return Ok(false) };", "let Some(leased_until) = leased_until else { return Ok(true) };"),
             ("content is gone once no object is stored and the last lease on a key of the log is past",
-             "Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)", "Ok(true)"),
+             "let Some(leased_until) = leased_until else { return Ok(false) };\n        Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)",
+             "let Some(leased_until) = leased_until else { return Ok(false) };\n        Ok(true)"),
             ("a patch with a reader counts as read, and so does one that cannot be judged",
              "                Ok(Reader::Found(_)) => { found.read = true; }\n                Ok(Reader::Absent(_)) => { found.unread.insert(patch); }\n",
              "                Ok(Reader::Found(_)) => {}\n                Ok(Reader::Absent(_)) => { found.unread.insert(patch); }\n"),
