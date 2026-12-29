@@ -45,6 +45,81 @@
     "proof::laws::a_renewal_gains_nothing": "verification/verus/place_authority/laws.rs"
   },
   "controls": {
+    "place_authority_stale_scope": {
+      "defect": "Serve under the ordering epoch after a handoff.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "submission_epochs(Some(earlier), now, basis)", "replace": "submission_epochs(Some(earlier), earlier, basis)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "submit_after_handoff", "category": "assertion failed"}]
+    },
+    "place_authority_unknown_refused": {
+      "defect": "Treat a missing lookup as a known outcome.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "submit_failure(late, true)", "replace": "submit_failure(late, false)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "no_definitive_refusal_without_lookup", "category": "assertion failed"}]
+    },
+    "place_authority_ignore_revocation": {
+      "defect": "Return the captured result after scope revocation.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "after_scope(captured, Err(revoked))", "replace": "after_scope(captured, Ok::<(), E>(()))"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "scope_takes_precedence", "category": "assertion failed"}]
+    },
+    "place_authority_disclose_denied_work": {
+      "defect": "Classify a protected refusal as reportable.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "else { WorkRefusal::Protected }", "replace": "else { WorkRefusal::Other }"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "no_denied_work", "category": "assertion failed"}]
+    },
+    "place_authority_hidden_row_bypass": {
+      "defect": "Assume writer authority despite a hidden row.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "let out = reads_every_place(false, held);", "replace": "let out = reads_every_place(true, held);"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "a_hidden_row_hides_every_place", "category": "assertion failed"}]
+    },
+    "place_authority_span_at_epoch": {
+      "defect": "Issue a spanned guard even when the caller supplied an epoch.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "guard(true, at_epoch, held)", "replace": "guard(true, false, held)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "a_spanned_guard_needs_all_its_rights", "category": "assertion failed"}]
+    },
+    "place_authority_local_guard": {
+      "defect": "Check a request over every place as a local guard.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "guard(true, false, held)", "replace": "guard(false, false, held)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "no_guard_over_every_place_passes_unnoticed", "category": "assertion failed"}]
+    },
+    "place_authority_epoch_grants_write": {
+      "defect": "Allow the epoch alone to authorize a table description.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "describes(at_epoch, held)", "replace": "at_epoch || describes(at_epoch, held)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "an_epoch_alone_describes_nothing", "category": "assertion failed"}]
+    },
+    "place_authority_unlicensed_submit": {
+      "defect": "Supply write permission for a submission that lacks it.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "submits(false, erases_only)", "replace": "submits(true, erases_only)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "only_an_erasure_goes_without_write", "category": "assertion failed"}]
+    },
+    "place_authority_frozen_wait": {
+      "defect": "Measure the remaining wait from the original clock reading.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "micros_until_lapse(at, later)", "replace": "micros_until_lapse(at, now)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "a_wait_ends_when_the_authority_lapses", "category": "assertion failed"}]
+    },
+    "place_authority_renew_foreign_caller": {
+      "defect": "Accept a renewal without checking caller identity.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "renews(same_epoch, same_caller, read_every, reads_every)", "replace": "renews(same_epoch, true, read_every, reads_every)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "a_renewal_gains_nothing", "category": "assertion failed"}]
+    },
+    "place_authority_release_on_error": {
+      "defect": "Treat a failed account check as successful.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "after_asking(Err::<(), u64>(error), unjudged, waited_us, patience_us)", "replace": "after_asking(Ok::<(), u64>(()), unjudged, waited_us, patience_us)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "no_page_leaves_without_the_right_of_now", "category": "assertion failed"}]
+    },
+    "place_authority_retry_withdrawn": {
+      "defect": "Retry a withdrawn right as though the provider were silent.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "after_asking(Err::<(), u64>(error), false, waited_us, patience_us)", "replace": "after_asking(Err::<(), u64>(error), true, waited_us, patience_us)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "a_withdrawn_right_ends_at_once", "category": "assertion failed"}]
+    },
+    "place_authority_reset_elapsed": {
+      "defect": "Restart the elapsed clock after patience runs out.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "after_asking(Err::<(), u64>(error), true, waited_us, patience_us)", "replace": "after_asking(Err::<(), u64>(error), true, 0, patience_us)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "a_silent_provider_is_waited_for_no_longer_than_patience", "category": "assertion failed"}]
+    },
+    "place_authority_omit_tag": {
+      "defect": "Discard a supplied client tag before attribution.",
+      "mutate": [{"file": "verification/verus/place_authority/laws.rs", "find": "attributed(grant, Some(tag))", "replace": "attributed(grant, None::<u64>)"}],
+      "expect": [{"file": "verification/verus/place_authority/laws.rs", "function": "no_tag_is_dropped", "category": "assertion failed"}]
+    },
     "submit_checks_old_writer": {
       "defect": "A requested writer epoch replaces serving authority after handoff.",
       "mutate": [{"file":"rust/crates/adapter-services/src/data/adapter/authority_step.rs","find":"Some(epoch) => (epoch, Some(serving)),","replace":"Some(epoch) => (epoch, Some(epoch)),"}],

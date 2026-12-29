@@ -55,6 +55,61 @@
     "proof::record_step::tenure_result_step": "rust/crates/dr-recovery/src/family_head/recovery/witness/record_step.rs"
   },
   "controls": {
+    "witness_record_inclusive_end": {
+      "defect": "Count the exclusive keeper end as covered.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "record_step::tenure_holds(stated, epoch, base, through, cut)", "replace": "record_step::tenure_holds(stated, epoch, base, end, cut)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "the_keeper_end_is_exclusive_in_recovery", "category": "assertion failed"}]
+    },
+    "witness_record_first_layout": {
+      "defect": "Open every header against the initial revision.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "record_step::header_layout(revision, revision)", "replace": "record_step::header_layout(revision, 1)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "header_revision_round_trip", "category": "assertion failed"}]
+    },
+    "witness_record_skip_preparation": {
+      "defect": "Ignore the pending predecessor when reading the journal.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "record_step::journal_read(tip, revision, true)", "replace": "record_step::journal_read(tip, revision, false)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "an_acknowledgement_cannot_close_a_pending_preparation", "category": "assertion failed"}]
+    },
+    "witness_record_accept_later_tip": {
+      "defect": "Check the later tip against itself instead of the prepared revision.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "record_step::resolution(tip, revision, same)", "replace": "record_step::resolution(tip, tip, same)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "a_later_tip_cannot_stand_in_for_the_winner", "category": "assertion failed"}]
+    },
+    "witness_record_reuse_grant": {
+      "defect": "Treat a competing loss as the holder of the grant.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "grant_step(serving, expected, Some((false, held_until)), newest, until, now)", "replace": "grant_step(serving, expected, Some((true, held_until)), newest, until, now)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "another_loss_is_refused", "category": "assertion failed"}]
+    },
+    "witness_record_foreign_retirement": {
+      "defect": "Retire a writer without matching the recorded loss.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "retires(generation, generation, held.0, held.1, now)", "replace": "retires(generation, generation, true, held.1, now)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "only_the_recorded_loss_retires", "category": "assertion failed"}]
+    },
+    "witness_record_repeat_predecessor": {
+      "defect": "Check the first predecessor twice and ignore the second.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "revision_follows(two, revision)", "replace": "revision_follows(one, revision)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "a_revision_follows_one_other", "category": "assertion failed"}]
+    },
+    "witness_record_unchanged_version": {
+      "defect": "Accept matching bytes at the version observed before the put.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "put_landed(next, Some((observed, same_bytes)))", "replace": "put_landed(observed, Some((observed, same_bytes)))"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "an_unmoved_item_settles_nothing", "category": "assertion failed"}]
+    },
+    "witness_record_reuse_bytes": {
+      "defect": "Use the first put’s byte comparison to settle both puts.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "put_landed(next, Some((version, holds_two)))", "replace": "put_landed(next, Some((version, holds_one)))"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "one_read_settles_one_put", "category": "assertion failed"}]
+    },
+    "witness_record_reopen_bucket": {
+      "defect": "Register a closed bucket as though no closure existed.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "bucket_registration(None, false, true)", "replace": "bucket_registration(None, false, false)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "a_closed_bucket_never_registers_again", "category": "assertion failed"}]
+    },
+    "witness_record_invent_registration": {
+      "defect": "Write a closure for an unregistered bucket.",
+      "mutate": [{"file": "verification/verus/witness_record/laws.rs", "find": "bucket_closure(false, epoch_held, closed)", "replace": "bucket_closure(true, epoch_held, closed)"}],
+      "expect": [{"file": "verification/verus/witness_record/laws.rs", "function": "an_unknown_bucket_closes_nothing", "category": "assertion failed"}]
+    },
     "tenure_wrong_epoch": {
       "defect": "Accept a cut from another writer epoch.",
       "mutate": [
