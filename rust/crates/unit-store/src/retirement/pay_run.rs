@@ -8,10 +8,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 use super::admission::{Payment, RecoveryTarget};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask<'a, T> {
     /// Destroy the copy in this recovery bucket.
@@ -204,6 +204,9 @@ pub fn begin<'a, T, E>(payment: &'a Payment<T>, ships: bool) -> Turn<'a, T, E> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<'a, T, E> Law<Ask<'a, T>, Told<E>, End<E>> for PayRun<'a, T> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a, T, E> Plan<Ask<'a, T>, Told<E>, End<E>> for PayRun<'a, T> {

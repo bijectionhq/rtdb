@@ -4,9 +4,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is the row as it was read, with the change made.
 pub enum Act<H> {
@@ -192,6 +192,9 @@ impl LeaseEditRun {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<H, F> Law<Act<H>, Told<H, F>, End<F>> for LeaseEditRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<H, F> Plan<Act<H>, Told<H, F>, End<F>> for LeaseEditRun {

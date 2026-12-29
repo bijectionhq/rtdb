@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 use crate::key_state::{self, KeyState, RegionalKey};
 
@@ -103,6 +103,9 @@ pub fn destroy<E>(drifted: bool) -> EndStep<E> {
     Next::Ask(Bury { region: Region::Serving }, EndRun { region: Region::Serving })
 }
 
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Bury, Buried<E>, Result<(), EndRefusal<E>>> for EndRun {}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Bury, Buried<E>, Result<(), EndRefusal<E>>> for EndRun {
     fn step(self, answer: Buried<E>) -> EndStep<E> {
@@ -177,6 +180,9 @@ impl<E> Law<Look, Seen<E>, Result<RegionalKey, E>> for StateRun {
     ensures leads::<Look, Seen<E>, Result<RegionalKey, E>, StateRun>(out, ()),
 ))]
 pub fn state<E>() -> StateStep<E> { Next::Ask(Look { region: Region::Serving }, StateRun { region: Region::Serving }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Look, Seen<E>, Result<RegionalKey, E>> for StateRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Look, Seen<E>, Result<RegionalKey, E>> for StateRun {

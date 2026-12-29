@@ -6,8 +6,8 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use super::contract::{Law, leads};
-use super::contract::{Next, Plan};
+use super::contract::leads;
+use super::contract::{Law, Next, Plan};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -48,6 +48,9 @@ pub fn lent<Q, A, E, P: Plan<Q, A, E>, C>(first: Next<Q, P, E>, owner: C) -> Nex
         Next::Done(end) => Next::Done((end, owner)),
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<Q, A, E, P: Law<Q, A, E>, C> Law<(Q, C), (A, C), (E, C)> for Lent<P> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<Q, A, E, P: Plan<Q, A, E>, C> Plan<(Q, C), (A, C), (E, C)> for Lent<P> {

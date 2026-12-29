@@ -13,9 +13,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of a birth that takes its id. `T` names one write of the record.
 pub enum Act<T> {
@@ -205,6 +205,9 @@ impl<T> ClaimRun<T> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T, F> Law<Act<T>, Told<T, F>, Result<End<T>, Unfinished<F>>> for ClaimRun<T> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, F> Plan<Act<T>, Told<T, F>, Result<End<T>, Unfinished<F>>> for ClaimRun<T> {

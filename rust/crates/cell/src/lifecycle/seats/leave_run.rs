@@ -5,9 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// Where the source finds a head that selects no move.
 #[derive(Clone, Copy)]
@@ -276,6 +276,9 @@ impl LeaveRun {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<O, H, C, F> Law<Act<O, H>, Told<O, H, C, F>, End<C, F>> for LeaveRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<O, H, C, F> Plan<Act<O, H>, Told<O, H, C, F>, End<C, F>> for LeaveRun {

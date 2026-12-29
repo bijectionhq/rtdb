@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 use crate::key_state::{self, CreateKey, KeyState, MirrorKey};
 
@@ -138,6 +138,9 @@ pub fn begin<E>(drifted: bool) -> Step<E> {
     if drifted { return Next::Done(Err(Refusal::Drifted)); }
     Next::Ask(Ask { what: What::Look, round: 0 }, MakeRun { what: What::Look, round: 0 })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for MakeRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for MakeRun {

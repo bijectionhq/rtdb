@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_run_plan::{Next, Plan};
+use rtdb_run_plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_run_plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_run_plan::contract::leads, vstd::prelude::*};
 
 /// What this writer knows of the attempt's private segment.
 #[derive(Clone, Copy)]
@@ -223,6 +223,9 @@ fn decline<L, E>(known: Known, why: Option<E>) -> Step<L, E> {
         Known::Asked => Next::Ask(Ask::Look, AttemptRun { known, stage: Stage::Looking(why) }),
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<L, E> Law<Ask, Told<L, E>, End<L, E>> for AttemptRun<E> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<L, E> Plan<Ask, Told<L, E>, End<L, E>> for AttemptRun<E> {

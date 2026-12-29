@@ -9,9 +9,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of an attempt before its first swap.
 pub enum Act {
@@ -147,6 +147,9 @@ impl SendRun {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<F> Law<Act, Told<F>, Result<(), Unfinished<F>>> for SendRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F> Plan<Act, Told<F>, Result<(), Unfinished<F>>> for SendRun {

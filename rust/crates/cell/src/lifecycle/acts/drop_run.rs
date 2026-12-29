@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of a Drop. `B` is the head as it was read, `D` the same with the dues that its end leaves, and `C` the
 /// checked seal.
@@ -221,6 +221,9 @@ impl DropRun {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<B, D, C, O, F> Law<Act<B, D, C>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>> for DropRun {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<B, D, C, O, F> Plan<Act<B, D, C>, Told<B, D, C, O, F>, Result<O, Unfinished<F>>> for DropRun {

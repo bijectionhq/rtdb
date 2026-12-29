@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act on a bucket. `E` is the bucket as an expired one, `D` as one without keys.
 pub enum Act<E, D> {
@@ -168,6 +168,9 @@ impl BucketRun {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<E, D, F> Law<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<E, D, F> Plan<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {

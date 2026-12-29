@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 use super::membership::Finish;
 
@@ -286,6 +286,9 @@ impl<H> ChildEditRun<H> {
         Next::Ask(act, ChildEditRun { link, stage })
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<H, F> Law<Act<H>, Told<H, F>, End<F>> for ChildEditRun<H> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<H, F> Plan<Act<H>, Told<H, F>, End<F>> for ChildEditRun<H> {

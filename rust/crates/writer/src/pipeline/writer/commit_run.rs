@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What the run asks for. `W` is the record.
 pub enum Ask<W> {
@@ -137,6 +137,9 @@ pub fn begin<W, P, E>(record: W, erases: bool) -> Step<W, P, E> {
         Next::Ask(Ask::Stage(record), CommitRun { erases, stage: Stage::Staging })
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<W, P, E> Law<Ask<W>, Told<W, P, E>, Result<P, Refusal<E>>> for CommitRun<W> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W, P, E> Plan<Ask<W>, Told<W, P, E>, Result<P, Refusal<E>>> for CommitRun<W> {

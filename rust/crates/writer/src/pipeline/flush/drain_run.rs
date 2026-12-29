@@ -8,10 +8,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 use super::root_basis::{ParkCheck, ParkedHead, park_check};
 #[cfg(verus_keep_ghost)]
-use {super::root_basis::flushed, rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {super::root_basis::flushed, rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What the head is written down for.
 #[derive(Clone, Copy)]
@@ -223,6 +223,9 @@ pub proof fn a_segment_goes_only_below_a_published_root<R>(run: DrainRun<R>, at:
     ensures leads::<Ask, Told<R, E>, End<R, E>, DrainRun<R>>(out, why),
 ))]
 pub fn begin<R, E>(why: Why) -> Step<R, E> { Next::Ask(Ask::Flush, DrainRun { why, spare: FLUSHES, stage: Stage::Flushing }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<R, E> Law<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R, E> Plan<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {

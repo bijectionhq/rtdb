@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_run_plan::{Next, Plan};
+use rtdb_run_plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_run_plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_run_plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask {
     /// Read whether the archive names a pack of the restore's segment.
@@ -191,6 +191,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for ShowRun {
     ensures leads::<Ask, Told<E>, End<E>, ShowRun>(out, scoped),
 ))]
 pub fn begin<E>(scoped: bool) -> Step<E> { Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for ShowRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ShowRun {

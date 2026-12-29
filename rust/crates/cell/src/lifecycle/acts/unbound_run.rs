@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// How often a birth that wins against the fence is judged again.
 pub const JUDGES_AGAIN: u8 = 1;
@@ -492,6 +492,9 @@ impl<N, F> UnboundRun<N, F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<R, N, V, F> Law<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<R, N, V, F> Plan<Act<R, N, V>, Told<R, N, V, F>, Result<End<N>, Unfinished<F>>> for UnboundRun<N, F> {

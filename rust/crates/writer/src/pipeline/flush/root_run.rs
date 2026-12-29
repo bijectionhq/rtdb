@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What tells one root from every other.
 #[derive(Clone, Copy)]
@@ -194,6 +194,9 @@ pub fn begin<S, E>(attempts: usize) -> Step<S, E> {
 pub fn begin_stored<S, E>(stored: S, root: Named) -> Step<S, E> {
     Next::Ask(Ask::Judge { root }, RootRun { spare: 0, stage: Stage::Judging { stored, root } })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<S, E> Law<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>> for RootRun<S> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S, E> Plan<Ask<S>, Told<S, E>, Result<Option<u64>, Refusal<E>>> for RootRun<S> {

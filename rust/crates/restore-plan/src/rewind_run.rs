@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_run_plan::{Next, Plan};
+use rtdb_run_plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_run_plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_run_plan::contract::leads, vstd::prelude::*};
 
 use super::order_step::RestoreOrder;
 
@@ -176,6 +176,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for RewindRun {
     ensures leads::<Ask, Told<E>, End<E>, RewindRun>(out, hidden),
 ))]
 pub fn begin<E>(hidden: bool) -> Step<E> { Next::Ask(Ask::Judge, RewindRun { hidden, stage: Stage::Judge }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for RewindRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for RewindRun {

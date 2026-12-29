@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 #[derive(Clone, Copy)]
 pub struct Order {
@@ -279,6 +279,9 @@ fn go<R, S, E>(order: Order, frontier: u64) -> Step<R, S, E> {
         Next::Done(Ok(Answer::Unchanged))
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<R, S, E> Law<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<R, S, E> Plan<Ask, Told<R, S, E>, End<R, S, E>> for RestoreRun<S, E> {

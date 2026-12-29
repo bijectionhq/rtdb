@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_run_plan::{Next, Plan};
+use rtdb_run_plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_run_plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_run_plan::contract::leads, vstd::prelude::*};
 
 /// Each act of the round `round`. The rounds count down.
 pub enum Ask {
@@ -133,6 +133,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for MarkRun {
     ensures leads::<Ask, Told<E>, End<E>, MarkRun>(out, ()),
 ))]
 pub fn begin<E>(rounds: u64) -> Step<E> { Next::Ask(Ask::Read { round: rounds }, MarkRun { round: rounds, stage: Stage::Read }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for MarkRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for MarkRun {

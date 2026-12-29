@@ -9,9 +9,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 use crate::lifecycle::succession::{LossCall, LossRecord, LostHead, loss_call};
 
@@ -322,6 +322,9 @@ impl<F> LossRun<F> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<C, S, O, F> Law<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<F> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<C, S, O, F> Plan<Act<C, S>, Told<C, S, O, F>, Result<O, Unfinished<F>>> for LossRun<F> {

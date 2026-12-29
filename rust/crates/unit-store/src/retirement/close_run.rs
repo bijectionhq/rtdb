@@ -7,11 +7,11 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 use crate::unit_name::KeyFamily;
 use super::{admission::{Admission, Closing, LateSend}, gate::late_send};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, super::{codec::Record, gate::unread}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, super::{codec::Record, gate::unread}, vstd::prelude::*};
 
 /// What a caller's evidence permits.
 #[derive(Clone, Copy)]
@@ -132,6 +132,9 @@ pub fn begin<T, E>(evidence: Evidence, state: Admission, tag: T) -> Turn<T, E> {
         None => Next::Done(Err(Refusal::Unencoded)),
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T, E> Law<Compare<T>, Told<E>, End<E>> for CloseRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, E> Plan<Compare<T>, Told<E>, End<E>> for CloseRun {

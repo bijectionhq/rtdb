@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of a wake. `H` is a head as it was read, `S` its standing, `T` a seat that landed, `R` the incident of a writer
 /// that met a fault in its log.
@@ -377,6 +377,9 @@ impl<H, F> WakeRun<H, F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<H, S, T, R, O, F> Law<Act<H, S, T, R>, Told<H, S, T, R, O, F>, Result<End<O>, Unfinished<F>>> for WakeRun<H, F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<H, S, T, R, O, F> Plan<Act<H, S, T, R>, Told<H, S, T, R, O, F>, Result<End<O>, Unfinished<F>>> for WakeRun<H, F> {

@@ -9,9 +9,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// How often a publisher reads the head again after another writer moved it.
 pub const READS_AGAIN: u8 = 7;
@@ -217,6 +217,9 @@ impl BindRun {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<S, L, F> Law<Act<S, L>, Told<S, L, F>, Result<(), Unborn<F>>> for BindRun {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<S, L, F> Plan<Act<S, L>, Told<S, L, F>, Result<(), Unborn<F>>> for BindRun {

@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// Why a source is not freed.
 #[derive(Clone, Copy)]
@@ -239,6 +239,9 @@ impl ReleaseRun {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<T, F> Law<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<T, F> Plan<Act<T>, Told<T, F>, Result<(), Unfinished<F>>> for ReleaseRun {

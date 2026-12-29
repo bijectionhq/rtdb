@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_run_plan::{Next, Plan};
+use rtdb_run_plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_run_plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_run_plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask {
     /// Require that no writer is awake, and that the parked head opens that the restore would replace.
@@ -119,6 +119,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for WordRun<E> {
     ensures leads::<Ask, Told<E>, End<E>, WordRun<E>>(out, ()),
 ))]
 pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Base, WordRun::Base) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for WordRun<E> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for WordRun<E> {

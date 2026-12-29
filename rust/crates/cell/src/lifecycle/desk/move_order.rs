@@ -10,9 +10,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// When a move that failed is put to its source, which can refuse it for good.
 #[derive(Clone, Copy)]
@@ -408,6 +408,9 @@ impl<F> CarryRun<F> {
     }
 }
 
+#[cfg(not(verus_keep_ghost))]
+impl<R, F> Law<CarryAct, CarryTold<R, F>, CarryEnd<R, F>> for CarryRun<F> {}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R, F> Plan<CarryAct, CarryTold<R, F>, CarryEnd<R, F>> for CarryRun<F> {
     fn step(self, answer: CarryTold<R, F>) -> CarryTurn<R, F> {
@@ -613,6 +616,9 @@ impl<F> RouteRun<F> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<S, F> Law<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>> for RouteRun<F> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<S, F> Plan<RouteAct<S>, RouteTold<S, F>, Result<(), RouteUnfinished<F>>> for RouteRun<F> {

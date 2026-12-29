@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of a birth. `C` is the replacement's root, `H` its head.
 pub enum Act<C, H> {
@@ -231,6 +231,9 @@ impl<F> ReplacementRun<F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<C, H, F> Law<Act<C, H>, Told<C, H, F>, Result<H, Unfinished<F>>> for ReplacementRun<F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<C, H, F> Plan<Act<C, H>, Told<C, H, F>, Result<H, Unfinished<F>>> for ReplacementRun<F> {

@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// Find the birth of this database.
 pub struct Ask {
@@ -124,6 +124,9 @@ pub fn begin<E>(child: u128, issuer: u128, ancestors: usize) -> Step<E> {
     proof! { stays(child); }
     Next::Ask(Ask { of: child }, BirthsRun { child, issuer, at: child, more: ancestors })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for BirthsRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for BirthsRun {

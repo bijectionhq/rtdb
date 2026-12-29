@@ -9,9 +9,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask {
     /// Count one send in the register of the name.
@@ -128,6 +128,9 @@ impl<T, E> Law<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures leads::<Ask, Told<T, E>, End<T, E>, SendRun<T, E>>(out, ())))]
 pub fn begin<T, E>() -> Turn<T, E> { Next::Ask(Ask::Announce, SendRun::Announcing) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T, E> Law<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, E> Plan<Ask, Told<T, E>, End<T, E>> for SendRun<T, E> {

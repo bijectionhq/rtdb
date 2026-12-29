@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, fold_area))]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask<U> {
     /// Does the table record one of the outputs?
@@ -108,6 +108,9 @@ impl<U> Law<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {
 pub fn begin<U>(outputs: usize, empty: U) -> Step<U> {
     Next::Ask(Ask::OnRecord, AbsorbRead::OnRecord { outputs, empty })
 }
+
+#[cfg(not(all(verus_keep_ghost, fold_area)))]
+impl<U> Law<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {}
 
 #[cfg_attr(all(verus_keep_ghost, fold_area), verus_verify)]
 impl<U> Plan<Ask<U>, Told<U>, Result<End<U>, Stray>> for AbsorbRead<U> {

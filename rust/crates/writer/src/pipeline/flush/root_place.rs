@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What the run asks for. `W` is the certified root with its pages, and `T` the same root once the register holds it.
 pub enum Ask<W, T> {
@@ -151,6 +151,9 @@ pub proof fn no_object_goes_before_its_name<W, T>(run: PlaceRun<W>, ticket: T)
 pub fn begin<W, T, S, E>(work: W) -> Step<W, T, S, E> {
     Next::Ask(Ask::Floor, PlaceRun { stage: Stage::Flooring { work } })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<W, T, S, E> Law<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>> for PlaceRun<W> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W, T, S, E> Plan<Ask<W, T>, Told<T, S, E>, Result<Placed<W, S>, Refusal<E>>> for PlaceRun<W> {

@@ -7,10 +7,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 use rtdb_unit_store::ephemeral::WitnessFence;
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask {
     /// Read the fence before anything is stored.
@@ -143,6 +143,9 @@ pub fn confirm<E>(admitted: WitnessFence, minimum: u64, held: usize, slots: usiz
     if held != slots { return Next::Done(Err(Refusal::Ended)); }
     Next::Ask(Ask::LookAgain, ReserveRun { stage: Stage::LookingAgain, wanted: Wanted { admitted, minimum, total: 0 } })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for ReserveRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ReserveRun {

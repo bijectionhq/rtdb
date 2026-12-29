@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is the name's register as it was read, and `R` a route.
 pub enum Act<H, R> {
@@ -207,6 +207,9 @@ impl<F> BindRun<F> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<H, R, F> Law<Act<H, R>, Told<H, R, F>, End<R, F>> for BindRun<F> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<H, R, F> Plan<Act<H, R>, Told<H, R, F>, End<R, F>> for BindRun<F> {

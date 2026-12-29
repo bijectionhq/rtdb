@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of a seat. `H` is a database as it was read, `P` the permission to replace its writer, `L` that database with what a
 /// writer opens from, `V` the log that this seat took and `S` the writer that opened on it.
@@ -343,6 +343,10 @@ impl<P, F> SeatRun<P, F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<H, P, L, V, S, A, R, F> Law<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>>
+    for SeatRun<P, F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<H, P, L, V, S, A, R, F> Plan<Act<H, P, L, V, S>, Told<H, P, L, V, S, A, R, F>, Result<End<A, R>, Unfinished<F>>>

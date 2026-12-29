@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// What the standing holds when the run begins.
 #[derive(Clone, Copy)]
@@ -269,6 +269,9 @@ impl<F> ResumeRun<F> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<R, F, C> Law<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>> for ResumeRun<F> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R, F, C> Plan<Act<R>, Told<R, F, C>, Result<C, Unfinished<F>>> for ResumeRun<F> {

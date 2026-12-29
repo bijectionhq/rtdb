@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask {
     /// Is every record that this writer sent decided, and the seat still its own?
@@ -124,6 +124,9 @@ pub proof fn the_log_is_judged_after_the_last_append(run: FinishRun)
 pub fn begin<E>() -> Step<E> {
     Next::Ask(Ask::Settle, FinishRun { stage: Stage::Settling })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, Result<bool, Refusal<E>>> for FinishRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, Result<bool, Refusal<E>>> for FinishRun {

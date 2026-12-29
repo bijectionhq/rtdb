@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 use crate::key_state::{self, CreateKey, KeyState};
 
@@ -154,6 +154,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for KekRun {
     ensures leads::<Ask, Told<E>, End<E>, KekRun>(out, seals),
 ))]
 pub fn begin<E>(seals: bool) -> Step<E> { Next::Ask(Ask::Lease, KekRun { at: Ask::Lease, seals }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for KekRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for KekRun {

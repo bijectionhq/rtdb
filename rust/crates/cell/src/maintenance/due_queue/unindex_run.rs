@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act. `H` is the index as it was read, without the item, and `W` the item.
 pub enum Act<H, W> {
@@ -214,6 +214,9 @@ impl UnindexRun {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<H, W, F> Law<Act<H, W>, Told<H, W, F>, End<W, F>> for UnindexRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<H, W, F> Plan<Act<H, W>, Told<H, W, F>, End<W, F>> for UnindexRun {

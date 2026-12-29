@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act of a park. `P` is a writer that is ready to park, `C` the end at which it parked its log and `D` that end on record.
 pub enum Act<P, C, D> {
@@ -204,6 +204,9 @@ impl<D, F> ParkRun<D, F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<P, C, D, F> Law<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> for ParkRun<D, F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<P, C, D, F> Plan<Act<P, C, D>, Told<P, C, D, F>, Result<D, Unfinished<F>>> for ParkRun<D, F> {

@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Outcome, Plan};
+use rtdb_effects::plan::{Next, Outcome, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What the run asks of the writer. `T` is what the caller asked for, and `D` the decision that is ready to be sent.
 pub enum Ask<T, D> {
@@ -156,6 +156,9 @@ impl<T, R, D, E> Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for Publis
         out matches Next::Ask(ask, _) && ask is Lookup,
 ))]
 pub fn begin<T, R, D, E>(terms: T) -> Step<T, R, D, E> { Next::Ask(Ask::Lookup, PublishRun::Looking { terms }) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T, R, D, E> Law<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for PublishRun<T, R> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, R, D, E> Plan<Ask<T, D>, Told<R, D, E>, Result<R, Refusal<E>>> for PublishRun<T, R> {

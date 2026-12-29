@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// What becomes of an upload when a swap stops partway.
 #[derive(Clone, Copy)]
@@ -254,6 +254,9 @@ impl<K, C, O> DiscardRun<K, C, O> {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<K, C, O, F> Law<Act<K, C, O>, Told<O, F>, End<F>> for DiscardRun<K, C, O> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K, C, O, F> Plan<Act<K, C, O>, Told<O, F>, End<F>> for DiscardRun<K, C, O> {

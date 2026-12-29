@@ -5,9 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask<T> {
     /// Replace the marker that has this tag by the answer.
@@ -95,6 +95,9 @@ pub fn begin<T, E>(tag: Option<T>) -> Turn<T, E> {
         None => Next::Ask(Ask::Compare, HoldRun::Comparing),
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<T, E> Law<Ask<T>, Told<E>, End<E>> for HoldRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T, E> Plan<Ask<T>, Told<E>, End<E>> for HoldRun {

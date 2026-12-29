@@ -8,9 +8,9 @@
 #![allow(unexpected_cfgs)]
 
 use super::derived_step::{DerivedStep, PlanningRoot, derived_step};
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What the run asks for. `at` is the position that the record is to take.
 pub enum Ask {
@@ -210,6 +210,9 @@ pub proof fn the_ledgers_are_read_last<A>(run: DerivedRun<A>, at: u64)
 pub fn begin<A, E>() -> Step<A, E> {
     Next::Ask(Ask::Place, DerivedRun { stage: Stage::Placing })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<A, E> Law<Ask, Told<A, E>, End<A, E>> for DerivedRun<A> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<A, E> Plan<Ask, Told<A, E>, End<A, E>> for DerivedRun<A> {

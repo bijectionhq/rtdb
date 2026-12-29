@@ -7,9 +7,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 use crate::key_state::RegionalKey;
 
@@ -193,6 +193,9 @@ pub fn mint<E>(generation: u64) -> MintStep<E> {
     Next::Ask(Ask::Look(generation - 1), MintRun { generation, at: Minting::Before })
 }
 
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, MintEnd<E>> for MintRun {}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, MintEnd<E>> for MintRun {
     fn step(self, answer: Told<E>) -> MintStep<E> {
@@ -309,6 +312,9 @@ pub fn end_series<E>(own_service: bool, own_series: bool) -> SeriesStep<E> {
     if !own_service || !own_series { return Next::Done(Err(EndRefusal::Grant)); }
     Next::Ask(Ask::Look(1), SeriesEndRun { at: 1, step: Ending::First })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {

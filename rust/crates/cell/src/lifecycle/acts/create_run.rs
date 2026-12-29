@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// What an attempt has to do.
 #[derive(Clone, Copy)]
@@ -235,6 +235,9 @@ impl<T, B> CreateRun<T, B> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<T, B, F> Law<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<T, B, F> Plan<Act, Told<T, B, F>, End<T, B, F>> for CreateRun<T, B> {

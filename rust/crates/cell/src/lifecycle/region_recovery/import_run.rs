@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// Why an import binds nothing.
 #[derive(Clone, Copy)]
@@ -361,6 +361,9 @@ impl<F> ImportRun<F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<K, W, H, P, F> Law<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>> for ImportRun<F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<K, W, H, P, F> Plan<Act<K, W, H>, Told<K, W, H, P, F>, Result<P, Unfinished<F>>> for ImportRun<F> {

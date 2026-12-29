@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act. `R` is the row as it was read, and `D` a delete of exactly that write.
 pub enum Act<R, D> {
@@ -273,6 +273,9 @@ impl DropRowRun {
         Next::Done(Ok(how))
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<R, D, F> Law<Act<R, D>, Told<R, D, F>, End<F>> for DropRowRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<R, D, F> Plan<Act<R, D>, Told<R, D, F>, End<F>> for DropRowRun {

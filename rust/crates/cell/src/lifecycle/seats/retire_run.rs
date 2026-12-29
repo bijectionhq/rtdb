@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(all(verus_keep_ghost, cell_model))]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 use crate::lifecycle::succession::MoveStep;
 
@@ -207,6 +207,9 @@ impl<F> RetireRun<F> {
         }
     }
 }
+
+#[cfg(not(all(verus_keep_ghost, cell_model)))]
+impl<H, N, F> Law<Act<H, N>, Told<H, N, F>, Result<(), Unfinished<F>>> for RetireRun<F> {}
 
 #[cfg_attr(all(verus_keep_ghost, cell_model), verus_verify)]
 impl<H, N, F> Plan<Act<H, N>, Told<H, N, F>, Result<(), Unfinished<F>>> for RetireRun<F> {

@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Outcome, Plan};
+use rtdb_effects::plan::{Next, Outcome, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 pub enum Ask {
     /// Look for an earlier Abandon of the key.
@@ -150,6 +150,9 @@ impl<E> Law<Ask, Told<E>, End<E>> for AbandonRun {
     ensures leads::<Ask, Told<E>, End<E>, AbandonRun>(out, ()),
 ))]
 pub fn begin<E>() -> Step<E> { Next::Ask(Ask::Prior, AbandonRun::Looking) }
+
+#[cfg(not(verus_keep_ghost))]
+impl<E> Law<Ask, Told<E>, End<E>> for AbandonRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for AbandonRun {

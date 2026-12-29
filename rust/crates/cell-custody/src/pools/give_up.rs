@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// How long a break lasts before the node looks for the way out. An operator is told at the same time.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
@@ -231,6 +231,9 @@ impl GiveUp {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl Law<Act, Told, Result<(), Stays>> for GiveUp {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Plan<Act, Told, Result<(), Stays>> for GiveUp {

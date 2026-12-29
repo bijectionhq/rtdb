@@ -8,9 +8,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, fewer, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::{fewer, leads}, vstd::prelude::*};
 
 /// One act. `W` is a create of exactly one write.
 pub enum Act<W> {
@@ -188,6 +188,9 @@ impl CreateRowRun {
         }
     }
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<W, T, R, F> Law<Act<W>, Told<W, T, R, F>, End<T, R, F>> for CreateRowRun {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W, T, R, F> Plan<Act<W>, Told<W, T, R, F>, End<T, R, F>> for CreateRowRun {

@@ -6,9 +6,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_effects::plan::{Next, Plan};
+use rtdb_effects::plan::{Next, Plan, contract::Law};
 #[cfg(verus_keep_ghost)]
-use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
+use {rtdb_effects::plan::contract::leads, vstd::prelude::*};
 
 /// What the run asks for. `F` is the publication that stands in the family's fence.
 pub enum Ask<F> {
@@ -171,6 +171,9 @@ pub proof fn a_publication_stands_until_the_mark<F>(run: OwedRun<F>, publication
 pub fn begin<F, E>(at: u64) -> Step<F, E> {
     Next::Ask(Ask::Enter { at }, OwedRun { at, stage: Stage::Entering })
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl<F, E> Law<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>> for OwedRun<F> {}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<F, E> Plan<Ask<F>, Told<F, E>, Result<u64, Refusal<E>>> for OwedRun<F> {

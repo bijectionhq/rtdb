@@ -14,10 +14,16 @@ pub enum Next<Q, P, E> {
     Done(E),
 }
 
+/// Each plan keeps its marker for the request, answer and end types of its proof.
+///
+/// ```compile_fail,E0277
+/// use rtdb_run_plan::contract::Law;
+/// struct Unmodeled;
+/// fn needs_law<P: Law<(), u8, u64>>() {}
+/// needs_law::<Unmodeled>();
+/// ```
 #[cfg(not(verus_keep_ghost))]
-pub trait Law<Q, A, E> {}
-#[cfg(not(verus_keep_ghost))]
-impl<Q, A, E, P> Law<Q, A, E> for P {}
+pub trait Law<Q, A, E>: Sized {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
