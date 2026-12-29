@@ -91753,6 +91753,209 @@
           "find": "if widens(left, right) { right } else { left }",
           "replace": "if widens(left, right) { left } else { right }"
         },
+        "lang_early_age_start": {
+          "function": "rtdb_lang::calendar_fields::age_start",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "(number - 1) * length as i64 + 1",
+          "replace": "(number - 1) * length as i64",
+          "defect": "Starts a positive century or millennium one year early."
+        },
+        "lang_elapsed_minutes": {
+          "function": "rtdb_lang::calendar_fields::clock_of",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "minute: second_of_day / 60 % 60",
+          "replace": "minute: second_of_day / 60",
+          "defect": "Counts minutes since midnight instead of minutes within the hour."
+        },
+        "lang_next_decade": {
+          "function": "rtdb_lang::calendar_fields::decade_of",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "as i64 - 214_748_365",
+          "replace": "as i64 - 214_748_364",
+          "defect": "Shifts the decade number forward by one."
+        },
+        "lang_iso_sunday": {
+          "function": "rtdb_lang::calendar_fields::field_of",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "TemporalField::Dow => (moment.weekday % 7) as i64",
+          "replace": "TemporalField::Dow => moment.weekday as i64",
+          "defect": "Returns seven for Sunday in DOW."
+        },
+        "lang_unsigned_offset_minutes": {
+          "function": "rtdb_lang::calendar_fields::offset_parts",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "if negative { (-hours, -minutes) }",
+          "replace": "if negative { (-hours, minutes) }",
+          "defect": "Loses the sign of the minute component west of UTC."
+        },
+        "lang_early_quarter_rollover": {
+          "function": "rtdb_lang::calendar_fields::quarter_of",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "(month - 1) / 3 + 1",
+          "replace": "month / 3 + 1",
+          "defect": "Moves the last month of each quarter into the next quarter."
+        },
+        "lang_zero_based_quarter_start": {
+          "function": "rtdb_lang::calendar_fields::quarter_start",
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "find": "3 * (quarter_of(month) - 1) + 1",
+          "replace": "3 * (quarter_of(month) - 1)",
+          "defect": "Returns the month before the quarter starts."
+        },
+        "lang_reset_oversized_count": {
+          "function": "rtdb_lang::places::at_most_all",
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "if count > usize::MAX as i128 { usize::MAX }",
+          "replace": "if count > usize::MAX as i128 { 0 }",
+          "defect": "Resets an oversized count to zero instead of saturating."
+        },
+        "lang_accept_past_end": {
+          "function": "rtdb_lang::places::element_index",
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "subscript - base < count as i128",
+          "replace": "subscript - base <= count as i128",
+          "defect": "Admits the first subscript beyond the list."
+        },
+        "lang_reject_first_reverse_field": {
+          "function": "rtdb_lang::places::field_index",
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "field < 0 && field >= -fields",
+          "replace": "field < 0 && field > -fields",
+          "defect": "Rejects the first field when counting backwards."
+        },
+        "lang_keep_overlay_start": {
+          "function": "rtdb_lang::places::overlaid",
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "(at_most_all(start - 1), at_most_all",
+          "replace": "(at_most_all(start), at_most_all",
+          "defect": "Keeps the character at the overlay start in the prefix."
+        },
+        "lang_reject_full_trim": {
+          "function": "rtdb_lang::places::trimmed_length",
+          "file": "rust/crates/lang/src/places.rs",
+          "find": "if count > length { return Err(Untrimmed::PastTheStart); }",
+          "replace": "if count >= length { return Err(Untrimmed::PastTheStart); }",
+          "defect": "Rejects trimming exactly the full array."
+        },
+        "lang_dispatch_float_to_decimal": {
+          "function": "rtdb_lang::operator_row::compute",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Computation::Floats => Ok(Outcome::Elsewhere { by: Elsewhere::Floats, gives })",
+          "replace": "Computation::Floats => Ok(Outcome::Elsewhere { by: Elsewhere::Decimals, gives })",
+          "defect": "Routes floating point arithmetic to the decimal evaluator."
+        },
+        "lang_narrow_unsigned_count": {
+          "function": "rtdb_lang::operator_row::counted_width",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "_ => Width::W64,",
+          "replace": "_ => Width::W32,",
+          "defect": "Counts unsigned operands at 32 bits."
+        },
+        "lang_reject_success": {
+          "function": "rtdb_lang::operator_row::done",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Ok(value) => Ok(Outcome::Done(value)),",
+          "replace": "Ok(_) => Err(Fault::Overflow),",
+          "defect": "Reports overflow for a successful computation."
+        },
+        "lang_misreport_zero_divisor": {
+          "function": "rtdb_lang::operator_row::integers",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Err(Refusal::ByZero) => return Err(Fault::ByZero),",
+          "replace": "Err(Refusal::ByZero) => return Err(Fault::NoOperator),",
+          "defect": "Reports division by zero as a missing operator."
+        },
+        "lang_add_days_on_subtraction": {
+          "function": "rtdb_lang::operator_row::intervals",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "left.1.checked_sub(right.1)",
+          "replace": "left.1.checked_add(right.1)",
+          "defect": "Adds days when subtracting intervals."
+        },
+        "lang_widen_real": {
+          "function": "rtdb_lang::operator_row::kind_held",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "32 => Some(Kind::Number(Number::Real)),",
+          "replace": "32 => Some(Kind::Number(Number::Double)),",
+          "defect": "Classifies a 32-bit float as DOUBLE."
+        },
+        "lang_reject_i64_max": {
+          "function": "rtdb_lang::operator_row::long",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "value <= 0x7fff_ffff_ffff_ffff { Some(value as i64)",
+          "replace": "value < 0x7fff_ffff_ffff_ffff { Some(value as i64)",
+          "defect": "Rejects the largest signed 64-bit value."
+        },
+        "lang_unscaled_long_product": {
+          "function": "rtdb_lang::operator_row::long_times",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Some(product) => match long(product)",
+          "replace": "Some(_) => match long(part as i128)",
+          "defect": "Checks and returns the original 64-bit component instead of its product."
+        },
+        "lang_milliseconds_as_micros": {
+          "function": "rtdb_lang::operator_row::parts_held",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(millis as i64) * 1_000_000",
+          "replace": "(millis as i64) * 1_000",
+          "defect": "Converts milliseconds to microseconds in the nanosecond slot."
+        },
+        "lang_widen_smallint_quotient": {
+          "function": "rtdb_lang::operator_row::quotient_column",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Width::W16 => ColumnKind::Int16,",
+          "replace": "Width::W16 => ColumnKind::Int32,",
+          "defect": "Widens a signed 16-bit quotient column to 32 bits."
+        },
+        "lang_ignore_duration_factor": {
+          "function": "rtdb_lang::operator_row::scale",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Held::Duration { value, unit } => match long_times(value, factor)",
+          "replace": "Held::Duration { value, unit } => match long_times(value, 1)",
+          "defect": "Ignores the duration scale factor."
+        },
+        "lang_reject_i32_min": {
+          "function": "rtdb_lang::operator_row::short",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "if -0x8000_0000 <= value &&",
+          "replace": "if -0x8000_0000 < value &&",
+          "defect": "Rejects the smallest signed 32-bit value."
+        },
+        "lang_multiplier_as_product": {
+          "function": "rtdb_lang::operator_row::short_times",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Some(product) => match short(product)",
+          "replace": "Some(_) => match short(factor)",
+          "defect": "Uses the multiplier as the 32-bit product."
+        },
+        "lang_million_nanos_per_second": {
+          "function": "rtdb_lang::operator_row::steps",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(TimeUnit::Second, TimeUnit::Nanosecond) => 1_000_000_000,",
+          "replace": "(TimeUnit::Second, TimeUnit::Nanosecond) => 1_000_000,",
+          "defect": "Counts only a million nanoseconds per second."
+        },
+        "lang_reverse_tick_difference": {
+          "function": "rtdb_lang::operator_row::ticks",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Arithmetic::Subtract => left - right,",
+          "replace": "Arithmetic::Subtract => right - left,",
+          "defect": "Reverses the operands of tick subtraction."
+        },
+        "lang_duration_in_seconds": {
+          "function": "rtdb_lang::operator_row::ticks_held",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Held::Duration { value, unit } => Some((value, unit)),",
+          "replace": "Held::Duration { value, .. } => Some((value, TimeUnit::Second)),",
+          "defect": "Reads all duration ticks as seconds."
+        },
+        "lang_sign_extend_unsigned": {
+          "function": "rtdb_lang::operator_row::whole_held",
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Held::Unsigned { value, .. } => Some(value as i128),",
+          "replace": "Held::Unsigned { value, .. } => Some(value as i64 as i128),",
+          "defect": "Interprets the high bit of an unsigned integer as a sign bit."
+        },
         "the_year_2000_opens_a_century": {
           "function": "rtdb_lang::calendar_fields::age_of",
           "file": "rust/crates/lang/src/calendar_fields.rs",
