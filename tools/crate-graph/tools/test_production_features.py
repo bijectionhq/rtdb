@@ -253,14 +253,19 @@ class ProductionFeatures(unittest.TestCase):
         self.assertIn("rtdb-ffi-ephemeral reaches simulation or test feature logkeeper-local/sim", found)
         self.assertFalse(any(problem.startswith("rtdb-cli") for problem in found))
 
-    def test_host_crypto_is_direct_only_for_servers_or_memory(self):
+    def test_host_links_server_and_memory_dependencies_only_for_their_features(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))
         host = "rtdb-host"
-        for features, direct in [((), False), (("verus",), False), (("servers",), True), (("memory",), True),
-                                 (("sim", "dst-fast-crypto"), True)]:
+        shared = {"rtdb-crypto", "rtdb-cell-ingress", "rtdb-wire"}
+        server_only = {"rtdb-database", "bytes", "http", "sha2"}
+        for features, expected in [
+            ((), set()), (("verus",), set()), (("servers",), shared | server_only),
+            (("memory",), shared), (("sim", "dst-fast-crypto"), shared),
+        ]:
             with self.subTest(features=features):
                 links = production_features.closure(packages, host, root_features=features)
-                self.assertEqual((host, "rtdb-crypto") in links.active, direct)
+                direct = {dep for owner, dep in links.active if owner == host}
+                self.assertEqual(direct & (shared | server_only), expected)
 
     def test_optional_dependencies_follow_their_consuming_features(self):
         packages = production_features.workspace_packages(metadata(production_features.REPO))

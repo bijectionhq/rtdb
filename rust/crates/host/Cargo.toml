@@ -15,13 +15,18 @@ default = []
 # Client-facing HTTP/gRPC server and adapter routes (`rtdb-adapter-services`, `rtdb-grpc`).
 # Disabled by lean simulation harnesses (`rtdb-sim`) that drive nodes directly through `rtdb-session`.
 servers = [
+    "dep:rtdb-cell-ingress",
     "dep:rtdb-crypto",
+    "dep:rtdb-database",
     "rtdb-host-config/servers",
     "dep:rtdb-adapter-server",
     "dep:rtdb-adapter-services",
     "dep:rtdb-adapter-api",
     "dep:rtdb-grpc",
     "rtdb-wire/grpc",
+    "dep:bytes",
+    "dep:http",
+    "dep:sha2",
     "dep:tonic",
     "dep:hyper",
     "dep:hyper-util",
@@ -39,7 +44,10 @@ cloudwatch = ["rtdb-telemetry/cloudwatch"]
 test-support = ["memory", "rtdb-host-config/test-support", "rtdb-auth/test-support", "rtdb-cell/test-support", "rtdb-telemetry/test-support", "dep:rcgen", "dep:rtdb-submit", "dep:tempfile"]
 # Memory media (`memory::MemoryMedia`): one ephemeral in-process cell over the keepers of the Logkeeper testkit. Only tests
 # enable it.
-memory = ["dep:bijection-object-store", "dep:rtdb-crypto", "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-pool-feed"]
+memory = [
+    "dep:bijection-object-store", "dep:rtdb-cell-ingress", "dep:rtdb-crypto", "dep:rtdb-pool-feed", "dep:rtdb-wire",
+    "dep:logkeeper", "dep:logkeeper-contract", "dep:logkeeper-testkit",
+]
 # `MemoryMedia::simulated`: a cell of a deterministic simulation. No production build enables it.
 sim = ["memory", "dep:rtdb-format", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-read-tiers/sim"]
 # The host and cluster simulations share the same fault decorators and history oracle.
@@ -57,13 +65,13 @@ verus = [
     "rtdb-budget/verus",
     "rtdb-catalog/verus",
     "rtdb-cell-custody/verus",
-    "rtdb-cell-ingress/verus",
+    "rtdb-cell-ingress?/verus",
     "rtdb-cell-membership/verus",
     "rtdb-cell-registers/verus",
     "rtdb-cell/verus",
     "rtdb-columnar/verus",
     "rtdb-crypto?/verus",
-    "rtdb-database/verus",
+    "rtdb-database?/verus",
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-engine/verus",
@@ -102,7 +110,7 @@ verus = [
     "rtdb-tx-contract/verus",
     "rtdb-unit-store/verus",
     "rtdb-value/verus",
-    "rtdb-wire/verus",
+    "rtdb-wire?/verus",
     "rtdb-writer/verus",
     "rtdb-writer-retention/verus",
 ]
@@ -112,7 +120,7 @@ rtdb-identity-records.workspace = true
 rtdb-format-keys.workspace = true
 bijection-object-store = { workspace = true, optional = true }
 rtdb-cell-custody = { workspace = true, features = ["keeper"] }
-rtdb-cell-ingress.workspace = true
+rtdb-cell-ingress = { workspace = true, optional = true }
 rtdb-telemetry.workspace = true
 bijection-effects.workspace = true
 rcgen = { version = "=0.14.10", optional = true }
@@ -123,8 +131,8 @@ rtdb-reclaim.workspace = true
 rtdb-reclaim-ledger.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rtdb-recovery-proof.workspace = true
-rtdb-wire.workspace = true
-rtdb-database.workspace = true
+rtdb-wire = { workspace = true, optional = true }
+rtdb-database = { workspace = true, optional = true }
 rtdb-blob.workspace = true
 rtdb-read-tiers = { workspace = true, features = ["peer-server"] }
 rtdb-trust.workspace = true
@@ -177,15 +185,15 @@ rtdb-grpc = { workspace = true, optional = true }
 rtdb-pgwire = { workspace = true, optional = true }
 rtdb-flight-sql = { workspace = true, optional = true }
 uuid.workspace = true
-bytes.workspace = true
-http.workspace = true
+bytes = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
 http-body-util = { version = "=0.1.5", optional = true }
 hyper = { version = "=1.12.0", features = ["http1", "http2", "server"], optional = true }
 hyper-util = { version = "=0.1.22", features = ["tokio"], optional = true }
 tonic = { version = "=0.14.5", optional = true }
 tokio = { workspace = true, features = ["macros", "net", "rt", "rt-multi-thread", "sync", "time"] }
 tokio-util.workspace = true
-sha2.workspace = true
+sha2 = { workspace = true, optional = true }
 futures.workspace = true
 tracing.workspace = true
 rtdb-crypto = { workspace = true, optional = true }
@@ -195,6 +203,10 @@ rustix = { version = "1", features = ["thread"] }
 
 [dev-dependencies]
 bijection-object-store.workspace = true
+bytes.workspace = true
+http.workspace = true
+rtdb-cell-ingress.workspace = true
+sha2.workspace = true
 rtdb-format.workspace = true
 serde_json.workspace = true
 rtdb-lang.workspace = true

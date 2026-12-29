@@ -81,7 +81,7 @@ DEFAULT_EXCLUSIONS = {
         "rtdb-sql-ident", "rtdb-sql-indexes", "rtdb-sql-syntax", "rtdb-xtql",
         "rtdb-flight-sql", "rtdb-native-api", "rtdb-pgwire",
     } for root in ("rtdb-deploy", "rtdb-host-config")},
-    "rtdb-host": set(),
+    "rtdb-host": {"rtdb-cell-ingress"},
 }
 for root in ("rtdb-query", "rtdb-adapter-feeds", "rtdb-adapter-services", "rtdb-tx", "rtdb-writer", "rtdb-embedded", "rtdb-ffi-core", "rtdb-ffi", "rtdb-ffi-sql"):
     DEFAULT_EXCLUSIONS.setdefault(root, set()).update(RELATIONAL_ENGINE | {"regex"})
