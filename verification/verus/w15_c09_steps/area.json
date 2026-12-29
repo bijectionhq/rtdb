@@ -57,7 +57,13 @@
     "proof::desk_step::decision_visible": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::version_placed": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
     "proof::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-    "proof::desk_step::edits_only_rows": "rust/crates/writer/src/pipeline/writer/desk_step.rs"
+    "proof::desk_step::edits_only_rows": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::snapshot_safe": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::flush_for_erase": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::shipment_retired": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::home_key_lookup": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::pin_enrollment": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+    "proof::desk_step::possibly_fenced": "rust/crates/writer/src/pipeline/writer/desk_step.rs"
   },
   "controls": {
     "writer_late_deadline": {
@@ -766,6 +772,108 @@
         {
           "file": "verification/verus/w15_c09_steps/laws.rs",
           "function": "writing_a_firing_keeps_the_deadline_event_generation_and_certificate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "snapshot_ignores_clearance": {
+      "defect": "An empty unmasked set suffices even without clearance.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "clear && unmasked.is_none()",
+          "replace": "unmasked.is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "snapshot_safe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "overload_flushes_without_erase": {
+      "defect": "An unpublished overload forces a flush on a turn without erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "erases && unpublished_overload\n}",
+          "replace": "unpublished_overload\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "flush_for_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shipment_past_retirement": {
+      "defect": "A shipment ending beyond the retirement frontier is treated as retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "end <= retired\n}",
+          "replace": "end >= retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "shipment_retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_key_lookup": {
+      "defect": "A key lookup outside the home database takes the home path.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "home && by_key\n}",
+          "replace": "by_key\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "home_key_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pin_backdated_to_zero": {
+      "defect": "A new enrollment pins zero instead of the current position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "match original { Some(at) => at, None => current }\n}",
+          "replace": "match original { Some(at) => at, None => 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "pin_enrollment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "observed_fence_cleared": {
+      "defect": "An observed fence is treated as clear while an absent observation remains conservative.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "find": "match observation { Some(fenced) => fenced, None => true }",
+          "replace": "match observation { Some(_) => false, None => true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
+          "function": "possibly_fenced",
           "category": "postcondition not satisfied"
         }
       ]

@@ -88,7 +88,9 @@
     "proof::laws::an_erase_shows_in_its_bounds": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::the_ids_of_one_row_hold_it_alone": "verification/verus/w20_c08_steps/laws.rs",
     "proof::laws::an_outer_unnest_keeps_what_an_inner_one_drops": "verification/verus/w20_c08_steps/laws.rs",
-    "proof::turns_step::current_conflict": "rust/crates/writer/src/pipeline/turns/turns_step.rs"
+    "proof::turns_step::current_conflict": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+    "proof::turns_step::report_lapses": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+    "proof::turns_step::lapse_group": "rust/crates/writer/src/pipeline/turns/turns_step.rs"
   },
   "controls": {
     "w20_c08_control_members_standing_place": {
@@ -1083,6 +1085,40 @@
         {
           "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
           "function": "current_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "report_lapses_before_exit": {
+      "defect": "A nonzero count triggers a report while the turn is still active.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "leaves && count != 0",
+          "replace": "count != 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "function": "report_lapses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lapse_group_loses_minimum": {
+      "defect": "A zero capacity produces an empty group instead of the minimum of one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "find": "if capacity == 0 { 1 } else { capacity }",
+          "replace": "capacity"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
+          "function": "lapse_group",
           "category": "postcondition not satisfied"
         }
       ]

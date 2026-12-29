@@ -264,7 +264,8 @@
     "proof::occupancy::SeatEpochs::seat": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::occupancy::Seated::epoch": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
     "proof::order::Queue::last_decided": "rust/crates/writer/src/speculation/order.rs",
-    "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs"
+    "proof::order::Queue::next_position": "rust/crates/writer/src/speculation/order.rs",
+    "proof::witness_time::open_for_preparation": "rust/crates/writer/src/pipeline/writer/witness_time.rs"
   },
   "controls": {
     "publish_due_contract_unbound": {
@@ -5701,6 +5702,23 @@
         {
           "file": "rust/crates/writer/src/speculation/order.rs",
           "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "preparation_outside_window": {
+      "defect": "An absent horizon permits preparation even when the window is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "find": "open_window && !has_horizon",
+          "replace": "!has_horizon"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/witness_time.rs",
+          "function": "open_for_preparation",
           "category": "postcondition not satisfied"
         }
       ]

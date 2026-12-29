@@ -13,7 +13,8 @@
     "proof::laws::a_wait_ends_by_the_callers_deadline": "verification/verus/park_step/laws.rs",
     "proof::laws::a_later_look_leaves_no_more_time": "verification/verus/park_step/laws.rs",
     "proof::laws::probes_end": "verification/verus/park_step/laws.rs",
-    "proof::park_step::refusal_action": "rust/crates/writer/src/pipeline/writer/park_step.rs"
+    "proof::park_step::refusal_action": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+    "proof::park_step::deferred_until": "rust/crates/writer/src/pipeline/writer/park_step.rs"
   },
   "controls": {
     "reservation_spins_at_lapse": {
@@ -97,6 +98,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
           "function": "refusal_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "deadline_without_deferral": {
+      "defect": "A deadline is retained even when the writer does not defer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "find": "if deferred { until } else { None }\n}",
+          "replace": "until\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/park_step.rs",
+          "function": "deferred_until",
           "category": "postcondition not satisfied"
         }
       ]
