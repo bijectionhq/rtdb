@@ -1,10 +1,12 @@
 {
-  "summary": "Operator cases, recovery cadence, cancellation cuts, log trim prefixes and S3 object prefixes.",
+  "summary": "Operator cases, recovery cadence, cancellation cuts and object prefix composition.",
   "caller_sources": [
     "rust/crates/query/src/sections/read/operator_cases.rs",
     "rust/crates/cell/src/lifecycle/region_recovery/assembly.rs",
     "rust/crates/effects/src/cancel.rs",
-    "rust/crates/s3/src/lib.rs"
+    "rust/crates/blob/src/key.rs",
+    "rust/crates/s3/src/lib.rs",
+    "rust/crates/s3/src/open.rs"
   ],
   "flags": [
     "--edition",
@@ -52,6 +54,26 @@
     "proof::laws::a_parsed_bucket_prefix_precedes_the_root": "verification/verus/w27_c15_steps/laws.rs"
   },
   "controls": {
+    "use_text_index": {
+      "defect": "Route the numeric count through the text index.",
+      "mutate": [{"file": "verification/verus/w27_c15_steps/laws.rs", "find": "!operator_cases_step::textual(operator_cases_step::indexed_by(operator_cases_step::Index::Ordered))", "replace": "!operator_cases_step::textual(operator_cases_step::indexed_by(operator_cases_step::Index::Text))"}],
+      "expect": [{"file": "verification/verus/w27_c15_steps/laws.rs", "function": "the_ordered_count_uses_a_numeric_index", "category": "postcondition not satisfied"}]
+    },
+    "check_lifecycle_for_shipping": {
+      "defect": "Read the bucket lifecycle interval for the holder cadence.",
+      "mutate": [{"file": "verification/verus/w27_c15_steps/laws.rs", "find": "cadence(periods).1", "replace": "cadence(periods).0"}],
+      "expect": [{"file": "verification/verus/w27_c15_steps/laws.rs", "function": "buckets_check_the_interval_used_by_holders", "category": "postcondition not satisfied"}]
+    },
+    "omit_completing_cut": {
+      "defect": "Subtract a wait without counting the completing cut.",
+      "mutate": [{"file": "verification/verus/w27_c15_steps/laws.rs", "find": "cancel_step::remaining(cancel_step::successor(waits) as usize)", "replace": "cancel_step::remaining(waits)"}],
+      "expect": [{"file": "verification/verus/w27_c15_steps/laws.rs", "function": "the_completing_cut_counts_exactly_the_previous_waits", "category": "postcondition not satisfied"}]
+    },
+    "discard_provider_prefix": {
+      "defect": "Compose the root without the validated provider prefix.",
+      "mutate": [{"file": "verification/verus/w27_c15_steps/laws.rs", "find": "prefix_step::composition(Some(base), Some(root))", "replace": "prefix_step::composition(None, Some(root))"}],
+      "expect": [{"file": "verification/verus/w27_c15_steps/laws.rs", "function": "a_parsed_bucket_prefix_precedes_the_root", "category": "postcondition not satisfied"}]
+    },
     "w27_c15_assembly_periods": {
       "defect": "Transposes the deployment intervals.",
       "mutate": [

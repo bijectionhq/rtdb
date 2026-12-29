@@ -2,6 +2,7 @@
   "summary": "OTLP requests, resolved clock readings, recorded page overlays, probe orders and due failure series.",
   "caller_sources": [
     "rust/crates/telemetry/src/metric_export/otlp/mod.rs",
+    "rust/crates/storage-encoding/src/order.rs",
     "rust/crates/storage-encoding/src/order/placed.rs",
     "rust/crates/catalog/src/page_view.rs",
     "rust/crates/format/src/probe.rs",
@@ -48,6 +49,16 @@
     "proof::laws::positions_rise": "verification/verus/w27_c06_steps/laws.rs"
   },
   "controls": {
+    "double_batch": {
+      "defect": "Reserve space for two full batches in a single request.",
+      "mutate": [{"file": "verification/verus/w27_c06_steps/laws.rs", "find": "batch_step::points() * otlp_step::with_row", "replace": "2 * batch_step::points() * otlp_step::with_row"}],
+      "expect": [{"file": "verification/verus/w27_c06_steps/laws.rs", "function": "a_full_request_is_small", "category": "postcondition not satisfied"}]
+    },
+    "repeat_probe": {
+      "defect": "Allow a second probe at the same index.",
+      "mutate": [{"file": "verification/verus/w27_c06_steps/laws.rs", "find": "0 <= one < other < order.len()", "replace": "0 <= one <= other < order.len()"}],
+      "expect": [{"file": "verification/verus/w27_c06_steps/laws.rs", "function": "positions_rise", "category": "postcondition not satisfied"}]
+    },
     "w27_c06_batch_batch_points": {
       "defect": "Sends a request of one point less.",
       "mutate": [

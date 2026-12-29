@@ -27,6 +27,16 @@
     "proof::laws::a_count_stands_beside_its_kind": "verification/verus/w27_c09_steps/laws.rs"
   },
   "controls": {
+    "reuse_first_move": {
+      "defect": "Check the first move twice without consulting the second identifier.",
+      "mutate": [{"file": "verification/verus/w27_c09_steps/laws.rs", "find": "selected_move_step::names(control, other)", "replace": "selected_move_step::names(control, one)"}],
+      "expect": [{"file": "verification/verus/w27_c09_steps/laws.rs", "function": "a_head_selects_at_most_one_move", "category": "postcondition not satisfied"}]
+    },
+    "repeat_first_count": {
+      "defect": "Export the first count beside every kind.",
+      "mutate": [{"file": "verification/verus/w27_c09_steps/laws.rs", "find": "untaken_jobs_step::seconds(rows)[at]", "replace": "untaken_jobs_step::seconds(rows)[0]"}],
+      "expect": [{"file": "verification/verus/w27_c09_steps/laws.rs", "function": "a_count_stands_beside_its_kind", "category": "postcondition not satisfied"}]
+    },
     "w27_c09_index_key_first_value": {
       "defect": "Drops a value that the reader took.",
       "mutate": [

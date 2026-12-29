@@ -13,6 +13,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::delivery::coverage_end": "rust/crates/changes/src/changes/delivery.rs",
+    "proof::delivery::would_truncate": "rust/crates/changes/src/changes/delivery.rs",
+    "proof::tree::walk": "rust/crates/storage-encoding/src/tree.rs",
+    "proof::tree::agree": "rust/crates/storage-encoding/src/tree.rs",
     "proof::whole_step::is_cut": "rust/crates/changes/src/changes/whole_step.rs",
     "proof::whole_step::admits": "rust/crates/changes/src/changes/whole_step.rs",
     "proof::whole_step::sheds": "rust/crates/changes/src/changes/whole_step.rs",
@@ -31,6 +35,44 @@
     "proof::laws::the_two_gauges_have_two_names": "verification/verus/w27_c07_steps/laws.rs"
   },
   "controls": {
+    "forget_omission": {
+      "defect": "Discard the shed boundary before admitting the next piece.",
+      "mutate": [{"file": "verification/verus/w27_c07_steps/laws.rs", "find": "!admitted(at, through, Some(shed))", "replace": "!admitted(at, through, None)"}],
+      "expect": [{"file": "verification/verus/w27_c07_steps/laws.rs", "function": "a_shed_group_stays_out", "category": "postcondition not satisfied"}]
+    },
+    "admit_past_coverage": {
+      "defect": "Admit against the maximum version instead of the shared cut.",
+      "mutate": [{"file": "verification/verus/w27_c07_steps/laws.rs", "find": "requires admitted(at, through, omitted)", "replace": "requires admitted(at, u64::MAX, omitted)"}],
+      "expect": [{"file": "verification/verus/w27_c07_steps/laws.rs", "function": "an_admitted_group_is_not_cut", "category": "postcondition not satisfied"}]
+    },
+    "count_first_twice": {
+      "defect": "Charge the first group twice when checking page limits.",
+      "mutate": [{"file": "verification/verus/w27_c07_steps/laws.rs", "find": "!overfull(1, limit, bytes, target)", "replace": "!overfull(2, limit, bytes, target)"}],
+      "expect": [{"file": "verification/verus/w27_c07_steps/laws.rs", "function": "the_only_group_is_never_shed", "category": "postcondition not satisfied"}]
+    },
+    "forget_last_group": {
+      "defect": "Use the coverage bound as the last shown group after shedding.",
+      "mutate": [{"file": "verification/verus/w27_c07_steps/laws.rs", "find": "==> closed_prefix(through, omitted, last_or(last, through))", "replace": "==> closed_prefix(through, omitted, last_or(None, through))"}],
+      "expect": [{"file": "verification/verus/w27_c07_steps/laws.rs", "function": "a_page_ends_within_its_coverage", "category": "postcondition not satisfied"}]
+    },
+    "reuse_count_name": {
+      "defect": "Use the pending count series for the age gauge.",
+      "mutate": [
+        {"file": "rust/crates/host/src/meters/pending_retirements_step.rs", "find": "fn age_series() -> Seq<char> { \"rtdb_erase_retirement_pending_oldest_age_seconds\"@ }", "replace": "fn age_series() -> Seq<char> { count_series() }"},
+        {"file": "rust/crates/host/src/meters/pending_retirements_step.rs", "find": "    \"rtdb_erase_retirement_pending_oldest_age_seconds\"\n", "replace": "    \"rtdb_erase_retirement_pending\"\n"}
+      ],
+      "expect": [{"file": "verification/verus/w27_c07_steps/laws.rs", "function": "the_two_gauges_have_two_names", "category": "assertion failed"}]
+    },
+    "omit_at_coverage_end": {
+      "defect": "Report full coverage when the group at the endpoint was omitted.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/delivery.rs", "find": "if stop <= through { return last; }", "replace": "if stop < through { return last; }"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/delivery.rs", "function": "coverage_end", "category": "postcondition not satisfied"}]
+    },
+    "keep_one_group_over_limit": {
+      "defect": "Take another group when the page already holds the limit.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/delivery.rs", "find": "fn would_truncate(kept: usize, limit: usize) -> bool {\n    limit <= kept", "replace": "fn would_truncate(kept: usize, limit: usize) -> bool {\n    limit < kept"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/delivery.rs", "function": "would_truncate", "category": "postcondition not satisfied"}]
+    },
     "w27_c07_whole_is_cut": {
       "defect": "A shorter coverage cuts the group at its own end.",
       "mutate": [

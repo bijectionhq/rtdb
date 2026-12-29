@@ -56,12 +56,38 @@
     "proof::interval_step::negated": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::all_digits": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::interval_step::fraction_fits": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
+    "proof::interval_step::interval_component_order_ok": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs",
     "proof::laws::admitting_the_same_cut_twice_changes_nothing": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::either_answer_consumes_one_turn": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::a_failure_rejects_even_a_complete_prefix": "verification/verus/w27_c19_steps/laws.rs",
     "proof::laws::a_borrowed_second_preserves_the_negated_duration": "verification/verus/w27_c19_steps/laws.rs"
   },
   "controls": {
+    "repeat_interval_component": {
+      "defect": "Accept an ISO interval component twice at the same index.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs", "find": "Some(prev) => prev < index,\n    }\n}", "replace": "Some(prev) => prev <= index,\n    }\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/temporal_text/interval_step.rs", "function": "interval_component_order_ok", "category": "postcondition not satisfied"}]
+    },
+    "cap_foreign_history": {
+      "defect": "Apply a local ceiling to foreign history on the second admission.",
+      "mutate": [{"file": "verification/verus/w27_c19_steps/laws.rs", "find": "at_member(own, family_member_step::at_member", "replace": "at_member(true, family_member_step::at_member"}],
+      "expect": [{"file": "verification/verus/w27_c19_steps/laws.rs", "function": "admitting_the_same_cut_twice_changes_nothing", "category": "postcondition not satisfied"}]
+    },
+    "skip_failed_turn": {
+      "defect": "Leave the walk position unchanged after a failure.",
+      "mutate": [{"file": "verification/verus/w27_c19_steps/laws.rs", "find": "walk_step::passed(good, bad + 1)", "replace": "walk_step::passed(good, bad)"}],
+      "expect": [{"file": "verification/verus/w27_c19_steps/laws.rs", "function": "either_answer_consumes_one_turn", "category": "postcondition not satisfied"}]
+    },
+    "forget_first_error": {
+      "defect": "Resolve a completed prefix without its first failure.",
+      "mutate": [{"file": "verification/verus/w27_c19_steps/laws.rs", "find": "walk_step::verdict(found, Some(error))", "replace": "walk_step::verdict(found, None)"}],
+      "expect": [{"file": "verification/verus/w27_c19_steps/laws.rs", "function": "a_failure_rejects_even_a_complete_prefix", "category": "postcondition not satisfied"}]
+    },
+    "omit_second_borrow": {
+      "defect": "Complement the fraction without borrowing a second.",
+      "mutate": [{"file": "verification/verus/w27_c19_steps/laws.rs", "find": "nanos(-seconds - 1, 1_000_000_000 - fraction)", "replace": "nanos(-seconds, 1_000_000_000 - fraction)"}],
+      "expect": [{"file": "verification/verus/w27_c19_steps/laws.rs", "function": "a_borrowed_second_preserves_the_negated_duration", "category": "postcondition not satisfied"}]
+    },
     "w27_c19_cursor_body_complete": {
       "defect": "Accepts a trailing byte.",
       "mutate": [

@@ -1,5 +1,5 @@
 {
-  "summary": "Runs of a family delta, answers of an OTLP endpoint and labels that a batch takes away.",
+  "summary": "OTLP responses and retry timing, version visibility and labels removed by a batch.",
   "caller_sources": [
     "rust/crates/telemetry/src/otlp.rs",
     "rust/crates/tx/src/transact/ended_labels.rs"
@@ -12,6 +12,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::ended_label_step::part": "rust/crates/tx/src/ended_label_step.rs",
+    "proof::ended_label_step::asks_history": "rust/crates/tx/src/ended_label_step.rs",
+    "proof::ended_label_step::takes_unnamed": "rust/crates/tx/src/ended_label_step.rs",
     "proof::otlp_step::is_retried": "rust/crates/telemetry/src/otlp_step.rs",
     "proof::otlp_step::answer_of": "rust/crates/telemetry/src/otlp_step.rs",
     "proof::otlp_step::backoff_seconds": "rust/crates/telemetry/src/otlp_step.rs",
@@ -29,6 +32,41 @@
     "proof::laws::a_slice_passes_over_an_earlier_table": "verification/verus/w27_c10_steps/laws.rs"
   },
   "controls": {
+    "read_unknown_label": {
+      "defect": "Read history for a named erase even when the label is unknown.",
+      "mutate": [{"file": "rust/crates/tx/src/ended_label_step.rs", "find": "present && !matches!(named_unknown, Some(true))", "replace": "present"}],
+      "expect": [{"file": "rust/crates/tx/src/ended_label_step.rs", "function": "asks_history", "category": "postcondition not satisfied"}]
+    },
+    "reuse_label_across_generations": {
+      "defect": "Preserve unnamed versions across a generation change when the label is unchanged.",
+      "mutate": [{"file": "rust/crates/tx/src/ended_label_step.rs", "find": "{ !at.same_label || !at.same_generation }", "replace": "{ !at.same_label }"}],
+      "expect": [{"file": "rust/crates/tx/src/ended_label_step.rs", "function": "takes_unnamed", "category": "postcondition not satisfied"}]
+    },
+    "double_after_cap": {
+      "defect": "Require another doubling beyond the final backoff.",
+      "mutate": [{"file": "verification/verus/w27_c10_steps/laws.rs", "find": "requires attempt < 4", "replace": "requires attempt <= 4"}],
+      "expect": [{"file": "verification/verus/w27_c10_steps/laws.rs", "function": "each_backoff_doubles", "category": "postcondition not satisfied"}]
+    },
+    "repeat_third_wait": {
+      "defect": "Repeat the four-second wait before the fifth attempt.",
+      "mutate": [{"file": "verification/verus/w27_c10_steps/laws.rs", "find": "otlp::waits(3, None)", "replace": "otlp::waits(2, None)"}],
+      "expect": [{"file": "verification/verus/w27_c10_steps/laws.rs", "function": "the_deadline_ends_a_delivery_before_its_last_attempt", "category": "postcondition not satisfied"}]
+    },
+    "erase_as_slice": {
+      "defect": "Apply slice visibility to a row or named erase.",
+      "mutate": [{"file": "verification/verus/w27_c10_steps/laws.rs", "find": "part_spec(taking, put, left, earlier, named)", "replace": "part_spec(Taking::Slice, put, left, earlier, named)"}],
+      "expect": [{"file": "verification/verus/w27_c10_steps/laws.rs", "function": "an_erase_takes_place_only_with_a_label", "category": "postcondition not satisfied"}]
+    },
+    "lose_table_age": {
+      "defect": "Classify an earlier put as belonging to the current table.",
+      "mutate": [{"file": "verification/verus/w27_c10_steps/laws.rs", "find": "part_spec(Taking::Slice, true, left, true, named)", "replace": "part_spec(Taking::Slice, true, left, false, named)"}],
+      "expect": [{"file": "verification/verus/w27_c10_steps/laws.rs", "function": "a_slice_passes_over_an_earlier_table", "category": "postcondition not satisfied"}]
+    },
+    "include_previous_generation": {
+      "defect": "Let a slice take a put from an earlier table generation.",
+      "mutate": [{"file": "rust/crates/tx/src/ended_label_step.rs", "find": "if matches!(at.left, Left::Nothing) || (at.put && at.earlier) { return Part::Out; }", "replace": "if matches!(at.left, Left::Nothing) { return Part::Out; }"}],
+      "expect": [{"file": "rust/crates/tx/src/ended_label_step.rs", "function": "part", "category": "postcondition not satisfied"}]
+    },
     "w27_c10_otlp_is_retried": {
       "defect": "Gives up where a gateway timed out.",
       "mutate": [
