@@ -203,7 +203,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 3 | 0 | - | `aws/terraform`, `deploy` |
 | [`keeper-zone-issuance`](shells/keeper-zone-issuance.json) | 6 | 0 | - | `identity-aws`, `identity` |
 | [`keeper-zone-placement`](shells/keeper-zone-placement.json) | 1 | 0 | - | `deploy` |
-| [`kept-evidence`](shells/kept-evidence.json) | 28 | 17 | - | `adapter-services`, `cell-membership`, `cell`, `dr-recovery`, `erasure`, `fold-persisted`, `frame-evidence`, `pool-feed`, `writer`, every crate |
+| [`kept-evidence`](shells/kept-evidence.json) | 21 | 13 | - | `adapter-services`, `cell`, `dr-recovery`, `fold-persisted`, `frame-evidence`, `writer`, every crate |
 | [`kept-settlement`](shells/kept-settlement.json) | 22 | 0 | - | `fold-persisted`, `tx` |
 | [`kept-total-erasure`](shells/kept-total-erasure.json) | 7 | 2 | - | `adapter-api`, `fold-persisted`, `index`, `query`, `tx`, `typed-index` |
 | [`key-range`](shells/key-range.json) | 3 | 0 | - | `storage-encoding` |
