@@ -12,6 +12,50 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Logical length and reserved capacity use the same saturating conversion to bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    count * width <= usize::MAX ==> out == count * width,
+    count * width > usize::MAX ==> out == usize::MAX,
+))]
+pub fn allocation_bytes(count: usize, width: usize) -> usize {
+    count.saturating_mul(width)
+}
+
+/// Add the charge of a previously unseen owner without wrapping the reported total.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    total + charge <= usize::MAX ==> out == total + charge,
+    total + charge > usize::MAX ==> out == usize::MAX,
+))]
+pub fn retained_total(total: usize, charge: usize) -> usize {
+    total.saturating_add(charge)
+}
+
+/// Each backed buffer contributes one descriptor even when its allocation is shared.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    count < usize::MAX ==> out == count + 1,
+    count == usize::MAX ==> out == usize::MAX,
+))]
+pub fn next_buffer_count(count: usize) -> usize {
+    count.saturating_add(1)
+}
+
+/// Settlement must refuse a sum of distinct new capacities that cannot fit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> total + capacity <= usize::MAX,
+    out matches Some(bytes) ==> bytes == total + capacity,
+))]
+pub fn add_new_capacity(total: usize, capacity: usize) -> Option<usize> {
+    total.checked_add(capacity)
+}
+
+/// A transport column shares the owner only if its traversal appended a buffer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> before < after,
+))]
+pub fn transport_has_backing(before: usize, after: usize) -> bool {
+    after > before
+}
+
 /// Whether a frozen allocation has zero logical or charged bytes and therefore needs no owner.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> (byte_len == 0usize || charged_bytes == 0usize),

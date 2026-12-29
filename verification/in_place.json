@@ -31359,6 +31359,11 @@
         "rtdb_columnar::float_vectors::float_vectors_step::metadata": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
         "rtdb_columnar::float_vectors::float_vectors_step::required_tag": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
         "rtdb_columnar::float_vectors::float_vectors_step::valid_row": "rust/crates/columnar/src/float_vectors/float_vectors_step.rs",
+        "rtdb_columnar::funded_step::allocation_bytes": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::funded_step::retained_total": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::funded_step::next_buffer_count": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::funded_step::add_new_capacity": "rust/crates/columnar/src/funded_step.rs",
+        "rtdb_columnar::funded_step::transport_has_backing": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::aligned_block_bytes_valid": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::aligned_prefix_len": "rust/crates/columnar/src/funded_step.rs",
         "rtdb_columnar::funded_step::allocation_is_empty": "rust/crates/columnar/src/funded_step.rs",
@@ -34624,6 +34629,41 @@
           "file": "rust/crates/columnar/src/builders/builder_step.rs",
           "find": "    if run_length == 0 {\n        return None;\n    }\n    buffer_new_len(logical_len, run_length)",
           "replace": "    buffer_new_len(logical_len, run_length)"
+        },
+        "w9_funded_allocation_bytes": {
+          "function": "rtdb_columnar::funded_step::allocation_bytes",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "count.saturating_mul(width)",
+          "replace": "count.wrapping_mul(width)",
+          "defect": "Wraps an overflowing byte count instead of saturating."
+        },
+        "w9_funded_retained_total": {
+          "function": "rtdb_columnar::funded_step::retained_total",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "total.saturating_add(charge)",
+          "replace": "total.saturating_sub(charge)",
+          "defect": "Subtracts the charge of a distinct owner."
+        },
+        "w9_funded_next_buffer_count": {
+          "function": "rtdb_columnar::funded_step::next_buffer_count",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "count.saturating_add(1)",
+          "replace": "count.saturating_add(2)",
+          "defect": "Counts each backed buffer twice."
+        },
+        "w9_funded_add_new_capacity": {
+          "function": "rtdb_columnar::funded_step::add_new_capacity",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "total.checked_add(capacity)",
+          "replace": "Some(total.saturating_add(capacity))",
+          "defect": "Accepts an overflowing relayout charge."
+        },
+        "w9_funded_transport_has_backing": {
+          "function": "rtdb_columnar::funded_step::transport_has_backing",
+          "file": "rust/crates/columnar/src/funded_step.rs",
+          "find": "after > before",
+          "replace": "after >= before",
+          "defect": "Assigns the transport owner to a column that appended no buffers."
         },
         "w9_funded_aligned_valid_lt": {
           "function": "rtdb_columnar::funded_step::aligned_block_bytes_valid",

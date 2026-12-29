@@ -102,8 +102,8 @@ impl FundedAllocation {
         T: ArrowNativeType + Send + Sync + RefUnwindSafe + 'static,
     {
         let elem_size = std::mem::size_of::<T>();
-        let byte_len = vec.len().saturating_mul(elem_size);
-        let charged_bytes = vec.capacity().saturating_mul(elem_size);
+        let byte_len = funded_step::allocation_bytes(vec.len(), elem_size);
+        let charged_bytes = funded_step::allocation_bytes(vec.capacity(), elem_size);
         if funded_step::allocation_is_empty(byte_len, charged_bytes) {
             drop(vec);
             return (Buffer::from(MutableBuffer::new(0)), None);
@@ -132,8 +132,8 @@ impl FundedAllocation {
         byte_len: usize,
         custody: Option<Arc<dyn FundedCustody>>,
     ) -> (Buffer, Option<Arc<Self>>) {
-        let capacity_bytes = blocks.capacity().saturating_mul(std::mem::size_of::<AlignedBlock64>());
-        let allocated_bytes = blocks.len().saturating_mul(std::mem::size_of::<AlignedBlock64>());
+        let capacity_bytes = funded_step::allocation_bytes(blocks.capacity(), std::mem::size_of::<AlignedBlock64>());
+        let allocated_bytes = funded_step::allocation_bytes(blocks.len(), std::mem::size_of::<AlignedBlock64>());
         assert!(
             funded_step::aligned_block_bytes_valid(byte_len, allocated_bytes),
             "byte_len ({byte_len}) exceeds initialized aligned block bytes ({allocated_bytes})"
@@ -253,7 +253,7 @@ pub fn retained_bytes_of<'a>(owners: impl IntoIterator<Item = &'a Arc<FundedAllo
         let address = Arc::as_ptr(owner) as usize;
         if charge_step::is_new(&seen, address) {
             seen.push(address);
-            total = total.saturating_add(owner.charged_bytes());
+            total = funded_step::retained_total(total, owner.charged_bytes());
         }
     }
     total
@@ -303,7 +303,7 @@ impl FundedColumn {
     pub fn bufferless(array: ArrayRef) -> Result<Self> {
         let mut has_backing = false;
         visit_data_buffers(&array.to_data(), &mut |buffer| {
-            if buffer.capacity() != 0 {
+            if funded_step::buffer_has_backing(buffer.capacity()) {
                 has_backing = true;
             }
         });
@@ -489,7 +489,7 @@ impl FundedColumn {
         let data = array.to_data();
         let mut retained = Vec::new();
         visit_data_buffers(&data, &mut |buffer| {
-            if buffer.capacity() != 0 {
+            if funded_step::buffer_has_backing(buffer.capacity()) {
                 retained.push(buffer.clone());
             }
         });
@@ -537,11 +537,11 @@ impl FundedColumn {
                 let entry = new_allocs.entry(base).or_insert(0);
                 *entry = funded_step::relayout_max_capacity(*entry, buffer.capacity());
             }
-            buffers = buffers.saturating_add(1);
+            buffers = funded_step::next_buffer_count(buffers);
         });
         let new_buffer_bytes = new_allocs
             .into_values()
-            .try_fold(0usize, |acc, cap| acc.checked_add(cap))
+            .try_fold(0usize, funded_step::add_new_capacity)
             .ok_or_else(builder_overflow)?;
         Ok((shared_bufs, new_bufs, new_buffer_bytes, buffers))
     }
@@ -774,7 +774,7 @@ impl FundedBatch {
                     retained.push(buffer.clone());
                 }
             });
-            column_datas.push((data, retained.len() > before));
+            column_datas.push((data, funded_step::transport_has_backing(before, retained.len())));
         }
         (retained, column_datas)
     }
@@ -935,7 +935,7 @@ impl FundedBatch {
 fn view_buffers_covered(view: &ArrayData, mut includes: impl FnMut(&Buffer) -> bool) -> bool {
     let mut covered = true;
     visit_data_buffers(view, &mut |buffer| {
-        if covered && buffer.capacity() != 0 { covered = includes(buffer); }
+        if covered && funded_step::buffer_has_backing(buffer.capacity()) { covered = includes(buffer); }
     });
     covered
 }
@@ -968,8 +968,8 @@ fn empty_owners() -> Arc<[Arc<FundedAllocation>]> {
 }
 
 fn data_has_nonempty_buffer(data: &ArrayData) -> bool {
-    data.buffers().iter().any(|buffer| buffer.capacity() != 0)
-        || data.nulls().is_some_and(|nulls| nulls.buffer().capacity() != 0)
+    data.buffers().iter().any(|buffer| funded_step::buffer_has_backing(buffer.capacity()))
+        || data.nulls().is_some_and(|nulls| funded_step::buffer_has_backing(nulls.buffer().capacity()))
         || data.child_data().iter().any(data_has_nonempty_buffer)
 }
 
