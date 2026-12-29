@@ -4443,6 +4443,20 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 
     def test_suspension_checks_both_write_guards(self):
+        self.check_rejected_replacements(
+            "suspension", "suspended writers reject requests that do more than erase",
+            "scope_step::admits(self.suspension.is_suspended(), kind == RequestKind::Erasure)",
+            ("scope_step::admits(false, kind == RequestKind::Erasure)", "scope_step::admits(self.suspension.is_suspended(), true)"),
+        )
+        self.check_rejected_replacements(
+            "suspension", "suspended writers reject requests that do more than erase",
+            "self.suspension.require_unsuspended(place)", ("Ok(())",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "writer admission checks the same suspension state before ordering",
+            "self.seat.admission.check(&self.options.place, kind)",
+            ("self.seat.admission.check(&self.options.place, rtdb_tx::request::RequestKind::Erasure)", "Ok(())"),
+        )
         for law, answer in (
             ("transaction admission requires erase only operations", "request: &GuardedWrite) -> Result<Admission> {\n"),
             ("a write admitted from a prepared decision requires erase only operations too", ") -> Result<(Admission, bool)> {\n"),
@@ -4480,20 +4494,45 @@ class WriterShellTests(ShellCase):
             (binding.replace("RequestKind::Erasure", "RequestKind::Write"),
              binding.replace("self.database.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;\n        ", "")),
         )
-        append = ("            crate::pipeline::suspension::require_append_admitted(self.admission, &self.db_log, &write.entry.record, "
-                  "write.sections())\n                .map_err(AttemptError::BeforeAppend)?;")
         self.check_rejected_replacements(
-            "suspension", "the append admission judges each write of a group", append, ("",),
+            "suspension", "the append authority takes the seat, admission and placement from the same database",
+            "admission: self.database.admission(),", ("admission: WriterAdmission::Serving { retired_through: 0 },",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the append admission judges each write of a group",
+            "self.admit_frames(self.next, group_size, sealed)?", ("self.skip_admission(sealed)?",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the append admission judges each write of a group",
+            "self.admit_frames(first, sealed.len(), sealed)?", ("self.skip_admission(sealed)?",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the append admission judges each write of a group",
+            "for Frame { write, .. } in &frames {", ("for Frame { write, .. } in frames.iter().take(1) {",),
+        )
+        append = ("            crate::pipeline::suspension::require_append_admitted(self.admission, &self.place, "
+                  "self.db_log.codec(), &write.entry.record, write.sections())\n                .map_err(AttemptError::BeforeAppend)?;")
+        self.check_rejected_replacements(
+            "suspension", "the append admission judges each write of a group", append,
+            ("", append.replace("write.sections()", "frames[0].write.sections()")),
         )
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop",
             "self.land(writer_epoch, writes).await.map(",
             ("self.append_unjudged(writer_epoch, writes).await.map(",),
         )
-        filter_record = "let erasure = !commits_beyond_erasure(record, sections, log.record_facts())?"
+        filter_record = "let erasure = !commits_beyond_erasure(record, sections, codec.record_facts())?"
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("let erasure = true", filter_record.replace("record, sections,", "record, &[],")),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the append backstop rejects records that commit more than an erase",
+            "admission.allows_commit(false)", ("admission.allows_commit(true)",),
+        )
+        self.check_rejected_replacements(
+            "suspension", "the append backstop rejects records that commit more than an erase",
+            "admission.require_unsuspended(place)", ("Ok(())",),
         )
         self.check_rejected_replacements(
             "suspension", "a suspended scan supplies the transaction classifier and treats a gap as unread",
@@ -5142,11 +5181,14 @@ class WriterShellTests(ShellCase):
              "let admission = self.seat.admission.suspension;",
              "let admission = WriterAdmission::Serving { retired_through: 0 };"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
-             "seat.head_epoch().await", "cached_head(log).await"),
+             "drop(self.db_log.led_now().await?);", ""),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
-             "scope_step::pool_allowed(pool.map(|name| name == log.db.pool.name.as_str()))", "true"),
+             "scope_step::pool_allowed(pool.map(|name| name == place.pool.name.as_str()))", "true"),
             ("suspension", "writer scope is checked against the held admission and the live writer seat",
-             "owns_head.then(|| seat.stand().fence_seen())", "Some(false)"),
+             "admission.require_scope_for(place, current, writer_epoch, kind)?;",
+             "admission.require_scope_for(place, writer_epoch, writer_epoch, kind)?;"),
+            ("suspension", "writer scope is checked against the held admission and the live writer seat",
+             "self.require_live_seat()?;", ""),
             ("scoped-delivery", "holding batches closes admission before returning the opening",
              "admits: Admits::NothingWhileParking, seated", "admits: Admits::Batches, seated"),
             ("scoped-delivery", "both parking entry points pass through the batch hold",

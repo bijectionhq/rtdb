@@ -466,6 +466,14 @@ After `883bf2a4f0`, `captured-erasure` follows `ReadWriter::committed_masks` thr
 The writer checks the published place, confirms that the seat is current and uses its epoch to check the latest grant for the same generation.
 `scoped-delivery` follows the unchanged suspend adjustment in `HeldSince::until` to the clock crate.
 
+## Suspension checks at writer admission and append
+
+The `suspension` shell follows the database placement from the writer options into the seat's admission check and the refusal it returns.
+For scoped requests the writer checks the pool, reads the seat epoch, confirms leadership with `led_now` and checks the held grant before the final live-seat and authority checks.
+The append authority takes the log, seat, admission and placement from the same database.
+Both initial sealing and resealing pass every frame through admission with that log's record codec and the frame's own record and sections.
+The controls challenge the epoch comparison, leadership and seat checks, both calls to frame admission and the classification of every member of a group.
+
 ## Receipts at the parked end
 
 The writer now parks the log on the stored image digest at the settled end.
