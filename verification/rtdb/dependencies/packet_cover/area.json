@@ -87,6 +87,40 @@
     "proof::commit::attests": "rust/crates/frame-evidence/src/writer_evidence/commit.rs"
   },
   "controls": {
+    "committed_cut_replaces_segment_limit": {
+      "defect": "A committed checkpoint treats the current cut as the last position allowed by its segment.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "            CheckpointEvidence::Committed { genesis, .. } => genesis,",
+          "replace": "            CheckpointEvidence::Committed { genesis, .. } => SegmentHeader { segment_key: genesis.segment_key, base: genesis.base, last_allowed: self.through },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sealed_cut_replaces_segment_base": {
+      "defect": "A sealed checkpoint projects the end of the checkpoint as the base of its segment.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "find": "            CheckpointEvidence::Sealed { genesis, .. } => genesis,",
+          "replace": "            CheckpointEvidence::Sealed { genesis, .. } => SegmentHeader { segment_key: genesis.segment_key, base: self.through, last_allowed: genesis.last_allowed },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/packet_cover/natives.rs",
+          "function": "genesis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_link_strictly_advances": {
       "defect": "Even an empty path is claimed to strictly advance the signed end.",
       "mutate": [
