@@ -16,6 +16,7 @@
   "required_functions": {
     "proof::causes_w50_step::classify": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "proof::causes_w50_step::pressure_step": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::changes_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
@@ -59,6 +60,40 @@
         {
           "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
           "function": "fork_spent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_lost_overload_dimension": {
+      "defect": "Erase an explicit overload dimension.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "(Some(value), _) => Pressure::Overloaded(value),",
+          "replace": "(Some(value), _) => Pressure::Overloaded(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "pressure_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "adapter_span_as_producer": {
+      "defect": "Treat the shared span diagnostic as a distinct producer code.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "code != busy && code != span_busy => Pressure::Busy(code),",
+          "replace": "code != busy => Pressure::Busy(code),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "pressure_step",
           "category": "postcondition not satisfied"
         }
       ]

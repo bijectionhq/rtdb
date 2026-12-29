@@ -183,21 +183,18 @@ fn retry_reason(reason: causes_w50_step::Retry) -> Reason {
 }
 
 fn service_reason(reason: causes_w50_step::Service, overload: Option<i32>, busy_code: Option<&str>) -> Reason {
-    use causes_w50_step::Service;
+    use causes_w50_step::{Pressure, Service, pressure_step};
     match reason {
         Service::Unavailable => Reason::Unavailable(Empty {}),
         Service::Forbidden => Reason::Forbidden(Empty {}),
         Service::UnknownTable => Reason::UnknownTable(Default::default()),
         Service::NameTaken => Reason::NameTaken(Default::default()),
-        Service::Overloaded => match (overload, busy_code) {
-            (None, Some(code))
-                if !code.is_empty()
-                    && code != rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy).name()
-                    && code != rtdb_value::error::public::SPAN_BUSY.name() =>
-            {
-                Reason::Busy(Busy { code: code.to_owned(), class: 0 })
-            }
-            _ => Reason::Overloaded(Overloaded { dimension: overload.unwrap_or_default() }),
+        Service::Overloaded => match pressure_step(
+            overload, busy_code, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy).name(),
+            rtdb_value::error::public::SPAN_BUSY.name(),
+        ) {
+            Pressure::Busy(code) => Reason::Busy(Busy { code: code.to_owned(), class: 0 }),
+            Pressure::Overloaded(dimension) => Reason::Overloaded(Overloaded { dimension }),
         },
     }
 }
@@ -269,6 +266,23 @@ impl Refusal {
 mod semantic_error_tests {
     use super::{Empty, Moved, Reason, Refusal, RefusalEffect, WriterEpochStale};
     use rtdb_wire::error::v1::{ErrorKind, KeyState};
+
+    #[test]
+    fn a_producer_code_only_refines_an_overload_without_a_dimension() {
+        use super::{Busy, Overloaded, causes_w50_step::Service, service_reason};
+        use rtdb_value::error::{BusyKind, Kind, public};
+
+        let report = |dimension, code| service_reason(Service::Overloaded, dimension, code);
+        let overloaded = |dimension| Reason::Overloaded(Overloaded { dimension });
+        for code in [None, Some(""), Some(Kind::Busy(BusyKind::Busy).name()), Some(public::SPAN_BUSY.name())] {
+            assert_eq!(report(None, code), overloaded(0));
+        }
+        let producer = "producer/backpressure";
+        assert_eq!(report(None, Some(producer)), Reason::Busy(Busy { code: producer.to_owned(), class: 0 }));
+        for dimension in [i32::MIN, 0, i32::MAX] {
+            assert_eq!(report(Some(dimension), Some(producer)), overloaded(dimension));
+        }
+    }
 
     #[test]
     fn conflicting_evidence_never_falls_back_to_the_bare_class() {

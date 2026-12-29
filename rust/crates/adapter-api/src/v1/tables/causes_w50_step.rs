@@ -55,6 +55,35 @@ pub(super) enum Service {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Pressure<'a> {
+    Overloaded(i32),
+    Busy(&'a str),
+}
+
+/// An explicit dimension wins even when it is zero.
+/// Only a distinct producer code can recover a Busy refusal from the shared overload class.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match dimension {
+        Some(value) => Pressure::Overloaded(value),
+        None => match producer {
+            Some(code) => if vstd::utf8::encode_utf8(code@).len() > 0 && code@ != busy@ && code@ != span_busy@ {
+                Pressure::Busy(code)
+            } else { Pressure::Overloaded(0) },
+            None => Pressure::Overloaded(0),
+        },
+    },
+))]
+pub(super) fn pressure_step<'a>(
+    dimension: Option<i32>, producer: Option<&'a str>, busy: &str, span_busy: &str,
+) -> Pressure<'a> {
+    match (dimension, producer) {
+        (Some(value), _) => Pressure::Overloaded(value),
+        (None, Some(code)) if !code.as_bytes().is_empty() && code != busy && code != span_busy => Pressure::Busy(code),
+        (None, _) => Pressure::Overloaded(0),
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Request {
     ReadOvertaken, AppendEnvelopeExceeded, RankedContinuationStale, IncompleteHistory, Unsupported,
     InvalidRequest,

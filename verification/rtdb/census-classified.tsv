@@ -8,7 +8,7 @@ rust/crates/adapter-api/src/causes.rs	public_fields	shell	Projects the reason ta
 rust/crates/adapter-api/src/causes.rs	reason	shell	Uses consistent to check the diagnostic effect and witnessed class before returning the witness or calling unwitnessed_reason.
 rust/crates/adapter-api/src/causes.rs	request_reason	shell	Renders the selected request report and copies the named feature for unsupported requests.
 rust/crates/adapter-api/src/causes.rs	retry_reason	shell	Renders the selected retry report with its required receipt position.
-rust/crates/adapter-api/src/causes.rs	service_reason	shell	Renders the selected service report with the wire overload dimension or its protobuf default.
+rust/crates/adapter-api/src/causes.rs	service_reason	shell	Renders the service report with the exact overload dimension or distinct producer code selected by pressure_step.
 rust/crates/adapter-api/src/causes.rs	unwitnessed_reason	shell	Projects the class and key state and dispatches the fallback decision to its report writer.
 rust/crates/adapter-api/src/causes.rs	witnessed	shell	Copies the evidence payload into the identically named reason.
 rust/crates/adapter-api/src/client.rs	capabilities	shell	Waits for transport readiness and returns the checked unary capabilities response.

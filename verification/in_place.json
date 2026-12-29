@@ -9,6 +9,7 @@
         "rtdb_adapter_api::v1::tables::causes_w50_step::key_relative": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::creation_denied": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+        "rtdb_adapter_api::v1::tables::causes_w50_step::pressure_step": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::v1::tables::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::domain": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
         "rtdb_adapter_api::evidence::answer::answer_step::claim_items": "rust/crates/adapter-api/src/evidence/answer/answer_step.rs",
@@ -3726,6 +3727,20 @@
           "find": "matches!(cause, Cause::ForkIdSpent)",
           "replace": "matches!(cause, Cause::KeyConflict)",
           "defect": "Marks an occupied key as a spent fork id."
+        },
+        "adapter_lost_overload_dimension": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::pressure_step",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "(Some(value), _) => Pressure::Overloaded(value),",
+          "replace": "(Some(value), _) => Pressure::Overloaded(0),",
+          "defect": "Erase an explicit overload dimension."
+        },
+        "adapter_span_as_producer": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::pressure_step",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "code != busy && code != span_busy => Pressure::Busy(code),",
+          "replace": "code != busy => Pressure::Busy(code),",
+          "defect": "Treat the shared span diagnostic as a distinct producer code."
         },
         "refusal_ignores_class": {
           "function": "rtdb_adapter_api::v1::tables::causes_w50_step::consistent",
