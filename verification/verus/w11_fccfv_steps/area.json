@@ -66,6 +66,7 @@
     "proof::ordered_step::total_table_bytes": "rust/crates/storage-encoding/src/ordered_step.rs",
     "proof::pages_step::catalog_tail": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+    "proof::pages_step::TopTail::default": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::pages_step::absent_slot": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
     "proof::laws::neither_retired_slot_can_be_set": "verification/verus/w11_fccfv_steps/laws.rs",
@@ -140,6 +141,23 @@
     "proof::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs"
   },
   "controls": {
+    "catalog_tail_invents_frontier_zero": {
+      "defect": "The empty tail overrides the root position with an explicit zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "Self::with_frontier(None)",
+          "replace": "Self::with_frontier(Some(0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold-root-step-series-memory": {
       "defect": "Charges a bounded opening to the read cache.",
       "mutate": [

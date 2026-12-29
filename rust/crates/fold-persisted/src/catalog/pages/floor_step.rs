@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
 /// The history floor of a catalog, in microseconds. Only a rise and an image change it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(super) struct CatalogFloor {
     /// The floor that the last image records; `None` before any.
@@ -31,6 +31,8 @@ verus! {
 pub open spec fn later(left: i64, right: i64) -> i64 { if left < right { right } else { left } }
 
 impl CatalogFloor {
+    pub closed spec fn initial(&self) -> bool { self.recorded is None && self.raised is None }
+
     /// The one raised since the image, else the one the image records, else the first time.
     pub closed spec fn time(&self) -> i64 {
         match self.raised {
@@ -43,6 +45,17 @@ impl CatalogFloor {
     pub closed spec fn on_page(&self) -> bool { self.raised is None }
 }
 
+}
+
+#[allow(clippy::derivable_impls, reason = "Verus needs the postcondition on the initial floor.")]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for CatalogFloor {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.initial(), out.time() == i64::MIN, out.on_page(),
+    ))]
+    fn default() -> Self {
+        Self { recorded: None, raised: None }
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

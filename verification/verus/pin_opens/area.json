@@ -17,6 +17,7 @@
     "proof::selection::classify_version": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
     "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::time_floor::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::time_floor::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::time_floor::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::version_floor::kept_floor": "rust/crates/writer-retention/src/retention/floor_step.rs",
@@ -26,6 +27,23 @@
     "proof::laws::a_later_time_loses_the_version": "verification/verus/pin_opens/laws.rs"
   },
   "controls": {
+    "catalog_starts_with_a_pending_raise": {
+      "defect": "A fresh catalog excludes reads before the epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "Self { recorded: None, raised: None }",
+          "replace": "Self { recorded: None, raised: Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "restore_collapses_to_marker": {
       "defect": "The restore projects its marker as both ends of the undone interval.",
       "mutate": [

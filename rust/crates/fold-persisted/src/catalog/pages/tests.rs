@@ -11,6 +11,19 @@ use rtdb_storage_encoding::schema::Schema as _;
 use rtdb_catalog::TableMeta;
 
 #[test]
+fn fresh_catalog_has_no_recorded_or_pending_floor_and_no_tail_slots() {
+    let image = FoldImage::default();
+    assert_eq!(image.read_floor(), Timestamp(i64::MIN));
+    assert!(image.floor.is_recorded());
+    assert_eq!(bincode::serialize(&image.floor).unwrap(), [0]);
+
+    let tail = TopTail::default();
+    assert!(tail.is_empty());
+    assert_eq!(bincode::serialize(&tail).unwrap(), [0, 0, 0]);
+    assert!(!TopTail::with_frontier(Some(0)).is_empty());
+}
+
+#[test]
 fn catalog_page_and_root_keys_preserve_persisted_bytes() {
     let database = uuid::Uuid::from_bytes(std::array::from_fn(|index| index as u8));
     let space = super::database_id(database);

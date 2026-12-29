@@ -137,6 +137,7 @@
     "proof::laws::a_rebuilt_table_holds_what_its_sources_held": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_rebuild_forgets_no_source": "verification/verus/compaction_step/laws.rs",
     "proof::laws::a_version_from_the_floor_on_stays": "verification/verus/compaction_step/laws.rs",
+    "proof::floor_step::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
@@ -148,6 +149,23 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "catalog_records_a_phantom_floor": {
+      "defect": "The first image records an explicit minimum before any floor was raised.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "Self { recorded: None, raised: None }",
+          "replace": "Self { recorded: Some(i64::MIN), raised: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "default_grants_allow_every_omission": {
       "defect": "A rewrite can omit rows without receiving a grant.",
       "mutate": [{"file": "rust/crates/catalog/src/account.rs", "find": "fn default() -> Self { Self::none() }", "replace": "fn default() -> Self { Self::every() }"}],

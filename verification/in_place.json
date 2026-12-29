@@ -53319,6 +53319,7 @@
         "rtdb_fold_persisted::catalog::pages::codec::codec_step::repeats": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
         "rtdb_fold_persisted::catalog::pages::codec::codec_step::rises": "rust/crates/fold-persisted/src/catalog/pages/codec/codec_step.rs",
         "rtdb_fold_persisted::catalog::pages::codec::codec_w50_step::anchor_fault": "rust/crates/fold-persisted/src/catalog/pages/codec_w50_step.rs",
+        "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::default": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::is_recorded": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
         "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
@@ -53332,6 +53333,7 @@
         "rtdb_fold_persisted::catalog::pages::head::page": "rust/crates/fold-persisted/src/catalog/pages/head.rs",
         "rtdb_fold_persisted::catalog::pages::kept_page::kept_or_named": "rust/crates/fold-persisted/src/catalog/pages/kept_page.rs",
         "rtdb_fold_persisted::catalog::pages::page_age::leaves": "rust/crates/fold-persisted/src/catalog/pages/page_age.rs",
+        "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::default": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::is_empty": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::with_frontier": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog::pages::pages_step::absent_slot": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
@@ -59176,6 +59178,13 @@
           "find": "Some(bytes) if !bytes.is_empty() => Some(bytes),",
           "replace": "Some(bytes) => Some(bytes),",
           "defect": "Sends a complete but empty schema image to the decoder."
+        },
+        "catalog_tail_invents_frontier_zero": {
+          "function": "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::default",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/pages_step.rs",
+          "find": "Self::with_frontier(None)",
+          "replace": "Self::with_frontier(Some(0))",
+          "defect": "The empty tail overrides the root position with an explicit zero."
         },
         "catalog_tail_loses_explicit_zero": {
           "function": "rtdb_fold_persisted::catalog::pages::pages_step::TopTail::is_empty",
@@ -67117,6 +67126,13 @@
           "find": "if path.len() > KEY_BYTES as usize",
           "replace": "if path.len() >= KEY_BYTES as usize",
           "defect": "Reject a path matching every byte of the key."
+        },
+        "catalog_records_a_phantom_floor": {
+          "function": "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::default",
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "Self { recorded: None, raised: None }",
+          "replace": "Self { recorded: Some(i64::MIN), raised: None }",
+          "defect": "The first image records an explicit minimum before any floor was raised."
         },
         "fold_catalog_pages_floor_step_skip_recorded_floor": {
           "function": "rtdb_fold_persisted::catalog::pages::floor_step::CatalogFloor::at",
