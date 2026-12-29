@@ -47,7 +47,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "HG3 the lease is read before the fresh keeper cut (§2.10-H.1.2)": "let lease = FenceLease::read[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await"
+        "HG3 the descendant and hold instance reach the lease check at the fresh log tip (§2.10-H.1.2)": "while let Some\\(member\\) = pending\\.pop\\(\\) \\{[\\s\\S]*?settle_stream\\(\\s*store, self\\.family_lineage\\(\\), issuer, instance, member, self\\.log\\(\\)\\.as_ref\\(\\), self\\.options\\.hold_lease, takeover,\\s*monotonic\\.as_ref\\(\\),\\s*\\)\\.await\\?;[\\s\\S]*?pub async fn settle_stream\\([\\s\\S]*?loop \\{\\s*let lease = FenceLease::read\\(store, family, member\\)\\.await\\?\\.map\\(\\|\\(lease, _\\)\\| lease\\);\\s*let rests = match log\\.state\\(member\\.into\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\? \\{\\s*Some\\(State::Parked \\{ \\.\\. \\} \\| State::Closed \\{ \\.\\. \\} \\| State::Lost \\{ \\.\\. \\}\\) => true,\\s*Some\\(State::Writing\\(_\\)\\) => false,\\s*(?://[^\\n]*\\n\\s*)*None => return Err\\(fork_fence::fenced\\(\\)\\),\\s*\\};\\s*let covered = !rests && \\{\\s*let end = log\\.tip\\(member\\.into\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*FenceLease::settles\\(lease\\.as_ref\\(\\), instance, end\\)\\s*\\};\\s*if hold_step::stream_settles\\(rests, covered\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }
     },
     {

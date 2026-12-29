@@ -13411,7 +13411,7 @@ verification/rtdb/shells/hold-lease-unknown-tail.json	-	shell	keep	r-w6-tenure	H
 verification/rtdb/shells/hold-no-rest.json	-	shell	keep	r-shard-xact	H.2.8 (b) a retried hold erase answers from its receipt on the coordinator's durable head before it asks a turn (§2.10-H.2.8) [rtdb-writer]	design	active
 verification/rtdb/shells/hold-private-rewind.json	-	shell	keep	r-w6-tenure	G11 a rewind is gated after its seal, and a refused one returns the register to its base (§2.10-H.19 G11 steps 1 and 4) [rtdb-writer, rtdb-log]	design	active
 verification/rtdb/shells/hold-sibling-issuers.json	-	shell	keep	r-shard-xact	G3 a Home's due acts only on instances its own database issued (§2.10-H.19 G3, HC7) [rtdb-unit-store]	design	active
-verification/rtdb/shells/hold-stream-takeover.json	-	shell	keep	r-w6-tenure	G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (§2.10-H.19 G6) [rtdb-writer]	design	active
+verification/rtdb/shells/hold-stream-takeover.json	-	shell	keep	r-w6-tenure	G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6) [rtdb-writer]	design	active
 verification/rtdb/shells/hold-trail-floor.json	-	shell	keep	r-w2-fold	HT trail trimming clamps to the raised history floor [rtdb-fold-persisted]	design	active
 verification/rtdb/shells/hold-undone-everywhere.json	-	shell	keep	r-shard-xact	the signed version of every history boundary is checked for undo [rtdb-writer, rtdb-cell, rtdb-unit-store]	design	active
 verification/rtdb/shells/home-mark.json	-	shell	keep	r-shard-xact	no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 §3) [rtdb-fold-persisted, rtdb-tx, rtdb-writer, rtdb-database]	design	active

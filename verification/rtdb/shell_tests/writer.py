@@ -428,17 +428,18 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("hold-close-due", law, original, (mutant,))
 
-    def test_hold_takeover_and_private_rewind_mutants(self):
-        """\u00a72.10-H-d2 (H.19 G6, G11 step 4): each law rejects its mutant."""
-        for shell, law, original, mutants in (
-            ('hold-stream-takeover', "G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (\u00a72.10-H.19 G6)",
-             'reporter.arm_hold_takeover(log.database(), asker).await?;', ('let _ = reporter;',)),
-            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
-             'FenceLease::settles(lease.as_ref(), instance, rtdb_storage_encoding::coord::Lsn(through.0)),',
-             ('taken_over || FenceLease::settles(lease.as_ref(), instance, rtdb_storage_encoding::coord::Lsn(through.0)),',)),
-            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
-             'CutPair::Cold(cut.through.0, through.0)', ('CutPair::Cold(through.0, through.0)',)),
-            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
+            ('hold-stream-takeover', "G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6)",
+             'reporter.arm_hold_takeover(member, asker).await?;', ('let _ = reporter;', 'reporter.arm_hold_takeover(asker, member).await?;')),
+            ('hold-stream-takeover', "G6 a stalled Open or Opening lease triggers one takeover request for the member (§2.10-H.19 G6)",
+             'if !taken_over && monotonic.now() >= arm_by', ('if monotonic.now() >= arm_by', 'if !taken_over')),
+            ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
+             'FenceLease::settles(lease.as_ref(), instance, end)', ('taken_over || FenceLease::settles(lease.as_ref(), instance, end)',)),
+            ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
+             'Some(State::Writing(_)) => false,', ('Some(State::Writing(_)) => true,',)),
+            ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
+             'None => return Err(fork_fence::fenced()),', ('None => return Ok(()),',)),
+            ('hold-stream-takeover', "G6 only a resting log or lease coverage at the member's tip settles a stream, never its age (§2.10-H.19 G6, HG3′)",
+             'hold_step::stream_settles(rests, covered)', ('hold_step::stream_settles(rests, taken_over || covered)',)),
              'CutPair::Hot(head.segment().map(|own| own.id.0), segment.0)', ('CutPair::Hot(Some(segment.0), segment.0)',)),
             ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
              'pair, log.scoped_heads().is_some(), lease.map(|held| held.epoch), epoch,', ('pair, true, Some(0), epoch,',)),

@@ -14,7 +14,7 @@
         "rust/crates/unit-store/src/lineage/fork_fence.rs"
       ],
       "require": {
-        "HG3 an Opening lease settles only under the fixed-tenure rule (\u00a72.10-H.8)": "Some\\(FenceLeaseState::Opening \\{ \\.\\. \\}\\) => false,"
+        "HG3 an Opening lease cannot cover a writing log (\u00a72.10-H.8)": "Some\\(FenceLeaseState::Opening \\{ \\.\\. \\}\\) => false,"
       }
     },
     {
@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)": "let lease = FenceLease::read\\(store, family, log\\.database\\(\\)\\)\\.await\\?\\.map\\(\\|\\(lease, _\\)\\| lease\\);\\s*let \\(observed, WriterEpoch\\(epoch\\)\\) = match log\\.head_with_epoch\\(\\)\\.await \\{[\\s\\S]*?log\\.check_head\\(&observed\\.value\\)\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?let fresh = probe\\.cut\\(\\)\\.await\\?;\\s*let through = fresh\\.position\\(\\);[\\s\\S]*?if hold_step::stream_settles\\(\\s*pair, log\\.scoped_heads\\(\\)\\.is_some\\(\\), lease\\.map\\(\\|held\\| held\\.epoch\\), epoch,\\s*FenceLease::settles\\(lease\\.as_ref\\(\\), instance, rtdb_storage_encoding::coord::Lsn\\(through\\.0\\)\\),\\s*\\) \\{"
+        "HG3 each poll reads the member's lease before its state and checks a writing log at its tip (§2.10-H.8, H.19.3 HG3′)": "loop \\{\\s*let lease = FenceLease::read\\(store, family, member\\)\\.await\\?\\.map\\(\\|\\(lease, _\\)\\| lease\\);\\s*let rests = match log\\.state\\(member\\.into\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\? \\{\\s*Some\\(State::Parked \\{ \\.\\. \\} \\| State::Closed \\{ \\.\\. \\} \\| State::Lost \\{ \\.\\. \\}\\) => true,\\s*Some\\(State::Writing\\(_\\)\\) => false,\\s*(?://[^\\n]*\\n\\s*)*None => return Err\\(fork_fence::fenced\\(\\)\\),\\s*\\};\\s*let covered = !rests && \\{\\s*let end = log\\.tip\\(member\\.into\\(\\)\\)\\.await\\.map_err\\(StorageRefusal::anomaly\\)\\?;\\s*FenceLease::settles\\(lease\\.as_ref\\(\\), instance, end\\)\\s*\\};\\s*if hold_step::stream_settles\\(rests, covered\\) \\{ return Ok\\(\\(\\)\\); \\}"
       }
     },
     {
