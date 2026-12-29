@@ -155039,6 +155039,18 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::reverse_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::before_floor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_penultimate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::odd_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_neighbor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_reverse_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_reverse_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::reverse_prefix": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::floor_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_cursor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -162841,6 +162853,90 @@
           "find": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_none() && size == 1\n}",
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
+        },
+        "keyed_oracle_reverse_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fn reverse_neighbors(n: usize, last: Option<u32>, prior: Option<u32>) -> bool {\n    last.is_some() == (n != 0) && prior.is_some() == (n >= 2) && neighbor_keys(last, prior, false)\n}",
+          "replace": "fn reverse_neighbors(n: usize, last: Option<u32>, prior: Option<u32>) -> bool {\n    last.is_some() == (n != 0) && prior.is_some() == (n >= 1) && neighbor_keys(last, prior, false)\n}",
+          "defect": "Requires two entries in a singleton prefix."
+        },
+        "keyed_oracle_before_floor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::before_floor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn before_floor(key: u32, n: usize, floor: SlotHit, prior: SlotHit) -> bool {\n    reverse_neighbors(n, row_key(floor), row_key(prior))\n        && match floor { Some((k, _)) => k <= key, None => true }\n}",
+          "replace": "pub(super) fn before_floor(key: u32, n: usize, floor: SlotHit, prior: SlotHit) -> bool {\n    reverse_neighbors(n, row_key(floor), row_key(prior))\n        && match floor { Some((k, _)) => k < key, None => true }\n}",
+          "defect": "Excludes a floor equal to the probe."
+        },
+        "keyed_oracle_threshold_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn threshold_neighbors(lo: i32, target: i32, n: usize, last: Option<i32>, prior: Option<i32>) -> bool {\n    match (last, prior) {\n        (None, None) => n == 0,\n        (Some(k), None) => n == 1 && lo < k && k < target,\n        (Some(k), Some(p)) => n >= 2 && lo < p && p < k && k < target,\n        (None, Some(_)) => false,\n    }\n}",
+          "replace": "pub(super) fn threshold_neighbors(lo: i32, target: i32, n: usize, last: Option<i32>, prior: Option<i32>) -> bool {\n    match (last, prior) {\n        (None, None) => n == 0,\n        (Some(k), None) => n == 1 && lo < k && k < target,\n        (Some(k), Some(p)) => n >= 2 && lo < p && p <= k && k < target,\n        (None, Some(_)) => false,\n    }\n}",
+          "defect": "Allows the threshold scan to repeat a key."
+        },
+        "keyed_oracle_page_penultimate": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_penultimate",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn page_penultimate(page: SlotHits, n: usize, prior: SlotHit) -> bool {\n    match n {\n        3 => prior.is_some() && prior == page.1,\n        2 => prior.is_some() && prior == page.0,\n        _ => n < 2 && prior.is_none(),\n    }\n}",
+          "replace": "pub(super) fn page_penultimate(page: SlotHits, n: usize, prior: SlotHit) -> bool {\n    match n {\n        3 => prior.is_some() && prior == page.0,\n        2 => prior.is_some() && prior == page.0,\n        _ => n < 2 && prior.is_none(),\n    }\n}",
+          "defect": "Picks the first row of a full page."
+        },
+        "keyed_oracle_odd_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn odd_neighbors(size: usize, rank: usize, last: SlotHit, prior: Option<u32>, expected: Option<u32>) -> bool {\n    reverse_neighbors(suffix_length(size, rank), row_key(last), prior) && prior == expected\n        && match last { Some((_, v)) => index_member(v), None => true }\n}",
+          "replace": "pub(super) fn odd_neighbors(size: usize, rank: usize, last: SlotHit, prior: Option<u32>, expected: Option<u32>) -> bool {\n    reverse_neighbors(suffix_length(size, rank), row_key(last), prior) && prior != expected\n        && match last { Some((_, v)) => index_member(v), None => true }\n}",
+          "defect": "Rejects a matching odd index predecessor."
+        },
+        "keyed_oracle_drain_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn drain_neighbors(cut: u32, n: usize, last: Option<u32>, prior: Option<u32>, saved: Option<u32>) -> bool {\n    reverse_neighbors(n, last, prior) && prior == saved && match prior { Some(k) => k > cut, None => true }\n}",
+          "replace": "pub(super) fn drain_neighbors(cut: u32, n: usize, last: Option<u32>, prior: Option<u32>, saved: Option<u32>) -> bool {\n    reverse_neighbors(n, last, prior) && prior == saved && match prior { Some(k) => k >= cut, None => true }\n}",
+          "defect": "Keeps the drained cut in the surviving suffix."
+        },
+        "keyed_oracle_transfer_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn transfer_neighbors(\n    n: usize, last: Option<u32>, prior: Option<u32>, tree: Option<u32>, index: Option<u32>,\n) -> bool {\n    reverse_neighbors(n, last, prior) && prior == tree && prior == index\n}",
+          "replace": "pub(super) fn transfer_neighbors(\n    n: usize, last: Option<u32>, prior: Option<u32>, tree: Option<u32>, index: Option<u32>,\n) -> bool {\n    reverse_neighbors(n, last, prior) && prior == tree && prior != index\n}",
+          "defect": "Requires disagreement with the membership index after transfer."
+        },
+        "keyed_oracle_fork_neighbor": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_neighbor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn fork_neighbor(key: u32, below: usize, prior: SlotHit, taken: SlotHit) -> bool {\n    prior == taken && prior.is_some() == (below != 0) && match prior { Some((k, _)) => k < key, None => true }\n}",
+          "replace": "pub(super) fn fork_neighbor(key: u32, below: usize, prior: SlotHit, taken: SlotHit) -> bool {\n    prior != taken && prior.is_some() == (below != 0) && match prior { Some((k, _)) => k < key, None => true }\n}",
+          "defect": "Rejects an unchanged predecessor in the fork."
+        },
+        "keyed_oracle_edit_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn edit_neighbors(\n    key: u32, removing: bool, n: usize, last: Option<u32>, prior: Option<u32>, expected: Option<u32>,\n) -> bool {\n    reverse_neighbors(n, last, prior) && prior == expected && match last {\n        Some(k) => if removing { k < key } else { k == key },\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn edit_neighbors(\n    key: u32, removing: bool, n: usize, last: Option<u32>, prior: Option<u32>, expected: Option<u32>,\n) -> bool {\n    reverse_neighbors(n, last, prior) && prior == expected && match last {\n        Some(k) => if removing { k <= key } else { k == key },\n        None => true,\n    }\n}",
+          "defect": "Allows the removed key at the top of the prefix."
+        },
+        "keyed_oracle_write_reverse_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_reverse_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn write_reverse_neighbors(key: u32, value: u32, written: SlotHit, prior: SlotHit, saved: SlotHit) -> bool {\n    written == Some((key, value)) && prior == saved && neighbor_keys(Some(key), row_key(prior), false)\n}",
+          "replace": "pub(super) fn write_reverse_neighbors(key: u32, value: u32, written: SlotHit, prior: SlotHit, saved: SlotHit) -> bool {\n    written == Some((key, value)) && prior == saved && neighbor_keys(Some(key), row_key(prior), true)\n}",
+          "defect": "Checks for a successor after a reverse write."
+        },
+        "keyed_oracle_detached_reverse_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_reverse_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn detached_reverse_neighbors(rank: usize, last: SlotHit, prior: SlotHit, original: SlotHit) -> bool {\n    reverse_neighbors(rank, row_key(last), row_key(prior)) && prior == original\n}",
+          "replace": "pub(super) fn detached_reverse_neighbors(rank: usize, last: SlotHit, prior: SlotHit, original: SlotHit) -> bool {\n    reverse_neighbors(rank, row_key(last), row_key(prior)) && prior != original\n}",
+          "defect": "Rejects an unchanged detached payload."
+        },
+        "keyed_oracle_instant_neighbors": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn instant_neighbors(hits: usize, last: Option<i64>, prior: Option<i64>, expected: Option<i64>) -> bool {\n    prior == expected && match (last, prior) {\n        (None, None) => hits == 0,\n        (Some(_), None) => hits == 1,\n        (Some(t), Some(p)) => hits >= 2 && p < t,\n        (None, Some(_)) => false,\n    }\n}",
+          "replace": "pub(super) fn instant_neighbors(hits: usize, last: Option<i64>, prior: Option<i64>, expected: Option<i64>) -> bool {\n    prior == expected && match (last, prior) {\n        (None, None) => hits == 0,\n        (Some(_), None) => hits == 1,\n        (Some(t), Some(p)) => hits >= 2 && p <= t,\n        (None, Some(_)) => false,\n    }\n}",
+          "defect": "Allows the latest instant to appear twice."
         },
         "keyed_oracle_reverse_prefix": {
           "function": "rtdb_storage_encoding::keyed::oracle::reverse_prefix",

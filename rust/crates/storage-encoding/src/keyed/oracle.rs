@@ -9653,3 +9653,130 @@ pub(super) fn instant_cursor(
 ) -> bool {
     last == observed && valid_time(observed, after, through) && rank_residue(hits, 0, observed.is_some(), rest)
 }
+
+// The first two rows seen from the back of a prefix must be distinct and descending.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (n > 0) && (prior is Some) == (n > 1)
+        && (prior is Some ==> prior->Some_0 < last->Some_0)),
+))]
+fn reverse_neighbors(n: usize, last: Option<u32>, prior: Option<u32>) -> bool {
+    last.is_some() == (n != 0) && prior.is_some() == (n >= 2) && neighbor_keys(last, prior, false)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((floor is Some) == (n > 0) && (prior is Some) == (n > 1)
+        && (floor is Some ==> floor->Some_0.0 <= key)
+        && (prior is Some ==> prior->Some_0.0 < floor->Some_0.0)),
+))]
+pub(super) fn before_floor(key: u32, n: usize, floor: SlotHit, prior: SlotHit) -> bool {
+    reverse_neighbors(n, row_key(floor), row_key(prior))
+        && match floor { Some((k, _)) => k <= key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (n > 0) && (prior is Some) == (n > 1)
+        && (last is Some ==> lo < last->Some_0 && last->Some_0 < target)
+        && (prior is Some ==> lo < prior->Some_0 && prior->Some_0 < last->Some_0)),
+))]
+pub(super) fn threshold_neighbors(lo: i32, target: i32, n: usize, last: Option<i32>, prior: Option<i32>) -> bool {
+    match (last, prior) {
+        (None, None) => n == 0,
+        (Some(k), None) => n == 1 && lo < k && k < target,
+        (Some(k), Some(p)) => n >= 2 && lo < p && p < k && k < target,
+        (None, Some(_)) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (n <= 3 && (prior is Some) == (n >= 2)
+        && prior == (if n == 3 { page.1 } else if n == 2 { page.0 } else { None })),
+))]
+pub(super) fn page_penultimate(page: SlotHits, n: usize, prior: SlotHit) -> bool {
+    match n {
+        3 => prior.is_some() && prior == page.1,
+        2 => prior.is_some() && prior == page.0,
+        _ => n < 2 && prior.is_none(),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (rank < size) && (prior is Some) == (rank + 1 < size)
+        && (prior is Some ==> prior->Some_0 < last->Some_0.0)
+        && (last is Some ==> last->Some_0.1 % 2 == 1)
+        && prior == expected),
+))]
+pub(super) fn odd_neighbors(size: usize, rank: usize, last: SlotHit, prior: Option<u32>, expected: Option<u32>) -> bool {
+    reverse_neighbors(suffix_length(size, rank), row_key(last), prior) && prior == expected
+        && match last { Some((_, v)) => index_member(v), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (n > 0) && (prior is Some) == (n > 1)
+        && (prior is Some ==> cut < prior->Some_0 && prior->Some_0 < last->Some_0)
+        && prior == saved),
+))]
+pub(super) fn drain_neighbors(cut: u32, n: usize, last: Option<u32>, prior: Option<u32>, saved: Option<u32>) -> bool {
+    reverse_neighbors(n, last, prior) && prior == saved && match prior { Some(k) => k > cut, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (n > 0) && (prior is Some) == (n > 1)
+        && (prior is Some ==> prior->Some_0 < last->Some_0)
+        && prior == tree && prior == index),
+))]
+pub(super) fn transfer_neighbors(
+    n: usize, last: Option<u32>, prior: Option<u32>, tree: Option<u32>, index: Option<u32>,
+) -> bool {
+    reverse_neighbors(n, last, prior) && prior == tree && prior == index
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prior == taken && (prior is Some) == (below > 0)
+        && (prior is Some ==> prior->Some_0.0 < key)),
+))]
+pub(super) fn fork_neighbor(key: u32, below: usize, prior: SlotHit, taken: SlotHit) -> bool {
+    prior == taken && prior.is_some() == (below != 0) && match prior { Some((k, _)) => k < key, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (n > 0) && (prior is Some) == (n > 1)
+        && (prior is Some ==> prior->Some_0 < last->Some_0)
+        && prior == expected && (last is Some ==> (if removing { last->Some_0 < key } else { last->Some_0 == key }))),
+))]
+pub(super) fn edit_neighbors(
+    key: u32, removing: bool, n: usize, last: Option<u32>, prior: Option<u32>, expected: Option<u32>,
+) -> bool {
+    reverse_neighbors(n, last, prior) && prior == expected && match last {
+        Some(k) => if removing { k < key } else { k == key },
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == Some((key, value)) && prior == saved
+        && (prior is Some ==> prior->Some_0.0 < key)),
+))]
+pub(super) fn write_reverse_neighbors(key: u32, value: u32, written: SlotHit, prior: SlotHit, saved: SlotHit) -> bool {
+    written == Some((key, value)) && prior == saved && neighbor_keys(Some(key), row_key(prior), false)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (rank > 0) && (prior is Some) == (rank > 1)
+        && (prior is Some ==> prior->Some_0.0 < last->Some_0.0) && prior == original),
+))]
+pub(super) fn detached_reverse_neighbors(rank: usize, last: SlotHit, prior: SlotHit, original: SlotHit) -> bool {
+    reverse_neighbors(rank, row_key(last), row_key(prior)) && prior == original
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((last is Some) == (hits > 0) && (prior is Some) == (hits > 1)
+        && (prior is Some ==> prior->Some_0 < last->Some_0) && prior == expected),
+))]
+pub(super) fn instant_neighbors(hits: usize, last: Option<i64>, prior: Option<i64>, expected: Option<i64>) -> bool {
+    prior == expected && match (last, prior) {
+        (None, None) => hits == 0,
+        (Some(_), None) => hits == 1,
+        (Some(t), Some(p)) => hits >= 2 && p < t,
+        (None, Some(_)) => false,
+    }
+}
