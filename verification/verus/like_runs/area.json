@@ -20,10 +20,38 @@
     "proof::like_runs::token": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::like": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::in_order": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::shifted": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::earlier": "rust/crates/lang/src/like_runs.rs",
+    "proof::like_runs::an_end_is_needed": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::first_fit_is_enough": "rust/crates/lang/src/like_runs.rs",
     "proof::like_runs::the_ends_are_fixed": "rust/crates/lang/src/like_runs.rs"
   },
   "controls": {
+    "like_unshifted_end": {
+      "defect": "The end of the search interval stays relative to the slice when the start moves to whole-text coordinates.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "== inside(s, a + from, a + to, runs),", "replace": "== inside(s, a + from, to, runs),"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "shifted", "category": "postcondition not satisfied"}]
+    },
+    "like_skips_first_position": {
+      "defect": "Extending the search to an earlier start skips the first eligible position even when both starts coincide.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "ensures inside(s, from, to, runs),", "replace": "ensures inside(s, from + 1, to, runs),"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "earlier", "category": "postcondition not satisfied"}]
+    },
+    "like_missing_suffix_suffices": {
+      "defect": "The anchored pattern matches even though no suffix fits the last run.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "ensures !is_like(s, first, Some((middle, last))),", "replace": "ensures is_like(s, first, Some((middle, last))),"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "an_end_is_needed", "category": "postcondition not satisfied"}]
+    },
+    "like_rejects_literal_percent": {
+      "defect": "An escaped percent cannot match itself.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "    wanted == ch\n", "replace": "    wanted == ch && wanted != '%'\n"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "admits_literal", "category": "postcondition not satisfied"}]
+    },
+    "like_ignores_place": {
+      "defect": "Any available scalar satisfies the next place regardless of its contents.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "Some(ch) => self.admits(ch),", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "fits_next", "category": "postcondition not satisfied"}]
+    },
     "like_skips_two_starts": {
       "defect": "Rules out a match at the next character after one failed prefix.",
       "mutate": [

@@ -158,6 +158,56 @@
         }
       ]
     },
+    "w22_c12_like_run_flags": {
+      "defect": "The second run still counts as the first when deciding whether to preserve an empty run.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "(completed == 0, places == 0)", "replace": "(completed <= 1, places == 0)"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "run_flags", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_case_mode": {
+      "defect": "Case-sensitive LIKE folds the I variants.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "if !insensitive { return CaseMode::Literal; }", "replace": "if !insensitive && !i_variant(ch) { return CaseMode::Literal; }"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "case_mode", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_i_variant": {
+      "defect": "The ILIKE class omits capital dotted I.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "matches!(ch, 'I' | 'i' | 'İ' | 'ı')", "replace": "matches!(ch, 'I' | 'i' | 'ı')"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "i_variant", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_needs_class": {
+      "defect": "A pair of case variants compiles as a single literal.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "    count > 1\n", "replace": "    count > 2\n"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "needs_class", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_retained_size": {
+      "defect": "The memory charge omits the fixed cost of the compiled pattern.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "bytes.saturating_mul(256).saturating_add(1024)", "replace": "bytes.saturating_mul(256)"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "retained_size", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_admits_literal": {
+      "defect": "An escaped underscore still matches any scalar.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "    wanted == ch\n", "replace": "    wanted == ch || wanted == '_'\n"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "admits_literal", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_in_class": {
+      "defect": "Exhausting a case class without a match accepts the scalar.",
+      "mutate": [{"file": "rust/crates/lang/src/like_step.rs", "find": "        at += 1;\n    }\n    false", "replace": "        at += 1;\n    }\n    true"}],
+      "expect": [{"file": "rust/crates/lang/src/like_step.rs", "function": "in_class", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_admits": {
+      "defect": "A folded place only accepts lowercase ASCII i.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "Self::FoldedI => i_variant(ch),", "replace": "Self::FoldedI => ch == 'i',"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "admits", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_token": {
+      "defect": "A percent after a nonempty interior run is discarded as a repeated percent.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "if first || !empty { Token::FinishRun }", "replace": "if first { Token::FinishRun }"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "token", "category": "postcondition not satisfied"}]
+    },
+    "w22_c12_like_missing_prefix": {
+      "defect": "A failed prefix match succeeds without checking the remaining runs.",
+      "mutate": [{"file": "rust/crates/lang/src/like_runs.rs", "find": "Some(rest) => rest,\n        None => return false,", "replace": "Some(rest) => rest,\n        None => return true,"}],
+      "expect": [{"file": "rust/crates/lang/src/like_runs.rs", "function": "like", "category": "postcondition not satisfied"}]
+    },
     "w22_c12_like_accepts_missing_scalar": {
       "defect": "A missing character satisfies the next place.",
       "mutate": [{
