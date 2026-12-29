@@ -84,6 +84,7 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl HeldNow {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.owner() == database,
