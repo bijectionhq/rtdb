@@ -143,6 +143,15 @@ mod tests {
     }
 
     #[test]
+    fn the_default_window_admits_both_extremes_with_the_default_verdict() {
+        let window = TimeWindow::default();
+        assert_eq!(window, TimeWindow::OPEN);
+        assert_eq!(WindowFit::default(), WindowFit::Inside);
+        assert_eq!(window.fit(Timestamp::MIN), WindowFit::default());
+        assert_eq!(window.fit(Timestamp::MAX), WindowFit::default());
+    }
+
+    #[test]
     fn a_window_is_half_open_and_an_open_bound_admits_everything() {
         assert_eq!(WINDOW.fit(Timestamp(99)), WindowFit::Early);
         assert_eq!(WINDOW.fit(Timestamp(100)), WindowFit::Inside);

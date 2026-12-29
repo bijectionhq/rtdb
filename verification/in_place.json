@@ -154200,6 +154200,8 @@
         "rtdb_tx::text_room::text_room_step::part": "rust/crates/tx/src/text_room_step.rs",
         "rtdb_tx::text_room::text_room_step::quantity": "rust/crates/tx/src/text_room_step.rs",
         "rtdb_tx::text_room::text_room_step::representable": "rust/crates/tx/src/text_room_step.rs",
+        "rtdb_tx::time_window::fit::TimeWindow::default": "rust/crates/tx/src/time_window/fit.rs",
+        "rtdb_tx::time_window::fit::WindowFit::default": "rust/crates/tx/src/time_window/fit.rs",
         "rtdb_tx::time_window::fit::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
         "rtdb_tx::time_window::opening::agrees": "rust/crates/tx/src/time_window/opening.rs",
         "rtdb_tx::time_window::opening::bounds_cross": "rust/crates/tx/src/time_window/opening.rs",
@@ -154868,6 +154870,27 @@
         "rtdb_tx::record_codec::record_frame::decode": "rust/crates/tx/src/record_codec/record_frame.rs"
       },
       "controls": {
+        "window_default_early": {
+          "function": "rtdb_tx::time_window::fit::WindowFit::default",
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "fn default() -> Self { Self::Inside }",
+          "replace": "fn default() -> Self { Self::Early }",
+          "defect": "The default verdict refuses an open window as early."
+        },
+        "window_default_lower": {
+          "function": "rtdb_tx::time_window::fit::TimeWindow::default",
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "fn default() -> Self { Self::OPEN }",
+          "replace": "fn default() -> Self { Self { not_before: Some(Timestamp(0)), before: None } }",
+          "defect": "The default window excludes instants before the epoch."
+        },
+        "window_default_upper": {
+          "function": "rtdb_tx::time_window::fit::TimeWindow::default",
+          "file": "rust/crates/tx/src/time_window/fit.rs",
+          "find": "fn default() -> Self { Self::OPEN }",
+          "replace": "fn default() -> Self { Self { not_before: None, before: Some(Timestamp(0)) } }",
+          "defect": "The default window excludes instants at and after the epoch."
+        },
         "tx_basis_held_is_before": {
           "function": "rtdb_tx::transact::adapter_resolve::basis_held::is_before",
           "file": "rust/crates/tx/src/transact/adapter_resolve/basis_held.rs",

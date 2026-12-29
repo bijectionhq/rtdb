@@ -110,6 +110,8 @@
     "proof::laws::record_replay": "verification/verus/system_time/laws.rs",
     "proof::laws::order_inverse": "verification/verus/system_time/laws.rs",
     "proof::laws::rebound_order": "verification/verus/system_time/laws.rs",
+    "proof::time_window::TimeWindow::default": "rust/crates/tx/src/time_window/fit.rs",
+    "proof::time_window::WindowFit::default": "rust/crates/tx/src/time_window/fit.rs",
     "proof::time_window::TimeWindow::fit": "rust/crates/tx/src/time_window/fit.rs",
     "proof::production::earliest": "rust/crates/tx/src/system_time.rs",
     "proof::production::predecessor": "rust/crates/tx/src/system_time.rs",
@@ -1671,6 +1673,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "window_default_early": {
+      "defect": "The default verdict refuses an open window as early.",
+      "mutate": [{"file": "rust/crates/tx/src/time_window/fit.rs", "find": "fn default() -> Self { Self::Inside }", "replace": "fn default() -> Self { Self::Early }"}],
+      "expect": [{"file": "rust/crates/tx/src/time_window/fit.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "window_default_lower": {
+      "defect": "The default window excludes instants before the epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/time_window/fit.rs", "find": "fn default() -> Self { Self::OPEN }", "replace": "fn default() -> Self { Self { not_before: Some(Timestamp(0)), before: None } }"}],
+      "expect": [{"file": "rust/crates/tx/src/time_window/fit.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "window_default_upper": {
+      "defect": "The default window excludes instants at and after the epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/time_window/fit.rs", "find": "fn default() -> Self { Self::OPEN }", "replace": "fn default() -> Self { Self { not_before: None, before: Some(Timestamp(0)) } }"}],
+      "expect": [{"file": "rust/crates/tx/src/time_window/fit.rs", "function": "default", "category": "postcondition not satisfied"}]
     },
     "window_open_end": {
       "defect": "The excluded upper endpoint is accepted.",

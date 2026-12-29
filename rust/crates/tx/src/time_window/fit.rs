@@ -21,11 +21,10 @@ pub open spec fn ended(before: Option<Timestamp>, at: Timestamp) -> bool {
 
 /// How an instant sits against a window.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WindowFit {
     /// The instant lies in the window: the grant stands.
-    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Inside,
     /// The instant lies before `not_before`: the window has not opened on the line.
     Early,
@@ -33,13 +32,28 @@ pub enum WindowFit {
     Late,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for WindowFit {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == WindowFit::Inside))]
+    fn default() -> Self { Self::Inside }
+}
+
 /// The half-open window `[not_before, before)` of a submission; an absent bound is open.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TimeWindow {
     pub not_before: Option<Timestamp>,
     pub before: Option<Timestamp>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for TimeWindow {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.not_before.is_none(),
+        out.before.is_none(),
+    ))]
+    fn default() -> Self { Self::OPEN }
 }
 
 impl TimeWindow {
