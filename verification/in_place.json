@@ -142206,6 +142206,188 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "bin_after_origin_rounds_up": {
+          "function": "rtdb_storage_encoding::bin_start::bin_start",
+          "file": "rust/crates/storage-encoding/src/bin_start.rs",
+          "find": "return source - into;",
+          "replace": "return source + into;",
+          "defect": "Move a nonaligned instant after the origin forward by its offset."
+        },
+        "vector_claim_counts_width": {
+          "function": "rtdb_storage_encoding::container_bytes::vector",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "Some(bytes) => Some(Claim { entries, bytes }),",
+          "replace": "Some(bytes) => Some(Claim { entries: entry, bytes }),",
+          "defect": "Report the width of one entry as the vector length."
+        },
+        "table_claim_loses_capacity": {
+          "function": "rtdb_storage_encoding::container_bytes::hash_table",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "    Some(claim)\n}",
+          "replace": "    Some(Claim { entries: slots / 2, bytes })\n}",
+          "defect": "Report only half the slots as usable even when the request fills seven eighths."
+        },
+        "tree_claim_omits_links": {
+          "function": "rtdb_storage_encoding::container_bytes::ordered_tree",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "    Some(Claim { entries, bytes })\n}",
+          "replace": "    Some(Claim { entries, bytes: all })\n}",
+          "defect": "Charge the tree for its nodes but omit their links."
+        },
+        "negative_tick_stops_short": {
+          "function": "rtdb_storage_encoding::cut_tick::cut_tick",
+          "file": "rust/crates/storage-encoding/src/cut_tick.rs",
+          "find": "Cut::TowardZero => Some(value + rest + 1),",
+          "replace": "Cut::TowardZero => Some(value + rest),",
+          "defect": "Stop one unit short of the tick toward zero for an unaligned negative value."
+        },
+        "sum_excludes_maximum_integer": {
+          "function": "rtdb_storage_encoding::shown_sum::held",
+          "file": "rust/crates/storage-encoding/src/shown_sum.rs",
+          "find": "total <= i64::MAX as i128,",
+          "replace": "total < i64::MAX as i128,",
+          "defect": "Reject the largest representable signed integer sum."
+        },
+        "fresh_sum_clamps_overflow": {
+          "function": "rtdb_storage_encoding::shown_sum::fresh",
+          "file": "rust/crates/storage-encoding/src/shown_sum.rs",
+          "find": "if held(sum) { Shown::Integer(total as i64) } else { Shown::Null }",
+          "replace": "if held(sum) { Shown::Integer(total as i64) } else { Shown::Integer(i64::MAX) }",
+          "defect": "Display an out-of-range integer sum as the largest signed integer."
+        },
+        "live_sum_erases_value": {
+          "function": "rtdb_storage_encoding::shown_sum::live",
+          "file": "rust/crates/storage-encoding/src/shown_sum.rs",
+          "find": "Some(fresh(sum))",
+          "replace": "Some(Shown::Null)",
+          "defect": "Show every representable live sum as null."
+        },
+        "slice_rejects_exact_end": {
+          "function": "rtdb_storage_encoding::slice_bound::within",
+          "file": "rust/crates/storage-encoding/src/slice_bound.rs",
+          "find": "length <= total && start <= total - length",
+          "replace": "length <= total && start < total - length",
+          "defect": "Reject slices that end exactly at the source boundary."
+        },
+        "walk_asks_for_end": {
+          "function": "rtdb_storage_encoding::span_walk::SpanWalk::asks",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
+          "find": "pub fn asks(&self) -> Option<u64> { self.next }",
+          "replace": "pub fn asks(&self) -> Option<u64> { Some(self.last) }",
+          "defect": "Request the final position even after the walk finishes."
+        },
+        "walk_starts_at_last": {
+          "function": "rtdb_storage_encoding::span_walk::SpanWalk::over",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
+          "find": "next: if first <= last { Some(first) }",
+          "replace": "next: if first <= last { Some(last) }",
+          "defect": "Skip to the final position at the start of a nonempty walk."
+        },
+        "walk_repeats_boundary": {
+          "function": "rtdb_storage_encoding::span_walk::SpanWalk::take",
+          "file": "rust/crates/storage-encoding/src/span_walk.rs",
+          "find": "self.next = if last < self.last { Some(last + 1) }",
+          "replace": "self.next = if last < self.last { Some(last) }",
+          "defect": "Ask for the last consumed position again after a partial span."
+        },
+        "arrival_restarts_range": {
+          "function": "rtdb_storage_encoding::stated::Arriving::step",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
+          "find": "Some(start..self.held)",
+          "replace": "Some(0..self.held)",
+          "defect": "Include previously held bytes in the next read range."
+        },
+        "arrival_claims_grant": {
+          "function": "rtdb_storage_encoding::stated::Stated::arriving",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
+          "find": "Ok(Arriving { stated: self.length as usize, held: 0 })",
+          "replace": "Ok(Arriving { stated: grant, held: 0 })",
+          "defect": "Treat all granted bytes as stated even for a shorter stream."
+        },
+        "stated_items_report_capacity": {
+          "function": "rtdb_storage_encoding::stated::Stated::items",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
+          "find": "Ok(self.length as usize)",
+          "replace": "Ok(most)",
+          "defect": "Report how many items fit even when the stream states fewer."
+        },
+        "stated_length_truncates_high_word": {
+          "function": "rtdb_storage_encoding::stated::Stated::new",
+          "file": "rust/crates/storage-encoding/src/stated.rs",
+          "find": "Self { length }",
+          "replace": "Self { length: length as u32 as u64 }",
+          "defect": "Discard the upper 32 bits of the stated length."
+        },
+        "stretch_includes_predecessor": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::contains",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "self.before < at && at <= self.end",
+          "replace": "self.before <= at && at <= self.end",
+          "defect": "Include the position immediately before the stretch."
+        },
+        "stretch_cut_discards_prefix": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::cut",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "Self { before: self.before, end: at },",
+          "replace": "Self { before: at, end: at },",
+          "defect": "Return an empty prefix even when the cut takes positions."
+        },
+        "stretch_ends_collapse": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::ends",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "Some((self.before + 1, self.end))",
+          "replace": "Some((self.before + 1, self.before + 1))",
+          "defect": "Report the first position as both endpoints."
+        },
+        "stretch_misses_empty": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::is_empty",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "        self.end <= self.before\n",
+          "replace": "        self.end < self.before\n",
+          "defect": "Treat equal edges as a nonempty stretch."
+        },
+        "stretch_join_drops_left": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::join",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "Some(Self { before: self.before, end: next.end })",
+          "replace": "Some(Self { before: next.before, end: next.end })",
+          "defect": "Keep only the right stretch when joining neighbours."
+        },
+        "stretch_length_counts_from_origin": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::len",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "self.end.saturating_sub(self.before)",
+          "replace": "self.end",
+          "defect": "Count every position from the start of the log."
+        },
+        "stretch_rejects_first_base": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::new",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "if base == 0 || end < base - 1",
+          "replace": "if base <= 1 || end < base - 1",
+          "defect": "Reject stretches beginning at the first log position."
+        },
+        "stretch_past_keeps_reversed_end": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::past",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "Self { before, end: if end < before { before } else { end } }",
+          "replace": "Self { before, end }",
+          "defect": "Keep a reversed interval when the reader has already passed the end."
+        },
+        "stretch_touches_overlap": {
+          "function": "rtdb_storage_encoding::stretch::Stretch::touches",
+          "file": "rust/crates/storage-encoding/src/stretch.rs",
+          "find": "self.end == next.before",
+          "replace": "self.end >= next.before",
+          "defect": "Treat overlapping stretches as adjacent."
+        },
+        "limits_cancel_equal": {
+          "function": "rtdb_storage_encoding::tighter_limit::tighter_limit",
+          "file": "rust/crates/storage-encoding/src/tighter_limit.rs",
+          "find": "Ordering::Less | Ordering::Equal => Some(a),",
+          "replace": "Ordering::Less => Some(a),\n            Ordering::Equal => None,",
+          "defect": "Remove the limit when both inputs impose the same bound."
+        },
         "take_returns_tail": {
           "function": "rtdb_storage_encoding::field::take",
           "file": "rust/crates/storage-encoding/src/field.rs",
