@@ -250,17 +250,21 @@ impl Forks<'_> {
             // This append can advance the witness and expire the old fence.
             if self.admit_rejections(&meta, epoch).await? { continue; }
             match self.record_rejection(epoch, record, rejection.before).await {
-                Err(late) if late.code == crate::errors::SHARD_LATE => {
-                    let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
-                    let judged = meta.index().witnessed_lower();
-                    if backup_step::is_judged_again_in_vain(newest.map(|t| t.as_micros()), judged.map(|t| t.as_micros())) {
-                        return Err(late);
-                    }
-                }
-                Err(error) => return Err(error),
+                Err(error) => self.require_newer_witness(&meta, error)?,
                 Ok(()) => return Err(rejection.answer),
             }
         }
+    }
+
+    /// Only a missed append bound under a changed witness permits another judgement.
+    fn require_newer_witness(&self, meta: &DbHead, error: Anomaly) -> Result<()> {
+        if error.code != crate::errors::SHARD_LATE { return Err(error); }
+        let newest = self.database.head_under_next_witness()?.index().witnessed_lower();
+        let judged = meta.index().witnessed_lower();
+        if backup_step::is_judged_again_in_vain(newest.map(|t| t.as_micros()), judged.map(|t| t.as_micros())) {
+            return Err(error);
+        }
+        Ok(())
     }
 
     async fn pin_from(

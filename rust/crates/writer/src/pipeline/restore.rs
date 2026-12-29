@@ -282,14 +282,19 @@ impl Forks<'_> {
         Err(invalid_restore())
     }
 
-    /// Appends the record of the restore that `order` asks for, and finishes it.
-    async fn rewind(&mut self, order: Order) -> Result<Rewound> {
+    async fn prepare_rewind(&mut self, order: &Order) -> Result<AppendAuthority> {
         self.database.refresh().await?;
         let writer_epoch = self.database.authority()?;
-        if let Order::Cut { to, .. } = &order && self.database.fork_history().at_restore_head(Version(to.position))? {
+        if let Order::Cut { to, .. } = order && self.database.fork_history().at_restore_head(Version(to.position))? {
             // A marker goes back below the head, so the head has to stand above the ordered cut.
             self.database.writes().append_control(writer_epoch, rtdb_format_keys::log_record::ContinuingRecord::Beacon).await?;
         }
+        Ok(writer_epoch)
+    }
+
+    /// Appends the record of the restore that `order` asks for, and finishes it.
+    async fn rewind(&mut self, order: Order) -> Result<Rewound> {
+        let writer_epoch = self.prepare_rewind(&order).await?;
         let port = RewindPort { forks: &mut *self, order: &order, pin: None, recorded: None, proof: None, point: None };
         let (found, port) = port.run().await?;
         // The pin holds the restored cut until the record is durable, so compaction, a floor raise and a trim honour it.

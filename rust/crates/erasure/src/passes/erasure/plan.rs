@@ -599,8 +599,11 @@ fn keys_among<'a>(
 }
 
 /// The catalog root that `image` of `database` opens, the position that it reaches in the log of `database`, and the ancestor whose catalog a birth root
-/// names. An empty database opens none.
-fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_storage_encoding::object::ObjectRef, Lsn, Option<Uuid>)> {
+/// names.
+/// An empty image can still have a pending catalog, but it establishes no published position.
+fn opened_by(
+    database: Uuid, image: ColdRoot, pending: &BTreeSet<(u64, [u8; 32])>,
+) -> Option<(rtdb_storage_encoding::object::ObjectRef, Lsn, Option<Uuid>)> {
     use plan_w34_step::{BornOn, continues_owner};
     match image {
         ColdRoot::Root(root) => Some((root_ref(database, root.root_publish.through, root.root_publish.root), root.root_publish.through, None)),
@@ -615,7 +618,7 @@ fn opened_by(database: Uuid, image: ColdRoot) -> Option<(rtdb_storage_encoding::
             let owner = continues_owner(BornOn::Import, imported.owner == database).then_some(imported.owner);
             Some((imported.catalog_root(), Lsn(0), owner))
         }
-        ColdRoot::Empty { .. } => None,
+        ColdRoot::Empty { .. } => pending.last().map(|&(at, digest)| (root_ref(database, Lsn(at), digest), Lsn(0), None)),
     }
 }
 
@@ -1008,13 +1011,9 @@ impl<'a> ErasePlan<'a> {
         let cache = crate::storage::page_cache(self.storage.options());
         let lost = image.as_ref().and_then(ColdRoot::lost);
         let published = matches!(image, Some(ColdRoot::Root(_)));
-        let empty = matches!(image, Some(ColdRoot::Empty { .. }));
         let owing = image.as_ref().is_some_and(|root| !root.owed().is_empty());
         let pending = collection::pending_roots(store, database).await?;
-        let Some((root, through, born_of)) = image.and_then(|image| opened_by(database, image))
-            .or_else(|| empty.then(|| pending.iter().next_back().copied()).flatten()
-                .map(|(at, digest)| (root_ref(database, Lsn(at), digest), Lsn(0), None)))
-        else { return Ok(None) };
+        let Some((root, through, born_of)) = image.and_then(|image| opened_by(database, image, &pending)) else { return Ok(None) };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache, self.storage.head_codec()).await?;
         let meta = self.storage.open_head(&catalog)?;
         let recorded = meta.iter().flat_map(|meta| meta.ancestors()).map(|ancestor| Uuid::from_bytes(ancestor.database_id));

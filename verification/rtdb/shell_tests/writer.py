@@ -2444,6 +2444,8 @@ class WriterShellTests(ShellCase):
             (coverage, "issuer, rtdb_unit_store::ending::EndMark::Erases).await?",
              "issuer, rtdb_unit_store::ending::EndMark::Erases).await.unwrap_or(true)"),
             (coverage, "for issuer in chain {", "for issuer in chain.into_iter().take(1) {"),
+            (coverage, "let ran = self.dispatch_erase_job(issuer, root, arming, job).await;", "let ran = Ok(());"),
+            (coverage, "Job::RunHere => self.run_here(issuer).await,", "Job::RunHere => Ok(()),"),
             (coverage, "settled &= cover_step::is_settled(job, ran.is_ok());",
              "settled = cover_step::is_settled(job, ran.is_ok());"),
             ("at N = 1 today's cut masks its upload under the ledgers it read and holds their mark",
@@ -4932,6 +4934,8 @@ class WriterShellTests(ShellCase):
         for shell, law, original, mutants in (
             ('restore-order', 'the time and scoped requests enter the same rewind with their own order',
              'self.rewind(Order::Cut { to, scope })', ('self.rewind(Order::AsOf(Timestamp::MIN))',)),
+            ('restore-order', 'only an exact order at the head advances it before the rewind judges the cut',
+             'let writer_epoch = self.prepare_rewind(&order).await?;', ('let writer_epoch = self.database.authority()?;',)),
             ('restore-order', 'only an exact order at the head advances it before the rewind judges the cut',
              'at_restore_head(Version(to.position))?', ('at_restore_head(Version(0))?',)),
             ('restore-order', 'only an exact order at the head advances it before the rewind judges the cut',

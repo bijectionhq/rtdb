@@ -244,13 +244,20 @@ impl ErasureWork<'_> {
             let told = self.owe_root(issuer, root, masked).await;
             let arming = self.database.erasure().arm_erasure(issuer).await;
             let job = cover_step::job_of(told, arming, commits_wait);
-            if cover_step::needs_a_person(arming, job) { self.tell_unarmed(issuer, root, arming); }
-            let ran = match job { Job::RunHere => self.run_here(issuer).await, Job::Carried | Job::Withheld => Ok(()) };
+            let ran = self.dispatch_erase_job(issuer, root, arming, job).await;
             settled &= cover_step::is_settled(job, ran.is_ok());
             record_first_failure(&mut failed, ran);
         }
         if settled { self.database.flush_cut.unrooted = None; }
         finish_first_failure(failed)
+    }
+
+    async fn dispatch_erase_job(&self, issuer: Uuid, root: (u64, [u8; 32]), arming: Arming, job: Job) -> Result<()> {
+        if cover_step::needs_a_person(arming, job) { self.tell_unarmed(issuer, root, arming); }
+        match job {
+            Job::RunHere => self.run_here(issuer).await,
+            Job::Carried | Job::Withheld => Ok(()),
+        }
     }
 
     async fn arm_dropped_sketches(&mut self) -> Result<()> {
