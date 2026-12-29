@@ -46,6 +46,7 @@ const _: () = assert!(PAYLOAD_BYTES <= MAX_APPEND_BYTES);
 /// frame's opening and seal.
 const RECORD_ROOM: usize = PAYLOAD_BYTES - 64 * 1024;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry;
 pub use entry::Entry;
 
