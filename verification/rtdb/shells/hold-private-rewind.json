@@ -39,7 +39,7 @@
         "rust/crates/cell/src/lifecycle/acts/movement.rs"
       ],
       "require": {
-        "a pool move settles a pending restore under its turn before it fences the head": "let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;[\\s\\S]*?\\)\\.check\\(\\)\\.await\\?;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+match\\s+self\\.heads\\.apply_seal\\(db,\\s+SealOp::PrepareMove\\s+\\{"
+        "a pool move settles a pending restore under its turn before it fences the head": "let\\s+_turn\\s+=\\s+tenancy\\.lock_turn\\(\\)\\.await;[\\s\\S]*?\\)\\.check\\(\\)\\.await\\?;\\s+self\\.heads\\.settle_standing_restore\\(db\\)\\.await\\?;\\s+let op = SealOp::PrepareMove \\{ to_pool: to_pool\\.clone\\(\\), authority: authority\\.clone\\(\\) \\};\\s*let position = match self\\.heads\\.apply_seal\\(db, op\\)\\.await\\.map_err\\(Anomaly::from\\)\\? \\{\\s*SealOutcome::Sealed \\{ lsn, \\.\\. \\} => Some\\(lsn\\),\\s*SealOutcome::Equivocated\\(_\\) => None,\\s*\\};\\s*let \\(to_pool, end_position\\) = movement_step::preparation_result\\(to_pool, position\\)\\.map_err\\(quarantine\\)\\?;"
       }
     },
     {

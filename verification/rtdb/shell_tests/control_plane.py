@@ -4586,7 +4586,7 @@ class ControlPlaneShellTests(ShellCase):
             ("terminal-successor", "an unopened live database lacks a parked receipt or inherits versions at position zero",
              "self.parked_receipt(db, through).await?.is_none()", ("true", "false")),
             ("terminal-successor", "an unopened live database lacks a parked receipt or inherits versions at position zero",
-             "if observed.standing.is_ended() { return Ok(false); }", ("",)),
+             "parking_step::opening_evidence(observed.standing.is_ended(), through.0)", ("parking_step::opening_evidence(false, through.0)",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",
              "let opened = self.sign_birth(db, &tenancy, version).await?;", ("let opened = version;",)),
             ("terminal-successor", "a parked terminal seal checks time and successor before ordering",

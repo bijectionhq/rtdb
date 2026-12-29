@@ -5,7 +5,7 @@
         "rust/crates/cell/src/lifecycle/seats/parking.rs"
       ],
       "require": {
-        "an unopened live database lacks a parked receipt or inherits versions at position zero": "async fn is_unopened\\(&self, db: Db\\) -> Result<bool> \\{\\s*let Some\\(observed\\) = self\\.observe\\(db\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let LogPlace::Parked \\{ through, \\.\\. \\} = observed\\.log else \\{ return Ok\\(false\\) \\};\\s*if observed\\.standing\\.is_ended\\(\\) \\{ return Ok\\(false\\); \\}\\s*if through != Lsn\\(0\\) \\{ return Ok\\(self\\.parked_receipt\\(db, through\\)\\.await\\?\\.is_none\\(\\)\\); \\}\\s*let Some\\(line\\) = self\\.line_at\\(&observed\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*Ok\\(line\\.version\\(through\\)\\? != Version\\(0\\)\\)\\s*\\}"
+        "an unopened live database lacks a parked receipt or inherits versions at position zero": "async fn is_unopened\\(&self, db: Db\\) -> Result<bool> \\{\\s*let Some\\(observed\\) = self\\.observe\\(db\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let LogPlace::Parked \\{ through, \\.\\. \\} = observed\\.log else \\{ return Ok\\(false\\) \\};\\s*use parking_step::OpeningEvidence;\\s*match parking_step::opening_evidence\\(observed\\.standing\\.is_ended\\(\\), through\\.0\\) \\{\\s*OpeningEvidence::Closed => Ok\\(false\\),\\s*OpeningEvidence::Receipt => Ok\\(self\\.parked_receipt\\(db, through\\)\\.await\\?\\.is_none\\(\\)\\),\\s*OpeningEvidence::Line => \\{\\s*let Some\\(line\\) = self\\.line_at\\(&observed\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*Ok\\(line\\.version\\(through\\)\\? != Version\\(0\\)\\)\\s*\\}\\s*\\}\\s*\\}"
       }
     },
     {
