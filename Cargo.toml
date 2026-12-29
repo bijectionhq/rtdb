@@ -280,18 +280,18 @@ rtdb-trust = { path = "rust/crates/trust" }
 # round of opening a segment waits one more call timeout for a silent keeper. From 6333ac229 up to the commit before
 # 3c0e326f8, restoring the feed index of a keeper can take quadratic time.
 # Later pins also end the match of some source patterns under verification/rtdb/dependencies; VERIFY-DEBT.md lists them.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188", features = ["host"] }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd", features = ["host"] }
 bijection-sim-wire = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de" }
 bijection-outbound = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de" }
 bijection-object-store = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de", default-features = false }
 bijection-effects = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188" }
-logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188" }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188", features = ["serde"] }
-logkeeper-pki = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188", default-features = false }
-logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d96f14b7bed26d0e5179a3331e24cdfb1cbfc188" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd" }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd", features = ["serde"] }
+logkeeper-pki = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd", default-features = false }
+logkeeper-local = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "dd4978a7904dc2d9a07d3b2d48315ce9b744a3bd" }
 dst-engine = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de" }
 fault-sites = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de" }
 keyhome = { git = "https://github.com/bijectionhq/datum.git", rev = "a58cd60a9528a352156ae52ee5a255d1a18782de", features = ["host"] }

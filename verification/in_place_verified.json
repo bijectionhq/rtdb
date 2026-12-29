@@ -9862,6 +9862,55 @@
         }
       }
     },
+    "rust/crates/log": {
+      "source": "db3e4688c7240f6d99345d9b510d66a03be4bee3bac2bbb2356d3b093c181a77",
+      "functions": {
+        "rust/crates/log/src/adapter_step.rs": {
+          "25": "rtdb_log::adapter_step::serves_scope",
+          "31": "rtdb_log::adapter_step::readable",
+          "37": "rtdb_log::adapter_step::usable_proof",
+          "43": "rtdb_log::adapter_step::frame_held",
+          "49": "rtdb_log::adapter_step::frame_stands",
+          "55": "rtdb_log::adapter_step::joins_batch",
+          "64": "rtdb_log::adapter_step::batch_position",
+          "70": "rtdb_log::adapter_step::parkable",
+          "76": "rtdb_log::adapter_step::parked_as_asked",
+          "85": "rtdb_log::adapter_step::admission",
+          "101": "rtdb_log::adapter_step::packet_last",
+          "107": "rtdb_log::adapter_step::packet_cursor",
+          "114": "rtdb_log::adapter_step::packet_offset",
+          "123": "rtdb_log::adapter_step::opening_payload",
+          "132": "rtdb_log::adapter_step::packet_size",
+          "137": "rtdb_log::adapter_step::payload_fits",
+          "143": "rtdb_log::adapter_step::segment_bytes"
+        },
+        "rust/crates/log/src/errors/raised.rs": {
+          "44": "rtdb_log::errors::raised::no_head",
+          "52": "rtdb_log::errors::raised::no_writer",
+          "60": "rtdb_log::errors::raised::exhausted",
+          "68": "rtdb_log::errors::raised::regressed",
+          "76": "rtdb_log::errors::raised::tip_regressed",
+          "84": "rtdb_log::errors::raised::record_changed"
+        },
+        "rust/crates/log/src/log_address/log_address_w40_step.rs": {
+          "33": "rtdb_log::log_address::log_address_w40_step::name_of"
+        },
+        "rust/crates/log/src/refusal_step.rs": {
+          "54": "rtdb_log::refusal_step::certificate_result",
+          "130": "rtdb_log::refusal_step::StorageRefusal::of",
+          "154": "rtdb_log::refusal_step::StorageRefusal::damaged",
+          "157": "rtdb_log::refusal_step::StorageRefusal::code",
+          "175": "rtdb_log::refusal_step::StorageRefusal::anomaly",
+          "187": "rtdb_log::refusal_step::MutationError::of",
+          "195": "rtdb_log::refusal_step::MutationError::anomaly"
+        },
+        "rust/crates/log/src/writer.rs": {
+          "29": "rtdb_log::writer::Generation::observed",
+          "34": "rtdb_log::writer::Generation::epoch",
+          "37": "rtdb_log::writer::Generation::bytes"
+        }
+      }
+    },
     "rust/crates/net": {
       "source": "46601b9296729231cc5deeb6414fa3dd9c3fdd94d4b449f74cbd48b9d8141218",
       "functions": {
