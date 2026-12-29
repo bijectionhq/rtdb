@@ -3595,6 +3595,12 @@ class ControlPlaneShellTests(ShellCase):
             shell, "no shipped line sends a write of an order to Logkeeper without counting it",
             "log.suspend_parked(before, standing.encode()?).ours().await", ("log.suspend_parked(before, standing.encode()?).await",))
 
+    def test_lifecycle_nonce_width(self):
+        self.check_rejected_replacements(
+            "lifecycle-receipts", "the lifecycle decoder requires exactly 24 bytes after the stamp",
+            "if tail.len() != 24 { return None; }", ("if tail.len() < 24 { return None; }",),
+        )
+
     def test_lifecycle_receipts_replay_their_recorded_outcome_under_the_pool_watermark(self):
         shell = "lifecycle-receipts"
         for law, original, replacement in (

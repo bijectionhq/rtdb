@@ -18,7 +18,7 @@
       ],
       "require": {
         "the lifecycle encoder prefixes the nonce with a big-endian millisecond stamp": "let \\(stamp, tail\\) = bytes\\.split_at_mut\\(8\\);\\s*stamp\\.copy_from_slice\\(&rtdb_value::big_endian::encode\\(issued_at_millis\\)\\);\\s*tail\\.copy_from_slice\\(&nonce\\);\\s*bytes",
-        "the lifecycle decoder requires exactly 24 bytes after the stamp": "fn lifecycle_parts\\(bytes: &\\[u8\\]\\) -> Option<\\(u64, \\[u8; 24\\]\\)> \\{\\s*let \\(stamp, tail\\) = rtdb_value::big_endian::split\\(bytes\\)\\?;\\s*Some\\(\\(stamp, tail\\.try_into\\(\\)\\.ok\\(\\)\\?\\)\\)"
+        "the lifecycle decoder requires exactly 24 bytes after the stamp": "fn lifecycle_parts\\(bytes: &\\[u8\\]\\) -> Option<\\(u64, \\[u8; 24\\]\\)> \\{\\s*let \\(stamp, tail\\) = rtdb_value::big_endian::split\\(bytes\\)\\?;\\s*if tail\\.len\\(\\) != 24 \\{ return None; \\}\\s*let mut nonce = \\[0; 24\\];\\s*nonce\\.copy_from_slice\\(tail\\);\\s*Some\\(\\(stamp, nonce\\)\\)\\s*\\}"
       }
     },
     {

@@ -597,6 +597,8 @@ class TrustShellTests(ShellCase):
 
     def test_receipt_namespace_encoding_mutants(self):
         for law, original, mutant in (
+            ("the receipt binds the original key, domain and principal and translates only ledger refusals",
+             "identity_result(receipt::derived(self, domain, principal))", "identity_result(receipt::derived(self, &[], principal))"),
             ("every owner gives its names and its key to the encoder of its kind",
              "issuer.as_bytes(), subject.as_bytes()", "subject.as_bytes(), subject.as_bytes()"),
             ("a receipt key comes from the retry key's own derivation",
