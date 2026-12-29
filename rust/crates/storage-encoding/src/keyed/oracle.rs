@@ -3560,3 +3560,108 @@ pub(super) fn restored_pair(size: usize, original: bool, alias: bool, sibling: b
 pub(super) fn reused_group(added: bool, empty: bool, size: usize, present: bool, previous: bool) -> bool {
     added && size == 1 && present && !previous && !empty
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip < entries@.len() {
+        front == Some(entries@[skip as int]) && back == Some(entries@[entries@.len() - 1 - skip])
+    } else { front is None && back is None }),
+))]
+pub(super) fn map_skip(entries: &[(u32, u32)], skip: usize, front: Option<(u32, u32)>, back: Option<(u32, u32)>) -> bool {
+    if skip >= entries.len() { return walk_exhausted(front, back); }
+    front == Some(entries[skip]) && back == Some(entries[entries.len() - 1 - skip])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if skip < items@.len() {
+        front == Some(items@[skip as int]) && back == Some(items@[items@.len() - 1 - skip])
+    } else { front is None && back is None }),
+))]
+pub(super) fn set_skip(items: &[u32], skip: usize, front: Option<u32>, back: Option<u32>) -> bool {
+    if skip >= items.len() { return walk_exhausted(front, back); }
+    front == Some(items[skip]) && back == Some(items[items.len() - 1 - skip])
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 168, probe < 24,
+    ensures out == (saved.held(probe) == shared_before(step as nat, probe)
+        && live.held(probe) == shared_before((step + 1) as nat, probe)),
+))]
+pub(super) fn shared_fork_probe<M: Tables<u32, u32>>(saved: &M, live: &M, step: u32, probe: u32) -> bool {
+    shared_snapshot_key(saved, step, probe) && shared_snapshot_key(live, step + 1, probe)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 96, probe < 24,
+    ensures out == (saved.held(probe) == last_visit(step as int, (probe * 7) % 24, 24)
+        && live.held(probe) == last_visit(step + 1, (probe * 7) % 24, 24)),
+))]
+pub(super) fn standard_fork_probe<M: Tables<u32, u32>>(saved: &M, live: &M, step: u32, probe: u32) -> bool {
+    standard_snapshot_key(saved, step, probe) && standard_snapshot_key(live, step + 1, probe)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60, probe <= 11,
+    ensures out == (saved == present_before(step, probe) && live == present_before((step + 1) as u32, probe)),
+))]
+pub(super) fn set_fork_probe(step: u32, probe: u32, saved: bool, live: bool) -> bool {
+    saved == scheduled_member(step, probe) && live == scheduled_member(step + 1, probe)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some(t) => t, None => through }),
+))]
+pub(super) fn time_clip(hit: Option<i64>, through: i64) -> i64 {
+    match hit { Some(time) => time, None => through }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (head == first && next == second && tail is None),
+))]
+pub(super) fn clipped_second(
+    first: Option<(u32, u32)>, second: Option<(u32, u32)>,
+    head: Option<(u32, u32)>, next: Option<(u32, u32)>, tail: Option<(u32, u32)>,
+) -> bool {
+    head == first && clipped_page(second, next, tail)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key == target),
+))]
+pub(super) fn scan_target(key: i32, target: i32) -> bool {
+    target == key
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 2 && map.held(*selected) == Some(2u32)
+        && map.held(*equal) == Some(2u32) && map.held(*other) == Some(3u32)),
+))]
+pub(super) fn split_alias<K, M: Tables<K, u32>>(
+    map: &M, selected: &K, equal: &K, other: &K, size: usize,
+) -> bool {
+    let (original, alias) = borrowed_pair(map, selected, equal);
+    let sibling = match map.get(other) { Some(v) => Some(*v), None => None };
+    size == 2 && original == Some(2) && alias == original && sibling == Some(3)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 2 && first && !sibling && !other && diagonal),
+))]
+pub(super) fn diagonal_pairs(size: usize, first: bool, sibling: bool, other: bool, diagonal: bool) -> bool {
+    size == 2 && first && diagonal && !sibling && !other
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (size == 1 && original && !replacement && !empty),
+))]
+pub(super) fn group_fork(size: usize, original: bool, replacement: bool, empty: bool) -> bool {
+    !empty && original && !replacement && size == 1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lookup == Some(9u32) && least == Some((7u32, 4u32)) && odd == Some((7u32, 5u32))),
+))]
+pub(super) fn duplicate_cut(
+    lookup: Option<u32>, least: Option<(u32, u32)>, odd: Option<(u32, u32)>,
+) -> bool {
+    lookup == Some(9) && least == Some((7, 4)) && odd == Some((7, 5))
+}
