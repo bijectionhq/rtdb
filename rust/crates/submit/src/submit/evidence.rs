@@ -9,7 +9,8 @@ use crate::submit::{AddResult, Head, Refusal};
 /// An applied batch carries its original head, branch, the SHA-256 of its submit frame, its add results and its erasures.
 /// A validation and an unrecorded refusal answer at the head and are never stored.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
-pub enum Evidence {
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
+pub enum Evidence<R = Refusal> {
     Applied {
         head: Head,
 
@@ -17,9 +18,9 @@ pub enum Evidence {
         adds: Vec<AddResult>,
         erasures: Vec<[u8; 16]>,
     },
-    Refused(Refusal),
+    Refused(R),
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
     Validated { head: Head },
     #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(skip))]
-    Unrecorded(Refusal),
+    Unrecorded(R),
 }

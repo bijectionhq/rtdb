@@ -44,6 +44,7 @@ pub enum Outcome<'a> {
 /// What the commitment binds besides the receipt key and the outcome.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(typed_area), derive(Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Binding {
     /// Drawn at random by the writer. Whoever knows it can test guesses of an erased outcome.
     pub salt: [u8; 32],

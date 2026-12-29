@@ -118069,7 +118069,10 @@
           "replace": "        Some(right)\n    } else if left == candidate",
           "defect": "Asks the candidate column for its own value."
         }
-      }
+      },
+      "in_part": [
+        "rust/crates/plan/src/rewrite.rs"
+      ]
     },
     "rust/crates/pool-feed": {
       "required": {

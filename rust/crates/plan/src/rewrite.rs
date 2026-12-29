@@ -46,16 +46,19 @@ impl Ids {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub open spec fn node_covered<T, F: Fn(T) -> u32>(read: F, node: T, out: u32) -> bool {
+    exists|seen: u32| #[trigger] read.ensures((node,), seen) && seen <= out
+}
+}
+
 /// The upper bound covers every node and comes from a node unless it is zero.
 #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the node index.")]
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((nodes@[i],)),
     ensures
-        forall|i: int| 0 <= i < nodes@.len() ==> {
-            let node = #[trigger] nodes@[i];
-            exists|seen: u32| #[trigger] read.ensures((node,), seen) && seen <= out
-        },
+        forall|i: int| 0 <= i < nodes@.len() ==> node_covered(read, #[trigger] nodes@[i], out),
         out == 0 || exists|i: int| 0 <= i < nodes@.len() && #[trigger] read.ensures((nodes@[i],), out),
 ))]
 fn highest_node_step<T: Copy, F: Fn(T) -> u32>(nodes: &[T], read: F) -> u32 {
@@ -65,28 +68,36 @@ fn highest_node_step<T: Copy, F: Fn(T) -> u32>(nodes: &[T], read: F) -> u32 {
         invariant
             at <= nodes@.len(),
             forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((nodes@[i],)),
-            forall|i: int| 0 <= i < at ==> {
-                let node = #[trigger] nodes@[i];
-                exists|seen: u32| #[trigger] read.ensures((node,), seen) && seen <= highest
-            },
+            forall|i: int| 0 <= i < at ==> node_covered(read, #[trigger] nodes@[i], highest),
             highest == 0 || exists|i: int| 0 <= i < at && #[trigger] read.ensures((nodes@[i],), highest),
         decreases nodes@.len() - at,
     ))]
     while at < nodes.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost prev = highest;
+            let ghost idx: int = at as int;
+        }
         let seen = read(nodes[at]);
         highest = highest_column(highest, seen);
+        at += 1;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(read.ensures((nodes@[at as int],), seen));
-            assert(exists|n: u32| #[trigger] read.ensures((nodes@[at as int],), n) && n <= highest);
+            assert forall|i: int| 0 <= i < at implies node_covered(read, #[trigger] nodes@[i], highest) by {
+                if i < idx {
+                    assert(node_covered(read, nodes@[i], prev));
+                    let s = choose|s: u32| read.ensures((nodes@[i],), s) && s <= prev;
+                    assert(read.ensures((nodes@[i],), s) && s <= highest);
+                } else {
+                    assert(read.ensures((nodes@[idx],), seen) && seen <= highest);
+                }
+            };
         }
-        at += 1;
     }
     highest
 }
 
 /// Issue the current column only if its successor can be reserved.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(refuse, ()),
     ensures match out {

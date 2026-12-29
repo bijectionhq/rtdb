@@ -861,6 +861,7 @@ impl Submit {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Head {
     pub cut: LogCut,
     pub time: Option<Timestamp>,
@@ -1023,6 +1024,7 @@ impl Capacity {
 
 /// The effect of one applied atomic add.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct AddResult {
     /// Zero-based index in the submitted mutations.
     pub mutation_ordinal: u32,

@@ -41,6 +41,12 @@ pub open spec fn within<T: Rooted>(node: T) -> Seq<T>
     seq![node] + within_first(node, node.inputs().len())
 }
 
+proof fn within_head<T: Rooted>(node: T)
+    ensures within(node) == seq![node] + within_first(node, node.inputs().len()),
+{
+    reveal(within_first);
+}
+
 /// The nodes of the first `end` inputs of `node`.
 #[verifier::opaque]
 pub open spec fn within_first<T: Rooted>(node: T, end: nat) -> Seq<T>
@@ -183,6 +189,9 @@ pub fn nodes<'a, T: Inputs>(root: &'a T) -> Vec<&'a T> {
             let inputs = node.inputs().len();
             the_stack_holds_the_inputs(rest, pending@, *node, inputs);
             assert(pending@.take(pending@.len() - inputs) =~= rest);
+            assert(waiting(pending@) =~= within_first(*node, inputs) + waiting(rest));
+            within_head(*node);
+            assert(within(*node) == seq![*node] + within_first(*node, inputs));
             assert(left =~= within(*node) + waiting(rest));
             assert(left =~= seq![*node] + waiting(pending@));
             assert(left[0] == *node);
