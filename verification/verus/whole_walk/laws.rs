@@ -1,10 +1,35 @@
 //! What a reader holds who followed a walk to its end.
 
 use crate::{listing::ListContinuation, listing_walk::*, span_walk::*};
-use crate::{key_page::{KeyPage, text}, page::Page};
+use crate::{key_page::{Disorder, KeyPage, text}, page::Page};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_page_after_the_end_is_refused(next: Option<ListContinuation>) -> (out: Option<Astray>)
+    ensures out is Some,
+{
+    let mut walk = ListingWalk::begin();
+    let end = walk.take(None);
+    assert(end is Ok);
+    let result = walk.take(next);
+    assert(walk.ended());
+    match &result {
+        Err(reason) => Some(*reason),
+        Ok(_) => None,
+    }
+}
+
+fn disorder_identifies_a_nonadvancing_key(walk: &KeyPage) -> (out: Option<Disorder>)
+    requires walk.valid(),
+    ensures out is Some <==> (walk.taken() < walk.keys().len() && !walk.follows(walk.keys()[walk.taken()]@)),
+{
+    let next = walk.asks();
+    match &next {
+        Some(Err(reason)) => Some(*reason),
+        _ => None,
+    }
+}
 
 /// Every pair of positions accepted in a custody row agrees with the byte order linked by lex_order.
 fn custody_names_each_unit_once(units: &[[u8; 32]], a: usize, b: usize) -> (out: bool)

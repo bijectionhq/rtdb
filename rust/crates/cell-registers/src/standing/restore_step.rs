@@ -128,7 +128,8 @@ pub(crate) enum ResumeRefusal {
 
 /// An order that may run on the head it was judged with. Only [`admit_restore`] makes one, and every seal of a restore
 /// needs it, so nothing is undone before the judgment.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AdmittedRestore {
     database: u128,
@@ -398,4 +399,17 @@ pub(crate) fn resume_answers(
         Ok(()) => asked.0 == resumed.0 && same_time(asked.1, resumed.1),
         Err(_) => false,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_copied_operator_admission_still_checks_the_parked_head() {
+    let ground = Ground::Operator { last_commit: 7 };
+    let stand = Stand::Serving { last_commit: 7 };
+    let admitted = admit_restore(42, 42, ground, stand);
+    let copied = admitted.as_ref().copied().unwrap();
+    assert!(copied.covers(42, false, 7));
+    assert!(!copied.covers(43, false, 7));
+    assert!(!copied.covers(42, true, 7));
+    assert!(!copied.covers(42, false, 8));
 }

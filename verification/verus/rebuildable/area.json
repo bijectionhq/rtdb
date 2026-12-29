@@ -13,6 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::a_copied_source_names_the_recorded_database": "verification/verus/rebuildable/proof.rs",
     "proof::rebuildable::Rebuildable::db": "rust/crates/cell-registers/src/records/rebuildable.rs",
     "proof::rebuildable::recorded": "rust/crates/cell-registers/src/records/rebuildable.rs"
   },

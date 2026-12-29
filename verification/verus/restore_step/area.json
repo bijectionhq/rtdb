@@ -17,6 +17,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::a_copied_operator_admission_covers_only_the_seen_commit": "verification/verus/restore_step/proof.rs",
     "proof::restore_step::AdmittedRestore::database": "rust/crates/cell-registers/src/standing/restore_step.rs",
     "proof::restore_step::AdmittedRestore::ends_suspension": "rust/crates/cell-registers/src/standing/restore_step.rs",
     "proof::restore_step::same_bytes": "rust/crates/cell-registers/src/standing/restore_step.rs",

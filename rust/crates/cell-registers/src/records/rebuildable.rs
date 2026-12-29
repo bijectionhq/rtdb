@@ -8,7 +8,8 @@ use vstd::prelude::*;
 use super::Db;
 
 /// A recorded database that can supply a snapshot.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Rebuildable {
     db: Db,
@@ -39,4 +40,14 @@ pub(super) fn recorded<T>(db: Db, record: Option<T>) -> Option<Rebuildable> {
         Some(_) => Some(Rebuildable { db }),
         None => None,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_copied_snapshot_source_keeps_the_selected_database() {
+    let db = Db(uuid::Uuid::from_u128(42));
+    let selected = recorded(db, Some(()));
+    let copied = selected.as_ref().copied().unwrap();
+    assert_eq!(copied.db(), db);
+    assert_eq!(recorded(db, None::<()>), None);
 }

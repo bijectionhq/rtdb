@@ -34,6 +34,8 @@
     "silent"
   ],
   "required_functions": {
+    "proof::laws::a_page_after_the_end_is_refused": "verification/verus/whole_walk/laws.rs",
+    "proof::laws::disorder_identifies_a_nonadvancing_key": "verification/verus/whole_walk/laws.rs",
     "proof::unit_order::canonical": "rust/crates/reclaim-ledger/src/collection/staged_payload/unit_order.rs",
     "proof::laws::custody_names_each_unit_once": "verification/verus/whole_walk/laws.rs",
     "proof::listing_walk::ListingWalk::begin": "rust/crates/blob/src/object/listing_walk.rs",

@@ -33,7 +33,8 @@ pub struct ListingWalk {
 }
 
 /// The provider named an empty place or one that the walk was at before, or gave a page after the last one.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Astray;
 
@@ -145,6 +146,9 @@ mod tests {
         walk.take(None).unwrap();
         assert_eq!(walk.asks(), None);
         assert_eq!(walk.take(None), Err(Astray));
+        let late = walk.take(token("b"));
+        assert_eq!(late.as_ref().err().copied(), Some(Astray));
+        assert_eq!(walk.asks(), None);
     }
 
     #[test]

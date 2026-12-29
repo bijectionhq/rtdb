@@ -13,7 +13,8 @@ use rtdb_storage_encoding::page::Page;
 use {rtdb_scalar::text_order::{text_order, texts_compare_by_their_bytes}, core::cmp::Ordering, vstd::prelude::*};
 
 /// A key that does not follow the one before it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Disorder;
 
@@ -165,6 +166,10 @@ mod tests {
         let listed = page(&["b", "b"], 9);
         let mut walk = KeyPage::begin(None, &listed);
         walk.take();
+        let repeated = walk.asks().unwrap();
+        assert_eq!(repeated.as_ref().err().copied(), Some(Disorder));
         assert_eq!(walk.asks(), Some(Err(Disorder)));
+        assert!(!walk.is_last());
+        assert_eq!(walk.into_place().as_deref(), Some("b"));
     }
 }
