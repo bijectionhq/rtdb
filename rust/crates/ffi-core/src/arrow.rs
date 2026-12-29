@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ffi::{CStr, CString, c_char, c_void}, mem::{MaybeUninit, size_of}, sync::Arc};
+use std::{borrow::Cow, ffi::{CString, c_char, c_void}, mem::{MaybeUninit, size_of}, sync::Arc};
 use arrow_array::{
     Array, StructArray, cast::AsArray,
     ffi::{FFI_ArrowArray, from_ffi_and_data_type},
@@ -614,6 +614,7 @@ unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
 }
 
 mod foreign {
+    use std::ffi::CStr;
     use super::{FFI_ArrowSchema, Result, schema_header};
     use super::super::{add, invalid};
 
@@ -645,8 +646,9 @@ mod foreign {
 
     impl<'a> ForeignSchema<'a> {
         /// # Safety
-        /// The producer keeps the C Data tree immutable for `'a`, including readable
-        /// NUL-terminated strings and one allocation for any non-null metadata.
+        /// The producer keeps the C Data tree immutable for `'a`. Each non-null
+        /// format or name is readable through its first NUL in one allocation
+        /// within isize::MAX bytes. Non-null metadata occupies one allocation.
         /// That allocation covers the count and each counted key and value
         /// (an i32 length followed by that many bytes), through the first
         /// negative prefix if present.
@@ -660,7 +662,18 @@ mod foreign {
 
         pub(super) fn as_ffi(&self) -> &'a FFI_ArrowSchema { self.0 }
 
-        #[allow(unsafe_code)]
+        pub(super) fn string_lengths(self) -> [usize; 2] {
+            let header = schema_header(self.0);
+            [header.format, header.name].map(|pointer| {
+                if pointer.is_null() { return 0; }
+                // SAFETY: the producer lends each non-null string through its
+                // terminator in one immutable allocation for the tree borrow.
+                #[allow(unsafe_code)]
+                let text: &'a CStr = unsafe { CStr::from_ptr(pointer) };
+                text.to_bytes().len()
+            })
+        }
+
         pub(super) fn visit_metadata(self, mut visit: impl FnMut(&[u8], bool) -> Result<()>) -> Result<()> {
             let base = schema_header(self.0).metadata.cast::<u8>();
             if base.is_null() { return Ok(()); }
@@ -670,6 +683,7 @@ mod foreign {
                 // SAFETY: borrow guarantees one immutable allocation through the first
                 // invalid prefix. We take exactly one prefix or its nonnegative payload,
                 // in order, and stop on error. Byte slices require no word alignment.
+                #[allow(unsafe_code)]
                 let bytes = unsafe { std::slice::from_raw_parts(base.wrapping_add(offset), length) };
                 offset = next;
                 Ok(bytes)
@@ -695,7 +709,6 @@ mod foreign {
             Ok(self.0.dictionary().map(Self))
         }
 
-        #[allow(unsafe_code)]
         pub(super) fn children(self) -> Result<impl Iterator<Item = Result<Self>> + 'a> {
             let header = schema_header(self.0);
             let count = usize::try_from(header.n_children)
@@ -709,6 +722,7 @@ mod foreign {
                 if !header.children.is_aligned() { return Err(invalid("Arrow schema children pointer is not aligned")); }
                 // SAFETY: Layout bounded the byte extent by isize::MAX. The producer
                 // lends one aligned array of raw pointer slots for the tree borrow.
+                #[allow(unsafe_code)]
                 unsafe { std::slice::from_raw_parts(header.children, count) }
             };
             Ok(children.iter().copied().enumerate().map(move |(index, child)| {
@@ -728,14 +742,13 @@ fn charge_schema(schema: ForeignSchema<'_>, memory: &Arc<MemoryBudget>) -> Resul
     memory.reserve(foreign_schema_bound(schema, 0)?)
 }
 
-#[allow(unsafe_code)]
+#[forbid(unsafe_code)]
 fn foreign_schema_bound(schema: ForeignSchema<'_>, depth: usize) -> Result<usize> {
     let header = schema_header(schema.as_ffi());
     if depth > 64 || header.n_children < 0 { return Err(super::invalid("Arrow schema nesting or child count is invalid")); }
     let mut bytes = 4096;
-    for pointer in [header.format, header.name] {
-        // SAFETY: the producer's strings end in NUL.
-        if !pointer.is_null() { bytes = super::add(bytes, super::mul(unsafe { CStr::from_ptr(pointer) }.to_bytes().len(), 8)?)?; }
+    for length in schema.string_lengths() {
+        bytes = super::add(bytes, super::mul(length, 8)?)?;
     }
     schema.visit_metadata(|text, _| {
         bytes = super::add(bytes, super::add(super::mul(text.len(), 8)?, 256)?)?;
@@ -1228,6 +1241,23 @@ fn c_schema_metadata_visits_binary_and_empty_fields_in_wire_order() {
         Ok(())
     }).unwrap();
     assert!(expected.next().is_none());
+}
+
+#[cfg(test)]
+#[test]
+#[allow(unsafe_code)]
+fn c_schema_bound_charges_format_and_name_bytes_without_terminators() {
+    let empty = FFI_ArrowSchema::empty();
+    let unnamed = FFI_ArrowSchema::try_new("i", vec![], None).unwrap();
+    let named = FFI_ArrowSchema::try_new("i", vec![], None).unwrap().with_name("é").unwrap();
+    let charge = |schema: &FFI_ArrowSchema| {
+        // SAFETY: the three local headers own their strings or have null
+        // pointers, and none has metadata, children or a dictionary.
+        let view = unsafe { ForeignSchema::borrow(schema) };
+        foreign_schema_bound(view, 0).unwrap()
+    };
+    assert_eq!(charge(&unnamed) - charge(&empty), 8);
+    assert_eq!(charge(&named) - charge(&unnamed), 2 * 8);
 }
 
 #[cfg(test)]
