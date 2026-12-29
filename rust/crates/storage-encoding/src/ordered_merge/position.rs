@@ -17,7 +17,8 @@ use rtdb_scalar::lex;
 use vstd::prelude::*;
 
 /// What a position carries after its values and its id.
-#[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(typed_area), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ties {
     /// Nothing: the id names one row.
@@ -270,6 +271,14 @@ impl Ties {
             Ties::PlaceAndStart => matches!(other, Ties::PlaceAndStart),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_temporal_position_needs_both_place_and_start_even_for_one_place() {
+    let ties = Ties::kept(false, true);
+    assert!(!ties.same(Ties::carried(3, 2, true, false).unwrap()));
+    assert!(ties.same(Ties::carried(4, 2, true, true).unwrap()));
 }
 
 /// Compares two positions by their first `len` values. `step` compares one pair and says whether its key descends. No pair

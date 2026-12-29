@@ -49,7 +49,8 @@ pub struct Masks {
 }
 
 /// One stored version, with its payload.
-#[cfg_attr(not(typed_area), derive(Clone, Copy, Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(typed_area), derive(Debug))]
 // lean-link: unchanged_guard
 pub struct Stored<W> {
     pub lo: i64,

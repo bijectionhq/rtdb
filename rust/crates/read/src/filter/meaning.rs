@@ -299,7 +299,8 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
 }
 
 /// What an erase leaves of a row, beside a predicate.
-#[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(typed_area), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Address {
     /// The key names no place and no id.
     Unreadable,
@@ -342,6 +343,15 @@ pub(super) fn may_hold(valid: bool, address: Address, keyed: bool) -> bool {
         Address::Unreadable => valid && !keyed,
         Address::At { placed, named } => valid && placed && named,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_closed_key_set_rules_out_an_unreadable_address_on_a_valid_slice() {
+    let address = Address::Unreadable;
+    assert!(may_hold(true, address, false));
+    assert!(!may_hold(true, address, true));
+    assert!(!may_hold(false, address, false));
 }
 
 #[cfg_attr(all(verus_keep_ghost, typed_area), verus_verify)]

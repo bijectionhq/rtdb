@@ -78,7 +78,8 @@ pub fn compare_written(left: &Value, right: &Value) -> Ordering {
 }
 
 /// A value was asked for its place among others, and its type has no order.
-#[cfg_attr(not(typed_area), derive(Clone, Copy, Debug, Eq, PartialEq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(typed_area), derive(Debug, Eq, PartialEq))]
 pub struct NoOrder {
     pub kind: &'static str,
 }
@@ -169,11 +170,13 @@ mod tests {
             (Value::List(vec![]), "list"), (Value::Struct(Default::default()), "struct"), (Value::Geometry(vec![]), "geometry"),
         ];
         for (value, kind) in open {
+            let refusal = in_order(&value).unwrap_err();
+            assert_eq!(refusal, NoOrder { kind });
             for minimum in [true, false] {
-                assert_eq!(takes_over(&value, None, minimum), Err(NoOrder { kind }));
-                assert_eq!(takes_over(&value, Some(&Value::Int64(1)), minimum), Err(NoOrder { kind }));
+                assert_eq!(takes_over(&value, None, minimum), Err(refusal));
+                assert_eq!(takes_over(&value, Some(&Value::Int64(1)), minimum), Err(refusal));
             }
-            let told = NoOrder { kind }.to_string();
+            let told = refusal.to_string();
             assert!(told.contains(&format!("a {kind} has no order")) && told.contains("one of its fields"), "{told}");
         }
     }
