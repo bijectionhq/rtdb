@@ -2321,7 +2321,7 @@ The table says what is registered. A run record says what passed.
 | [`written_order`](../verus/written_order/area.json) | 17 | 16 | `rust/crates/read/src/query/tuple_expr/written_order.rs` |
 | [`written_valid_time`](../verus/written_valid_time/area.json) | 12 | 11 | `rust/crates/tx-contract/src/valid_time/admission.rs`, `rust/crates/tx-contract/src/valid_time/written.rs`, `rust/crates/value/src/epoch_timestamp.rs`, `rust/crates/value/src/time/admission.rs` |
 | [`written_value`](../verus/written_value/area.json) | 12 | 13 | `rust/crates/query/src/sections/index_seek/written_value.rs` |
-| [`xor_window`](../verus/xor_window/area.json) | 30 | 16 | `rust/crates/format/src/float_xor/value_stream.rs`, `rust/crates/format/src/float_xor/window_step.rs` |
+| [`xor_window`](../verus/xor_window/area.json) | 30 | 34 | `rust/crates/format/src/float_xor/value_stream.rs`, `rust/crates/format/src/float_xor/window_step.rs` |
 | [`zone_compiled`](../verus/zone_compiled/area.json) | 24 | 28 | `rust/crates/format/src/zone_map/compiled.rs`, `rust/crates/format/src/zone_map/summary.rs` |
 | [`zone_map_entry`](../verus/zone_map_entry/area.json) | 11 | 5 | `rust/crates/format/src/zone_map/entry.rs` |
 | [`zone_question`](../verus/zone_question/area.json) | 17 | 18 | `rust/crates/format/src/zone_map/question.rs` |

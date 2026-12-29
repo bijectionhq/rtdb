@@ -39,6 +39,96 @@
     "proof::laws::values_have_one_stored_form": "verification/verus/xor_window/laws.rs"
   },
   "controls": {
+    "own_window_has_room_to_spare": {
+      "defect": "Exclude a one-bit window for a change confined to the high bit.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "find": "ensures sized(own(xor)), within(own(xor), xor),", "replace": "ensures sized(own(xor)), within(own(xor), xor), width(own(xor)) > 1,"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "function": "own_is_sized", "category": "postcondition not satisfied"}]
+    },
+    "packed_xor_needs_no_shift": {
+      "defect": "Treat the packed payload as the original XOR even with trailing zeros.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "find": "(xor >> window.trailing) << window.trailing == xor,", "replace": "(xor >> window.trailing) << window.trailing == xor,\n        xor >> window.trailing == xor,"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "function": "a_window_loses_no_bit", "category": "postcondition not satisfied"}]
+    },
+    "kept_window_must_be_tight": {
+      "defect": "Require reuse to match the changed word's own bounds exactly.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "find": "ensures match coded(open, xor) {\n        Coded::Same => xor == 0,\n        Coded::Kept(window, bits) => sized(window)", "replace": "ensures match coded(open, xor) {\n        Coded::Same => xor == 0,\n        Coded::Kept(window, bits) => window == own(xor) && sized(window)"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "function": "coded_is_whole", "category": "postcondition not satisfied"}]
+    },
+    "payload_sets_the_bottom_bit": {
+      "defect": "Disallow a clear low bit in a nonzero payload inside a wider window.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "find": "(bits << window.trailing) >> window.trailing == bits,", "replace": "(bits << window.trailing) >> window.trailing == bits,\n        (bits & 1u64) == 1u64,"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/window_step.rs", "function": "bits_stay_in_their_window", "category": "postcondition not satisfied"}]
+    },
+    "tail_overlaps_field": {
+      "defect": "Start the tail on the last bit of the preceding field.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "ensures read == Some(value), begins(bits, at + count, tail),", "replace": "ensures read == Some(value), begins(bits, at + count - 1, tail),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "a_field_is_read", "category": "postcondition not satisfied"}]
+    },
+    "last_field_exhausts_input": {
+      "defect": "Treat the last field of one value as the end of the bit stream.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "ensures read == Some(value),\n{", "replace": "ensures read == Some(value), at + count == bits.len(),\n{"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "the_last_field_is_read", "category": "postcondition not satisfied"}]
+    },
+    "join_tail_first": {
+      "defect": "Reassemble the read field after its tail.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "ensures begins(bits, at, bits_of(value, count) + tail),", "replace": "ensures begins(bits, at, tail + bits_of(value, count)),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "a_field_is_joined", "category": "postcondition not satisfied"}]
+    },
+    "reuse_mark_is_reversed": {
+      "defect": "Read the reuse mark low bit first.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "bits_of(2, 2) == bits_of(1, 1) + bits_of(0, 1),", "replace": "bits_of(2, 2) == bits_of(0, 1) + bits_of(1, 1),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "marks", "category": "postcondition not satisfied"}]
+    },
+    "window_length_has_five_bits": {
+      "defect": "Reserve only five bits for the encoded width minus one.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "&&& narrow(window.leading, 5) && narrow(sub(width(window), 1), 6)", "replace": "&&& narrow(window.leading, 5) && narrow(sub(width(window), 1), 5)"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "fields_are_narrow", "category": "postcondition not satisfied"}]
+    },
+    "full_width_reserves_sign": {
+      "defect": "Require a clear sign bit even for a full-width payload.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "ensures super::window_step::narrow(bits, window),", "replace": "ensures super::window_step::narrow(bits, window), narrow(bits, 63),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "fits_its_window", "category": "postcondition not satisfied"}]
+    },
+    "append_keeps_previous_window": {
+      "defect": "Carry the old window across a change that opens a new one.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "last(before.push(next)) == Some(next),", "replace": "last(before.push(next)) == Some(next),\n        open_after(before.push(next)) == open_after(before),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "one_more_value", "category": "postcondition not satisfied"}]
+    },
+    "repeat_takes_two_bits": {
+      "defect": "Charge two bits per value even for a long run of repeats.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "ensures stream_of(values).len() >= values.len(),", "replace": "ensures stream_of(values).len() >= 2 * values.len(),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "a_value_takes_a_bit", "category": "postcondition not satisfied"}]
+    },
+    "prefix_always_leaves_bits": {
+      "defect": "Exclude the prefix containing every value.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "stream_of(values.take(count)).len() <= stream_of(values).len(),", "replace": "stream_of(values.take(count)).len() < stream_of(values).len(),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "the_first_values_stand_first", "category": "postcondition not satisfied"}]
+    },
+    "skip_value_mark": {
+      "defect": "Locate each value one bit past the encoded prefix.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "begins(bits, stream_of(values.take(k)).len() as int,", "replace": "begins(bits, stream_of(values.take(k)).len() as int + 1,"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "a_value_stands_behind_the_others", "category": "postcondition not satisfied"}]
+    },
+    "canonical_stream_has_no_padding": {
+      "defect": "Require the unique stored bytes to end on the final value bit.",
+      "mutate": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "find": "ensures a == b,", "replace": "ensures a == b, 8 * a.len() == stream_of(values).len(),"}],
+      "expect": [{"file": "rust/crates/format/src/float_xor/value_stream.rs", "function": "one_stored_form", "category": "postcondition not satisfied"}]
+    },
+    "unchanged_value_reads_as_missing": {
+      "defect": "Return no XOR for the unchanged mark.",
+      "mutate": [{"file": "verification/verus/xor_window/laws.rs", "find": "Coded::Same => Some(0),", "replace": "Coded::Same => None,"}],
+      "expect": [{"file": "verification/verus/xor_window/laws.rs", "function": "a_written_value_reads_back", "category": "assertion failed"}]
+    },
+    "round_trip_uses_byte_count": {
+      "defect": "Ask for as many values as the writer emitted bytes.",
+      "mutate": [{"file": "verification/verus/xor_window/laws.rs", "find": "read_values(bytes.as_slice(), values.len())", "replace": "read_values(bytes.as_slice(), bytes.len())"}],
+      "expect": [{"file": "verification/verus/xor_window/laws.rs", "function": "written_values_read_back", "category": "assertion failed"}]
+    },
+    "reencoding_adds_a_spare_byte": {
+      "defect": "Append a zero byte to the reencoded stream before comparing it with the accepted bytes.",
+      "mutate": [{"file": "verification/verus/xor_window/laws.rs", "find": "assert(again@ == bytes@);", "replace": "assert(again@.push(0u8) == bytes@);"}],
+      "expect": [{"file": "verification/verus/xor_window/laws.rs", "function": "values_have_one_stored_form", "category": "assertion failed"}]
+    },
     "a_window_is_named_one_bit_low": {
       "defect": "A window of bits is named one bit too far left.",
       "mutate": [
