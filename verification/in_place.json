@@ -140008,6 +140008,19 @@
         "rtdb_storage_encoding::keyed::oracle::miss_exhausts_range": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::hit_agrees_with_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::remaining_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::replay_lookup": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::range_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::smaller_duplicate": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::trace_start": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::shared_history_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_history_key": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::time_window": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::standard_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::refused_alias": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::set_history_item": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::first_group_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::pair_after_removal": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::start_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::erase_and_search": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -143497,6 +143510,97 @@
           "find": "!removed && !sibling && only_selected(retained, absent)",
           "replace": "!removed && only_selected(retained, absent)",
           "defect": "Allows the second removed pair to survive."
+        },
+        "keyed_oracle_replay_lookup": {
+          "function": "rtdb_storage_encoding::keyed::oracle::replay_lookup",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "read_value(map, key) == reported",
+          "replace": "read_value(map, key) == expected",
+          "defect": "Validates the model instead of the reported observation."
+        },
+        "keyed_oracle_range_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::range_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "valid_hit(found, after, through, odd) && hit_agrees_with_lookup(map, found)",
+          "replace": "valid_hit(found, through, after, odd) && hit_agrees_with_lookup(map, found)",
+          "defect": "Interchanges the two range cuts."
+        },
+        "keyed_oracle_smaller_duplicate": {
+          "function": "rtdb_storage_encoding::keyed::oracle::smaller_duplicate",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "k == key && v < first",
+          "replace": "k == key && v <= first",
+          "defect": "Accepts a tie as a strictly smaller duplicate."
+        },
+        "keyed_oracle_trace_start": {
+          "function": "rtdb_storage_encoding::keyed::oracle::trace_start",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "visits[0] == lo + 1",
+          "replace": "visits[0] == lo",
+          "defect": "Visits the excluded lower cut first."
+        },
+        "keyed_oracle_shared_history_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::shared_history_key",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "shared_snapshot_key(map, map_snapshot_end(index), key)",
+          "replace": "shared_snapshot_key(map, map_snapshot_end(index) + 1, key)",
+          "defect": "Replays the edit following the shared snapshot."
+        },
+        "keyed_oracle_standard_history_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_history_key",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "standard_snapshot_key(map, map_snapshot_end(index), key)",
+          "replace": "standard_snapshot_key(map, map_snapshot_end(index) + 1, key)",
+          "defect": "Counts the pending replacement in a saved map."
+        },
+        "keyed_oracle_time_window": {
+          "function": "rtdb_storage_encoding::keyed::oracle::time_window",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "valid_time(first, after, through) && time_advances(first, next, through)",
+          "replace": "valid_time(first, None, through) && time_advances(first, next, through)",
+          "defect": "Discards the exclusive start of the timestamp search."
+        },
+        "keyed_oracle_standard_write": {
+          "function": "rtdb_storage_encoding::keyed::oracle::standard_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "standard_displacement(step, displaced) && standard_size(step + 1, size)",
+          "replace": "standard_displacement(step, displaced) && standard_size(step, size)",
+          "defect": "Checks the size before insertion."
+        },
+        "keyed_oracle_refused_alias": {
+          "function": "rtdb_storage_encoding::keyed::oracle::refused_alias",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "borrowed_alias(map, selected, equal, other) && check_refused_insert",
+          "replace": "borrowed_alias(map, selected, other, equal) && check_refused_insert",
+          "defect": "Treats the unrelated key as the alias."
+        },
+        "keyed_oracle_set_write": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "set_delta(before, after, set_removal(step), changed)",
+          "replace": "set_delta(after, before, set_removal(step), changed)",
+          "defect": "Reverses the size change of a successful edit."
+        },
+        "keyed_oracle_set_history_item": {
+          "function": "rtdb_storage_encoding::keyed::oracle::set_history_item",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "set_snapshot_item(saved, set_snapshot_end(index), item, observed)",
+          "replace": "set_snapshot_item(saved, set_snapshot_end(index) + 1, item, observed)",
+          "defect": "Checks membership after the pending edit."
+        },
+        "keyed_oracle_first_group_member": {
+          "function": "rtdb_storage_encoding::keyed::oracle::first_group_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "empty && added && !still_empty && present",
+          "replace": "empty && added && !still_empty",
+          "defect": "Accepts a successful insertion without a visible member."
+        },
+        "keyed_oracle_pair_after_removal": {
+          "function": "rtdb_storage_encoding::keyed::oracle::pair_after_removal",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "isolated_removal(removed, same_suffix, same_prefix) && !unseeded",
+          "replace": "isolated_removal(removed, same_suffix, same_prefix) && unseeded",
+          "defect": "Requires the unseeded pair to appear after removal."
         },
         "keyed_oracle_pair_searches": {
           "function": "rtdb_storage_encoding::keyed::oracle::pair_searches",

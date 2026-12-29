@@ -625,7 +625,7 @@ mod tests {
     fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &[(u32, u32)]) {
         let failure = oracle::lookup_failure(map, plain);
         if let Some((key, expected, actual)) = failure {
-            assert!(oracle::lookup_witness(failure));
+            assert!(oracle::replay_lookup(map, key, expected, actual));
             panic!("{key} expected={expected:?} actual={actual:?}");
         }
     }
@@ -639,7 +639,7 @@ mod tests {
                 after.as_ref(), through.as_ref(), |_, value| oracle::accepts_value(*value, odd),
             );
             let (matches, found, expected) = oracle::check_range_case(plain, hit, case);
-            assert!(oracle::hit_agrees_with_lookup(map, found), "{case} {found:?}");
+            assert!(oracle::range_hit(map, found, after, through, odd), "{case} {found:?}");
             let (baseline, refines) = oracle::pair_searches(unfiltered, found, odd);
             assert!(refines, "{case} first={unfiltered:?} found={found:?}");
             unfiltered = baseline;
@@ -653,6 +653,7 @@ mod tests {
         let mut plain = vec![(7, 9), (3, 8), (7, 5), (1, 3)];
         let (lookup, least, odd) = oracle::lookup_and_minima(&plain, 7, Some(1));
         assert_eq!(lookup, Some(9));
+        assert!(oracle::smaller_duplicate(7, lookup, odd));
         assert!(oracle::filter_refines(least, odd));
         assert!(!oracle::filter_refines(odd, Some((7, 9))));
         assert!(!oracle::agrees_range(Some((7, 9)), Some((7, 5)), Some(1), Some(7), true));
@@ -683,6 +684,7 @@ mod tests {
                 |key, value| oracle::trace_visit(&mut visits.borrow_mut(), key, value),
             );
             let visits = visits.into_inner();
+            assert!(oracle::trace_start(lo, hi, opened, &visits));
             assert!(oracle::hit_ends_trace(got, &visits));
             assert!(oracle::miss_exhausts_range(lo, hi, got, &visits));
             assert!(oracle::check_trace_case(case, opened, got, &visits),
@@ -752,7 +754,7 @@ mod tests {
         for (index, (map, plain)) in before.iter().enumerate() {
             let end = oracle::map_snapshot_end(index);
             for key in oracle::map_probes() {
-                assert!(oracle::shared_snapshot_key(map, end, key), "{end} {key}");
+                assert!(oracle::shared_history_key(map, index, key), "{end} {key}");
             }
             assert!(oracle::map_cardinality(plain, map.len()));
             agrees_table(map, plain);
@@ -776,7 +778,7 @@ mod tests {
             let (after, through) = oracle::time_case(case);
             let time = first(after, through);
             let next = first(oracle::resume_after(after, time), through);
-            assert!(oracle::time_advances(time, next, through));
+            assert!(oracle::time_window(after, time, next, through));
             assert!(oracle::next_time(time, next, through), "{time:?} {next:?} {through}");
         }
         assert_eq!(first(None, i64::MIN), Some(i64::MIN));
@@ -797,6 +799,8 @@ mod tests {
         let lost = oracle::transition_failure(&map, &stale, &plain, 3, None);
         let missing = oracle::transition_failure(&map, &plain, &plain, 0, Some(1));
         assert!(oracle::lookup_witness(lookup));
+        assert!(oracle::replay_lookup(&map, 3, Some(8), None));
+        assert!(!oracle::replay_lookup(&map, 3, Some(8), Some(9)));
         assert!(oracle::edit_witness(lost, 3, None));
         assert!(oracle::edit_witness(missing, 0, Some(1)));
         assert_eq!(lookup, Some((3, Some(8), None)));
@@ -808,8 +812,7 @@ mod tests {
             oracle::save_snapshot(&mut before, snapshot, || (map.clone(), plain.clone()));
             assert!(oracle::map_history(step, before.len()));
             let displaced = map_replace(&mut map, key, step);
-            assert!(oracle::standard_displacement(step, displaced), "{step} {displaced:?}");
-            assert!(oracle::standard_size(step + 1, map.len()), "{step}");
+            assert!(oracle::standard_write(step, displaced, map.len()), "{step} {displaced:?}");
             let (matches, prior) = oracle::record_displacement(&map, &mut plain, key, displaced, step);
             assert!(matches, "{step} prior={prior:?} displaced={displaced:?}");
             agrees_ascending(&map, &plain);
@@ -820,7 +823,7 @@ mod tests {
             assert!(oracle::map_cardinality(plain, map.len()));
             assert!(oracle::standard_size(end, map.len()), "{end}");
             for key in oracle::map_probes() {
-                assert!(oracle::standard_snapshot_key(map, end, key), "{end} {key}");
+                assert!(oracle::standard_history_key(map, index, key), "{end} {key}");
             }
             agrees_ascending(map, plain);
         }
@@ -835,8 +838,9 @@ mod tests {
         assert!(oracle::borrowed_alias(&map, &&one, &&equal, &&other));
         let before = oracle::borrowed_pair(&map, &&one, &&other);
         let result = change_one(&mut map, &equal, |held| oracle::insert_one(held, "taken"));
-        assert!(oracle::borrowed_alias(&map, &&one, &&equal, &&other));
-        assert!(oracle::check_refused_insert(&map, &&one, &&other, before, result == Err("taken")), "{result:?}");
+        assert!(oracle::refused_alias(
+            &map, &&one, &&equal, &&other, before, result == Err("taken"),
+        ), "{result:?}");
     }
 
     fn a_set_is_a_list<S: Members<u32> + Default + Clone>(
@@ -848,14 +852,13 @@ mod tests {
         assert!(!oracle::record_set_step(&mut plain.clone(), 0, false, false, false));
         let mut before = Vec::new();
         for step in oracle::set_steps() {
-            let (item, removing, snapshot) = oracle::set_step(step);
+            let (item, _, snapshot) = oracle::set_step(step);
             oracle::save_snapshot(&mut before, snapshot, || (set.clone(), plain.clone()));
             assert!(oracle::set_history(step, before.len()));
             let prior = plain.clone();
             let old_size = size(&set);
             let changed = oracle::apply_set_step(&mut set, step);
-            assert!(oracle::set_delta(old_size, size(&set), removing, changed), "{step}");
-            assert!(oracle::scheduled_change(step, changed), "{step} {changed}");
+            assert!(oracle::set_write(step, old_size, size(&set), changed), "{step} {changed}");
             assert!(oracle::record_set_step(
                 &mut plain, step, changed, holds(&set, item), holds(&set, 11),
             ), "{step}");
@@ -871,7 +874,7 @@ mod tests {
             let end = oracle::set_snapshot_end(index);
             assert!(oracle::set_cardinality(&plain, size(&set)));
             for item in oracle::set_probes() {
-                assert!(oracle::set_snapshot_item(&plain, end, item, holds(&set, item)), "{end} {item}");
+                assert!(oracle::set_history_item(&plain, index, item, holds(&set, item)), "{end} {item}");
             }
         }
     }
@@ -893,8 +896,9 @@ mod tests {
         assert!(oracle::seed_three(&mut pairs, (1, &one), (2, &one), (1, &other)));
         let equal = one.clone();
         assert!(oracle::remove_existing(&mut pairs, (1, &equal)));
-        assert!(oracle::isolated_removal(
-            pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one), pair_holds(&pairs, 1, &other),
+        assert!(oracle::pair_after_removal(
+            pair_holds(&pairs, 1, &one), pair_holds(&pairs, 2, &one),
+            pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other),
         ));
         assert!(oracle::remove_once(&mut pairs, &(2, &equal), &(2, &one)));
         assert!(oracle::remaining_pair(
@@ -918,7 +922,7 @@ mod tests {
         assert!(!EmptyGroup::<&String>::is_none(&group));
         let one = String::from("one");
         let (mut single, states) = oracle::start_group::<&String, imbl::OrdSet<String>>(&one);
-        assert_eq!(states, (true, true, false));
+        assert!(oracle::first_group_member(states, single.contains(&one)));
         assert!(oracle::repeat_in_group(&mut single, &one));
         assert!(single.contains(&one));
         assert_eq!(oracle::fresh_group_cycle::<&String, BTreeSet<String>>(&one), (true, true));

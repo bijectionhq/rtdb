@@ -2269,3 +2269,129 @@ pub(super) fn hit_agrees_with_lookup<M: Tables<u32, u32>>(map: &M, found: Option
 pub(super) fn remaining_pair(removed: bool, sibling: bool, retained: bool, absent: bool) -> bool {
     !removed && !sibling && only_selected(retained, absent)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (key < 24 && expected != reported && map.held(key) == reported),
+))]
+pub(super) fn replay_lookup<M: Tables<u32, u32>>(
+    map: &M, key: u32, expected: Option<u32>, reported: Option<u32>,
+) -> bool {
+    lookup_witness(Some((key, expected, reported))) && read_value(map, key) == reported
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match found {
+        None => true,
+        Some(pair) => eligible(pair, after, through, odd) && map.held(pair.0) == Some(pair.1),
+    }),
+))]
+pub(super) fn range_hit<M: Tables<u32, u32>>(
+    map: &M, found: Option<(u32, u32)>, after: Option<u32>, through: Option<u32>, odd: bool,
+) -> bool {
+    valid_hit(found, after, through, odd) && hit_agrees_with_lookup(map, found)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match (lookup_value, minimum_odd) {
+        (Some(v), Some(pair)) => pair.0 == key && pair.1 < v && pair.1 % 2 == 1,
+        _ => false,
+    }),
+))]
+pub(super) fn smaller_duplicate(key: u32, lookup_value: Option<u32>, minimum_odd: Option<(u32, u32)>) -> bool {
+    match (lookup_value, minimum_odd) {
+        (Some(first), Some((k, v))) => k == key && v < first && passes_filter(v, true),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if lo >= hi { opened == 0 && visits@.len() == 0 }
+        else { opened == 1 && visits@.len() > 0 && visits@[0] == lo + 1 }),
+))]
+pub(super) fn trace_start(lo: i32, hi: i32, opened: usize, visits: &[i32]) -> bool {
+    if lo >= hi {
+        opened == 0 && visits.is_empty()
+    } else {
+        opened == 1 && !visits.is_empty() && visits[0] == lo + 1
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 11, key < 24,
+    ensures out == (map.held(key) == shared_before((index * 16) as nat, key)),
+))]
+pub(super) fn shared_history_key<M: Tables<u32, u32>>(map: &M, index: usize, key: u32) -> bool {
+    shared_snapshot_key(map, map_snapshot_end(index), key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 6, key < 24,
+    ensures out == (map.held(key) == last_visit(index * 16, (key * 7) % 24, 24)),
+))]
+pub(super) fn standard_history_key<M: Tables<u32, u32>>(map: &M, index: usize, key: u32) -> bool {
+    standard_snapshot_key(map, map_snapshot_end(index), key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match first {
+        None => next is None,
+        Some(t) => (after is Some ==> after->Some_0 < t) && t <= through
+            && (next is Some ==> t < next->Some_0 && next->Some_0 <= through),
+    }),
+))]
+pub(super) fn time_window(after: Option<i64>, first: Option<i64>, next: Option<i64>, through: i64) -> bool {
+    valid_time(first, after, through) && time_advances(first, next, through)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 96,
+    ensures out == (if step < 24 { displaced is None && size == step + 1 }
+        else { displaced is Some && displaced->Some_0 + 24 == step && size == 24 }),
+))]
+pub(super) fn standard_write(step: u32, displaced: Option<u32>, size: usize) -> bool {
+    standard_displacement(step, displaced) && standard_size(step + 1, size)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (refused && before == (Some(1u32), None::<u32>)
+        && map.held(*selected) == Some(1u32) && map.held(*equal) == Some(1u32)
+        && map.held(*other) is None),
+))]
+pub(super) fn refused_alias<K, M: Tables<K, u32>>(
+    map: &M, selected: &K, equal: &K, other: &K, before: (Option<u32>, Option<u32>), refused: bool,
+) -> bool {
+    borrowed_alias(map, selected, equal, other) && check_refused_insert(map, selected, other, before, refused)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out == (changed == (present_before(step, ((step * 5) % 11) as u32) == (step % 3 == 0))
+        && (if !changed { before == after } else if step % 3 == 0 { before == after + 1 }
+            else { after == before + 1 })),
+))]
+pub(super) fn set_write(step: u32, before: usize, after: usize, changed: bool) -> bool {
+    scheduled_change(step, changed) && set_delta(before, after, set_removal(step), changed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 6, item <= 11,
+    ensures out == (observed == present_before((index * 10) as u32, item) && observed == saved@.contains(item)),
+))]
+pub(super) fn set_history_item(saved: &[u32], index: usize, item: u32, observed: bool) -> bool {
+    set_snapshot_item(saved, set_snapshot_end(index), item, observed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (states.0 && states.1 && !states.2 && present),
+))]
+pub(super) fn first_group_member(states: (bool, bool, bool), present: bool) -> bool {
+    let (empty, added, still_empty) = states;
+    empty && added && !still_empty && present
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!removed && same_suffix && same_prefix && !unseeded),
+))]
+pub(super) fn pair_after_removal(removed: bool, same_suffix: bool, same_prefix: bool, unseeded: bool) -> bool {
+    isolated_removal(removed, same_suffix, same_prefix) && !unseeded
+}
