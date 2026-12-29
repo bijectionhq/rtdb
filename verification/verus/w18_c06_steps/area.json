@@ -67,6 +67,36 @@
     "proof::window_step::numeric_rank": "rust/crates/query-operators/src/window/window_step.rs"
   },
   "controls": {
+    "law_exclude_full_keyring": {
+      "defect": "Exclude the last permitted record from a keyring.",
+      "mutate": [{"file": "verification/verus/w18_c06_steps/laws.rs", "find": "sealed_with(assigned, most) <= most", "replace": "sealed_with(assigned, most) < most"}],
+      "expect": [{"file": "verification/verus/w18_c06_steps/laws.rs", "function": "a_keyring_never_seals_more_than_it_may", "category": "postcondition not satisfied"}]
+    },
+    "law_require_spare_room": {
+      "defect": "Require spare room even for an equally large block.",
+      "mutate": [{"file": "verification/verus/w18_c06_steps/laws.rs", "find": "framed(block) <= record_payload_step::framed(largest)", "replace": "framed(block) < record_payload_step::framed(largest)"}],
+      "expect": [{"file": "verification/verus/w18_c06_steps/laws.rs", "function": "the_room_for_the_largest_block_holds_each_other", "category": "postcondition not satisfied"}]
+    },
+    "law_separate_rounded_ages": {
+      "defect": "Require strictly increasing ages after rounding to milliseconds.",
+      "mutate": [{"file": "verification/verus/w18_c06_steps/laws.rs", "find": "millis_up(young) <= node_step::millis_up(old)", "replace": "millis_up(young) < node_step::millis_up(old)"}],
+      "expect": [{"file": "verification/verus/w18_c06_steps/laws.rs", "function": "an_older_probe_states_no_smaller_age", "category": "postcondition not satisfied"}]
+    },
+    "law_reset_right_rows": {
+      "defect": "Discard the first right page before counting the second.",
+      "mutate": [{"file": "verification/verus/w18_c06_steps/laws.rs", "find": "join_rows(2, one.0, one.1, one.2, second)", "replace": "join_rows(2, one.0, 0, one.2, second)"}],
+      "expect": [{"file": "verification/verus/w18_c06_steps/laws.rs", "function": "right_pages_accumulate_without_changing_the_left", "category": "assertion failed"}]
+    },
+    "law_repeat_counter_part": {
+      "defect": "Count the same part twice in the reversed sum.",
+      "mutate": [{"file": "verification/verus/w18_c06_steps/laws.rs", "find": "at_most_all(total + other) + one", "replace": "at_most_all(total + other) + other"}],
+      "expect": [{"file": "verification/verus/w18_c06_steps/laws.rs", "function": "a_counter_ignores_the_order_of_its_parts", "category": "postcondition not satisfied"}]
+    },
+    "law_number_extra_row": {
+      "defect": "Assume a full prefix always has room for another row.",
+      "mutate": [{"file": "verification/verus/w18_c06_steps/laws.rs", "find": "window_step::numbered(part)", "replace": "window_step::numbered(part + 1)"}],
+      "expect": [{"file": "verification/verus/w18_c06_steps/laws.rs", "function": "each_part_of_numbered_rows_is_numbered", "category": "postcondition not satisfied"}]
+    },
     "w18_c06_steps_join_rows": {
       "defect": "An empty right probe goes uncounted.",
       "mutate": [

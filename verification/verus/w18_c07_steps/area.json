@@ -82,6 +82,41 @@
     "proof::head_evidence_step::head_read_step": "rust/crates/cell/src/head_evidence_step.rs"
   },
   "controls": {
+    "law_empty_expectation": {
+      "defect": "Accept an expectation without any version.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "!stated_step::names_some(false, false, 0)", "replace": "stated_step::names_some(false, false, 0)"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "an_expectation_names_something", "category": "postcondition not satisfied"}]
+    },
+    "law_lose_mismatch_place": {
+      "defect": "Drop the mismatch position from its refusal.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "is_place(Some(place as u64))", "replace": "is_place(None)"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "every_place_can_be_carried", "category": "postcondition not satisfied"}]
+    },
+    "law_merge_look_turns": {
+      "defect": "Equate ordered turns even when the first occurs earlier.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "rank(one) == born_step::rank(other)", "replace": "rank(one) <= born_step::rank(other)"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "looks_have_their_own_turns", "category": "postcondition not satisfied"}]
+    },
+    "law_exclude_spent_turn": {
+      "defect": "Require even the spent lookup to precede itself.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "rank(look) <= born_step::rank(born_step::Look::Spent)", "replace": "rank(look) < born_step::rank(born_step::Look::Spent)"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "the_spent_ids_are_read_last", "category": "postcondition not satisfied"}]
+    },
+    "law_ignore_birth_time": {
+      "defect": "Allow two birth cuts with different timestamps.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "one.born_version == other.born_version, one.born_micros == other.born_micros,", "replace": "one.born_version == other.born_version,"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "one_cut_admits", "category": "postcondition not satisfied"}]
+    },
+    "law_blame_range": {
+      "defect": "Attribute a failing comparison to the range itself.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "ensures term is Operand,", "replace": "ensures term is Ranges,"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "only_an_operand_fails_in_a_range", "category": "postcondition not satisfied"}]
+    },
+    "law_split_relationship_position": {
+      "defect": "Require different positions for the same relationship.",
+      "mutate": [{"file": "verification/verus/w18_c07_steps/laws.rs", "find": "ensures one == other,\n{\n    if one < other", "replace": "ensures one != other,\n{\n    if one < other"}],
+      "expect": [{"file": "verification/verus/w18_c07_steps/laws.rs", "function": "a_relationship_runs_at_one_place", "category": "postcondition not satisfied"}]
+    },
     "w18_c07_stated_either": {
       "defect": "Forgets an epoch that the mask named already.",
       "mutate": [

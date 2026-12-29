@@ -95,6 +95,56 @@
     "proof::directory_step::birth_scope": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs"
   },
   "controls": {
+    "law_accept_fit_alone": {
+      "defect": "Accept a fitting page without requiring proved advancement.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "fits && advances ==>", "replace": "fits || advances ==>"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "accepted_owner_pages_advance", "category": "assertion failed"}]
+    },
+    "law_exclude_epoch_birth": {
+      "defect": "Exclude an independent birth exactly at the epoch.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "Independent && born <= epoch", "replace": "Independent && born < epoch"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "birth_claims_exclude_one_origin", "category": "assertion failed"}]
+    },
+    "law_reverse_opening_order": {
+      "defect": "Place the older opening after the newer marker.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "opened->0 < newer->0", "replace": "opened->0 > newer->0"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "incarnations_open_in_order", "category": "postcondition not satisfied"}]
+    },
+    "law_split_equal_suffixes": {
+      "defect": "Claim equal-length suffixes of one window differ.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "words_of_one_length_end_a_window_once", "category": "postcondition not satisfied"}]
+    },
+    "law_reserve_unmatched_word": {
+      "defect": "Require a word outside the counted operand in every phrase.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "count_of(phrase, index) <= phrase.len()", "replace": "count_of(phrase, index) < phrase.len()"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "a_phrase_needs_no_more_places_than_it_has", "category": "postcondition not satisfied"}]
+    },
+    "law_reuse_first_tag": {
+      "defect": "Assign every implicit tag the first position.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "codec_step::tag_at(None, i)", "replace": "codec_step::tag_at(None, 0)"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "places_give_distinct_tags", "category": "postcondition not satisfied"}]
+    },
+    "law_fund_extra_byte": {
+      "defect": "Assume funding covers an extra byte in the second part.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "allocation_step::funded(other) is Some", "replace": "allocation_step::funded(other + 1) is Some"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "a_funded_sum_has_funded_parts", "category": "postcondition not satisfied"}]
+    },
+    "law_drop_copy_flag": {
+      "defect": "Apply the ordinary read restriction to copied cells.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "reads_nothing_spec(empty_type, nullable, true)", "replace": "reads_nothing_spec(empty_type, nullable, false)"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "a_copy_is_never_refused_for_its_type", "category": "postcondition not satisfied"}]
+    },
+    "law_inspect_past_end": {
+      "defect": "Admit the first row beyond the layout for inspection.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "Inspect <==> row < rows", "replace": "Inspect <==> row <= rows"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "allocation_stays_inside_layout", "category": "assertion failed"}]
+    },
+    "law_grant_reader_writes": {
+      "defect": "Infer write access from read access for a read-only node.",
+      "mutate": [{"file": "verification/verus/w18_c10_steps/laws.rs", "find": "enters(ended, reader, true) ==> node_step::enters(ended, reader, false)", "replace": "enters(ended, reader, false) ==> node_step::enters(ended, reader, true)"}],
+      "expect": [{"file": "verification/verus/w18_c10_steps/laws.rs", "function": "a_node_that_writes_also_reads", "category": "postcondition not satisfied"}]
+    },
     "owner_repeats_end": {
       "defect": "An owner returns a page ending at its exclusive start.",
       "mutate": [

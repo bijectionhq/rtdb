@@ -71,6 +71,51 @@
     "proof::laws::one_length_is_one_register_count": "verification/verus/w18_c05_steps/laws.rs"
   },
   "controls": {
+    "law_shift_attempt_position": {
+      "defect": "Decode an attempt one position too far.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "position_in(one as u128) == one", "replace": "position_in(one as u128) == one + 1"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "an_attempt_id_names_one_position", "category": "postcondition not satisfied"}]
+    },
+    "law_restart_second_span": {
+      "defect": "Restart the second span at the original destination.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "moved(place + (middle - start), middle, end).1", "replace": "moved(place, middle, end).1"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "spans_that_meet_are_one", "category": "postcondition not satisfied"}]
+    },
+    "law_charge_two_vectors": {
+      "defect": "Charge two vectors for one additional page.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "column_bytes(pages, each) + each", "replace": "column_bytes(pages, each) + 2 * each"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "a_page_adds_one_vector", "category": "postcondition not satisfied"}]
+    },
+    "law_shift_second_moment": {
+      "defect": "Compare the day of a moment with the day of the next millisecond.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "day_holds(other, millis)", "replace": "day_holds(other, millis + 1)"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "a_moment_has_one_day", "category": "postcondition not satisfied"}]
+    },
+    "law_force_day_change": {
+      "defect": "Require distinct days even for moments in the same day.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "ensures one <= other,", "replace": "ensures one < other,"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "days_keep_the_order_of_moments", "category": "postcondition not satisfied"}]
+    },
+    "law_repeat_right_kind": {
+      "defect": "Check the right side twice when swapping operands.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "one_kind(right, left, same, numbers)", "replace": "one_kind(right, right, same, numbers)"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "one_kind_ignores_the_sides", "category": "postcondition not satisfied"}]
+    },
+    "law_allow_adjacent_readers": {
+      "defect": "Treat a turn and its successor as the same reader.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "turn(one, count) == analytical_pool_step::turn(other, count)", "replace": "turn(one, count) + 1 == analytical_pool_step::turn(other, count)"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "a_round_gives_no_reader_two_slices", "category": "postcondition not satisfied"}]
+    },
+    "law_extend_batch_range": {
+      "defect": "Extend the range one row beyond its admitted end.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "lie_within(start, end, more)", "replace": "lie_within(start, end + 1, more)"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "a_range_in_a_batch_fits_a_larger_one", "category": "postcondition not satisfied"}]
+    },
+    "law_omit_register": {
+      "defect": "Omit one register when comparing the second sketch length.",
+      "mutate": [{"file": "verification/verus/w18_c05_steps/laws.rs", "find": "bytes_of(other)", "replace": "bytes_of(other - 1)"}],
+      "expect": [{"file": "verification/verus/w18_c05_steps/laws.rs", "function": "one_length_is_one_register_count", "category": "postcondition not satisfied"}]
+    },
     "w18_c05_ephemeral_lists_leases": {
       "defect": "Lists a directory of units for leases.",
       "mutate": [
