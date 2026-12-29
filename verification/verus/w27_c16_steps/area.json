@@ -79,6 +79,61 @@
     "proof::laws::a_deferred_disposal_preserves_its_hold": "verification/verus/w27_c16_steps/laws.rs"
   },
   "controls": {
+    "skip_second_close": {
+      "defect": "Report shutdown immediately after draining calls.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "following(Shutdown::Drain) == Some(Shutdown::CloseAgain)", "replace": "following(Shutdown::Drain) == Some(Shutdown::Report)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "cancellation_closes_on_both_sides_of_the_drain", "category": "postcondition not satisfied"}]
+    },
+    "scalar_before_patterns": {
+      "defect": "Use the scalar plan even when a pattern table is available.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "route(Some(table), 1) == Plan::Patterns(table)", "replace": "route(Some(table), 1) == Plan::Single"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "patterns_take_precedence_at_scalar_width", "category": "postcondition not satisfied"}]
+    },
+    "count_second_slot": {
+      "defect": "Treat operand one as active in a scalar tally.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "crate::tally_step::selected(1, operand)", "replace": "crate::tally_step::selected(2, operand)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "scalar_tally_agrees_with_the_active_inline_slot", "category": "postcondition not satisfied"}]
+    },
+    "spend_skip_locally": {
+      "defect": "Consume a skip on the local peer.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "selected(1, true) == Selection::Skip(1)", "replace": "selected(1, true) == Selection::Skip(0)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "a_local_peer_never_consumes_the_last_skip", "category": "postcondition not satisfied"}]
+    },
+    "discard_fraction": {
+      "defect": "Reconstruct the roll age using whole seconds alone.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "1_000_000_000 + parts(ms).1", "replace": "1_000_000_000"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "the_roll_age_loses_no_milliseconds", "category": "postcondition not satisfied"}]
+    },
+    "gap_between_places": {
+      "defect": "End the previous place one cell before its exclusive bound.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "bound(place, 0x1_0000_0000)", "replace": "bound(place, 0xffff_ffff)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "adjacent_places_share_one_bound", "category": "postcondition not satisfied"}]
+    },
+    "top_at_last_cell": {
+      "defect": "Treat the last cell as the exclusive top of cell space.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "place == u32::MAX && coordinate == 0x1_0000_0000", "replace": "place == u32::MAX && coordinate == 0xffff_ffff"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "only_the_last_place_can_reach_the_top", "category": "postcondition not satisfied"}]
+    },
+    "retain_stalled_rate": {
+      "defect": "Keep the stalled rate when the queue empties.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "true) == (None, false)", "replace": "true) == (Some(rate), false)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "a_short_sample_needs_time_and_expires_on_idle", "category": "postcondition not satisfied"}]
+    },
+    "exclude_exact_threshold": {
+      "defect": "Require more than the threshold to complete a timed sample.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "        complete(bytes, threshold, true, false),", "replace": "        complete(bytes, threshold, true, false) == (bytes > threshold),"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "a_full_sample_survives_idle", "category": "postcondition not satisfied"}]
+    },
+    "close_without_record": {
+      "defect": "Permit closure for living readers before the incident is recorded.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "if recorded { Ok(database) } else { Err(Pending::Record) }", "replace": "Ok(database)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "recording_for_living_readers_unlocks_closure", "category": "postcondition not satisfied"}]
+    },
+    "admit_held_disposal": {
+      "defect": "Grant unread permission while a hold is outstanding.",
+      "mutate": [{"file": "verification/verus/w27_c16_steps/laws.rs", "find": "== Err(Disposal::AwaitHeld(hold))", "replace": "== Ok(database)"}],
+      "expect": [{"file": "verification/verus/w27_c16_steps/laws.rs", "function": "a_deferred_disposal_preserves_its_hold", "category": "postcondition not satisfied"}]
+    },
     "cell_valid_coordinate_boundary": {
       "defect": "The last exclusive boundary of a place is refused.",
       "mutate": [

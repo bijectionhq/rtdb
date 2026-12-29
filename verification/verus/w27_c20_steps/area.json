@@ -55,6 +55,46 @@
     "proof::laws::a_missing_or_bottom_column_cannot_contribute": "verification/verus/w27_c20_steps/laws.rs"
   },
   "controls": {
+    "supply_missing_erase": {
+      "defect": "Substitute erase version zero when the latest erase is absent.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "bound(archive, latest)", "replace": "bound(archive, Some(0u64))"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "an_absent_erase_or_archive_has_no_candidate", "category": "postcondition not satisfied"}]
+    },
+    "republish_settled": {
+      "defect": "Publish an already settled manifest at equality.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "selected(settled < latest,", "replace": "selected(settled <= latest,"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "a_named_manifest_must_still_lag", "category": "postcondition not satisfied"}]
+    },
+    "compare_old_key_to_itself": {
+      "defect": "Ignore the requested key when checking the manifest name.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "same_key(old, asked)", "replace": "same_key(old, old)"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "a_different_key_length_precludes_publication", "category": "postcondition not satisfied"}]
+    },
+    "forget_registration": {
+      "defect": "Discard a registration before deciding whether to look for a drop.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "definitions_step::record(at, definition).1", "replace": "None::<u64>"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "registration_skips_the_drop_lookup", "category": "postcondition not satisfied"}]
+    },
+    "drop_at_origin": {
+      "defect": "Look up drops at zero regardless of the selected page end.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "absent_at(None::<u64>, through)", "replace": "absent_at(None::<u64>, 0u64)"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "a_drop_is_consulted_at_the_selected_page_end", "category": "postcondition not satisfied"}]
+    },
+    "strict_wait_growth": {
+      "defect": "Require distinct advertised waits even when both saturate.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "early <= late,\n    ensures capabilities_step::wait_bound(early) <= capabilities_step::wait_bound(late)", "replace": "early < late,\n    ensures capabilities_step::wait_bound(early) < capabilities_step::wait_bound(late)"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "advertised_waits_are_monotone", "category": "postcondition not satisfied"}]
+    },
+    "replay_last_row_again": {
+      "defect": "Test the current row for exhaustion instead of advancing the cursor.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "position(row as int + 1, count)", "replace": "position(row as int, count)"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "replay_stops_at_the_batch_boundary", "category": "postcondition not satisfied"}]
+    },
+    "count_bottom": {
+      "defect": "Count a present column even when it is bottom.",
+      "mutate": [{"file": "verification/verus/w27_c20_steps/laws.rs", "find": "contributes(bottom, present)", "replace": "contributes(false, present)"}],
+      "expect": [{"file": "verification/verus/w27_c20_steps/laws.rs", "function": "a_missing_or_bottom_column_cannot_contribute", "category": "postcondition not satisfied"}]
+    },
     "w27_c20_cold_erasure_archive_at": {
       "defect": "Loses the latest table erase at archive selection.",
       "mutate": [

@@ -2,7 +2,9 @@
   "summary": "Placement evidence, registry answers, float columns, refresh rounds, maintenance refusals and scan windows.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/pins/placing.rs",
+    "rust/crates/fold-persisted/src/history/pins/placing/decision.rs",
     "rust/crates/query/src/lib.rs",
+    "rust/crates/query/src/definition_search_step.rs",
     "rust/crates/columnar/src/float_vectors.rs",
     "rust/crates/database/src/view_cache.rs",
     "rust/crates/maintenance/src/lib.rs",
@@ -73,6 +75,41 @@
     "proof::laws::range_ignores_the_point_and_cut_ignores_the_default": "verification/verus/w27_c18_steps/laws.rs"
   },
   "controls": {
+    "renew_as_fresh": {
+      "defect": "Consult placement evidence as if a renewal had no existing hold.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "route(refusal, refused, true, live) is Witness", "replace": "route(refusal, refused, false, live) is Witness"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "renewal_never_consults_the_witness", "category": "postcondition not satisfied"}]
+    },
+    "missing_is_zero": {
+      "defect": "Resolve a missing definition to ordinal zero.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "!= registry_step::result_of(registry_step::Reply::<E>::Defined(0))", "replace": "== registry_step::result_of(registry_step::Reply::<E>::Defined(0))"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "absent_is_distinct_from_zero", "category": "postcondition not satisfied"}]
+    },
+    "include_length_word": {
+      "defect": "Count a length word in the fixed vector width.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "width as int == rows", "replace": "width as int == rows + 1"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "fixed_width_round_trips", "category": "postcondition not satisfied"}]
+    },
+    "reuse_single_tag": {
+      "defect": "Select the single precision tag for both legs.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "tag_of(false, single, double)", "replace": "tag_of(true, single, double)"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "distinct_legs_keep_distinct_tags", "category": "postcondition not satisfied"}]
+    },
+    "return_closed_value": {
+      "defect": "Return the published value from a closed refresh round.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "== refresh_step::Progress::<T>::Rejoin", "replace": "== refresh_step::Progress::Return(value)"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "publication_finishes_a_waiter", "category": "postcondition not satisfied"}]
+    },
+    "close_as_invalid": {
+      "defect": "Report a closed maintenance channel with the invalid state code.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "== ended,", "replace": "== one,"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "closing_ignores_the_invalid_code", "category": "postcondition not satisfied"}]
+    },
+    "range_as_point": {
+      "defect": "Use the point clock for a range with a supplied timestamp.",
+      "mutate": [{"file": "verification/verus/w27_c18_steps/laws.rs", "find": "clock_for(true, true, Some(at), minimum)", "replace": "clock_for(true, false, Some(at), minimum)"}],
+      "expect": [{"file": "verification/verus/w27_c18_steps/laws.rs", "function": "range_ignores_the_point_and_cut_ignores_the_default", "category": "postcondition not satisfied"}]
+    },
     "w27_c18_placing_fresh": {
       "defect": "Allows the witness to settle an existing hold.",
       "mutate": [
