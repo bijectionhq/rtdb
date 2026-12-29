@@ -16,6 +16,9 @@
     "silent"
   ],
   "required_functions": {
+    "proof::pool_acts_step::forward_target": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::writer_attempts": "rust/crates/cell/src/agent/pool_acts_step.rs",
+    "proof::pool_acts_step::forwarded": "rust/crates/cell/src/agent/pool_acts_step.rs",
     "proof::pool_acts_step::local_pair": "rust/crates/cell/src/agent/pool_acts_step.rs",
     "proof::pool_acts_step::read_target": "rust/crates/cell/src/agent/pool_acts_step.rs",
     "proof::pool_acts_step::read_writer": "rust/crates/cell/src/agent/pool_acts_step.rs",

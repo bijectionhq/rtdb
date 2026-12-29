@@ -67,6 +67,7 @@
     "proof::transaction_documents_step::overlaps": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
     "proof::transaction_documents_step::has_conflict": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
     "proof::transaction_documents_step::forbidden": "rust/crates/resolve/src/resolver/transaction_documents_step.rs",
+    "proof::placed_caller_step::reservation_expired": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::placed_caller_step::same_member": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::placed_caller_step::revoked": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",
     "proof::placed_caller_step::name_bound": "rust/crates/cell/src/lifecycle/placed_caller_step.rs",

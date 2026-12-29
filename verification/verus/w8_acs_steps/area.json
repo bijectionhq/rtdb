@@ -60,6 +60,7 @@
     "proof::data_step::read_is_strict_scan": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::query_has_staged_edits": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
     "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-services/src/protocol/decode/data_step.rs",
+    "proof::pool_heads_step::resume_open": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::standing_reread_confirms_commit": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
     "proof::pool_heads_step::resume_withdraw_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
