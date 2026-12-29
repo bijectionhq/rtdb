@@ -213,6 +213,43 @@ pub(super) fn removal_span(from: Option<i64>, to: Option<Option<i64>>) -> Result
     }
 }
 
+pub(super) enum EvidenceRow { Hidden, Inline, Referenced }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Hidden <==> hidden,
+        out is Inline <==> !hidden && !referenced,
+        out is Referenced <==> !hidden && referenced,
+))]
+pub(super) fn evidence_row(hidden: bool, referenced: bool) -> EvidenceRow {
+    if hidden { return EvidenceRow::Hidden; }
+    if referenced { EvidenceRow::Referenced } else { EvidenceRow::Inline }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures newly_hidden == 0 ==> out == since,
+        newly_hidden > 0 ==> (out >= since && out >= at && (out == since || out == at)),
+))]
+pub(super) fn displaced_since(since: u64, at: u64, newly_hidden: usize) -> u64 {
+    if newly_hidden == 0 { since } else { evidence_since(since, at) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match referenced {
+        Some(length) => out == length,
+        None => out == inline,
+    },
+))]
+pub(super) fn value_length(inline: u64, referenced: Option<u64>) -> u64 {
+    match referenced { Some(bytes) => bytes, None => inline }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> next <= prior,
+))]
+pub(super) fn increasing_instants(prior: i64, next: i64) -> bool {
+    prior < next
+}
+
 pub(super) enum Rewind { Remove, Replace, Keep }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -246,6 +283,28 @@ mod tests {
         assert_eq!(super::erase_allocation(7, 2, 4), 15);
         assert_eq!(super::erase_allocation(1, usize::MAX, 2), usize::MAX);
         assert_eq!(super::feed_allocation(usize::MAX, 1), usize::MAX);
+    }
+
+    #[test]
+    fn hidden_rows_never_enter_evidence_and_repeated_masks_keep_its_date() {
+        use super::{EvidenceRow, displaced_since, evidence_row};
+        assert!(matches!(evidence_row(true, true), EvidenceRow::Hidden));
+        assert!(matches!(evidence_row(true, false), EvidenceRow::Hidden));
+        assert!(matches!(evidence_row(false, true), EvidenceRow::Referenced));
+        assert!(matches!(evidence_row(false, false), EvidenceRow::Inline));
+        assert_eq!(displaced_since(4, 8, 0), 4);
+        assert_eq!(displaced_since(4, 8, 1), 8);
+        assert_eq!(displaced_since(8, 4, 1), 8);
+    }
+
+    #[test]
+    fn packing_counts_the_payload_and_requires_distinct_increasing_instants() {
+        assert_eq!(super::value_length(32, Some(0)), 0);
+        assert_eq!(super::value_length(32, Some(100)), 100);
+        assert_eq!(super::value_length(32, None), 32);
+        assert!(super::increasing_instants(i64::MIN, i64::MAX));
+        assert!(!super::increasing_instants(-1, -1));
+        assert!(!super::increasing_instants(0, -1));
     }
 
     #[test]

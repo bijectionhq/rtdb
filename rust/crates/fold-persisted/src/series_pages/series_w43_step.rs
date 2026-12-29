@@ -6,6 +6,20 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum DigestSource<T> { Empty, Single(T), Multipart }
+
+#[allow(clippy::indexing_slicing, reason = "The single-page branch has exactly one element.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is Empty <==> pages@.len() == 0,
+        out is Single <==> pages@.len() == 1,
+        out matches DigestSource::Single(page) ==> *page == pages@[0],
+        out is Multipart <==> pages@.len() > 1,
+))]
+pub(super) fn digest_source<T>(pages: &[T]) -> DigestSource<&T> {
+    if pages.is_empty() { return DigestSource::Empty; }
+    if pages.len() == 1 { DigestSource::Single(&pages[0]) } else { DigestSource::Multipart }
+}
+
 pub(super) enum Revision {
     Unchanged,
     Retire,
@@ -139,6 +153,14 @@ fn directory_size_includes_the_native_limit() {
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
+    #[test]
+    fn only_a_single_page_supplies_the_value_digest() {
+        use super::{DigestSource, digest_source};
+        assert!(matches!(digest_source::<u8>(&[]), DigestSource::Empty));
+        assert!(matches!(digest_source(&[7]), DigestSource::Single(&7)));
+        assert!(matches!(digest_source(&[7, 8]), DigestSource::Multipart));
+    }
+
     #[test]
     fn only_the_last_page_can_be_short() {
         assert!(!super::full_first_page(3, 4));

@@ -30,7 +30,7 @@ mod series_w40_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod series_w43_step;
 
-use series_w43_step::Revision;
+use series_w43_step::{DigestSource, Revision};
 
 /// The delta can outlive its prepared catalog. Its slices share this lease
 /// until the last byte owner goes away, including on a failed publication.
@@ -81,10 +81,14 @@ impl SeriesPages {
     pub(crate) const WIDTH: usize = series_w40_step::PAGE as usize;
     pub(crate) fn install(&mut self, id: Digest, length: u64, count: u64, pages: Vec<PageRef>) -> Result<()> {
         Self::check_paged(length, &pages)?;
-        match pages.as_slice() {
-            [] if id != sha256(&[]) => return Err(corrupt("Wrong empty series value digest")),
-            [only] if only.digest != id => return Err(corrupt("Wrong series page digest")),
-            _ => {}
+        match series_w43_step::digest_source(&pages) {
+            DigestSource::Empty => {
+                if id != sha256(&[]) { return Err(corrupt("Wrong empty series value digest")); }
+            }
+            DigestSource::Single(only) => {
+                if only.digest != id { return Err(corrupt("Wrong series page digest")); }
+            }
+            DigestSource::Multipart => {}
         }
         let count = series_w43_step::resident_size(count).ok_or_else(|| corrupt("Oversized series occurrence count"))?;
         if !series_w43_step::may_install(count, self.entries.contains_key(&id)) {

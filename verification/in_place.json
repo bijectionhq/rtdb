@@ -54298,6 +54298,11 @@
         }
       },
       "required": {
+        "rtdb_fold_persisted::series_pages::series_w43_step::digest_source": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::evidence_row": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::displaced_since": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::value_length": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::increasing_instants": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::origin_on_history": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::run_start": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
         "rtdb_fold_persisted::meta::fold_meta_step::recorded_time": "rust/crates/fold-persisted/src/meta/fold_meta_step.rs",
@@ -54350,7 +54355,7 @@
         "rtdb_fold_persisted::timeseries_store::sample_retention::sample_retention_step::capped_action": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
         "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_image": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
         "rtdb_fold_persisted::timeseries_store::values::values_w47_step::projected_batch": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
-        "rtdb_fold_persisted::timeseries_store::revisions_w43_step::compare_revision": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
+        "rtdb_fold_persisted::timeseries_store::revisions::revisions_w43_step::compare_revision": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::registration_delta": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::logical_length": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
         "rtdb_fold_persisted::timeseries_store::budget::budget_w43_step::write_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
@@ -56298,6 +56303,41 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "persisted-series-digest-source": {
+          "function": "rtdb_fold_persisted::series_pages::series_w43_step::digest_source",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+          "find": "if pages.len() == 1 { DigestSource::Single(&pages[0]) }",
+          "replace": "if pages.len() == 2 { DigestSource::Single(&pages[0]) }",
+          "defect": "Uses the first of two page digests as the value digest."
+        },
+        "persisted-series-evidence-row": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::evidence_row",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "if hidden { return EvidenceRow::Hidden; }",
+          "replace": "if hidden && !referenced { return EvidenceRow::Hidden; }",
+          "defect": "Indexes hidden rows whose values are referenced."
+        },
+        "persisted-series-displaced-since": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::displaced_since",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "if newly_hidden == 0 { since } else { evidence_since(since, at) }",
+          "replace": "if newly_hidden <= 1 { since } else { evidence_since(since, at) }",
+          "defect": "Ignores the date of a single newly displaced slot."
+        },
+        "persisted-series-value-length": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::value_length",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "match referenced { Some(bytes) => bytes, None => inline }",
+          "replace": "match referenced { Some(bytes) => bytes, None => 0 }",
+          "defect": "Omits inline payload bytes from packing and catalog charges."
+        },
+        "persisted-series-increasing-instants": {
+          "function": "rtdb_fold_persisted::timeseries_store::timeseries_store_w43_step::increasing_instants",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+          "find": "    prior < next",
+          "replace": "    prior <= next",
+          "defect": "Accepts two samples at the same instant."
+        },
         "sketch_drops_misses_unreadable": {
           "function": "rtdb_fold_persisted::catalog::pages::sketch_images::drop_list::sketch_drops",
           "file": "rust/crates/fold-persisted/src/catalog/pages/sketch_images/drop_list.rs",
@@ -56859,7 +56899,7 @@
           "defect": "Resurrect a deleted feed version after releasing its commitments."
         },
         "fold-series-compare-revision": {
-          "function": "rtdb_fold_persisted::timeseries_store::revisions_w43_step::compare_revision",
+          "function": "rtdb_fold_persisted::timeseries_store::revisions::revisions_w43_step::compare_revision",
           "file": "rust/crates/fold-persisted/src/timeseries_store/revisions_w43_step.rs",
           "find": "(Some(_), None) => rewrite(true, false),",
           "replace": "(Some(_), None) => rewrite(true, true),",

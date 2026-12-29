@@ -188,12 +188,13 @@ impl InlineEvidence {
             // creation. Its own last_change already included that mask,
             // or incremental displacement removed it before this append.
             // `since` lies at or after every mask of the entry.
-            if !entry.retractions.ever_hides(slot as u32) {
-                if packing_step::is_referenced(origin.0, value_through) {
+            let hidden = entry.retractions.ever_hides(slot as u32);
+            match history_step::evidence_row(hidden, packing_step::is_referenced(origin.0, value_through)) {
+                history_step::EvidenceRow::Hidden => {}
+                history_step::EvidenceRow::Referenced => {
                     self.index.put_value(origin, sample, &values::reference(&sample.value)?.0);
-                } else {
-                    self.index.put(origin, sample);
                 }
+                history_step::EvidenceRow::Inline => { self.index.put(origin, sample); }
             }
         }
         Ok(())
@@ -518,7 +519,7 @@ impl PersistedTimeSeriesStore {
         let mut slots = Vec::with_capacity(samples.len());
         for (&origin, sample) in origins.iter().zip(samples) {
             let image = SlotImage::new(origin, sample, value_through)?;
-            let length = image.value.map_or(sample.value.len() as u64, |(_, len)| len);
+            let length = history_step::value_length(sample.value.len() as u64, image.value.map(|(_, len)| len));
             catalog_bytes = store_step::root_add(catalog_bytes, budget::sample_bytes(sample, length));
             slots.push(image);
             let units = sample.units.iter().map(|unit| 512 + unit.len() as u64).sum::<u64>();
@@ -1000,10 +1001,9 @@ impl InstantSeriesManifest {
         }
         let masks = Self::collect_displaced_masks(store, reduction);
         for (index, mask) in masks {
-            if store.block_mut(index)?.retract_at(version, mask)? != 0
-                && let Some(view) = &mut store.evidence
-            {
-                view.since = Version(history_step::evidence_since(view.since.0, version.0));
+            let newly_hidden = store.block_mut(index)?.retract_at(version, mask)?;
+            if let Some(view) = &mut store.evidence {
+                view.since = Version(history_step::displaced_since(view.since.0, version.0, newly_hidden));
             }
         }
         if let Some(view) = &mut store.evidence {
@@ -1696,7 +1696,9 @@ impl PersistedTimeSeriesBlock {
     }
 
     fn sample_columns(samples: &[Sample], origins: Vec<i64>) -> Result<TimeSeriesBlock> {
-        if !store_step::ordered_block(samples.len(), || samples.is_sorted_by(|left, right| left.at_micros < right.at_micros)) {
+        if !store_step::ordered_block(samples.len(), || samples.is_sorted_by(|left, right| {
+            history_step::increasing_instants(left.at_micros, right.at_micros)
+        })) {
             return Err(invalid("A transaction block requires distinct ordered instants"));
         }
         let values = samples.iter().map(|row| row.value.as_slice()).collect::<Vec<_>>();
@@ -1736,7 +1738,9 @@ impl PersistedTimeSeriesBlock {
 
     fn sample_block(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<TimeSeriesBlock> {
         let (block, ()) = TimeSeriesExtents::read(&self.bytes)?.decode_within(charge)?;
-        if !store_step::decoded_block(self.describes(&block), || block.timestamps().is_sorted_by(|left, right| left < right)) {
+        if !store_step::decoded_block(self.describes(&block), || block.timestamps().is_sorted_by(|&left, &right| {
+            history_step::increasing_instants(left, right)
+        })) {
             return Err(invalid("Invalid transaction block dimensions"));
         }
         Ok(block)
