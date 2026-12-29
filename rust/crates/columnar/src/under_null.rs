@@ -43,6 +43,7 @@ pub open spec fn empty_under_nulls<O>(offsets: Seq<O>, meaning: spec_fn(O) -> in
 }
 
 /// How many of the first `end` rows name `leg`.
+#[verifier::opaque]
 pub open spec fn named(tags: Seq<i8>, leg: i8, end: int) -> int
     decreases end,
 {
@@ -243,6 +244,8 @@ pub(crate) fn leg_rows(tags: &[i8], places: &[i32], leg: i8, shown: Option<Bits<
     if !fits { return None; }
     let mut rows = Vec::new();
     let mut row = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(named(tags@, leg, 0) == 0) by { reveal(named); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             places@.len() == tags@.len(), row <= tags@.len(), rows@.len() == named(tags@, leg, row as int), rows@.len() <= row,
@@ -257,7 +260,11 @@ pub(crate) fn leg_rows(tags: &[i8], places: &[i32], leg: i8, shown: Option<Bits<
     ))]
     while row < tags.len() {
         #[cfg(verus_keep_ghost)]
-        proof! { assert(named(tags@, leg, row + 1) == named(tags@, leg, row as int) + if tags@[row as int] == leg { 1int } else { 0 }); }
+        proof! {
+            assert(named(tags@, leg, row + 1) == named(tags@, leg, row as int) + if tags@[row as int] == leg { 1int } else { 0 }) by {
+                reveal(named);
+            }
+        }
         if tags[row] == leg {
             let place = places[row];
             let seen = match shown { Some(shown) => flag(shown, row), None => true };

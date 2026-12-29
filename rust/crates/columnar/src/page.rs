@@ -116,6 +116,7 @@ pub open spec fn filled<T>(rows: Seq<Option<T>>, count: int, at: int, slot: int)
 }
 
 /// How many rows are null.
+#[verifier::opaque]
 pub open spec fn missing<T>(rows: Seq<Option<T>>) -> nat
     decreases rows.len(),
 {
@@ -126,6 +127,7 @@ proof fn one_more<T>(rows: Seq<Option<T>>, done: int)
     requires 0 <= done < rows.len(),
     ensures missing(rows.take(done + 1)) == missing(rows.take(done)) + if rows[done] is Some { 0nat } else { 1nat },
 {
+    reveal(missing);
     assert(rows.take(done + 1).drop_last() =~= rows.take(done));
 }
 
@@ -134,6 +136,7 @@ proof fn none_missing<T>(rows: Seq<Option<T>>)
     ensures missing(rows) == 0,
     decreases rows.len(),
 {
+    reveal(missing);
     if rows.len() > 0 { none_missing(rows.drop_last()); }
 }
 
@@ -282,7 +285,7 @@ impl<'a, T: Copy> Page<'a, T> {
         }
         let mut nulls = 0;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(self.rows().take(0).len() == 0); }
+        proof! { assert(missing(self.rows().take(0)) == 0) by { reveal(missing); } }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 self.well(), done <= self.cells@.len(), self.rows().len() == self.cells@.len(),

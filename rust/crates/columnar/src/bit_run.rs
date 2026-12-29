@@ -20,6 +20,7 @@ pub open spec fn bit(bytes: Seq<u8>, at: int) -> bool {
 }
 
 /// How many of the flags are false.
+#[verifier::opaque]
 pub open spec fn cleared(flags: Seq<bool>) -> nat
     decreases flags.len(),
 {
@@ -62,6 +63,7 @@ proof fn one_more(flags: Seq<bool>, done: int)
     requires 0 <= done < flags.len(),
     ensures cleared(flags.take(done + 1)) == cleared(flags.take(done)) + if flags[done] { 0nat } else { 1nat },
 {
+    reveal(cleared);
     assert(flags.take(done + 1).drop_last() =~= flags.take(done));
 }
 
@@ -264,6 +266,8 @@ fn packed(flags: &[bool], at: usize) -> (u8, usize) {
 pub fn set_flags(bytes: &mut [u8], from: usize, flags: &[bool]) -> usize {
     let mut done = 0;
     let mut clear = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(cleared(flags@.take(0)) == 0) by { reveal(cleared); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             done <= flags@.len(), clear <= done, clear == cleared(flags@.take(done as int)),

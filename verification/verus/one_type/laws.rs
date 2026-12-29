@@ -19,7 +19,7 @@ proof fn a_refusal_stays(cells: Seq<(Option<u8>, usize)>, count: int)
     let (few, more) = (said(cells.take(count)), said(cells.take(count + 1)));
     if count < cells.len() {
         assert(more.drop_last() =~= few);
-        assert(bytes_of(more) == bytes_of(few) + cells[count].1);
+        assert(bytes_of(more) == bytes_of(few) + cells[count].1) by { reveal(bytes_of); }
         if exists|ty: u8| #[trigger] has(ty, few) && !all_of(ty, few) {
             let ty = choose|ty: u8| #[trigger] has(ty, few) && !all_of(ty, few);
             let own = choose|at: int| 0 <= at < few.len() && (#[trigger] few[at]).0 == Some(ty);
@@ -72,7 +72,7 @@ fn a_column_holds_its_cells_or_is_refused(cells: &[(Option<u8>, usize)]) -> Opti
     }
     proof! {
         assert(cells@.take(at as int) =~= cells@);
-        if at == 0 { assert(bytes_of(said(cells@)) == 0); }
+        if at == 0 { assert(bytes_of(said(cells@)) == 0) by { reveal(bytes_of); } }
     }
     let out = one.told();
     Some(out)

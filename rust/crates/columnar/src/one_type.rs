@@ -22,6 +22,7 @@ verus! {
 /// The type of a cell, or none for a null, and its bytes.
 pub type Told<T> = (Option<T>, int);
 
+#[verifier::opaque]
 pub open spec fn bytes_of<T>(cells: Seq<Told<T>>) -> int
     decreases cells.len(),
 {
@@ -62,7 +63,11 @@ impl<T> OneType<T> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> OneType<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.tells(Seq::empty())))]
-    pub fn new() -> Self { Self { ty: None, nullable: false, room: MOST_BYTES } }
+    pub fn new() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(bytes_of(Seq::<Told<T>>::empty()) == 0) by { reveal(bytes_of); } }
+        Self { ty: None, nullable: false, room: MOST_BYTES }
+    }
 
     /// Tells of one more cell. `false` where no one column holds it with the cells before it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -88,7 +93,7 @@ impl<T> OneType<T> {
                     !one_column(cells.push((told, bytes as int))) by {
                     let all = cells.push((told, bytes as int));
                     assert(all.drop_last() =~= cells);
-                    assert(bytes_of(all) == bytes_of(cells) + bytes);
+                    assert(bytes_of(all) == bytes_of(cells) + bytes) by { reveal(bytes_of); }
                 }
             }
             return false;
@@ -123,6 +128,7 @@ impl<T> OneType<T> {
                 let all = cells.push((told, bytes as int));
                 assert(all.drop_last() =~= cells);
                 assert(all.last() == (told, bytes as int));
+                assert(bytes_of(all) == bytes_of(cells) + bytes) by { reveal(bytes_of); }
                 assert forall|at: int| 0 <= at < cells.len() implies #[trigger] all[at] == cells[at] by {}
                 let last = cells.len() as int;
                 assert(all[last].0 == told);

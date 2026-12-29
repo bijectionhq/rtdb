@@ -54,6 +54,7 @@ pub open spec fn stretch(page: int, start: int, count: int) -> Seq<Pick> {
 }
 
 /// The rows of the first `count` spans, where a span lies in the page of its number.
+#[verifier::opaque]
 pub open spec fn laid(spans: Seq<Range<usize>>, count: int) -> Seq<Pick>
     decreases count,
 {
@@ -196,6 +197,8 @@ pub fn all_held<F: Fn(usize) -> usize>(rows: &[Pick], pages: usize, length: F) -
 pub fn laid_out(spans: &[Range<usize>], count: usize) -> Vec<Pick> {
     let mut out: Vec<Pick> = Vec::with_capacity(count);
     let mut page = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(laid(spans@, 0) == Seq::empty()) by { reveal(laid); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant page <= spans@.len(), out@ == laid(spans@, page as int),
         decreases spans@.len() - page,
@@ -227,7 +230,9 @@ pub fn laid_out(spans: &[Range<usize>], count: usize) -> Vec<Pick> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(row - start == reach(spans@[page as int]));
-            assert(laid(spans@, page + 1) == before + stretch(page as int, start as int, reach(spans@[page as int])));
+            assert(laid(spans@, page + 1) == before + stretch(page as int, start as int, reach(spans@[page as int]))) by {
+                reveal(laid);
+            }
         }
         page += 1;
     }

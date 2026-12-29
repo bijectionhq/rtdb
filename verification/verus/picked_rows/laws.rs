@@ -29,6 +29,7 @@ pub open spec fn listed<T>(pages: Seq<Seq<T>>, numbers: Seq<usize>) -> Seq<Seq<T
 }
 
 /// The span of the first page, then that of the second, up to `count` pages.
+#[verifier::opaque]
 pub open spec fn joined<T>(pages: Seq<Seq<T>>, spans: Seq<Range<usize>>, count: int) -> Seq<T>
     decreases count,
 {
@@ -71,6 +72,8 @@ proof fn spans_read_as_their_parts<T>(pages: Seq<Seq<T>>, spans: Seq<Range<usize
     ensures read(pages, laid(spans, count)) == joined(pages, spans, count),
     decreases count,
 {
+    reveal(laid);
+    reveal(joined);
     if count > 0 {
         let last = count - 1;
         let span = spans[last];

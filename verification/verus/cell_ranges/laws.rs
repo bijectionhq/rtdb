@@ -12,6 +12,7 @@ fn joined_ranges_keep_every_cell(ranges: &[CellRange]) -> (out: Option<CellRange
     let mut all = CellRanges::new();
     let mut at = 0usize;
     proof {
+        reveal(gathered);
         assert(ranges@.take(0) =~= Seq::empty());
         assert(all.cells() =~= gathered(ranges@.take(0)));
     }
@@ -21,9 +22,11 @@ fn joined_ranges_keep_every_cell(ranges: &[CellRange]) -> (out: Option<CellRange
     {
         if !all.push(ranges[at]) { return None; }
         proof {
+            reveal(gathered);
             let more = ranges@.take(at + 1);
             assert(more.drop_last() =~= ranges@.take(at as int));
             assert(more.last() == ranges@[at as int]);
+            assert(gathered(more) == gathered(ranges@.take(at as int)) + cells_of(ranges@[at as int]));
         }
         at += 1;
     }

@@ -41,6 +41,7 @@ pub(crate) open spec fn some_cells(range: CellRange) -> bool {
     }
 }
 
+#[verifier::opaque]
 pub(crate) open spec fn gathered(ranges: Seq<CellRange>) -> Seq<Option<(int, int)>>
     decreases ranges.len(),
 {
@@ -50,6 +51,7 @@ pub(crate) open spec fn gathered(ranges: Seq<CellRange>) -> Seq<Option<(int, int
 proof fn one_more(ranges: Seq<CellRange>, range: CellRange)
     ensures gathered(ranges.push(range)) == gathered(ranges) + cells_of(range),
 {
+    reveal(gathered);
     assert(ranges.push(range).drop_last() =~= ranges);
 }
 
@@ -93,7 +95,11 @@ fn joined(last: CellRange, next: CellRange) -> Option<CellRange> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CellRanges {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.well(), out.cells().len() == 0))]
-    pub(crate) fn new() -> Self { Self { spans: Vec::new(), len: 0 } }
+    pub(crate) fn new() -> Self {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(gathered(Seq::empty()) == Seq::empty()) by { reveal(gathered); } }
+        Self { spans: Vec::new(), len: 0 }
+    }
 
     /// How many cells there are.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == self.cells().len()))]
