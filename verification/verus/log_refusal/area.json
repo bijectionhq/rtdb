@@ -849,8 +849,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/home_log_step.rs",
-          "find": "Ok(landing) => landing,",
-          "replace": "Ok(_) => unknown,"
+          "find": "match reply {\n        Ok(landing) => landing,",
+          "replace": "match reply {\n        Ok(_) => unknown,"
         }
       ],
       "expect": [
