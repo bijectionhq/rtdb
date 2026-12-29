@@ -180923,6 +180923,188 @@
         "rtdb_writer::pipeline::writer::stages::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
       },
       "controls": {
+        "writer_births_starts_at_issuer": {
+          "function": "rtdb_writer::pipeline::cut_evidence::births_run::begin",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "Ask { of: child }, BirthsRun",
+          "replace": "Ask { of: issuer }, BirthsRun",
+          "defect": "Request the issuer's birth while waiting for the child's record."
+        },
+        "writer_births_repeats_child": {
+          "function": "rtdb_writer::pipeline::cut_evidence::births_run::BirthsRun::step",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/births_run.rs",
+          "find": "Ask { of: birth.source }, BirthsRun",
+          "replace": "Ask { of: at }, BirthsRun",
+          "defect": "Read the same birth again after advancing the cursor to its source."
+        },
+        "writer_finish_skips_settlement": {
+          "function": "rtdb_writer::pipeline::erasure::finish_run::begin",
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "Next::Ask(Ask::Settle, FinishRun { stage: Stage::Settling })",
+          "replace": "Next::Ask(Ask::Finish, FinishRun { stage: Stage::Finishing })",
+          "defect": "Start finishing an erase before settlement establishes a decision."
+        },
+        "writer_finish_reports_incomplete_success": {
+          "function": "rtdb_writer::pipeline::erasure::finish_run::FinishRun::step",
+          "file": "rust/crates/writer/src/pipeline/erasure/finish_run.rs",
+          "find": "Told::Finished(false)) => Next::Done(Ok(false))",
+          "replace": "Told::Finished(false)) => Next::Done(Ok(true))",
+          "defect": "Declare an unfinished erase complete without reporting it."
+        },
+        "writer_owed_enters_at_zero": {
+          "function": "rtdb_writer::pipeline::erasure::owed_run::begin",
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "Ask::Enter { at }, OwedRun",
+          "replace": "Ask::Enter { at: 0 }, OwedRun",
+          "defect": "Enter the erase at zero even when the goal names a later position."
+        },
+        "writer_owed_marks_origin": {
+          "function": "rtdb_writer::pipeline::erasure::owed_run::OwedRun::step",
+          "file": "rust/crates/writer/src/pipeline/erasure/owed_run.rs",
+          "find": "Ask::Mark { at }, OwedRun",
+          "replace": "Ask::Mark { at: 0 }, OwedRun",
+          "defect": "Request a mark at zero instead of the settled publication position."
+        },
+        "writer_derived_starts_with_lateness": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::begin",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Place, DerivedRun { stage: Stage::Placing })",
+          "replace": "Next::Ask(Ask::Lateness, DerivedRun { stage: Stage::Placing })",
+          "defect": "Ask about lateness while the job awaits its initial placement."
+        },
+        "writer_derived_reads_before_lease": {
+          "function": "rtdb_writer::pipeline::flush::derived_run::DerivedRun::step",
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "find": "Next::Ask(Ask::Lease { at }, DerivedRun { stage: Stage::Leasing { at, answer } })",
+          "replace": "Next::Ask(Ask::Ledgers { at }, DerivedRun { stage: Stage::Reading { at, answer } })",
+          "defect": "Read the erase ledgers before establishing that the lease lasts through publication."
+        },
+        "writer_drain_looks_before_flush": {
+          "function": "rtdb_writer::pipeline::flush::drain_run::begin",
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Ask::Flush, DrainRun { why, spare: FLUSHES",
+          "replace": "Ask::Look, DrainRun { why, spare: FLUSHES",
+          "defect": "Request a root lookup while the drain awaits a flush result."
+        },
+        "writer_drain_parks_without_judgement": {
+          "function": "rtdb_writer::pipeline::flush::drain_run::DrainRun::step",
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Why::Park => Next::Ask(Ask::Look, DrainRun { why, spare, stage: Stage::Looking })",
+          "replace": "Why::Park => Next::Ask(Ask::Publish, DrainRun { why, spare, stage: Stage::Publishing })",
+          "defect": "Publish for parking immediately after flushing without checking the head."
+        },
+        "writer_place_leases_before_floor": {
+          "function": "rtdb_writer::pipeline::flush::root_place::begin",
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "Next::Ask(Ask::Floor, PlaceRun { stage: Stage::Flooring { work } })",
+          "replace": "Next::Ask(Ask::Lease, PlaceRun { stage: Stage::Leasing { work } })",
+          "defect": "Start the lease check without establishing the root floor."
+        },
+        "writer_place_registers_before_lease": {
+          "function": "rtdb_writer::pipeline::flush::root_place::PlaceRun::step",
+          "file": "rust/crates/writer/src/pipeline/flush/root_place.rs",
+          "find": "Next::Ask(Ask::Lease, PlaceRun { stage: Stage::Leasing { work } })",
+          "replace": "Next::Ask(Ask::Register(work), PlaceRun { stage: Stage::Registering })",
+          "defect": "Register the root after the floor check alone, before checking the lease."
+        },
+        "writer_root_stages_during_preparation": {
+          "function": "rtdb_writer::pipeline::flush::root_run::begin",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Ask::Prepare, RootRun { spare: attempts - 1",
+          "replace": "Ask::Stage, RootRun { spare: attempts - 1",
+          "defect": "Request staging while the root still awaits preparation."
+        },
+        "writer_root_stored_skips_judgement": {
+          "function": "rtdb_writer::pipeline::flush::root_run::begin_stored",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Next::Ask(Ask::Judge { root }, RootRun { spare: 0, stage: Stage::Judging { stored, root } })",
+          "replace": "Next::Ask(Ask::Append(stored), RootRun { spare: 0, stage: Stage::Appending { root } })",
+          "defect": "Append a stored root before checking it against the current erase ledgers."
+        },
+        "writer_root_covers_before_follow": {
+          "function": "rtdb_writer::pipeline::flush::root_run::RootRun::step",
+          "file": "rust/crates/writer/src/pipeline/flush/root_run.rs",
+          "find": "Next::Ask(Ask::Follow { root }, RootRun { spare, stage: Stage::Following { at, root } })",
+          "replace": "Next::Ask(Ask::Cover { at, root }, RootRun { spare, stage: Stage::Covering { at, root } })",
+          "defect": "Cover the appended root before learning whether its files still owe erase jobs."
+        },
+        "writer_abandon_releases_immediately": {
+          "function": "rtdb_writer::pipeline::writer::abandon_run::begin",
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Next::Ask(Ask::Prior, AbandonRun::Looking)",
+          "replace": "Next::Ask(Ask::Release, AbandonRun::Releasing)",
+          "defect": "Release a publication without checking for a prior abandonment or use."
+        },
+        "writer_abandon_returns_prior_without_retirement": {
+          "function": "rtdb_writer::pipeline::writer::abandon_run::AbandonRun::step",
+          "file": "rust/crates/writer/src/pipeline/writer/abandon_run.rs",
+          "find": "Told::Prior(Some(Prior { same: true, bytes }))) => Next::Ask(Ask::Retire, AbandonRun::Settling { bytes })",
+          "replace": "Told::Prior(Some(Prior { same: true, bytes }))) => Next::Done(Ok(bytes))",
+          "defect": "Return the prior release count before retiring its payload keys."
+        },
+        "writer_commit_arms_only_non_erases": {
+          "function": "rtdb_writer::pipeline::writer::commit_run::begin",
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "find": "if erases {",
+          "replace": "if !erases {",
+          "defect": "Send erasing records directly to staging without arming their due."
+        },
+        "writer_commit_appends_unstaged": {
+          "function": "rtdb_writer::pipeline::writer::commit_run::CommitRun::step",
+          "file": "rust/crates/writer/src/pipeline/writer/commit_run.rs",
+          "find": "Told::Armed) => Next::Ask(Ask::Stage(record), CommitRun { erases, stage: Stage::Staging })",
+          "replace": "Told::Armed) => Next::Ask(Ask::Append(record), CommitRun { erases, stage: Stage::Appending })",
+          "defect": "Append the armed record without obtaining the staged record."
+        },
+        "writer_publish_prepares_without_lookup": {
+          "function": "rtdb_writer::pipeline::writer::publish_run::begin",
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Next::Ask(Ask::Lookup, PublishRun::Looking { terms })",
+          "replace": "Next::Ask(Ask::Prepare(terms), PublishRun::Preparing)",
+          "defect": "Prepare a publication without looking up an earlier receipt."
+        },
+        "writer_publish_returns_unsettled_prior": {
+          "function": "rtdb_writer::pipeline::writer::publish_run::PublishRun::step",
+          "file": "rust/crates/writer/src/pipeline/writer/publish_run.rs",
+          "find": "Outcome::Done(Some(receipt)) => Next::Ask(Ask::Settle, PublishRun::Settling { receipt, fresh: false })",
+          "replace": "Outcome::Done(Some(receipt)) => Next::Done(Ok(receipt))",
+          "defect": "Return the earlier receipt before settlement completes."
+        },
+        "writer_cut_handoff_goes_idle": {
+          "function": "rtdb_writer::pipeline::writer::cut_action::CutPhase::next",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "Self::Checkpoint => Some(Self::Files)",
+          "replace": "Self::Checkpoint => Some(Self::Idle)",
+          "defect": "End the cut at handoff instead of resuming file work."
+        },
+        "writer_cut_barrier_runs_concurrently": {
+          "function": "rtdb_writer::pipeline::writer::cut_action::CutAction::classify",
+          "file": "rust/crates/writer/src/pipeline/writer/cut_action.rs",
+          "find": "CutSubmissionKind::BarrierAfterCut => Self::DrainBeforeDispatch",
+          "replace": "CutSubmissionKind::BarrierAfterCut => Self::ProceedConcurrently",
+          "defect": "Dispatch a barrier concurrently with the cut it must follow."
+        },
+        "writer_order_suspension_is_definitive": {
+          "function": "rtdb_writer::pipeline::writer::publication_told::after_order",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
+          "find": "Some(public::WRITER_EPOCH_STALE | public::SUSPENDED)) => WriteState::MaybeHeld",
+          "replace": "Some(public::WRITER_EPOCH_STALE)) => WriteState::MaybeHeld",
+          "defect": "Treat suspension on the first order check as proof that the write was never sent."
+        },
+        "writer_release_key_conflict_uncertain": {
+          "function": "rtdb_writer::pipeline::writer::publication_told::after_release_lookup",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
+          "find": "Some(public::KEY_CONFLICT)) => WriteState::NotSent",
+          "replace": "Some(public::KEY_CONFLICT)) => WriteState::MaybeHeld",
+          "defect": "Leave a definite key conflict unresolved after the release lookup."
+        },
+        "writer_failure_not_applied_uncertain": {
+          "function": "rtdb_writer::pipeline::writer::publication_told::failed",
+          "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
+          "find": "OutcomeEffect::NotApplied => Outcome::NotDone(why)",
+          "replace": "OutcomeEffect::NotApplied => Outcome::Unknown(why)",
+          "defect": "Report an unknown outcome when the operation definitely did not apply."
+        },
         "writer_ack_accepts_unmatched_waiters": {
           "function": "rtdb_writer::acknowledged::Acknowledged::for_waiters",
           "file": "rust/crates/writer/src/acknowledged.rs",
