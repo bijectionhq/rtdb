@@ -113392,6 +113392,195 @@
           "replace": "out[low] = word << by;",
           "defect": "Overwrites rows already packed into the low bits of the destination word."
         },
+        "query_operators_exclude_equal_starts": {
+          "function": "rtdb_query_operators::run_starts::started",
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "|start: &usize| -> bool { *start <= index }",
+          "replace": "|start: &usize| -> bool { *start < index }",
+          "defect": "Excludes runs starting at the requested row."
+        },
+        "query_operators_absolute_row_offset": {
+          "function": "rtdb_query_operators::run_starts::place",
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "(run, index - starts[run])",
+          "replace": "(run, index)",
+          "defect": "Returns the absolute row number as the offset within the run."
+        },
+        "query_operators_inclusive_run_end": {
+          "function": "rtdb_query_operators::run_starts::reach",
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "let (last, _) = place(starts, upper - 1);",
+          "replace": "let (last, _) = place(starts, upper);",
+          "defect": "Includes a run starting at the exclusive upper bound."
+        },
+        "query_operators_uncut_run_tail": {
+          "function": "rtdb_query_operators::run_starts::part",
+          "file": "rust/crates/query-operators/src/run_starts.rs",
+          "find": "(first, if end < len { end } else { len })",
+          "replace": "(first, len)",
+          "defect": "Keeps the entire run tail when the span ends inside the run."
+        },
+        "query_operators_reject_full_frame": {
+          "function": "rtdb_query_operators::frame_fill::Fill::with",
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "find": "self.rows > FRAME_ROWS - rows",
+          "replace": "self.rows >= FRAME_ROWS - rows",
+          "defect": "Rejects an addition that fills the frame exactly."
+        },
+        "query_operators_spill_at_limit": {
+          "function": "rtdb_query_operators::frame_fill::overfull",
+          "file": "rust/crates/query-operators/src/frame_fill.rs",
+          "find": "if bytes > limit - sum { over = true; }",
+          "replace": "if bytes >= limit - sum { over = true; }",
+          "defect": "Spills a part when the total only equals the byte limit."
+        },
+        "query_operators_prefix_in_body": {
+          "function": "rtdb_query_operators::spill_frames::body",
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "find": "Some(end - start - PREFIX)",
+          "replace": "Some(end - start)",
+          "defect": "Counts the length prefix as frame payload."
+        },
+        "query_operators_lose_final_boundary": {
+          "function": "rtdb_query_operators::spill_frames::start_of",
+          "file": "rust/crates/query-operators/src/spill_frames.rs",
+          "find": "if frame > ends.len() { return None; }",
+          "replace": "if frame >= ends.len() { return None; }",
+          "defect": "Rejects the start immediately after the last recorded frame."
+        },
+        "query_operators_skip_full_prefix": {
+          "function": "rtdb_query_operators::sort::bound_cutoff::consults",
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "limit >= 1 && limit <= ordered",
+          "replace": "limit >= 1 && limit < ordered",
+          "defect": "Skips the bound when the ordered prefix has exactly the requested length."
+        },
+        "query_operators_opposite_tie_direction": {
+          "function": "rtdb_query_operators::sort::bound_cutoff::iid_tie",
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "iid_column && key_descending == tie_descending",
+          "replace": "iid_column && key_descending != tie_descending",
+          "defect": "Breaks ties only when the IID direction opposes the first key."
+        },
+        "query_operators_descending_iid_equality": {
+          "function": "rtdb_query_operators::sort::bound_cutoff::iid_precedes",
+          "file": "rust/crates/query-operators/src/sort/bound_cutoff.rs",
+          "find": "if descending { row > bound } else { bound > row }",
+          "replace": "if descending { row >= bound } else { bound > row }",
+          "defect": "Treats an equal IID as strictly earlier in descending order."
+        },
+        "query_operators_refuse_first_match": {
+          "function": "rtdb_query_operators::join_sides::refuses_match",
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "single && (held > 1 || more > 1 - held)",
+          "replace": "single && (held > 1 || more >= 1 - held)",
+          "defect": "Refuses a single-row join on its first match."
+        },
+        "query_operators_reverse_semi_join": {
+          "function": "rtdb_query_operators::join_sides::keeps_member",
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "matched == semi",
+          "replace": "matched != semi",
+          "defect": "Exchanges the matched and unmatched probe rows for semi and anti joins."
+        },
+        "query_operators_unknown_empty_membership": {
+          "function": "rtdb_query_operators::join_sides::BuildKeys::membership",
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "if self.empty { return Some(false); }",
+          "replace": "if self.empty { return None; }",
+          "defect": "Reports unknown membership for an empty build table."
+        },
+        "query_operators_separate_byte_keys": {
+          "function": "rtdb_query_operators::join_sides::shares_buckets",
+          "file": "rust/crates/query-operators/src/join_sides.rs",
+          "find": "KeyFamily::Bytes => true,",
+          "replace": "KeyFamily::Bytes => false,",
+          "defect": "Denies shared buckets to two byte-key columns."
+        },
+        "query_operators_empty_page_charge": {
+          "function": "rtdb_query_operators::page_hits::no_hits",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "PageHits { kept: Vec::new(), next: None, bytes: 0 }",
+          "replace": "PageHits { kept: Vec::new(), next: None, bytes: 1 }",
+          "defect": "Charges one byte before the first hit arrives."
+        },
+        "query_operators_reverse_page_cutoff": {
+          "function": "rtdb_query_operators::page_hits::may_enter",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "Some(next) => earlier(next), None => true",
+          "replace": "Some(next) => !earlier(next), None => true",
+          "defect": "Admits positions behind the first rejected hit."
+        },
+        "query_operators_reject_exact_hit": {
+          "function": "rtdb_query_operators::page_hits::has_no_room",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "if page_bytes > most { return true; }",
+          "replace": "if page_bytes >= most { return true; }",
+          "defect": "Rejects a hit that exactly fits an empty page."
+        },
+        "query_operators_discard_previous_cutoff": {
+          "function": "rtdb_query_operators::page_hits::turn_away",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "(gone, next)",
+          "replace": "(gone, None)",
+          "defect": "Drops the previous rejected position when installing a new cutoff."
+        },
+        "query_operators_forget_held_bytes": {
+          "function": "rtdb_query_operators::page_hits::take_in",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "page.bytes += hit.page_bytes as u128;",
+          "replace": "page.bytes = hit.page_bytes as u128;",
+          "defect": "Counts only the incoming hit and forgets the bytes already held."
+        },
+        "query_operators_evict_at_row_limit": {
+          "function": "rtdb_query_operators::page_hits::is_over",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "page.kept.len() > limit || match capacity",
+          "replace": "page.kept.len() >= limit || match capacity",
+          "defect": "Marks a page over budget as soon as it reaches the row limit."
+        },
+        "query_operators_lose_evicted_successor": {
+          "function": "rtdb_query_operators::page_hits::evict_last",
+          "file": "rust/crates/query-operators/src/page_hits.rs",
+          "find": "Some(Evicted { charged, row, next })",
+          "replace": "Some(Evicted { charged, row, next: None })",
+          "defect": "Omits the previous rejected position from the eviction result."
+        },
+        "query_operators_singleton_capacity": {
+          "function": "rtdb_query_operators::first_rows::no_rows",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "FirstRows { rows: Vec::new(), heap: Vec::new(), room }",
+          "replace": "FirstRows { rows: Vec::new(), heap: Vec::new(), room: 1 }",
+          "defect": "Limits every new selection to one row regardless of the requested capacity."
+        },
+        "query_operators_refuse_earlier_row": {
+          "function": "rtdb_query_operators::first_rows::offer",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "if !later(&first.rows[latest], &item) {",
+          "replace": "if later(&first.rows[latest], &item) {",
+          "defect": "Refuses an earlier row that should displace the latest held row."
+        },
+        "query_operators_repeat_first_place": {
+          "function": "rtdb_query_operators::first_rows::every_row",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "heap.push(next);",
+          "replace": "heap.push(0);",
+          "defect": "Enters the first row repeatedly instead of placing each row once."
+        },
+        "query_operators_report_first_place": {
+          "function": "rtdb_query_operators::first_rows::latest_row",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "(latest, &first.rows[latest])",
+          "replace": "(0, &first.rows[latest])",
+          "defect": "Reports slot zero even when the latest row occupies a different slot."
+        },
+        "query_operators_replace_first_slot": {
+          "function": "rtdb_query_operators::first_rows::replace_latest",
+          "file": "rust/crates/query-operators/src/first_rows.rs",
+          "find": "let gone = first.rows.swap_remove(latest);",
+          "replace": "let gone = first.rows.swap_remove(0);",
+          "defect": "Replaces the row in slot zero even when another slot holds the latest row."
+        },
         "query_operators_page_shows_no_hit": {
           "function": "rtdb_query_operators::page_hits::PageHits::held",
           "file": "rust/crates/query-operators/src/page_hits.rs",
