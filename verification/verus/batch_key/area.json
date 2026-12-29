@@ -13,6 +13,8 @@
   "required_functions": {
     "proof::table_class::table_class": "rust/crates/fold-core/src/temporal/table_class.rs",
     "proof::table_class::PlacedTable::new": "rust/crates/fold-core/src/temporal/table_class.rs",
+    "proof::table_class::PlacedTable::table": "rust/crates/fold-core/src/temporal/table_class.rs",
+    "proof::receipts::survives_restore": "rust/crates/storage-encoding/src/id/receipts.rs",
     "proof::batch_key::encode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::batch_key::decode": "rust/crates/fold-core/src/temporal/time_map/batch_key.rs",
     "proof::laws::rows_lie_in_the_order_of_positions": "verification/verus/batch_key/laws.rs",
@@ -206,6 +208,40 @@
           "file": "rust/crates/fold-core/src/temporal/table_class.rs",
           "function": "matches_name",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_keeps_every_system_table": {
+      "defect": "Restore keeps all tables in the receipt schema, including the stream-local batch table.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
+          "find": "table.schema.as_str() == RECEIPTS_SCHEMA && table.table.as_str() == RECEIPTS_NAME",
+          "replace": "table.schema.as_str() == RECEIPTS_SCHEMA"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
+          "function": "survives_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_may_keep_non_receipts": {
+      "defect": "The restore contract guarantees retention of receipts but allows unrelated tables to survive.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/id/receipts.rs",
+          "find": "ensures out == is_receipts(*table)",
+          "replace": "ensures is_receipts(*table) ==> out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_key/laws.rs",
+          "function": "receipt_dependencies_survive_restore",
+          "category": "assertion failed"
         }
       ]
     },

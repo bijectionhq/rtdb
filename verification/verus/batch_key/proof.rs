@@ -17,6 +17,9 @@ mod id {
     pub use crate::table::TableRef;
 }
 
+#[path = "../../../rust/crates/storage-encoding/src/id/receipts.rs"]
+mod receipts;
+
 #[path = "../../../rust/crates/fold-core/src/temporal/table_class.rs"]
 mod table_class;
 

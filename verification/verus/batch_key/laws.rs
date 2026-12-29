@@ -1,7 +1,8 @@
 //! The rows of batches lie in the order of their positions.
 
 use crate::batch_key::{decode, encode, row};
-use crate::table::{RECEIPTS_NAME, RECEIPTS_SCHEMA, TableRef, is_receipts, survives_restore};
+use crate::id::TableRef;
+use crate::receipts::{RECEIPTS_NAME, RECEIPTS_SCHEMA, is_receipts, survives_restore};
 use crate::table_class::matches_name;
 use vstd::prelude::*;
 
@@ -12,7 +13,7 @@ fn receipt_dependencies_survive_restore(table: &TableRef) {
     let receipt = matches_name(table, RECEIPTS_SCHEMA, RECEIPTS_NAME);
     let retained = survives_restore(table);
     assert(receipt == is_receipts(*table));
-    assert(receipt ==> retained);
+    assert(receipt == retained);
 }
 
 /// `a` comes before `b`: they agree up to a byte that is less in `a`.
