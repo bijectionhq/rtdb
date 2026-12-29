@@ -1844,7 +1844,7 @@ impl Collector {
             if let Some(receipt) = records.disposal_settled(database).await? {
                 receipts.push((database, receipt));
             } else if let Some(lost) = records.lost_cut(database).await?
-                && records.final_retirement(database).await?.is_some_and(|r| r.end == rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss)
+                && records.final_retirement(database).await?.is_some_and(|r| r.ending == rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss)
             {
                 covered.insert(database, lost.end_at);
             } else {
