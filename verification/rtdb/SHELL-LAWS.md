@@ -865,6 +865,12 @@ Registration compares the admission and stored object with that root before acce
 Suspension and erasure take the frame digest at that position.
 A move uses the standing and position observed after the park.
 
+For a cold restore the cell seats a writer, rechecks admission at the applied frontier and parks the writer after the scoped rewind.
+The writer stores the root and registers it against the installed root before returning a successful park.
+The cell reports the parked version with the restore marker's position, which can differ from the parked end.
+On retry the writer compares the requested position and time with the recorded cut.
+`frame-commitment` follows the marker digest and opening through the verified packet and checks the cap time separately from the marker commit time.
+
 ## Writer refresh before submission
 
 `adapter-erase` follows the optional committed packet through the ordered database and writer entry points.

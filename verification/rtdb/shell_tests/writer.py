@@ -286,6 +286,21 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("floor-raise", law, original, (mutant,))
 
+    def test_restore_receipt_checks_the_marker_and_cut_against_the_same_packet(self):
+        law = "the retained marker binds the frame header digest and the scoped cap time to the same opening"
+        for original, mutant in (
+            ("kept.packet.frame(kept.marker_position())", "kept.packet.frame(Lsn(restore.through))"),
+            ("StoredFrame::decode(&marker.body)?.opening.header.digest()", "[0; 32]"),
+            ("kept.verify(log, database)?;", ""),
+            ("?.marker == recorded.marker", "?.marker == recorded.marker || true"),
+            ("recorded.names_cut(&kept, scope.cut_time_micros)", "true"),
+            ("Version(recorded.restore.position), scope.cut_time_micros, log,", "Version(recorded.restore.position), None, log,"),
+            ("step::source_end(fields.marker_position.0) == Some(restore.through)", "true"),
+            ("fields.cap_time_micros == record_step::expected_cap", "fields.restore_time_micros == record_step::expected_cap"),
+            ("fields.restore_time_micros == restore.marker_commit.map(|time| time.0)", "true"),
+        ):
+            self.check_rejected_replacements("frame-commitment", law, original, (mutant,))
+
     def test_record_openings_and_split_evidence_are_bound_to_their_original_inputs(self):
         seal = "the writer binds public frame metadata to the payload digest and leaf"
         read = "the read adapter releases only plaintext that agrees with the header"
@@ -662,7 +677,15 @@ class WriterShellTests(ShellCase):
             ("hold-private-rewind", "the word that a restore was given up stands before its keys and is refused only by a receipt",
              "found.is_some_and(|word| !word.starts_with(GIVEN_UP_FORMAT))", ("found.is_some()",)),
             ("terminal-successor", "a parked head is shown behind its stored root and its place in the register",
-             "forks.database.flush_read().register_parked_root(epoch, head, admission, stored).await?;", ("let _ = (admission, stored);",)),
+             "root.store(store.as_ref(), self.database.options.database, writer_epoch).await?;", ("root.store(store.as_ref(), uuid::Uuid::nil(), writer_epoch).await?;",)),
+            ("terminal-successor", "a parked head is shown behind its stored root and its place in the register",
+             "seat.park(end.through, stored.image.digest())", ("seat.park(opened, stored.image.digest())", "seat.park(end.through, [0; 32])")),
+            ("terminal-successor", "a parked head is shown behind its stored root and its place in the register",
+             "self.register_rest(writer_epoch, admission, stored).await.map_err(Anomaly::with_prior_use_unknown)?;", ("",)),
+            ("terminal-successor", "a parked head is shown behind its stored root and its place in the register",
+             ".admit_park(self.database.options.database, writer_epoch.epoch, end.0)", (".admit_park(self.database.options.database, writer_epoch.epoch, opened.0)",)),
+            ("terminal-successor", "a parked head is shown behind its stored root and its place in the register",
+             "self.database.flush_read().register_parked_root(writer_epoch, &installed, admission, stored).await?;", ("let _ = (admission, stored);",)),
             ("hold-private-rewind", "the exact cut supplies the recorded time and only the proof decision permits a cap lookup",
              "let time = opened.recorded_time();", ("let time = None;",)),
             ("hold-private-rewind", "the exact cut supplies the recorded time and only the proof decision permits a cap lookup",
