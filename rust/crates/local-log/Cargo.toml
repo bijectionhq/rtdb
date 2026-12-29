@@ -11,7 +11,7 @@ description = "The directory, log and images of one database in a process, over 
 verify = true
 
 [features]
-verus = ["bijection-effects/verus", "logkeeper/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-value/verus"]
+verus = ["bijection-effects/verus", "logkeeper/verus", "logkeeper-local/verus", "rtdb-effects/verus", "rtdb-log/verus", "rtdb-value/verus"]
 # The same store over Logkeeper's simulated disk.
 sim = ["logkeeper-local/sim"]
 

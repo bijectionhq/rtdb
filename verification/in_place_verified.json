@@ -14553,6 +14553,22 @@
         }
       }
     },
+    "rust/crates/local-log": {
+      "source": "2b3b2f5bea8407b369db3abe73ba0dfe3f2b91bd155ef6606bd5c68d17d9e1fd",
+      "functions": {
+        "rust/crates/local-log/src/client/client_w33_step.rs": {
+          "27": "rtdb_local_log::client::client_w33_step::counted_on"
+        },
+        "rust/crates/local-log/src/installation_step.rs": {
+          "17": "rtdb_local_log::installation_step::digit",
+          "26": "rtdb_local_log::installation_step::hex_pair"
+        },
+        "rust/crates/local-log/src/payload/payload_step.rs": {
+          "40": "rtdb_local_log::payload::payload_step::is_lasting",
+          "49": "rtdb_local_log::payload::payload_step::key_held"
+        }
+      }
+    },
     "rust/crates/log": {
       "source": "a4876a76e1e45acfdfd97123b463044c389cfe3885d4e3bdde4adf65ea69c8db",
       "functions": {
