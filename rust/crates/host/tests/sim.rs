@@ -1404,12 +1404,65 @@ fn run_masked_cluster(seed: u64, epoch: WallTime, harsh: bool, mask: shrink::Mas
         log_phase("phase1 done, killing node1");
 
         // Phase 2: Kill writer node-1 mid-run, advance past member_ttl + 2q, failover takeover onto node-2!
-        let (pre_kill_ver, pre_kill_ts) = oracle.latest_committed();
-        drop(att1);
+        let inflight_key = write_key(&format!("s{seed}-p2-inflight"), &effects);
+        let inflight_val = format!("p2-s{seed}-inflight");
+        let inflight_sql = format!("INSERT INTO docs (_id, val) VALUES (999, '{inflight_val}')");
+        let inflight_task = if crash {
+            if let Ok((mut session, _)) = try_open_session(&node1, "simdb", &catalog, &effects).await {
+                let settings = TransactionSettings {
+                    access: Some(AccessSettings::ReadWrite(ReadWriteSettings {
+                        key: Some(inflight_key.clone()),
+                        ..ReadWriteSettings::default()
+                    })),
+                    ..Default::default()
+                };
+                session.state_mut().begin_with(settings).unwrap();
+                if session.state_mut().execute_operation(TxOp::sql(inflight_sql.clone(), None)).await.is_ok() {
+                    Some(tokio::spawn(async move { session.state_mut().commit_tx(None).await }))
+                } else {
+                    let _ = session.state_mut().rollback_tx();
+                    None
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if inflight_task.is_some() {
+            tokio::task::yield_now().await;
+        }
         let mut node1_life = node1.lifecycle();
         node1.kill();
+        drop(att1);
         assert_eq!(node1_life.stopped().await, HostExit::Killed);
         node1_task.await.unwrap().unwrap();
+        if let Some(task) = inflight_task {
+            match task.await.unwrap() {
+                Ok(rtdb_session::session::CommitResult::Executed(result)) if result.error().is_none() => {
+                    let tx_key = result.tx_key();
+                    oracle.record_write(CommittedWrite {
+                        client: 0,
+                        key: 999,
+                        value: inflight_val,
+                        version: u64::try_from(tx_key.tx_id.0).unwrap(),
+                        system_time: tx_key.system_time,
+                    });
+                }
+                Ok(rtdb_session::session::CommitResult::Executed(result))
+                    if result.error().is_some_and(|e| e.effect() == OutcomeEffect::MayHaveApplied) =>
+                {
+                    oracle.record_in_doubt(999, inflight_val.clone());
+                    unsettled.push((0, 999, inflight_val, inflight_key, inflight_sql));
+                }
+                Err(err) if err.effect() == OutcomeEffect::MayHaveApplied => {
+                    oracle.record_in_doubt(999, inflight_val.clone());
+                    unsettled.push((0, 999, inflight_val, inflight_key, inflight_sql));
+                }
+                _ => {}
+            }
+        }
+        let (pre_kill_ver, pre_kill_ts) = oracle.latest_committed();
         log_phase("node1 killed");
 
         if wall_ahead {
