@@ -30,7 +30,7 @@ use super::page_room::most_edits;
 #[cfg(test)]
 use rtdb_read::filter::Compare;
 use super::{
-    after_window::{after_window, AfterWindow}, page_room::{history_cost, window_stop, WalkCount, WindowStop}, page_takes,
+    after_window::{after_window, AfterWindow}, answer_step, page_room::{history_cost, window_stop, WalkCount, WindowStop}, page_takes,
     walk_ranges::{owed_ranges, page_cut, walks_in_order}, window_rows::{in_walk, split_staged}, Admission, QueryWork,
     SectionSource,
 };
@@ -86,12 +86,13 @@ fn filter_leaf_vectorized(filter: &Filter, def: &TableDef) -> bool {
 
 fn filter_compares_id(filter: &Filter) -> bool {
     match filter {
-        Filter::Compare { column: Column::Id, .. }
-        | Filter::In { column: Column::Id, .. }
-        | Filter::Prefix { column: Column::Id, .. } => true,
         Filter::And(terms) | Filter::Or(terms) => terms.iter().any(filter_compares_id),
         Filter::Not(inner) => filter_compares_id(inner),
-        _ => false,
+        leaf => answer_step::needs_logical_id(
+            matches!(leaf, Filter::Compare { column: Column::Id, .. }),
+            matches!(leaf, Filter::In { column: Column::Id, .. }),
+            matches!(leaf, Filter::Prefix { column: Column::Id, .. }),
+        ),
     }
 }
 
@@ -101,12 +102,9 @@ fn with_logical_id_column(batch: &RecordBatch) -> Result<RecordBatch> {
     let ids = batch.column(id_idx).as_any().downcast_ref::<BinaryArray>().ok_or_else(invalid)?;
     let mut suffixes = Vec::with_capacity(ids.len());
     for i in 0..ids.len() {
-        if ids.is_null(i) {
-            suffixes.push(None);
-        } else {
-            let (_, suffix) = split_key(ids.value(i)).ok_or_else(invalid)?;
-            suffixes.push(Some(suffix));
-        }
+        let null = ids.is_null(i);
+        let suffix = if null { None } else { split_key(ids.value(i)).map(|(_, suffix)| suffix) };
+        suffixes.push(answer_step::logical_id_cell(null, suffix).map_err(|()| invalid())?);
     }
     let mut columns = batch.columns().to_vec();
     columns[id_idx] = Arc::new(BinaryArray::from_iter(suffixes));
@@ -1116,6 +1114,24 @@ fn row_window_max_history_edits_matches_admit_history_boundary() {
             assert_eq!(err.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn logical_id_filters_decode_values_but_preserve_nulls_and_reject_bad_keys() {
+    assert!(!filter_compares_id(&Filter::IsNull(Column::Id)));
+    let prefix = Filter::Prefix { column: Column::Id, prefix: Value::Binary(b"a".to_vec()) };
+    assert!(filter_compares_id(&Filter::Not(Box::new(Filter::Or(vec![Filter::IsNull(Column::Id), prefix])))));
+
+    let batch = |key: &[u8]| {
+        let ids = BinaryArray::from_iter([None, Some(key)]);
+        RecordBatch::try_from_iter([(ID, Arc::new(ids) as arrow_array::ArrayRef)]).unwrap()
+    };
+    let decoded = with_logical_id_column(&batch(&row_key(b"place", b"abc"))).unwrap();
+    let ids = decoded.column(0).as_any().downcast_ref::<BinaryArray>().unwrap();
+    assert!(ids.is_null(0));
+    assert_eq!(ids.value(1), b"abc");
+    assert!(with_logical_id_column(&batch(b"")).is_err());
 }
 
 #[cfg(test)]

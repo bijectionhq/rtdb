@@ -105651,8 +105651,10 @@
         "rtdb_query::sections::read::answer_step::first_live": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::ignores_routers": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::is_narrowed": "rust/crates/query/src/sections/read/answer_step.rs",
+        "rtdb_query::sections::read::answer_step::logical_id_cell": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::may_order": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::needs_batch": "rust/crates/query/src/sections/read/answer_step.rs",
+        "rtdb_query::sections::read::answer_step::needs_logical_id": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::points_at_fact": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::posting_belongs": "rust/crates/query/src/sections/read/answer_step.rs",
         "rtdb_query::sections::read::answer_step::registry_matches": "rust/crates/query/src/sections/read/answer_step.rs",
@@ -108344,6 +108346,34 @@
           "file": "rust/crates/query/src/sections/read/answer_step.rs",
           "find": "    exact || !unscoped",
           "replace": "    exact && !unscoped"
+        },
+        "primary_id_skip_prefix": {
+          "function": "rtdb_query::sections::read::answer_step::needs_logical_id",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
+          "find": "    compare_id || in_id || prefix_id",
+          "replace": "    compare_id || in_id",
+          "defect": "Compares an ID prefix against the storage key."
+        },
+        "primary_id_reject_null": {
+          "function": "rtdb_query::sections::read::answer_step::logical_id_cell",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
+          "find": "(true, _) => Ok(None),",
+          "replace": "(true, _) => Err(()),",
+          "defect": "Rejects a null ID cell."
+        },
+        "primary_id_accept_malformed": {
+          "function": "rtdb_query::sections::read::answer_step::logical_id_cell",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
+          "find": "(false, None) => Err(()),",
+          "replace": "(false, None) => Ok(None),",
+          "defect": "Converts a malformed key into a null ID."
+        },
+        "primary_id_drop_suffix": {
+          "function": "rtdb_query::sections::read::answer_step::logical_id_cell",
+          "file": "rust/crates/query/src/sections/read/answer_step.rs",
+          "find": "(false, Some(id)) => Ok(Some(id)),",
+          "replace": "(false, Some(id)) => Ok(None),",
+          "defect": "Drops the decoded ID of a present key."
         },
         "w16_c06_answer_is_narrowed": {
           "function": "rtdb_query::sections::read::answer_step::is_narrowed",

@@ -33539,7 +33539,9 @@ rust/crates/query/src/sections/read/primary.rs	end_before	shell	Forwards the key
 rust/crates/query/src/sections/read/primary.rs	end_of_window	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	eq	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	evaluate_filter_mask	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/query/src/sections/read/primary.rs	evaluate_filter_mask_raw	shell	Runs the Arrow mask against the original batch or the logical ID batch selected by filter_compares_id.
 rust/crates/query/src/sections/read/primary.rs	filter_columnar_batch	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/query/src/sections/read/primary.rs	filter_compares_id	shell	Traverses boolean filter nodes and projects leaf variants into needs_logical_id.
 rust/crates/query/src/sections/read/primary.rs	filter_leaf_vectorized	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	filter_supports_vectorized	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	filter_window_candidates	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
@@ -33580,6 +33582,7 @@ rust/crates/query/src/sections/read/primary.rs	unresolved	shell	thin primary-rea
 rust/crates/query/src/sections/read/primary.rs	unwrap_window_read	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	value_matches_vectorized_column	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
 rust/crates/query/src/sections/read/primary.rs	walk	shell	thin primary-read shell delegating pure window/filter/cursor/release decisions to verified primary_step
+rust/crates/query/src/sections/read/primary.rs	with_logical_id_column	shell	Reads Arrow ID cells, passes split_key suffixes to logical_id_cell and rebuilds the batch.
 rust/crates/query/src/sections/read/spatial_filter.rs	answer	shell	Applies addition_step to staged rows and passes the committed and staged candidates to row_answer_bounded.
 rust/crates/query/src/sections/read/spatial_filter.rs	candidates	shell	Uses the spatial index only with database access and passes admits_spatial_row to both indexed and partition reads.
 rust/crates/query/src/sections/read/spatial_filter.rs	evidence	shell	charges and captures committed versions and staged units for eligible spatial answers

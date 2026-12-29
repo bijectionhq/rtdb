@@ -215,6 +215,28 @@ pub(super) fn visible(current: bool, selected: bool, beyond: bool) -> bool {
     current && selected && beyond
 }
 
+/// Only predicates inspecting the value of _id need its storage prefix removed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (compare_id || in_id || prefix_id),
+))]
+pub(super) fn needs_logical_id(compare_id: bool, in_id: bool, prefix_id: bool) -> bool {
+    compare_id || in_id || prefix_id
+}
+
+/// A missing suffix on a present key is a decoding error, never a null cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    null ==> out == Ok(None),
+    !null && suffix is None ==> out == Err(()),
+    !null && suffix is Some ==> out == Ok(suffix),
+))]
+pub(super) fn logical_id_cell(null: bool, suffix: Option<&[u8]>) -> Result<Option<&[u8]>, ()> {
+    match (null, suffix) {
+        (true, _) => Ok(None),
+        (false, Some(id)) => Ok(Some(id)),
+        (false, None) => Err(()),
+    }
+}
+
 #[cfg(test)]
 mod expiry_tests {
     use super::{can_resume, charge, first_live, needs_batch, posting_belongs, visible};
