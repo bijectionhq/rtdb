@@ -50542,6 +50542,41 @@
         "rtdb_eval::walk_step::walk_stack": "rust/crates/eval/src/walk_step.rs"
       },
       "controls": {
+        "eval_found_swaps_piece_and_offset": {
+          "function": "rtdb_eval::draws::Draws::found",
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "places.push(place);",
+          "replace": "places.push((place.1, place.0));",
+          "defect": "Return the offset as the piece number and the piece number as the offset."
+        },
+        "eval_keep_reuses_first_offset": {
+          "function": "rtdb_eval::draws::Draws::keep",
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "self.places[row] = Some((new, i));",
+          "replace": "self.places[row] = Some((new, 0));",
+          "defect": "Point every fresh row at the first value in its piece."
+        },
+        "eval_undrawn_uses_request_index": {
+          "function": "rtdb_eval::draws::Draws::undrawn",
+          "file": "rust/crates/eval/src/draws.rs",
+          "find": "fresh.push(row);",
+          "replace": "fresh.push(i);",
+          "defect": "Request the position in the input list instead of the undrawn row."
+        },
+        "eval_spread_rejects_empty_input": {
+          "function": "rtdb_eval::pieces::spread",
+          "file": "rust/crates/eval/src/pieces.rs",
+          "find": "if places.len() != values.len() { return None; }",
+          "replace": "if places.len() != values.len() || places.is_empty() { return None; }",
+          "defect": "Refuse a valid spread with no places and no values."
+        },
+        "eval_mask_returns_relative_place": {
+          "function": "rtdb_eval::row_mask::RowMask::at",
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "Self::Indices(active) => active[place],",
+          "replace": "Self::Indices(_) => place,",
+          "defect": "Return the relative position without looking up the active row."
+        },
         "a_new_page_has_a_draw": {
           "function": "rtdb_eval::draws::Draws::new",
           "file": "rust/crates/eval/src/draws.rs",
@@ -70709,6 +70744,146 @@
         "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
       },
       "controls": {
+        "format_history_directory_starts_at_zero": {
+          "function": "rtdb_format::entity_history::directory::HistoryRoot::range",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange {",
+          "replace": "0..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange {",
+          "defect": "Include the bytes preceding a nonzero directory offset."
+        },
+        "format_history_rows_have_empty_range": {
+          "function": "rtdb_format::entity_history::directory::HistoryRange::range",
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]",
+          "replace": "self.offset..self.offset }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]",
+          "defect": "End a nonempty row range at its starting offset."
+        },
+        "format_unit_set_loses_encoding": {
+          "function": "rtdb_format::event::unit_set::encode",
+          "file": "rust/crates/format/src/event/unit_set.rs",
+          "find": "    Some(bytes)\n}",
+          "replace": "    Some(Vec::new())\n}",
+          "defect": "Emit the empty encoding for a nonempty ordered unit set."
+        },
+        "format_iid_block_loses_page_keys": {
+          "function": "rtdb_format::iid_block::of_page",
+          "file": "rust/crates/format/src/iid_block.rs",
+          "find": "    Ok(keys)\n}",
+          "replace": "    Ok(Vec::new())\n}",
+          "defect": "Return no keys after successfully reading a populated page."
+        },
+        "format_ipc_emits_zero_chunk": {
+          "function": "rtdb_format::ipc::page_cut::chunk_lengths",
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "lengths.push(take);",
+          "replace": "lengths.push(0);",
+          "defect": "Record a zero length while consuming a positive chunk."
+        },
+        "format_ipc_refuses_block_at_eof": {
+          "function": "rtdb_format::ipc::page_cut::cut_file",
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "if from < end || to < from || to > length { return None; }",
+          "replace": "if from < end || to < from || to >= length { return None; }",
+          "defect": "Reject a final block that ends exactly at the file boundary."
+        },
+        "format_ipc_refuses_maximum_record": {
+          "function": "rtdb_format::ipc::page_cut::cut_record",
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "find": "if body > u64::MAX - metadata { return None; }",
+          "replace": "if body >= u64::MAX - metadata { return None; }",
+          "defect": "Reject a valid record whose metadata and body total exactly u64::MAX."
+        },
+        "format_known_page_marked_empty": {
+          "function": "rtdb_format::page_facts::facts_of_known",
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "empty: false, first, last, erased_before: None, bound: units.len() > 0",
+          "replace": "empty: true, first, last, erased_before: None, bound: units.len() > 0",
+          "defect": "Mark a page summarized from known bounds as empty."
+        },
+        "format_walk_drops_reached_leaves": {
+          "function": "rtdb_format::page_walk::walk",
+          "file": "rust/crates/format/src/page_walk.rs",
+          "find": "Ok(Reached { leaves, depth })",
+          "replace": "Ok(Reached { leaves: Vec::new(), depth })",
+          "defect": "Discard all reached leaves even when the selector wants a key."
+        },
+        "format_trie_hides_updated_child": {
+          "function": "rtdb_format::trie::insert_step::insert_child",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "let out = insert_rows(node, rows, insert)?;\n        return Ok(Some(out));",
+          "replace": "let _ = insert_rows(node, rows, insert)?;\n        return Ok(None);",
+          "defect": "Report no replacement after adding rows to an existing child."
+        },
+        "format_trie_clears_pending_log": {
+          "function": "rtdb_format::trie::insert_step::insert_leaf",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "let out = node.logged(pending);",
+          "replace": "let out = node.logged(Vec::new());",
+          "defect": "Clear the pending log when the added rows fit below the log limit."
+        },
+        "format_trie_omits_single_leaf_row": {
+          "function": "rtdb_format::trie::insert_step::insert_row",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "let out = insert_leaf(node, single(row), insert);",
+          "replace": "let out = insert_leaf(node, Vec::new(), insert);",
+          "defect": "Pass an empty batch to the leaf for a single row insertion."
+        },
+        "format_trie_omits_leaf_batch": {
+          "function": "rtdb_format::trie::insert_step::insert_rows",
+          "file": "rust/crates/format/src/trie/insert_step.rs",
+          "find": "let out = insert_leaf(node, rows, insert);",
+          "replace": "let out = insert_leaf(node, Vec::new(), insert);",
+          "defect": "Drop the entire incoming batch when insertion reaches a leaf."
+        },
+        "format_trie_split_stores_empty_leaf": {
+          "function": "rtdb_format::trie::leaf_split_step::split_subtree",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "let leaf = store(path, SplitContents::Leaf(rows));",
+          "replace": "let leaf = store(path, SplitContents::Leaf(Vec::new()));",
+          "defect": "Lose the run at the terminal leaf of a split."
+        },
+        "format_trie_single_returns_old_root": {
+          "function": "rtdb_format::trie::node::insert_row",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "let out = insert_step::insert_row(root, row, iid, insert);\n    out",
+          "replace": "let out = insert_step::insert_row(root, row, iid, insert);\n    match out { Ok(_) => Ok(Arc::clone(root)), Err(error) => Err(error) }",
+          "defect": "Return the original root after a successful single row insertion."
+        },
+        "format_trie_root_ignores_batch": {
+          "function": "rtdb_format::trie::node::insert_rows",
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "let out = insert_step::insert_rows(root, rows, insert);",
+          "replace": "let out = insert_step::insert_rows(root, Vec::new(), insert);",
+          "defect": "Forward an empty batch even when the caller supplied rows."
+        },
+        "format_trie_child_loses_position": {
+          "function": "rtdb_format::trie::walk_step::list_child",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "let place = list_node(node, listed);\n            Some(place)",
+          "replace": "let _ = list_node(node, listed);\n            None",
+          "defect": "Report a listed child as absent."
+        },
+        "format_trie_leaf_position_past_end": {
+          "function": "rtdb_format::trie::walk_step::list_node",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "return listed.len() - 1;",
+          "replace": "return listed.len();",
+          "defect": "Return the slot after the leaf just appended."
+        },
+        "format_trie_walk_stops_at_leaf": {
+          "function": "rtdb_format::trie::walk_step::next_leaf",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "return Some(node);",
+          "replace": "return None;",
+          "defect": "Signal exhaustion when the walk reaches a leaf."
+        },
+        "format_trie_discards_node_listing": {
+          "function": "rtdb_format::trie::walk_step::nodes_of",
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "find": "    listed\n}",
+          "replace": "    Vec::new()\n}",
+          "defect": "Return an empty listing even though the root must appear last."
+        },
         "format_linear_column_omits_overhead": {
           "function": "rtdb_format::batch::batch_step::linear_column_bytes",
           "file": "rust/crates/format/src/batch/batch_step.rs",
