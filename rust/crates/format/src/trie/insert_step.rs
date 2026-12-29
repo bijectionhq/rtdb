@@ -33,9 +33,9 @@ pub(crate) enum Opened<'a, N> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) trait Layer {}
+pub(crate) trait Layer: Sized {}
 #[cfg(not(verus_keep_ghost))]
-impl<N> Layer for N {}
+impl<S> Layer for std::sync::Arc<super::node::TrieNode<S>> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

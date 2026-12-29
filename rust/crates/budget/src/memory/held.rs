@@ -17,7 +17,7 @@ use vstd::prelude::*;
 #[cfg(not(verus_keep_ghost))]
 pub trait Ledger {}
 #[cfg(not(verus_keep_ghost))]
-impl<A> Ledger for A {}
+impl<C, T, E, L, B> Ledger for super::levels::Chain<'_, C, T, E, L, B> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

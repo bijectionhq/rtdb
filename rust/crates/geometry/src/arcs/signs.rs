@@ -283,7 +283,7 @@ proof fn four_turns<P>(s: Space<P>, a: int, b: int, c: int, d: int)
 #[cfg(not(verus_keep_ghost))]
 pub(crate) trait Listed<P> {}
 #[cfg(not(verus_keep_ghost))]
-impl<P, T: ?Sized> Listed<P> for T {}
+impl<X> Listed<super::point::Point<X>> for super::point::VertexChain<'_> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {

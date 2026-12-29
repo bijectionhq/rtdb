@@ -13,7 +13,7 @@ use vstd::prelude::*;
 #[cfg(not(verus_keep_ghost))]
 pub trait Holding {}
 #[cfg(not(verus_keep_ghost))]
-impl<C> Holding for C {}
+impl Holding for super::container::Stored<'_> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
