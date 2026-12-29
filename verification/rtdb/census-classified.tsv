@@ -35351,6 +35351,7 @@ rust/crates/cell/src/lifecycle/birth_head.rs	is_newborn	shell	projects the end a
 rust/crates/cell/src/lifecycle/birth_head.rs	is_untouched	shell	decodes the standing; birth_head_step::is_unspent decides
 rust/crates/cell/src/lifecycle/region_recovery/messages.rs	from	shell	names each founder bound as the peer channel does
 rust/crates/cell/src/lifecycle/region_recovery/types.rs	key	shell	names the register of the birth
+rust/crates/cell/src/lifecycle/seat_types.rs	equivocation_evidence	shell	Wraps the bytes copied by evidence_parts in the database's quarantine record.
 rust/crates/cell/src/lifecycle/seat_types.rs	head_moved	shell	builds one anomaly
 rust/crates/cell/src/lifecycle/seat_types.rs	log_refusal_tag	shell	names each refusal of the log for seats_step::seat_refusal_class
 rust/crates/cell/src/lifecycle/seat_types.rs	no_reopening	shell	builds a reopening that does nothing

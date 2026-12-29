@@ -12,6 +12,9 @@ use rtdb_writer::{EquivocationReport, WriterHandle, recovery::Way};
 
 use super::seats::seats_step;
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 /// The pinned Open head a handoff left after fencing its segment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Handed {
@@ -104,9 +107,38 @@ pub fn seat_refused_with_rate(db: Db, refusal: Cause, max_rate_ppm: u32) -> Anom
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == bytes@))]
+fn evidence_bytes(bytes: &[u8]) -> Vec<u8> {
+    let mut copy = Vec::with_capacity(bytes.len());
+    copy.extend_from_slice(bytes);
+    copy
+}
+
+/// Preserve the distinction between an absent held seal and a present empty one.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == genesis@,
+    out.2@ == sent@,
+    match (held, out.1) {
+        (None, None) => true,
+        (Some(original), Some(copy)) => copy@ == original@,
+        _ => false,
+    },
+))]
+fn evidence_parts(
+    genesis: &[u8], held: Option<&[u8]>, sent: &[u8],
+) -> (Vec<u8>, Option<Vec<u8>>, Vec<u8>) {
+    let genesis = evidence_bytes(genesis);
+    let held = match held {
+        Some(seal) => Some(evidence_bytes(seal)),
+        None => None,
+    };
+    (genesis, held, evidence_bytes(sent))
+}
+
 /// The create-only record of `report`, whose digest the quarantine mark names.
 pub(super) fn equivocation_evidence(database: Db, report: &EquivocationReport) -> QuarantineEvidenceRecord {
-    QuarantineEvidenceRecord {
-        database, genesis: report.genesis.clone(), held: report.held.clone(), sent: report.sent.clone(),
-    }
+    let (genesis, held, sent) = evidence_parts(&report.genesis, report.held.as_deref(), &report.sent);
+    QuarantineEvidenceRecord { database, genesis, held, sent }
 }
