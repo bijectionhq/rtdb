@@ -689,7 +689,7 @@ rust/crates/cell-registers/src/grant_roots/admin.rs	rust/crates/cell-registers	k
 rust/crates/cell-registers/src/grant_roots/roots_step.rs	rust/crates/cell-registers	kernel+test	11	1	8	0	0	0	0	0	1	1	9	0	w16_c01_steps
 rust/crates/cell-registers/src/name.rs	rust/crates/cell-registers	kernel+test	8	0	0	5	0	0	0	2	1	0	0	0	-
 rust/crates/cell-registers/src/passes.rs	rust/crates/cell-registers	kernel+test	20	0	0	2	0	0	0	12	6	0	0	0	-
-rust/crates/cell-registers/src/passes/cadence.rs	rust/crates/cell-registers	kernel	8	4	0	0	0	0	0	0	0	4	4	0	cadence;w25_c10_steps
+rust/crates/cell-registers/src/passes/cadence.rs	rust/crates/cell-registers	kernel	8	4	0	0	0	0	0	0	0	4	4	0	cadence;w25_c10_steps;w28_c17_steps
 rust/crates/cell-registers/src/passes/driver.rs	rust/crates/cell-registers	kernel	3	0	0	2	0	0	0	1	0	0	0	0	-
 rust/crates/cell-registers/src/passes/due_step.rs	rust/crates/cell-registers	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w25_c10_steps
 rust/crates/cell-registers/src/pool_class.rs	rust/crates/cell-registers	kernel	4	0	0	2	0	0	0	2	0	0	0	0	-

@@ -995,7 +995,7 @@ The table says what is registered. A run record says what passed.
 | [`due_backoff`](../verus/due_backoff/area.json) | 11 | 6 | `rust/crates/cell/src/maintenance/backoff.rs` |
 | [`due_bucket`](../verus/due_bucket/area.json) | 8 | 6 | `rust/crates/cell/src/maintenance/bucket_bits.rs` |
 | [`due_claim`](../verus/due_claim/area.json) | 9 | 7 | `rust/crates/cell/src/maintenance/due_runner/claim_step.rs` |
-| [`due_director`](../verus/due_director/area.json) | 8 | 8 | `rust/crates/cell/src/maintenance/due_runner/director.rs`, `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
+| [`due_director`](../verus/due_director/area.json) | 12 | 13 | `rust/crates/cell/src/maintenance/due_runner/director.rs`, `rust/crates/effects/src/actor/contract.rs`, `rust/crates/effects/src/actor/passes.rs` |
 | [`due_kind`](../verus/due_kind/area.json) | 15 | 9 | `rust/crates/cell/src/maintenance/due_kind.rs` |
 | [`due_lease`](../verus/due_lease/area.json) | 4 | 3 | `rust/crates/cell/src/maintenance/due_runner/lease_step.rs` |
 | [`due_leave`](../verus/due_leave/area.json) | 4 | 2 | `rust/crates/cell/src/maintenance/due_runner/leave_step.rs` |
@@ -2048,7 +2048,7 @@ The table says what is registered. A run record says what passed.
 | [`w28_c14_steps`](../verus/w28_c14_steps/area.json) | 41 | 33 | `rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs`, `rust/crates/history/src/change_positions/positions_step.rs`, `rust/crates/host/src/spec/listener_step.rs`, `rust/crates/query/src/definition_search_step.rs` |
 | [`w28_c15_steps`](../verus/w28_c15_steps/area.json) | 7 | 4 | `rust/crates/engine/src/process_runtime_step.rs`, `rust/crates/history/src/change_positions/prefix.rs`, `rust/crates/history/src/change_positions/prefix_step.rs` |
 | [`w28_c16_steps`](../verus/w28_c16_steps/area.json) | 19 | 14 | `rust/crates/cell-registers/src/standing/next_step.rs`, `rust/crates/storage-encoding/src/order/matching_step.rs` |
-| [`w28_c17_steps`](../verus/w28_c17_steps/area.json) | 1 | 1 | `rust/crates/cell/src/lifecycle/placement_step.rs` |
+| [`w28_c17_steps`](../verus/w28_c17_steps/area.json) | 6 | 6 | `rust/crates/cell-registers/src/passes/cadence.rs`, `rust/crates/cell/src/lifecycle/placement_step.rs`, `rust/crates/effects/src/actor/contract.rs` |
 | [`w28_c18_steps`](../verus/w28_c18_steps/area.json) | 7 | 5 | `rust/crates/cell/src/lifecycle/equivocation_step.rs`, `rust/crates/host/src/host_effects_step.rs` |
 | [`w28_c19_steps`](../verus/w28_c19_steps/area.json) | 7 | 9 | `rust/crates/catalog/src/successors_step.rs`, `rust/crates/cell-ingress/src/front_step.rs` |
 | [`w28_c20_steps`](../verus/w28_c20_steps/area.json) | 13 | 10 | `rust/crates/cell/src/head_access/floors_step.rs`, `rust/crates/host/src/config/hosted_step.rs`, `rust/crates/host/src/control_step.rs` |

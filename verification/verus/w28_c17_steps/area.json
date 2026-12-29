@@ -1,8 +1,10 @@
 {
-  "summary": "The transition of the attach turns, required by name in the report of the prover, and the ids that a founder request may give its database.",
+  "summary": "Balancer jobs use the exclusive cadence for pass transitions, stop priority, tick deadlines and unfinished work reports. The shared actor run invariant and founder database ID check are separate obligations.",
   "caller_sources": [
+    "rust/crates/cell-registers/src/passes.rs",
     "rust/crates/cell/src/control/balancer.rs",
-    "rust/crates/cell/src/lifecycle/placement.rs"
+    "rust/crates/cell/src/lifecycle/placement.rs",
+    "rust/crates/effects/src/actor.rs"
   ],
   "flags": [
     "--cfg",
@@ -12,9 +14,99 @@
     "silent"
   ],
   "required_functions": {
+    "proof::cadence::Cadence::turn": "rust/crates/cell-registers/src/passes/cadence.rs",
+    "proof::cadence::Cadence::priority": "rust/crates/cell-registers/src/passes/cadence.rs",
+    "proof::cadence::wait_for_tick": "rust/crates/cell-registers/src/passes/cadence.rs",
+    "proof::cadence::report_time": "rust/crates/cell-registers/src/passes/cadence.rs",
+    "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
     "proof::placement_step::names_database": "rust/crates/cell/src/lifecycle/placement_step.rs"
   },
   "controls": {
+    "a_due_pass_stays_idle": {
+      "defect": "The balancer ignores a due pass while resting.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "find": "(Self::Resting, CadenceNews::Due) => Self::Working,",
+          "replace": "(Self::Resting, CadenceNews::Due) => Self::Resting,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_pass_competes_with_work": {
+      "defect": "The driver polls for another due pass while a pass is running.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "find": "(Self::Working, CadenceSource::Due) | (Self::Ended, _) => None,",
+          "replace": "(Self::Working, CadenceSource::Due) => Some(1),\\n            (Self::Ended, _) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "function": "priority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_tick_waits_again": {
+      "defect": "Recovery waits even after its tick deadline has passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "find": "matches!(now_vs_deadline, Ordering::Less)",
+          "replace": "matches!(now_vs_deadline, Ordering::Less | Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "function": "wait_for_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unfinished_report_keeps_its_old_time": {
+      "defect": "A report leaves the failure interval anchored at the previous timestamp.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "find": "        Some(now)\\n    } else {",
+          "replace": "        Some(since)\\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-registers/src/passes/cadence.rs",
+          "function": "report_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arrival_drops_new_effects": {
+      "defect": "An external arrival omits its newly started effects from the running set.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/contract.rs",
+          "find": "None => live.add(turn.started@.to_multiset()),",
+          "replace": "None => live,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/contract.rs",
+          "function": "every_run_keeps_the_invariant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w28_c17_placement_names_database": {
       "defect": "Takes the nil id for a database.",
       "mutate": [

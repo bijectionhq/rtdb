@@ -11,7 +11,11 @@
   ],
   "required_functions": {
     "proof::director::Director::new": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+    "proof::director::nothing_runs_at_first": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+    "proof::director::one_of_each": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+    "proof::director::Director::step": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::contract::every_run_keeps_the_invariant": "rust/crates/effects/src/actor/contract.rs",
+    "proof::passes::Passes::is_ending": "rust/crates/effects/src/actor/passes.rs",
     "proof::passes::Passes::turn": "rust/crates/effects/src/actor/passes.rs",
     "proof::director::refresh_pending": "rust/crates/cell/src/maintenance/due_runner/director.rs",
     "proof::director::revokes_worker": "rust/crates/cell/src/maintenance/due_runner/director.rs",
@@ -20,6 +24,91 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "a_step_dispatches_an_extra_read": {
+      "defect": "The director dispatches an extra directory read that its next state does not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "find": "        out\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        let mut effects = out.1;\n        effects.push(DirectorStart::Read);\n        (out.0, effects)\n    }\n}\n\n#[cfg(test)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/maintenance/due_runner/director.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopping_read_accepts_a_listing": {
+      "defect": "A read that is stopping reports that the director can still process its listing.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "Self::Stopping | Self::Stopped => true,",
+          "replace": "Self::Stopping => false,\n            Self::Stopped => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "is_ending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_review_during_a_read_is_lost": {
+      "defect": "A review that arrives during a directory read fails to request another pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "find": "(Self::Passing { again: _ }, PassNews::Due) => (Self::Passing { again: true }, false),",
+          "replace": "(Self::Passing { again: _ }, PassNews::Due) => (Self::Passing { again: false }, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/effects/src/actor/passes.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_never_waits_for_a_slot": {
+      "defect": "The run bound incorrectly excludes even one outstanding slot request.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_director/laws.rs",
+          "find": "tally(lives[count as int], admits()) <= 1,",
+          "replace": "tally(lives[count as int], admits()) <= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_director/laws.rs",
+          "function": "no_run_serves_a_shard_twice_at_a_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_never_serves_a_shard": {
+      "defect": "The per-shard bound incorrectly excludes a single active worker.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_director/laws.rs",
+          "find": "tally(lives[count as int], #[trigger] serves(k)) <= 1,",
+          "replace": "tally(lives[count as int], #[trigger] serves(k)) <= 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_director/laws.rs",
+          "function": "no_run_serves_a_shard_twice_at_a_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "withdraw_instead_of_revoking": {
       "defect": "Withdraws a slot request instead of revoking the named worker.",
       "mutate": [
