@@ -63,7 +63,7 @@ rtdb-cell-registers.workspace = true
 rtdb-domain = { workspace = true, optional = true }
 rtdb-effects = { workspace = true, features = ["host"], optional = true }
 rtdb-erase-ledger.workspace = true
-rtdb-fold-persisted.workspace = true
+rtdb-fold-persisted = { workspace = true, features = ["key-home"] }
 rtdb-keys = { workspace = true, features = ["key-home"] }
 rtdb-log.workspace = true
 rtdb-observe = { workspace = true, optional = true }

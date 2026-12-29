@@ -60,6 +60,20 @@ class ProductionFeatures(unittest.TestCase):
         self.assertIn(("rtdb-query", "persisted"), hosted.requests)
         self.assertTrue(persisted | {"parquet", "keyhome"} <= hosted.reached)
 
+    def test_catalog_successor_readers_opt_into_the_publication_key_home(self):
+        packages = production_features.workspace_packages(metadata(production_features.REPO))
+        fold = "rtdb-fold-persisted"
+        for root in (fold, "rtdb-embedded", "rtdb-ffi", "rtdb-ffi-sql"):
+            with self.subTest(root=root):
+                links = production_features.closure(packages, root, root_features=())
+                self.assertIn(fold, links.reached)
+                self.assertNotIn("keyhome", links.reached)
+        for root in ("rtdb-cell-custody", "rtdb-erasure"):
+            with self.subTest(root=root):
+                links = production_features.closure(packages, root, root_features=())
+                self.assertIn((fold, "key-home"), links.requests)
+                self.assertIn("keyhome", links.reached)
+
     def test_directory_roots_reject_transitive_publication_and_snapshot_dependencies(self):
         packages = clean()
         packages["rtdb-embedded"][0].append(dep("rtdb-keys", ["key-home"]))

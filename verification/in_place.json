@@ -48834,6 +48834,9 @@
       }
     },
     "rust/crates/fold-persisted": {
+      "features": [
+        "key-home"
+      ],
       "areas_only": [
         "rust/crates/fold-persisted/src/catalog/pages/absorb_read.rs",
         "rust/crates/fold-persisted/src/census/held.rs",

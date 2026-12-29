@@ -79,7 +79,7 @@ rtdb-file-rewrite.workspace = true
 rtdb-fold-core.workspace = true
 rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
-rtdb-fold-persisted = { workspace = true, features = ["parquet"] }
+rtdb-fold-persisted = { workspace = true, features = ["key-home", "parquet"] }
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-writer-retention = { workspace = true, features = ["standing"] }

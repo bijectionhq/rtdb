@@ -6,6 +6,7 @@ mod placed;
 pub mod retirement;
 pub(crate) mod root_ref;
 pub mod roots;
+#[cfg(feature = "key-home")]
 pub mod successors;
 pub use decision::{BoundedCatalogDecision, CatalogRefusal};
 pub use placed::{placed, selects_placed};
