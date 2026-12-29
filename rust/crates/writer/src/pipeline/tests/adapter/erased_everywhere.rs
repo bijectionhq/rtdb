@@ -276,6 +276,9 @@ impl World {
                 Reclamation::over(&cell.passes, cell.observer_log()).with_retirement(&cell.key_retirement)
                     .collect_db(db).await.unwrap();
             }
+            // Expire any key lease recorded by the collection pass above before reviewing images.
+            cell.at(cell.time.load(Ordering::SeqCst) + 60_000_000);
+            cell.past_lease();
             for &issuer in &self.members {
                 // An erase of the root reaches every member. The entry with which a fork resolves it names the fork alone.
                 let reached = if issuer == DATABASE { self.members.clone() } else { vec![issuer] };

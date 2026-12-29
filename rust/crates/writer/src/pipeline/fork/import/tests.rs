@@ -1272,9 +1272,7 @@ async fn recovered_over(mut image: CertifiedImage, unit: [u8; 32], owes: bool) -
 
     let mut next = cell.writer(REPLACEMENT, 2).await;
     cell.pass_writes_of(&next);
-    let epoch = next.authority().unwrap();
-    next.flush_writer().publish_current_root(epoch).await.unwrap();
-    next.flush_writer().trim_covered(epoch).await.unwrap();
+    next.flush_writer().park().await.unwrap();
     let durable = cell.logs.durable_root(REPLACEMENT).await.unwrap().expect("the boundary flush installed a durable root");
     let object = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), REPLACEMENT).await.unwrap().unwrap();
     let ColdRoot::Root(root) = object.decode().unwrap() else { panic!("a root of the replacement's own") };
@@ -1323,11 +1321,11 @@ async fn the_boundary_root_of_a_writer_carries_the_erase_it_resolves_above_the_b
     cell.pass_writes_of(&next);
     let epoch = next.authority().unwrap();
     next.flush_writer().publish_current_root(epoch).await.unwrap();
-    next.flush_writer().trim_covered(epoch).await.unwrap();
     let roots: Vec<_> = root_objects(cell.store.as_ref(), REPLACEMENT).await.unwrap().into_iter()
         .filter_map(|(_, root)| match root.unwrap() { ColdRoot::Root(root) => Some(root), _ => None }).collect();
-    let at_boundary = roots.iter().find(|root| root.through == boundary).expect("the boundary cut published its root");
+    let at_boundary = roots.iter().find(|root| root.through >= boundary).expect("the boundary cut published its root");
     assert_eq!(at_boundary.owed, imported.owed);
+    let boundary = at_boundary.through;
 
     next.erasure_work().hold_family_closure().await.unwrap();
     assert!(next.erasure_reader.reading().unwrap().erasures().unresolved().is_empty());

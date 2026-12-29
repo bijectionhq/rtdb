@@ -437,20 +437,69 @@ impl WriterCore {
 
 impl WriterCore {
     /// Makes a new root due where the log publishes a newer one than the installed root at `opened`. The writer before this one
-    /// published it and did not install it, so nothing may be collected against it.
-    fn replace_passed_root(&mut self, opened: Lsn) -> Result<()> {
-        let newest = self.require_prefix()?.newest_root().map(|root| (root.at, root.root_publish.through));
-        if let Some((at, _)) = newest.filter(|(_, through)| passed_over(opened.0, Some(through.0))) { self.unnamed_root = Some(at); }
+    /// published it and did not install it, so nothing may be collected against it. When `passed_damaged` is true, the
+    /// installed root object itself was damaged and recovery fell back to an older intact root below it.
+    fn replace_passed_root(&mut self, opened: Lsn, passed_damaged: bool) -> Result<()> {
+        let newest = self.require_prefix()?.newest_root().map(|root| (root.at, root.root_publish.clone()));
+        if let Some((at, root_publish)) = newest.filter(|(_, publish)| passed_over(opened.0, Some(publish.through.0))) {
+            self.unnamed_root = Some(at);
+            if passed_damaged {
+                self.damaged_root = Some(super::registered(&root_publish));
+                self.options.incidents.record(rtdb_observe::Incident::new(
+                    crate::incidents::ROOT_OBJECT_DAMAGED_TOTAL, crate::errors::ROOT_DAMAGED.name,
+                    format!("The root object at {} does not open. The writer recovered from the root at {} and the log above it, so no \
+                        committed record is lost, and it cuts a new root", root_publish.through.0, opened.0),
+                ).with_database(self.options.database.to_string()));
+            }
+        }
         Ok(())
     }
 
-    /// The root that the log goes on from, with its image.
+    fn root_damaged_error(error: Anomaly) -> Anomaly {
+        let object = error.context.get("object").and_then(|v| v.as_str()).map(str::to_owned);
+        let detail = match &object {
+            Some(key) => format!("{error} (object: {key})"),
+            None => error.to_string(),
+        };
+        let damaged = Anomaly::from_code(crate::errors::ROOT_DAMAGED, detail);
+        match object {
+            Some(key) => damaged.with_context("object", key),
+            None => damaged,
+        }
+    }
+
+    /// The root that the log goes on from, with its image, read directly from storage.
     async fn installed_root(&self) -> Result<(rtdb_log::DurableRoot, ColdImage)> {
         let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
             .ok_or_else(|| Anomaly::gone("The database has no log"))?;
-        let image = self.options.parent_roots.image_of_root(self.options.database, &installed).await?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::ROOT_DAMAGED, "The log of the database names no root image"))?;
+        let stored = rtdb_fold_persisted::durable_roots::StoredRoots(self.store.as_ref());
+        let image = match stored.image_of_root(self.options.database, &installed).await {
+            Ok(Some(image)) => image,
+            Ok(None) => return Err(Anomaly::from_code(crate::errors::ROOT_DAMAGED, "The log of the database names no root image")),
+            Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED => return Err(Self::root_damaged_error(error)),
+            Err(error) => return Err(error),
+        };
         Ok((installed, image))
+    }
+
+    /// Like [`Self::installed_root`], but when the installed root object is damaged, falls back to the newest intact root
+    /// below it so a writer can replay the whole log above that older root.
+    async fn installed_root_for_writer(&self) -> Result<(rtdb_log::DurableRoot, ColdImage, Option<Anomaly>)> {
+        match self.installed_root().await {
+            Ok((installed, image)) => Ok((installed, image, None)),
+            Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
+                let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
+                    .ok_or_else(|| Anomaly::gone("The database has no log"))?;
+                let (older, _) = rtdb_fold_persisted::durable_roots::newest_replay_base(
+                    self.store.as_ref(), self.options.database, Some(installed.cursor().through()),
+                ).await?.or_older();
+                match older {
+                    Some(image) => Ok((installed, image, Some(damaged))),
+                    None => Err(damaged),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
 
     async fn hydrate_reader(&self, image: ColdImage) -> Result<(OpeningRoot, Committed)> {
@@ -481,6 +530,8 @@ struct WriterLease {
     writer_epoch: AppendAuthority,
     /// The end of the log, asked for after the takeover. Only this hold can append above it.
     through: Lsn,
+    /// If opening fell back to an older intact root below a damaged installed root, the error for the damaged root.
+    passed_damaged: Option<Anomaly>,
 }
 
 struct LoadedHead {
@@ -635,8 +686,8 @@ impl SeatLifecycle<'_> {
         if writer.database() != self.database.db_log.database_id() { return Err(rtdb_log::errors::no_writer()); }
         let seat = LogSeat::new(&self.database.db_log, writer, Arc::clone(&self.database.seat.witnessed));
         let writer_epoch = seat.authority();
-        let (root, tip) = bijection_effects::join2(self.database.installed_root(), self.database.db_log.tip()).await;
-        let ((installed, root), through) = (root?, tip?);
+        let (root, tip) = bijection_effects::join2(self.database.installed_root_for_writer(), self.database.db_log.tip()).await;
+        let ((installed, root, passed_damaged), through) = (root?, tip?);
         let base = root.opened()?;
         self.database.seat.admission.suspension = self.database.seat.grant
             .to_admission(rtdb_store::register::Db(self.database.options.database), writer_epoch.epoch.0);
@@ -645,7 +696,7 @@ impl SeatLifecycle<'_> {
         self.database.seat.records_read = 0;
         self.database.seat.phase.open_seat(SeatOpened { authority: writer_epoch, at: root.through })?;
         let seat = Arc::clone(self.database.db_log.seat().ok_or_else(rtdb_log::errors::no_writer)?);
-        Ok(WriterLease { installed, root, base, seat, writer_epoch, through })
+        Ok(WriterLease { installed, root, base, seat, writer_epoch, through, passed_damaged })
     }
 
     async fn read_reservation_policy(&self) -> Result<Option<crate::ReservationPolicy>> {
@@ -752,7 +803,14 @@ impl SeatLifecycle<'_> {
 
     async fn replay_opening(&mut self, lease: &WriterLease, work: opening_step::Work) -> Result<()> {
         let writer_epoch = lease.writer_epoch;
-        if work.replay { self.database.catch_up(lease.through).await?; }
+        if work.replay
+            && let Err(error) = self.database.catch_up(lease.through).await
+        {
+            if let Some(damaged) = &lease.passed_damaged {
+                return Err(damaged.clone());
+            }
+            return Err(error);
+        }
         if work.masks_stand {
             self.database.publish_exact_mirror();
         } else {
@@ -774,7 +832,7 @@ impl SeatLifecycle<'_> {
         self.database.owe_erases_over_replayed_files()?;
         self.database.restore_root_history(&lease.root, &lease.installed)?;
         self.database.resume_root_observations().await?;
-        self.database.replace_passed_root(lease.root.through)
+        self.database.replace_passed_root(lease.root.through, lease.passed_damaged.is_some())
     }
 
     /// The genesis that the first writer of a birth owes its log.

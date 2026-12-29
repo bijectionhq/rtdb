@@ -2037,8 +2037,12 @@ impl Reclamation<'_> {
             store, self.storage.domain_name(), database, through,
         ).await? else { return Ok(true) };
         let log = self.time.as_ref();
-        let Ok(basis) = records.trim_basis(log, TrimEvidence::Parked(root), &durable_roots::StoredRoots(store)).await? else {
-            return Ok(true);
+        let basis = match records.trim_basis(log, TrimEvidence::Parked(root), &durable_roots::StoredRoots(store)).await {
+            Ok(Ok(basis)) => basis,
+            Ok(Err(_)) => return Ok(true),
+            Err(error) if error.code == rtdb_fold_persisted::errors::ROOT_MALFORMED
+                || error.code == rtdb_reclaim_ledger::errors::ROOT_REGISTRY => return Ok(true),
+            Err(error) => return Err(error),
         };
         Ok(records.retire_through(log, &basis, &accounted).await?.is_owed())
     }

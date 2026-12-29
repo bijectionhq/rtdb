@@ -2340,6 +2340,8 @@ async fn an_erase_reports_its_stored_images_retired_only_after_the_older_census_
     writer.retained_root(None).await.unwrap();
     let collector = || Collector::over(&cell.erasure(), cell.observer_log());
     let (position, _) = collector().run_erasures(DATABASE).await.unwrap().into_iter().next().unwrap();
+    // Advance past the punctured keyring's reader lease so review_images checks retained roots.
+    cell.advance_by(60_000_000);
     let recorded = || async {
         EraseProgressRecords::new(cell.store.as_ref(), "test").evidence(DATABASE, position).await.unwrap().images_retired(DATABASE)
     };
@@ -5537,6 +5539,7 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
+    let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
 
     // Plant an unheld hot-epoch staged payload key on the lost database carrying unit 1.
     let lineage = rtdb_keys::names::LineageId(*DATABASE.as_bytes());
@@ -5570,7 +5573,6 @@ async fn declared_loss_retires_unheld_hot_epoch_staged_payloads_and_unblocks_era
     assert_eq!(blocked.code, rtdb_erasure::errors::ERASE_STAGING_HELD);
 
     // Once it is, collecting the lost database retires its unheld hot-epoch staged payload while CHILD stays live.
-    let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
     cell.logs.record_loss(lost).await.unwrap();
     Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
     assert!(records.staged_payload_page(DATABASE, &mut rtdb_blob::ListingWalk::begin()).await.unwrap().unwrap().is_empty());
@@ -5598,6 +5600,7 @@ async fn an_erase_is_not_purged_while_a_lost_predecessor_stages_an_erased_unit()
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.loss_successor(DATABASE, at, root).await;
     drop(parent);
+    let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();
 
     let address = PhysicalObjectName { database_id: DATABASE, sequence: 77 };
     let payload_key = rtdb_blob::key::ObjectKey::new(address.to_string()).unwrap();
