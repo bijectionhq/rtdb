@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -18,13 +19,13 @@ def package(dependencies=()):
 
 
 def resolved_graph(dependencies):
-    source = 'git+https://github.com/bijectionhq/logkeeper.git?rev=123#123'
+    locked = tomllib.loads((ideal.REPO / 'Cargo.lock').read_text())['package']
+    sources = {p['name']: p.get('source') for p in locked}
     packages, nodes = {}, []
     for name, deps in dependencies.items():
         declared = [dict(name=dep, kind=None) if isinstance(dep, str) else dep for dep in deps]
-        origin = 'registry+https://github.com/rust-lang/crates.io-index' if name == 'tokio' else source
         packages[name] = dict(id=name, name=name, dependencies=declared, features={},
-                              source=origin if name not in ideal.MAP else None)
+                              source=sources[name])
         nodes.append(dict(id=name, deps=[dict(pkg=dep['name'], dep_kinds=[dict(kind=dep['kind'])])
                                          for dep in declared]))
     workspace = {name: pkg for name, pkg in packages.items() if name in ideal.MAP}
@@ -832,7 +833,14 @@ class Architecture(unittest.TestCase):
                 'logkeeper-segment-keys': ['keyhome'],
                 'logkeeper-keeper': [], 'keyhome': [],
             }
-            self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), set())
+            workspace, meta = resolved_graph(deps)
+            self.assertEqual(ideal.forbidden_edges(workspace, meta), set())
+            by_name = {pkg['name']: pkg for pkg in meta['packages']}
+            home = by_name['keyhome']
+            home['source'] = by_name['logkeeper-local']['source']
+            self.assertEqual(ideal.forbidden_edges(workspace, meta), {('normal', src, 'keyhome')})
+            home['source'] = 'git+https://github.com/bijectionhq/datum.git?rev=0#0'
+            self.assertEqual(ideal.forbidden_edges(workspace, meta), {('normal', src, 'keyhome')})
             deps[src].append('logkeeper-local')
             self.assertEqual(ideal.forbidden_edges(*resolved_graph(deps)), {
                 ('normal', src, 'logkeeper-keeper'), ('normal', src, 'keyhome'),

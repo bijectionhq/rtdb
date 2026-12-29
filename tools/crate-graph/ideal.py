@@ -604,7 +604,21 @@ def external_features(packages, by_id, nodes, workspace_ids):
     return graph, optional
 
 
-def owned_external_paths(src, requests):
+def journal_sources():
+    """Only the packages at the workspace pins can implement the local journal."""
+    deps = tomllib.loads((REPO / 'Cargo.toml').read_text())['workspace']['dependencies']
+    keeper = deps['logkeeper-local']['rev']
+    datum = deps['keyhome']['rev']
+    logkeeper = f'git+https://github.com/bijectionhq/logkeeper.git?rev={keeper}#{keeper}'
+    return {
+        'logkeeper-local': logkeeper,
+        'logkeeper-keeper': logkeeper,
+        'logkeeper-segment-keys': logkeeper,
+        'keyhome': f'git+https://github.com/bijectionhq/datum.git?rev={datum}#{datum}',
+    }
+
+
+def owned_external_paths(src):
     """External implementation paths, starting at the workspace crate that owns the port."""
     if src in {'rtdb-ffi', 'rtdb-ffi-sql'}:
         journal = ('rtdb-local-log', 'logkeeper-local')
@@ -630,6 +644,7 @@ def forbidden_edges(packages, meta=None):
     by_id = {pkg['id']: pkg for pkg in meta.get('packages', ())}
     nodes = {node['id']: node for node in meta['resolve'].get('nodes', ())}
     graph, optional = external_features(packages, by_id, nodes, workspace_ids)
+    journal = journal_sources()
     for src, package in packages.items():
         forbidden_external = {dst for s, dst in FORBIDDEN if s == src and dst not in MAP}
         if not forbidden_external:
@@ -656,7 +671,7 @@ def forbidden_edges(packages, meta=None):
             # enable every optional dependency that some other workspace member uses.
             extra = [dep for dep in package['dependencies'] if dep['kind'] == kind]
             links = production_features.closure(graph, src, extra_dependencies=extra)
-            paths = owned_external_paths(src, links.requests) if kind == 'normal' else set()
+            paths = owned_external_paths(src) if kind == 'normal' else set()
             prefixes = {path[:i] for path in paths for i in range(1, len(path))}
             # A package reached through its owner and through a second consumer must be checked twice.
             queue = [(pid, (owner,)) for owner, pid in roots_for_kind]
@@ -664,10 +679,9 @@ def forbidden_edges(packages, meta=None):
             while queue:
                 cur, prefix = queue.pop()
                 cur_name = by_id[cur]['name']
-                path = prefix + (cur_name,) if prefix in prefixes else ()
-                if path and cur_name != 'tokio' and not (by_id[cur].get('source') or '').startswith(
-                        'git+https://github.com/bijectionhq/logkeeper.git?rev='):
-                    path = ()
+                path = ()
+                if prefix in prefixes and cur_name in journal and by_id[cur].get('source') == journal[cur_name]:
+                    path = prefix + (cur_name,)
                 if (cur, path) in seen:
                     continue
                 seen.add((cur, path))

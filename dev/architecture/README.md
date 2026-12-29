@@ -829,7 +829,8 @@ The directory ABIs reach the keeper and key home only through `rtdb-local-log` a
 The directory engine opens a live head without publication keys, even when a sibling library enables the hosted key home in the same build.
 Hosted storage opts into `rtdb-keys/key-home` and snapshot readers opt into `rtdb-query/persisted` and `rtdb-fold-persisted/parquet`.
 `rtdb-host` and `rtdb-erasure` enable `rtdb-fold-persisted/key-home` to follow catalog successors through publication keyrings.
-These paths follow normal dependencies in the pinned Logkeeper repository and leave every other path to the same package subject to the ban.
+These paths follow normal dependencies at the workspace pins for Logkeeper and for Datum's `keyhome`.
+Every other path to the same package remains subject to the ban.
 The layer permissions alone would admit some of them, so each is its own rule in `tools/crate-graph/ideal.py`, and no entry under [Known violations](#known-violations) can exempt one.
 
 | Source | Target | Reason |
