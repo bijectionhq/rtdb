@@ -12,6 +12,8 @@ mod event_input_tests;
 pub mod row_groups;
 pub mod derived_kinds;
 mod definition_memo;
+mod branch_table;
+mod table_schema;
 pub mod catalog;
 pub mod census;
 pub mod domain_reclaim;
@@ -40,6 +42,12 @@ pub mod router_rows;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_address;
 mod root_ref;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod point_evidence;
+pub(crate) mod point_routes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod section_status;
 mod section_names;
 pub mod sections;
 pub mod sketch;
@@ -58,6 +66,16 @@ pub mod proto {
 mod schemas {
     include!(concat!(env!("OUT_DIR"), "/schemas.rs"));
 }
+mod page_names;
+mod series_pages;
+mod snapshot_refusal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod sql_step;
+pub mod sql_targets;
+pub mod timeseries_store;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_admission;
 pub mod snapshot;
 #[cfg(test)]
 mod live_index_tests;

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for the pages of a series catalog, series checkpoints, kept views, instant series reads and refused scan pages.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/pages/series_catalog.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/values.rs",
     "rust/crates/client-api/src/view.rs",
     "rust/crates/client/src/arrow.rs",
     "rust/crates/read/src/read/series.rs"
@@ -29,14 +29,14 @@
     "proof::series_catalog_step::held_with": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::after_chunk": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
     "proof::series_catalog_step::may_append_record": "rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs",
-    "proof::values_step::directory_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::is_committed": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::is_projected": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::read_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::held_with": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::is_paired": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::is_same_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
-    "proof::values_step::reaches_all": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+    "proof::values_step::directory_cut": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_committed": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_projected": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::read_charge": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::held_with": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_paired": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::is_same_cut": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
+    "proof::values_step::reaches_all": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
     "proof::view_step::is_filled": "rust/crates/client-api/src/view/view_step.rs",
     "proof::arrow_w39_step::told": "rust/crates/client/src/arrow/arrow_w39_step.rs",
     "proof::series_w40_step::prior_end": "rust/crates/read/src/read/series/series_w40_step.rs",
@@ -296,14 +296,14 @@
       "defect": "Advances a floor-only header with the checkpoint.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "if tables { through } else { 0 }",
           "replace": "through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "directory_cut",
           "category": "postcondition not satisfied"
         }
@@ -313,14 +313,14 @@
       "defect": "The raw value of a staged sample is read as a commitment.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "    origin != 0 && origin <= through\n",
           "replace": "    origin <= through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "is_committed",
           "category": "postcondition not satisfied"
         }
@@ -330,14 +330,14 @@
       "defect": "The last projected block is projected again.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "    created <= through\n",
           "replace": "    created < through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "is_projected",
           "category": "postcondition not satisfied"
         }
@@ -347,14 +347,14 @@
       "defect": "The copy in the sample is not charged.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "    let twice = length * 2;",
           "replace": "    let twice = length;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "read_charge",
           "category": "postcondition not satisfied"
         }
@@ -364,14 +364,14 @@
       "defect": "The slots of a projection are not counted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "{ usize::MAX } else { second + slots }",
           "replace": "{ usize::MAX } else { second }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "held_with",
           "category": "postcondition not satisfied"
         }
@@ -381,14 +381,14 @@
       "defect": "A block without its extent is taken.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "    extents == blocks\n",
           "replace": "    extents <= blocks\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "is_paired",
           "category": "postcondition not satisfied"
         }
@@ -398,14 +398,14 @@
       "defect": "A head without series takes no value directory.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "    empty || at == through\n",
           "replace": "    at == through\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "is_same_cut",
           "category": "postcondition not satisfied"
         }
@@ -415,14 +415,14 @@
       "defect": "A value that no series names is kept.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "find": "    named == stored\n",
           "replace": "    named != stored\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs",
           "function": "reaches_all",
           "category": "postcondition not satisfied"
         }

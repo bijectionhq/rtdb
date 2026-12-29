@@ -2,7 +2,7 @@
   "summary": "Text samples, series masks, held windows and database directories.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/text_sample.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/series_masks.rs",
     "rust/crates/query/src/sections/read/held.rs",
     "rust/crates/unit-store/src/scoped_path.rs"
   ],
@@ -22,7 +22,7 @@
     "proof::text_sample_step::database_id": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
     "proof::text_sample_step::history_digest": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
     "proof::text_sample_step::stated_cut": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
-    "proof::masks_step::last_cut": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
+    "proof::masks_step::last_cut": "rust/crates/fold-persisted/src/timeseries_store/series_masks/masks_step.rs",
     "proof::held_step::last_start": "rust/crates/query/src/sections/read/held/held_step.rs",
     "proof::scoped_path_step::begins_with": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
     "proof::scoped_path_step::name_start": "rust/crates/unit-store/src/scoped_path/scoped_path_step.rs",
@@ -174,14 +174,14 @@
       "defect": "Overlooks a mask of the last version.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/series_masks/masks_step.rs",
           "find": "    u64::MAX\n",
           "replace": "    u64::MAX - 1\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/series_masks/masks_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/series_masks/masks_step.rs",
           "function": "last_cut",
           "category": "postcondition not satisfied"
         }

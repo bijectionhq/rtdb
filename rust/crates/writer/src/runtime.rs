@@ -249,7 +249,7 @@ mod tests {
             let admitted = head.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
             assert!(AuthenticatedOpening::from_head(database, &admitted).require_home().is_ok(), "{family}");
         }
-        let birth = rtdb_fold_persisted::history::test_admission::admit_retired_family(&head).unwrap();
+        let birth = rtdb_fold_persisted::test_admission::admit_retired_family(&head).unwrap();
         assert_eq!(AuthenticatedOpening::from_head(database, &birth).require_home().unwrap_err().code,
             rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);
     }
@@ -261,7 +261,7 @@ mod tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
-        let admitted = rtdb_fold_persisted::history::test_admission::admit_retired_family(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
+        let admitted = rtdb_fold_persisted::test_admission::admit_retired_family(&DbHead::genesis(DATABASE.into_bytes())).unwrap();
         let opening = AuthenticatedOpening::from_head(DATABASE.into_bytes(), &admitted);
         let result = BaseCapabilities { opening, stream, reader: None }.open();
         assert_eq!(result.err().unwrap().code, rtdb_frame_evidence::errors::FRAME_EXTENSION_UNSUPPORTED);

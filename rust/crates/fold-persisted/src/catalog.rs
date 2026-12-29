@@ -2,7 +2,6 @@ mod decision;
 pub(crate) mod head_extension;
 pub(crate) mod inventory;
 mod pages;
-pub(crate) use pages::{SeriesPages, ValueDelta};
 mod placed;
 pub mod retirement;
 pub mod roots;

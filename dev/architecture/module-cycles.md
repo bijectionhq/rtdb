@@ -49,9 +49,9 @@ Six modules then left the top-level cycle (`11 → 5`).
 `databases` takes `Registers` and the due reporter that the host builds.
 `residency` owns its `Deadlines`, and `act_begun` holds the mark that its turns set.
 The host hands the agent the `EndedDisposal` port of `maintenance::executor`, which `disposal` implements.
-The remaining top-level cycle joins `agent`, `decide`, `lifecycle`, `maintenance`, and `peer` in the serving node's dispatch of admitted peer requests, lifecycle acts, and durable timer work.
-`Agent` assembles the node's due executor, residency manager, and lifecycle desk and uses peer dispatch for remote writers, while the due executor calls the agent's `Mover` to find and reach the writer that can carry out an already claimed job.
-A cut requires a node composition boundary that owns authenticated request admission and assembles the peer and due endpoints over writer-job dispatch whose inputs include the claimed job and resolved writer.
+On the current graph, extracting `Stage` from lifecycle succession removes the edge from observations to lifecycle (`15 → 5`).
+The serving, idle-owner and family-maintenance ports leave `agent` responsible for wiring the node and retaining each writer hold through dispatch.
+The remaining cycle joins `decide`, `lifecycle`, `maintenance` and `peer` (`5 → 4`).
 The former `floor_evidence`/`head_evidence`/`seal_history` evidence cycle has been eliminated by extracting `StoredSealHistory` into `stored_seal_history`.
 
 ### `rtdb-fold-persisted`
@@ -65,5 +65,9 @@ Seven modules then left the top-level cycle (`16 → 9`).
 `index` states what it asks of an admitted read in `CapturedOwner`, which `read::Partition` implements, and `catalog::placed` refuses a placed head for both.
 `head_extension` is not cut but nested: its trait names `DbHead`, so it is a module of `catalog` now.
 `history::snapshot_refusal` cut the last peer cycle, among `erasure`, `snapshots`, `table_versions` and `text_epochs`.
-`catalog`, `census`, `head`, `history`, `index`, `live`, `meta`, `persisted`, and `snapshot` still cooperate to open, advance, and read an authenticated database head.
+Table declarations and the group-count table identity free `census` (`9 → 8`).
+Section coverage decisions and immutable point-route evidence free `live` (`8 → 7`).
+The series register reads value pages through a reader and allocates their references through `PageNames`.
+With SQL targets below history, cap settlement on the head and test admission outside history, `snapshot` leaves the cycle.
+The remaining cycles are `catalog`, `head`, `index`, `persisted` and separately `history`, `meta` (`7 → 4 + 2`).
 A cut would require root and checkpoint admission to produce an independently opened catalog and register image, and census reconstruction and index repair to consume captured row sources independently of the assembled head.

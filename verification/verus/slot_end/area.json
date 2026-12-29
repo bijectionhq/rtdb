@@ -1,43 +1,43 @@
 {
   "summary": "Where each slot of a transaction block ends. The first edit that displaced a sample counts, and the base mask holds what the floor absorbed. To raise the floor changes no cut at or above it. The masks of a block that is written again hide exactly the samples that were hidden, at their new places. The caller checks that every masked slot lies in its block.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+    "rust/crates/fold-persisted/src/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/sample_retention.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::laws::only_a_standing_sample_settles_displacement": "verification/verus/slot_end/laws.rs",
-    "proof::admitted_cut::admit": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
-    "proof::admitted_cut::AdmittedCut::version": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
-    "proof::admitted_cut::an_admitted_cut_misses_no_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
-    "proof::admitted_cut::a_retired_cut_can_miss_a_sample": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::admit": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::AdmittedCut::version": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::an_admitted_cut_misses_no_sample": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",
+    "proof::admitted_cut::a_retired_cut_can_miss_a_sample": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs",
     "proof::cut_selection::cut_retired": "rust/crates/domain/src/cut_selection.rs",
     "proof::cut_selection::select_cut": "rust/crates/domain/src/cut_selection.rs",
     "proof::laws::admission_preserves_the_requested_cut": "verification/verus/slot_end/laws.rs",
-    "proof::slot_end::SlotEnd::displaced": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnd::above": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnd::told": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnd::is_at": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnd::is_sealed": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnd::is_live": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::mask_follows": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnds::live": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnds::seal": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnds::displace": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnds::of": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
-    "proof::slot_end::SlotEnds::into_slots": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::displaced": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::above": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::told": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::is_at": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::is_sealed": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnd::is_live": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::mask_follows": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::live": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::seal": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::displace": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::of": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
+    "proof::slot_end::SlotEnds::into_slots": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
     "proof::laws::the_first_mask_ends_the_sample": "verification/verus/slot_end/laws.rs",
-    "proof::slot_end::masks": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+    "proof::slot_end::masks": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
     "proof::laws::a_rewrite_brings_no_displaced_sample_back": "verification/verus/slot_end/laws.rs",
-    "proof::displaced::absorbs": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
-    "proof::displaced::Found::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
-    "proof::displaced::Found::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
-    "proof::displaced::Found::answer": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
-    "proof::displaced::capped_point": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
-    "proof::displaced::capped_end": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
-    "proof::displaced::last_instant": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"
+    "proof::displaced::absorbs": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::Found::none": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::Found::with": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::Found::answer": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::capped_point": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::capped_end": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
+    "proof::displaced::last_instant": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs"
   },
   "controls": {
     "a_folded_witness_settles_displacement": {
@@ -47,13 +47,13 @@
     },
     "a_series_refuses_its_floor": {
       "defect": "The floor itself becomes retired even though all samples remain answerable there.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "find": "if cut_retired(floor, cut.0)", "replace": "if cut_retired(floor, cut.0) || cut.0 == floor"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "function": "admit", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "find": "if cut_retired(floor, cut.0)", "replace": "if cut_retired(floor, cut.0) || cut.0 == floor"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "function": "admit", "category": "postcondition not satisfied"}]
     },
     "a_series_mask_reads_the_floor": {
       "defect": "An admitted read uses the retained floor even when a later cut was requested.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "find": "{ self.at }", "replace": "{ self.floor }"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs", "function": "version", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "find": "{ self.at }", "replace": "{ self.floor }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs", "function": "version", "category": "postcondition not satisfied"}]
     },
     "compaction_absorbs_a_future_retraction": {
       "defect": "A retraction above the requested cut vanishes into the base mask by compacting to the head.",
@@ -64,14 +64,14 @@
       "defect": "A mask that repeats a slot moves its end to the later edit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "SlotEnd::Sealed | SlotEnd::At(_) => self,",
           "replace": "SlotEnd::Sealed => self,\n            SlotEnd::At(_) => SlotEnd::At(at),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "displaced",
           "category": "postcondition not satisfied"
         }
@@ -81,14 +81,14 @@
       "defect": "An end that the floor absorbed names no commit, so an edit of the floor commit seems to have hit no sample.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "SlotEnd::Sealed => Some(floor),",
           "replace": "SlotEnd::Sealed => None,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "told",
           "category": "postcondition not satisfied"
         }
@@ -98,14 +98,14 @@
       "defect": "A displacement at the floor itself stays above it.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "if at.0 > floor.0 { self }",
           "replace": "if at.0 >= floor.0 { self }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "above",
           "category": "postcondition not satisfied"
         }
@@ -115,14 +115,14 @@
       "defect": "A block can hold a mask at the version that made it.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "at.0 > floor.0 && at.0 > created.0",
           "replace": "at.0 > floor.0 && at.0 >= created.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "mask_follows",
           "category": "postcondition not satisfied"
         }
@@ -132,14 +132,14 @@
       "defect": "A block that is written again forgets the samples that the floor absorbed, so they show again.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "SlotEnd::Sealed => sealed.push(slot as u32),",
           "replace": "SlotEnd::Sealed => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "masks",
           "category": "assertion failed"
         }
@@ -149,14 +149,14 @@
       "defect": "A displacement above the floor is written for the first place of the block instead of the sample's own.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "later.push((at, slot as u32))",
           "replace": "later.push((at, 0))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "masks",
           "category": "assertion failed"
         }
@@ -166,14 +166,14 @@
       "defect": "A displacement above the floor is dated at the floor, so the sample disappears from cuts that saw it.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "later.push((at, slot as u32))",
           "replace": "later.push((floor, slot as u32))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "masks",
           "category": "assertion failed"
         }
@@ -183,14 +183,14 @@
       "defect": "`is_at` compares `first.0 == at.0` with `!=` in place of `==`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "SlotEnd::At(first) => first.0 == at.0,",
           "replace": "SlotEnd::At(first) => first.0 != at.0,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "is_at",
           "category": "postcondition not satisfied"
         }
@@ -200,14 +200,14 @@
       "defect": "`is_sealed` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "pub fn is_sealed(self) -> bool { matches!(self, SlotEnd::Sealed) }",
           "replace": "pub fn is_sealed(self) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "is_sealed",
           "category": "postcondition not satisfied"
         }
@@ -217,14 +217,14 @@
       "defect": "`is_live` always ends with the answer `true`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "pub fn is_live(self) -> bool { matches!(self, SlotEnd::Live) }",
           "replace": "pub fn is_live(self) -> bool { true }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "is_live",
           "category": "postcondition not satisfied"
         }
@@ -234,14 +234,14 @@
       "defect": "`into_slots` always ends with the answer `Vec::new()`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "pub fn into_slots(self) -> Vec<SlotEnd> { self.ends }",
           "replace": "pub fn into_slots(self) -> Vec<SlotEnd> { Vec::new() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "into_slots",
           "category": "postcondition not satisfied"
         }
@@ -251,19 +251,19 @@
       "defect": "`live` compares `ends.len() < count` with `<=` in place of `<`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "while ends.len() < count { ends.push(SlotEnd::Live); }",
           "replace": "while ends.len() <= count { ends.push(SlotEnd::Live); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "live",
           "category": "decreases not satisfied at end of loop"
         },
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "live",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -273,14 +273,14 @@
       "defect": "`seal` omits `self.ends[slot as usize] = SlotEnd::Sealed`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "pub fn seal(&mut self, slot: u32) { self.ends[slot as usize] = SlotEnd::Sealed; }",
           "replace": "pub fn seal(&mut self, slot: u32) { ; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "seal",
           "category": "postcondition not satisfied"
         }
@@ -290,14 +290,14 @@
       "defect": "`displace` omits `self.ends[slot as usize] = end`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "self.ends[slot as usize] = end;",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "displace",
           "category": "postcondition not satisfied"
         }
@@ -307,14 +307,14 @@
       "defect": "`SlotEnds::of` answers a live slot for each.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "find": "{ self.ends[slot] }",
           "replace": "{ let _ = slot; SlotEnd::Live }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/slot_end.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -324,14 +324,14 @@
       "defect": "Floor excludes its own edit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "at.0 <= floor.0",
           "replace": "at.0 < floor.0"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "absorbs",
           "category": "postcondition not satisfied"
         }
@@ -341,14 +341,14 @@
       "defect": "Fork drops its limit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "_ => Some(limit + 1),",
           "replace": "_ => Some(limit),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "capped_end",
           "category": "postcondition not satisfied"
         }
@@ -358,14 +358,14 @@
       "defect": "Fork extends a point.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "(at, if at < limit { at } else { limit })",
           "replace": "(at, limit)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "capped_point",
           "category": "postcondition not satisfied"
         }
@@ -375,14 +375,14 @@
       "defect": "Lookup includes the exclusive end.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "else { end - 1 }",
           "replace": "else { end }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "last_instant",
           "category": "postcondition not satisfied"
         }
@@ -392,14 +392,14 @@
       "defect": "A folded sample hides an erase.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "else if self.erased { Displaced::Erased }",
           "replace": "else if self.erased { Displaced::Folded }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "answer",
           "category": "postcondition not satisfied"
         }
@@ -409,14 +409,14 @@
       "defect": "The lookup returns its old summary after processing another sample.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "        next\n    }",
           "replace": "        self\n    }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -426,14 +426,14 @@
       "defect": "`none` answers `true` where it must answer `false`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "find": "pub(super) fn none() -> Self { Self { stands: false, erased: false, folded: false } }",
           "replace": "pub(super) fn none() -> Self { Self { stands: true, erased: false, folded: false } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs",
           "function": "none",
           "category": "postcondition not satisfied"
         }

@@ -511,7 +511,7 @@ mod tests {
     #[test]
     fn a_retired_admission_in_either_fold_refuses_before_reading() {
         let (head, _storage) = empty_head();
-        let retired = Arc::new(crate::history::test_admission::admit_retired_family(&head.meta).unwrap());
+        let retired = Arc::new(crate::test_admission::admit_retired_family(&head.meta).unwrap());
         let suffix = crate::read::Suffix { writes: &[], meta: &retired };
         let read = crate::read::read;
         assert_eq!(read(&head, Some(suffix), head.cut()).unwrap_err().code, crate::errors::CROSS_SHARD);

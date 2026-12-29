@@ -1,7 +1,7 @@
 {
   "summary": "Series directory admission, page membership and occurrence revisions.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/catalog/pages/series.rs"
+    "rust/crates/fold-persisted/src/series_pages.rs"
   ],
   "flags": [
     "--edition",
@@ -11,10 +11,10 @@
     "silent"
   ],
   "required_functions": {
-    "proof::series_w43_step::may_install": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
-    "proof::series_w43_step::page_change": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
-    "proof::series_w43_step::entry_matches": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
-    "proof::series_w43_step::revision": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+    "proof::series_w43_step::may_install": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::page_change": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::entry_matches": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
+    "proof::series_w43_step::revision": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
     "proof::laws::first_occurrence": "verification/verus/w43_a09_steps/laws.rs",
     "proof::laws::last_occurrence": "verification/verus/w43_a09_steps/laws.rs"
   },
@@ -23,14 +23,14 @@
       "defect": "Accepts a repeated digest when it has a positive occurrence count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "find": "count != 0 && !occupied",
           "replace": "count != 0 || !occupied"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "function": "may_install",
           "category": "postcondition not satisfied"
         }
@@ -40,14 +40,14 @@
       "defect": "Removes a newly published page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "find": "if !before { Some(true) }",
           "replace": "if !before { Some(false) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "function": "page_change",
           "category": "postcondition not satisfied"
         }
@@ -57,14 +57,14 @@
       "defect": "Accepts the wrong count when the length matches.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "find": "    length == wanted && count == occurrences",
           "replace": "    length == wanted || count == occurrences"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "function": "entry_matches",
           "category": "postcondition not satisfied"
         }
@@ -74,14 +74,14 @@
       "defect": "Marks an unchanged count dirty.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "find": "if count == held { return Revision::Unchanged; }",
           "replace": "if count == held { return Revision::Store(count); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w43_step.rs",
           "function": "revision",
           "category": "postcondition not satisfied"
         }

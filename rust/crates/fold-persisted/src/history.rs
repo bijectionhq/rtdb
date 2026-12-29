@@ -42,19 +42,14 @@ mod reservation;
 pub mod restore;
 mod restore_record;
 mod retention;
-mod schema;
-pub mod settlement;
 mod scoped_hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod signed_line;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod signers;
-#[cfg(any(test, feature = "test-support"))]
-#[doc(hidden)]
-pub mod test_admission;
 mod placement_values;
 pub use placement_values::PlacedRange;
-pub(crate) mod snapshot_refusal;
+use crate::snapshot_refusal;
 pub(crate) mod snapshots;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod snapshots_step;
@@ -83,7 +78,7 @@ pub use table_versions::{
     VersionMismatch, VersionRefusal,
 };
 pub use cold_archive::ColdArchiveIndex;
-pub use crate::persisted::timeseries_store::{InstantSeriesDelta, InstantSeriesManifest};
+pub use crate::timeseries_store::{InstantSeriesDelta, InstantSeriesManifest};
 pub use decided_through::DecidedThrough;
 pub use global_generations::{GlobalGenerations, SetGlobals};
 pub use index_rows::IndexRows;
@@ -98,12 +93,13 @@ pub use signed_line::Coverage as AddressCoverage;
 pub use named_line::NamedLine;
 pub use fork_child::{BirthRoot, fork_depth_overflow};
 use rtdb_history::{SectionFamily, history_pin::HistoryPinState};
-pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
+pub use crate::branch_table::group_counts_table;
+pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
 pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};
 pub use restore::{MAX_RESTORES, RestoreCoverage};
 pub use restore_record::Restore;
-pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
+pub use crate::table_schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, logical_fields, logical_fields_of};
 use crate::witness::HeadWitness;
 
@@ -770,8 +766,8 @@ impl IndexHead {
     pub(crate) fn fold_table_definition(
         &mut self, table: TableRef, definition: BranchTable, floor: Timestamp,
     ) -> Result<()> {
-        let ended = crate::index::sql_targets::ended_text_sections(self.table(&table), &definition);
-        let begun = crate::index::sql_targets::begun_text_sections(self.table(&table), &definition, self.cut.system_time.0);
+        let ended = crate::sql_targets::ended_text_sections(self.table(&table), &definition);
+        let begun = crate::sql_targets::begun_text_sections(self.table(&table), &definition, self.cut.system_time.0);
         self.definitions.define(table, definition, self.cut, floor, self.limits.definitions_per_table)?;
         for key in &begun { self.text_epochs.begin(key); }
         for key in &ended { self.text_epochs.begin(key); }

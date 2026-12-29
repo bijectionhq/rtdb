@@ -29,7 +29,7 @@ mod seen;
 #[path = "../../../rust/crates/schema/src/model/charge.rs"]
 mod charge;
 
-#[path = "../../../rust/crates/fold-persisted/src/history/schema_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/table_schema/schema_step.rs"]
 mod schema_step;
 #[path = "../../../rust/crates/ipc/src/arrow_tail.rs"]
 mod arrow_tail;

@@ -6,7 +6,7 @@
     "rust/crates/query/src/context/snapshot.rs",
     "rust/crates/adapter-api/src/typed/series.rs",
     "rust/crates/adapter-api/src/typed/read_admission.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
+    "rust/crates/fold-persisted/src/timeseries_store.rs"
   ],
   "flags": [
     "--edition",
@@ -29,10 +29,10 @@
     "proof::series_step::source_of": "rust/crates/adapter-api/src/typed/series/series_step.rs",
     "proof::series_step::reading_number": "rust/crates/adapter-api/src/typed/series/series_step.rs",
     "proof::series_step::reading_of": "rust/crates/adapter-api/src/typed/series/series_step.rs",
-    "proof::timeseries_store_w39_step::saturated": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
-    "proof::timeseries_store_w39_step::packed_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
-    "proof::timeseries_store_w39_step::is_referenced": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
-    "proof::timeseries_store_w39_step::is_spent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::saturated": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::packed_bytes": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::is_referenced": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
+    "proof::timeseries_store_w39_step::is_spent": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
     "proof::read_admission_w40_step::is_based": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::read_admission_w40_step::answers_each": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
     "proof::read_admission_w40_step::goes_on_at": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
@@ -274,14 +274,14 @@
       "defect": "Leaves a charge out of the sum.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "find": "{ u64::MAX } else { held + more }",
           "replace": "{ u64::MAX } else { held }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "function": "saturated",
           "category": "postcondition not satisfied"
         }
@@ -291,14 +291,14 @@
       "defect": "Packs the values of a block without charge.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "find": "saturated(saturated(held, content), value)",
           "replace": "saturated(held, content)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "function": "packed_bytes",
           "category": "postcondition not satisfied"
         }
@@ -308,14 +308,14 @@
       "defect": "Refers to the value of a sample that has no commit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "find": "origin != 0 && origin <= through",
           "replace": "origin <= through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "function": "is_referenced",
           "category": "postcondition not satisfied"
         }
@@ -325,14 +325,14 @@
       "defect": "Takes a mask that no retained edit made.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "find": "!block_left && !end_left",
           "replace": "!block_left"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w39_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w39_step.rs",
           "function": "is_spent",
           "category": "postcondition not satisfied"
         }

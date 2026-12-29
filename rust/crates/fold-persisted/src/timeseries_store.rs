@@ -25,7 +25,7 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_storage_
 
 use crate::{
     folded_fields::{series_span, span_message, SpanFields},
-    history::snapshot_refusal::SNAPSHOT,
+    snapshot_refusal::SNAPSHOT,
     proto::{self, instant_series_delta as delta_wire, instant_series_manifest as manifest_wire},
     schemas::{
         INSTANT_SERIES_DELTA_ID, INSTANT_SERIES_DELTA_NAME, INSTANT_SERIES_MANIFEST_ID,
@@ -629,7 +629,7 @@ impl Schema for InstantSeriesDelta {
 /// recovery, checkpoint restore, fork inheritance, and in-place restore.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct InstantSeriesManifest {
-    pub(crate) pages: crate::catalog::SeriesPages,
+    pub(crate) pages: crate::series_pages::SeriesPages,
     value_through: u64,
     retained_floor: u64,
     /// Cached cost of registrations, stores and erase marks. Feed and header costs are separate.

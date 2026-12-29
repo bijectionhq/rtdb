@@ -1,7 +1,7 @@
 {
   "summary": "Saturating route reservations and replacement of resident series catalog charges.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/budget.rs"
+    "rust/crates/fold-persisted/src/timeseries_store/budget.rs"
   ],
   "flags": [
     "--edition",
@@ -11,11 +11,11 @@
     "silent"
   ],
   "required_functions": {
-    "proof::budget_w43_step::orphaned_time": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
-    "proof::budget_w43_step::catalog_delta": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
-    "proof::budget_w43_step::exact_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
-    "proof::budget_w43_step::revised_total": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
-    "proof::budget_w43_step::route_bytes": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::orphaned_time": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::catalog_delta": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::exact_charge": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::revised_total": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
+    "proof::budget_w43_step::route_bytes": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
     "proof::laws::install_manifest": "verification/verus/w43_a15_steps/laws.rs",
     "proof::laws::replace_routes": "verification/verus/w43_a15_steps/laws.rs",
     "proof::laws::reject_shortfall": "verification/verus/w43_a15_steps/laws.rs"
@@ -25,14 +25,14 @@
       "defect": "Prunes edit times of surviving versions.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "find": "    !has_event\n",
           "replace": "    has_event\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "function": "orphaned_time",
           "category": "postcondition not satisfied"
         }
@@ -42,14 +42,14 @@
       "defect": "Credits removed series and debits new series.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "find": "revised_total(bytes, removed, added)",
           "replace": "revised_total(bytes, added, removed)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "function": "catalog_delta",
           "category": "postcondition not satisfied"
         }
@@ -59,14 +59,14 @@
       "defect": "Debits a saturated counter as though it were exact.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "find": "if held == usize::MAX { None } else { Some(held) }",
           "replace": "Some(held)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "function": "exact_charge",
           "category": "postcondition not satisfied"
         }
@@ -76,14 +76,14 @@
       "defect": "Accepts a removal larger than the held charge.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "find": "        None => None,",
           "replace": "        None => Some(added),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "function": "revised_total",
           "category": "postcondition not satisfied"
         }
@@ -93,14 +93,14 @@
       "defect": "Omits the extra route for a resident manifest.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "find": "if manifest { entries.saturating_add(1) } else { entries }",
           "replace": "if manifest { entries } else { entries.saturating_add(1) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/budget/budget_w43_step.rs",
           "function": "route_bytes",
           "category": "postcondition not satisfied"
         }

@@ -19,7 +19,7 @@ fn named(lengths: &[usize]) -> usize {
 // Reserve one directory entry per occurrence, even when two values deduplicate.
 // Include the inverse allocation index as well as the ordered extent list.
 pub(super) fn sample_bytes(row: &Sample, length: u64) -> usize {
-    let bytes = sample_storage(length, crate::catalog::SeriesPages::WIDTH as u64, ROUTE);
+    let bytes = sample_storage(length, crate::series_pages::SeriesPages::WIDTH as u64, ROUTE);
     std::iter::once(&row.label).chain(&row.units)
         .map(|field| root_charge(RootPart::SampleField { bytes: field.len() })).fold(bytes, root_add)
 }
@@ -169,7 +169,7 @@ fn sample_storage_rounds_only_the_last_page_and_caps_the_whole_charge() {
 #[test]
 fn value_pages_cost_references_and_replay_preserves_the_charge() -> Result<()> {
     let row = Sample { at_micros: 1, accepted_micros: Some(1), expires_micros: None, expires_after_micros: None,
-        label: vec![1], units: Default::default(), value: vec![3; crate::catalog::SeriesPages::WIDTH + 1] };
+        label: vec![1], units: Default::default(), value: vec![3; crate::series_pages::SeriesPages::WIDTH + 1] };
     let size = row.value.len() as u64;
     assert_eq!(sample_bytes(&row, size) - sample_bytes(&row, size - 1), 5 * 96);
     let table = rtdb_schema::model::TableName::new("app", "samples").unwrap();

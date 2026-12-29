@@ -14,7 +14,7 @@
     "rust/crates/fold-persisted/src/history/address_history.rs",
     "rust/crates/fold-persisted/src/history/named_line.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+    "rust/crates/fold-persisted/src/timeseries_store/sample_retention.rs"
   ],
   "flags": [
     "--no-external-by-default",

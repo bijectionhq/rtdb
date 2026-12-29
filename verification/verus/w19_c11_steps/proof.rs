@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs"]
 mod sample_retention_step;
 #[path = "../../../rust/crates/storage-encoding/src/digest_step.rs"]
 mod digest_step;

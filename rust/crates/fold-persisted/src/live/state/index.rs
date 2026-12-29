@@ -4,7 +4,7 @@ use super::*;
 use crate::live::boundary::{AdvanceError, BatchClock};
 use crate::live::install;
 use crate::live::section_mark::{self, Mark, Seen};
-use crate::index::section_status;
+use crate::section_status;
 use super::cut_step::{self, Ids, Leave, Unfrozen};
 use super::index_step;
 use super::time_step;
@@ -29,7 +29,7 @@ pub struct LiveIndex {
     pub(super) batch_times: imbl::OrdMap<u64, Timestamp>,
     pub(super) config: TrieConfig,
     history: Arc<parking_lot::Mutex<BatchHistory>>,
-    pub(crate) point_routes: Arc<crate::persisted::point_routes::PointRoutes>,
+    pub(crate) point_routes: Arc<crate::point_routes::PointRoutes>,
 }
 
 /// Raw stream-local batch predecessors for a single flushed prefix.

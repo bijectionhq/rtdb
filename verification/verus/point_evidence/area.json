@@ -1,50 +1,50 @@
 {
   "summary": "What a read of one id keeps of the pages it was routed to, so that a later read leaves the file out. The evidence is the fingerprint of each row on them. It is used only when as many rows were counted as the pages say they hold, and it answers that an id has no row only where the id's fingerprint is lacking. Which ids share the pages is shown in iid_bounds (IID-BOUNDS-6).",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/point_routes.rs"
+    "rust/crates/fold-persisted/src/point_routes.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::point_evidence::publication": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::released": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::publication": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::released": "rust/crates/fold-persisted/src/point_evidence.rs",
     "proof::laws::publication_after_eviction": "verification/verus/point_evidence/laws.rs",
-    "proof::point_evidence::after_insertion": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::learning_charge": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::after_insertion": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::learning_charge": "rust/crates/fold-persisted/src/point_evidence.rs",
     "proof::laws::an_admitted_route_fits_after_eviction": "verification/verus/point_evidence/laws.rs",
-    "proof::point_evidence::rank": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::Gathered::of": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::Gathered::complete": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::Complete::lacks": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
-    "proof::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+    "proof::point_evidence::rank": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::Gathered::of": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::Gathered::add": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::Gathered::complete": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::Complete::lacks": "rust/crates/fold-persisted/src/point_evidence.rs",
+    "proof::point_evidence::Complete::excludes": "rust/crates/fold-persisted/src/point_evidence.rs",
     "proof::laws::exclusions_are_local": "verification/verus/point_evidence/laws.rs",
     "proof::laws::an_id_without_its_fingerprint_has_no_row": "verification/verus/point_evidence/laws.rs"
   },
   "controls": {
     "duplicate_learners_flush_the_cache": {
       "defect": "A late duplicate asks to evict a resident before the existing route is recognized.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"if resident { return Publication::AlreadyPresent; }","replace":"if resident { return Publication::EvictOldest; }"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"publication","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/point_evidence.rs","find":"if resident { return Publication::AlreadyPresent; }","replace":"if resident { return Publication::EvictOldest; }"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/point_evidence.rs","function":"publication","category":"postcondition not satisfied"}]
     },
     "newly_released_bytes_remain_charged": {
       "defect": "An eviction leaves the full prior total charged.",
-      "mutate": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","find":"    held - charge\n","replace":"    held\n"}],
-      "expect": [{"file":"rust/crates/fold-persisted/src/persisted/point_evidence.rs","function":"released","category":"postcondition not satisfied"}]
+      "mutate": [{"file":"rust/crates/fold-persisted/src/point_evidence.rs","find":"    held - charge\n","replace":"    held\n"}],
+      "expect": [{"file":"rust/crates/fold-persisted/src/point_evidence.rs","function":"released","category":"postcondition not satisfied"}]
     },
     "the_last_byte_cannot_be_used": {
       "defect": "A route that fills the pool share exactly is evicted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "charge > limit - held",
           "replace": "charge >= limit - held"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "after_insertion",
           "category": "postcondition not satisfied"
         }
@@ -54,14 +54,14 @@
       "defect": "The reservation ignores the index and queue overhead.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "Some(prints) => after_insertion(pool, 1024, prints),",
           "replace": "Some(prints) => after_insertion(pool, 0, prints),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "learning_charge",
           "category": "postcondition not satisfied"
         }
@@ -71,14 +71,14 @@
       "defect": "The last earlier route is used even after its upper bound.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "lower <= asked && asked <= upper && same_pool && self.lacks(print)",
           "replace": "lower <= asked && same_pool && self.lacks(print)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "excludes",
           "category": "postcondition not satisfied"
         }
@@ -88,14 +88,14 @@
       "defect": "Two fingerprints that differ are the same to the sort.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "else if *left == *right { Ordering::Equal } else { Ordering::Greater }\n}",
           "replace": "else { Ordering::Equal }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "rank",
           "category": "postcondition not satisfied"
         }
@@ -105,14 +105,14 @@
       "defect": "Evidence is complete one row before the last.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "missing: Some(rows) }",
           "replace": "missing: Some(if rows > 0 { rows - 1 } else { 0 }) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "of",
           "category": "postcondition not satisfied"
         }
@@ -122,14 +122,14 @@
       "defect": "The last row is counted and its fingerprint is not kept.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "if self.missing.is_some() { self.prints.push(print); }",
           "replace": "match self.missing { Some(missing) => if missing > 0 { self.prints.push(print); }, None => {} }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "add",
           "category": "assertion failed"
         }
@@ -139,14 +139,14 @@
       "defect": "A read keeps evidence although it did not see every row.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "Some(missing) => if missing != 0 { return None; },",
           "replace": "Some(_) => {}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "complete",
           "category": "postcondition not satisfied"
         }
@@ -156,14 +156,14 @@
       "defect": "An id is said to have no row although its fingerprint is there.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "find": "low == self.prints.len() || self.prints[low] != print",
           "replace": "low == self.prints.len() || self.prints[low] == print"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/point_evidence.rs",
+          "file": "rust/crates/fold-persisted/src/point_evidence.rs",
           "function": "lacks",
           "category": "postcondition not satisfied"
         }

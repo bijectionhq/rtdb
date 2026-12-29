@@ -1,9 +1,8 @@
 //! SQL row images for the shared retained-event fold.
 
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod sql_step;
+use crate::sql_step;
 
-pub use super::sql_targets::{
+pub use crate::sql_targets::{
     begun_text_sections, ended_text_sections, maintained_kind, maintained_targets, targets,
 };
 
@@ -719,7 +718,7 @@ mod tests {
                 generation: 1,
                 spec: SpatialSpec { encoding: TAGGED_WKB_V1.into() }.encode().unwrap(),
             };
-            assert_eq!(super::super::sql_targets::spatial_projection(&declaration).err().unwrap().code, invalid_record().code);
+            assert_eq!(crate::sql_targets::spatial_projection(&declaration).err().unwrap().code, invalid_record().code);
         }
     }
 

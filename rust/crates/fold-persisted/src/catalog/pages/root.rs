@@ -109,6 +109,8 @@ pub(super) struct RootImage {
 impl super::page_names::PageNames for RootImage {
     fn database_id(&self) -> SpaceId { self.database_id }
 
+    fn rename(&mut self, digest: Digest) -> PageAllocation<PageRef> { RootImage::rename(self, digest) }
+
     fn name_bytes(&mut self, bytes: &[u8]) -> PageAllocation<PageRef> {
         RootImage::name_bytes(self, bytes)
     }
@@ -561,7 +563,7 @@ impl BoundedCatalog {
             }
         }
         let mut root = image.root.clone();
-        root.series.attach(&store);
+        root.series.attach(store.series_reader());
         Ok(Self { store, root, schema, sketches, tables: image.tables.clone(), cache,
             successors: Arc::new(NoSuccessors), absorbed: None })
     }
@@ -730,7 +732,7 @@ impl BoundedCatalog {
     }
 
     pub(in crate::catalog) fn stored_series(mut self) -> Result<Self> {
-        self.root.series.stored(&self.store);
+        self.root.series.stored(self.store.series_reader());
         self.root.series_catalog.stored();
         Ok(self)
     }

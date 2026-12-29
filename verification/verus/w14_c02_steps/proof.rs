@@ -6,7 +6,7 @@ mod read_files_step;
 mod handle_step;
 #[path = "../../../rust/crates/erasure/src/passes/erasure/audit/content_step.rs"]
 mod content_step;
-#[path = "../../../rust/crates/fold-persisted/src/index/sql/sql_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/sql_step.rs"]
 mod sql_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs"]
 mod operations_step;

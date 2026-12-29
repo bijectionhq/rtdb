@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series_catalog/series_catalog_step.rs"]
 mod series_catalog_step;
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/values/values_step.rs"]
 mod values_step;
 #[path = "../../../rust/crates/client-api/src/view/view_step.rs"]
 mod view_step;

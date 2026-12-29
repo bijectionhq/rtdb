@@ -30,7 +30,16 @@ pub(super) struct PageStore {
     pub(super) memory: Option<Arc<HeadMemory>>,
 }
 
+#[async_trait::async_trait]
+impl crate::series_pages::SeriesPageReader for PageStore {
+    async fn fetch(&self, page: PageRef) -> Result<Bytes> { PageStore::fetch(self, page).await }
+}
+
 impl PageStore {
+    pub(super) fn series_reader(&self) -> Arc<dyn crate::series_pages::SeriesPageReader> {
+        Arc::new(Self { memory: None, ..self.clone() })
+    }
+
     pub(super) fn cache_key(&self, page: PageRef) -> CacheKey {
         CacheKey::new(page, self.names.name(&page.digest), self.codec)
     }

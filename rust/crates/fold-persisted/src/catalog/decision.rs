@@ -39,10 +39,7 @@ impl BoundedCatalogDecision {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CatalogRefusal(pub BoundedCatalogDecision);
 
-#[derive(Debug)]
-pub(super) struct PageLimit;
-
-pub(super) type PageAllocation<T> = std::result::Result<T, PageLimit>;
+pub(super) use crate::page_names::{PageAllocation, PageLimit};
 
 impl From<PageLimit> for CatalogRefusal {
     fn from(_: PageLimit) -> Self { Self(BoundedCatalogDecision::PageSpaceExhausted) }

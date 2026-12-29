@@ -2,8 +2,8 @@
   "summary": "Expiry clocks, spatial and lifetime index eligibility, series extent equality, revision reuse and the block and value cut required to reuse a checkpoint projection.",
   "caller_sources": [
     "rust/crates/query/src/sections/read.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs"
+    "rust/crates/fold-persisted/src/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/values.rs"
   ],
   "flags": [
     "--edition",
@@ -14,7 +14,7 @@
   ],
   "required_functions": {
     "proof::read_w43_step::resolve": "rust/crates/query/src/sections/read/read_w43_step.rs",
-    "proof::timeseries_store_w43_step::reusable": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::reusable": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
     "proof::laws::fixing_the_first_read_preserves_its_clock": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::only_stored_rows_skip_expiry": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::two_reuses_preserve_the_original_revision": "verification/verus/w43_a03_steps/laws.rs",
@@ -22,8 +22,8 @@
     "proof::read_w43_step::may_order_expiry": "rust/crates/query/src/sections/read/read_w43_step.rs",
     "proof::laws::spatial_filtering_needs_a_live_clock": "verification/verus/w43_a03_steps/laws.rs",
     "proof::laws::membership_or_a_resume_excludes_lifetime_order": "verification/verus/w43_a03_steps/laws.rs",
-    "proof::timeseries_store_w43_step::same_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
-    "proof::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::same_extent": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
+    "proof::timeseries_store_w43_step::same_projection": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
     "proof::read_w43_step::ordered_access": "rust/crates/query/src/sections/read/read_w43_step.rs"
   },
   "controls": {
@@ -48,14 +48,14 @@
       "defect": "Reuses the old revision even when the block identity changes.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
           "find": "same_block && masks()",
           "replace": "!same_block || masks()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
           "function": "reusable",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Inverts slot equality when all three extent sizes match.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
           "find": "left.2 == right.2 && slots()",
           "replace": "left.2 == right.2 && !slots()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
           "function": "same_extent",
           "category": "postcondition not satisfied"
         }
@@ -116,14 +116,14 @@
       "defect": "Reuses a projection made at an earlier value cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
           "find": "same_block && cut == through",
           "replace": "same_block && cut <= through"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/timeseries_store_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/timeseries_store_w43_step.rs",
           "function": "same_projection",
           "category": "postcondition not satisfied"
         }

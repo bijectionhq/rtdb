@@ -1,7 +1,7 @@
 {
   "summary": "Pure database read and handle, erase audit, SQL section, lifecycle desk and restore record decisions.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/index/sql_targets.rs",
+    "rust/crates/fold-persisted/src/sql_targets.rs",
     "rust/crates/adapter-feeds/src/read_files.rs",
     "rust/crates/database/src/confirmed_head.rs",
     "rust/crates/database/src/lib.rs",
@@ -19,9 +19,9 @@
     "silent"
   ],
   "required_functions": {
-    "proof::sql_step::unshared": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::text_targets": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::single_column": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::unshared": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::text_targets": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::single_column": "rust/crates/fold-persisted/src/sql_step.rs",
     "proof::content_step::own_patch": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::prior_data": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::laws::data_replacement_names_the_exact_prior": "verification/verus/w14_c02_steps/laws.rs",
@@ -55,19 +55,19 @@
     "proof::content_step::shown_through": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::walk_exceeded": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
     "proof::content_step::bears_value": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
-    "proof::sql_step::check_place": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::admits_router": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::includes_table": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::capture_range": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::maintained": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::is_kept": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::vector_width": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::transaction_position": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::own_position": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::read_cut": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::holds_text": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::asked_from": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
-    "proof::sql_step::place_charge": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+    "proof::sql_step::check_place": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::admits_router": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::includes_table": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::capture_range": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::maintained": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::is_kept": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::vector_width": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::transaction_position": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::own_position": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::read_cut": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::holds_text": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::asked_from": "rust/crates/fold-persisted/src/sql_step.rs",
+    "proof::sql_step::place_charge": "rust/crates/fold-persisted/src/sql_step.rs",
     "proof::operations_step::owns_reservation": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
     "proof::operations_step::published_child": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
     "proof::operations_step::attach_birth": "rust/crates/cell/src/lifecycle/desk/operations/operations_step.rs",
@@ -199,14 +199,14 @@
       "defect": "A shared name restarts its text statistics.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if shared { None } else { Some(name) }",
           "replace": "Some(name)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "unshared",
           "category": "postcondition not satisfied"
         }
@@ -216,14 +216,14 @@
       "defect": "A valid search declaration loses all its targets.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "Ok(targets) => targets, Err(_) => Vec::new()",
           "replace": "Ok(_) => Vec::new(), Err(_) => Vec::new()"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "text_targets",
           "category": "postcondition not satisfied"
         }
@@ -233,14 +233,14 @@
       "defect": "A projection accepts the first of several columns.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if columns.len() == 1",
           "replace": "if columns.len() >= 1"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "single_column",
           "category": "postcondition not satisfied"
         }
@@ -250,14 +250,14 @@
       "defect": "Noncanonical keys are sent to the lineage lookup.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "(true, false) | (false, true) => PlaceCheck::Reject,",
           "replace": "(true, false) | (false, true) => PlaceCheck::Locate,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "check_place",
           "category": "postcondition not satisfied"
         }
@@ -267,14 +267,14 @@
       "defect": "Owning a place bypasses router activation at the read cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "owns_place && serves_cut",
           "replace": "owns_place || serves_cut"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "admits_router",
           "category": "postcondition not satisfied"
         }
@@ -284,14 +284,14 @@
       "defect": "A request covering every table loses all maintained targets.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "Some(matches_table) => matches_table,\n        None => true,",
           "replace": "Some(matches_table) => matches_table,\n        None => false,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "includes_table",
           "category": "postcondition not satisfied"
         }
@@ -301,14 +301,14 @@
       "defect": "A placed scan applies the home bounds before discovering logical places.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if home { requested } else { all }",
           "replace": "if home { all } else { requested }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "capture_range",
           "category": "postcondition not satisfied"
         }
@@ -805,14 +805,14 @@
       "defect": "Keeps spatial sections for a vector declaration.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "    } else if vector {\n        Maintained::Vector",
           "replace": "    } else if vector {\n        Maintained::Spatial"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "maintained",
           "category": "postcondition not satisfied"
         }
@@ -822,14 +822,14 @@
       "defect": "Keeps sections for a declaration that has none here.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "Maintained::Nothing => false,",
           "replace": "Maintained::Nothing => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "is_kept",
           "category": "postcondition not satisfied"
         }
@@ -839,14 +839,14 @@
       "defect": "Refuses the widest vector that the codec holds.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if dimensions <= u16::MAX as u32 {",
           "replace": "if dimensions < u16::MAX as u32 {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "vector_width",
           "category": "postcondition not satisfied"
         }
@@ -856,14 +856,14 @@
       "defect": "Refuses a position to the first transaction.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if id >= 0 { Some(id as u64) } else { None }\n}\n\n/// The position of an event",
           "replace": "if id > 0 { Some(id as u64) } else { None }\n}\n\n/// The position of an event"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "transaction_position",
           "category": "postcondition not satisfied"
         }
@@ -873,14 +873,14 @@
       "defect": "Gives an event of another write a position.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if same_time && same_write { transaction_position(id) }",
           "replace": "if same_time { let _ = same_write; transaction_position(id) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "own_position",
           "category": "postcondition not satisfied"
         }
@@ -890,14 +890,14 @@
       "defect": "Reads below the own write of the reader.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if own > basis { own } else { basis }",
           "replace": "if own > basis { basis } else { basis }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "read_cut",
           "category": "postcondition not satisfied"
         }
@@ -907,14 +907,14 @@
       "defect": "Holds statistics of a dropped declaration.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "    !dropped && search\n}",
           "replace": "    { let _ = dropped; search }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "holds_text",
           "category": "postcondition not satisfied"
         }
@@ -924,14 +924,14 @@
       "defect": "Leaves the early history of an erased row in place.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "if erases { i64::MIN } else { lower }\n}",
           "replace": "{ let _ = erases; lower }\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "asked_from",
           "category": "postcondition not satisfied"
         }
@@ -941,14 +941,14 @@
       "defect": "Charges nothing for the place itself.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "find": "entry.saturating_mul(2).saturating_add(place) as u64",
           "replace": "{ let _ = place; entry.saturating_mul(2) as u64 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/sql/sql_step.rs",
+          "file": "rust/crates/fold-persisted/src/sql_step.rs",
           "function": "place_charge",
           "category": "postcondition not satisfied"
         }

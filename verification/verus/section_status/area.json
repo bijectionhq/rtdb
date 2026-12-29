@@ -10,12 +10,12 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::section_status": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::production::section_status": "rust/crates/fold-persisted/src/section_status.rs",
     "proof::laws::an_unknown_bound_is_missing": "verification/verus/section_status/laws.rs",
     "proof::laws::an_advertised_run_carries_the_section": "verification/verus/section_status/laws.rs",
     "proof::laws::a_run_reaching_the_generation_is_missing": "verification/verus/section_status/laws.rs",
-    "proof::production::segment_covers": "rust/crates/fold-persisted/src/index/section_status.rs",
-    "proof::production::marked": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::production::segment_covers": "rust/crates/fold-persisted/src/section_status.rs",
+    "proof::production::marked": "rust/crates/fold-persisted/src/section_status.rs",
     "proof::laws::a_gap_stays_a_gap": "verification/verus/section_status/laws.rs",
     "proof::laws::the_first_indexed_write_of_a_generation_is_complete": "verification/verus/section_status/laws.rs",
     "proof::laws::a_merged_segment_has_no_gap": "verification/verus/section_status/laws.rs",
@@ -24,7 +24,7 @@
     "proof::recorded_sections::reaches": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
     "proof::recorded_sections::manifest_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
     "proof::laws::a_manifest_that_answers_has_no_missing_run": "verification/verus/section_status/laws.rs",
-    "proof::production::leaves_gap": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::production::leaves_gap": "rust/crates/fold-persisted/src/section_status.rs",
     "proof::recorded_sections::every_run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs"
   },
   "controls": {
@@ -49,14 +49,14 @@
       "defect": "A compacted run without positions is read as predating the generation, so its rows are omitted.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "find": "pub fn section_status(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Missing,",
           "replace": "pub fn section_status(advertised: bool, last_written: Option<u64>, generation: u64) -> SectionStatus {\n    if advertised {\n        SectionStatus::Advertised\n    } else {\n        match last_written {\n            Some(last) => if last < generation { SectionStatus::Predates } else { SectionStatus::Missing },\n            None => SectionStatus::Predates,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "function": "section_status",
           "category": "postcondition not satisfied"
         }
@@ -66,14 +66,14 @@
       "defect": "A write that did not derive the section leaves the segment complete, so a flush publishes a section without its rows.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "find": "generation) } else { complete && position < generation }",
           "replace": "generation) } else { complete }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "function": "marked",
           "category": "postcondition not satisfied"
         }
@@ -83,14 +83,14 @@
       "defect": "A segment with a row at the generation answers for a section that it does not have.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "find": "        Some(last) => complete || last < generation,",
           "replace": "        Some(last) => complete || last <= generation,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "function": "segment_covers",
           "category": "postcondition not satisfied"
         }
@@ -134,14 +134,14 @@
       "defect": "A write of rows at the first position of the generation without the section leaves it complete.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "find": "complete && wrote_rows && !indexed && generation <= position\n}",
           "replace": "complete && wrote_rows && !indexed && generation < position\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/index/section_status.rs",
+          "file": "rust/crates/fold-persisted/src/section_status.rs",
           "function": "leaves_gap",
           "category": "postcondition not satisfied"
         }

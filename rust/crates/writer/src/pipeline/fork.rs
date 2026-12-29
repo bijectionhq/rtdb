@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use super::WriterCore;
 use rtdb_writer_retention::retention::RetentionSnapshot;
-use rtdb_fold_persisted::history::settlement::Settlement;
+use rtdb_fold_persisted::head::settlement::Settlement;
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootBasis, RootCut};
 use rtdb_dr_recovery::family_head::recovery::image::AppliedClosure;
 use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};

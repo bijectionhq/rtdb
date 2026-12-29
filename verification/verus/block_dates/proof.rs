@@ -11,7 +11,7 @@ pub mod database;
 #[path = "../../../rust/crates/storage-encoding/src/coord/line.rs"]
 mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/block_dates.rs"]
 mod block_dates;
 
 mod laws;

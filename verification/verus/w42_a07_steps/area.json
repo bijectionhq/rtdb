@@ -2,7 +2,7 @@
   "summary": "Pure decisions for partner import deadlines, series prefix charges and the handoff of unconfirmed holds.",
   "caller_sources": [
     "rust/crates/cell/src/control/partner_node.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/values.rs",
     "rust/crates/unit-store/src/lineage/unconfirmed_holds.rs"
   ],
   "flags": [
@@ -14,8 +14,8 @@
   ],
   "required_functions": {
     "proof::partner_node_w42_step::import_millis": "rust/crates/cell/src/control/partner_node/partner_node_w42_step.rs",
-    "proof::values_w42_step::first_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
-    "proof::values_w42_step::copy_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+    "proof::values_w42_step::first_charge": "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs",
+    "proof::values_w42_step::copy_charge": "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs",
     "proof::unconfirmed_holds_w42_step::handoff": "rust/crates/unit-store/src/lineage/unconfirmed_holds/unconfirmed_holds_w42_step.rs",
     "proof::laws::due_order": "verification/verus/w42_a07_steps/laws.rs",
     "proof::laws::charges_compose": "verification/verus/w42_a07_steps/laws.rs",
@@ -43,14 +43,14 @@
       "defect": "Charges a full page for a short value.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs",
           "find": "    if length < width { length } else { width }\n",
           "replace": "    if length == 0 { length } else { width }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs",
           "function": "first_charge",
           "category": "postcondition not satisfied"
         }
@@ -60,14 +60,14 @@
       "defect": "Charges a copy for a value that exactly fills its first page.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs",
           "find": "if length > width { Some(prefix) } else { None }",
           "replace": "if length >= width { Some(prefix) } else { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w42_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w42_step.rs",
           "function": "copy_charge",
           "category": "postcondition not satisfied"
         }

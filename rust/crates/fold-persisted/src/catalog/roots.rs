@@ -825,12 +825,12 @@ mod tests {
         let installed = head.catalog().with_head_image_with(&head.meta, &crate::BaseHead, &base_inventory())?;
         assert_eq!(base.top_digest(rtdb_storage_encoding::coord::Lsn(0))?, installed.top_digest(rtdb_storage_encoding::coord::Lsn(0))?);
 
-        let placed = crate::history::test_admission::admit_retired_family(&head.meta)?;
+        let placed = crate::test_admission::admit_retired_family(&head.meta)?;
         let kind = Kind::Unsupported(UnsupportedKind::BehindSchema);
         assert!(catalogs.checkpoint(head.catalog(), &placed).err().unwrap().is(&kind));
         let codec: &dyn HeadExtension = &crate::BaseHead;
         let mut inventory = codec.inventory()?;
-        crate::history::test_admission::register_retired_family(&mut inventory)?;
+        crate::test_admission::register_retired_family(&mut inventory)?;
         let refusal = head.catalog().with_head_image_with(&placed, codec, &inventory).err().unwrap();
         assert_eq!(refusal.code, rtdb_value::errors::FORMAT_UNSUPPORTED);
         Ok(())
@@ -844,7 +844,7 @@ mod tests {
         impl HeadExtension for SelectedHead {
             fn inventory(&self) -> Result<SchemaInventory> {
                 let mut inventory = base_inventory();
-                crate::history::test_admission::register_retired_family(&mut inventory)?;
+                crate::test_admission::register_retired_family(&mut inventory)?;
                 Ok(inventory)
             }
 
@@ -863,7 +863,7 @@ mod tests {
         let aligned = catalogs.checkpoint(head.catalog(), &head.meta)?;
         assert!(!catalogs.open_image(&aligned)?.unwrap().placed());
 
-        let admitted = crate::history::test_admission::admit_retired_family(&head.meta)?;
+        let admitted = crate::test_admission::admit_retired_family(&head.meta)?;
         let refusal = catalogs.checkpoint(head.catalog(), &admitted).err().unwrap();
         assert_eq!(refusal.code, rtdb_value::errors::FORMAT_UNSUPPORTED);
         Ok(())

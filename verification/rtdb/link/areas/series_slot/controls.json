@@ -1,7 +1,7 @@
 [
   {
     "name": "a_neighboring_block_answers_the_same_slot",
-    "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
     "find": "    held == asked\n",
     "replace": "    held <= asked\n",
     "theorem": "link_same_block_spec"
@@ -36,7 +36,7 @@
   },
   {
     "name": "a_slot_made_after_the_cut_is_open",
-    "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/standing_slot.rs",
+    "file": "rust/crates/fold-persisted/src/timeseries_store/standing_slot.rs",
     "find": "born <= cut && !hidden",
     "replace": "!hidden",
     "theorem": "link_open_slot"

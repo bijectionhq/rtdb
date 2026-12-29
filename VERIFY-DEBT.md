@@ -13878,3 +13878,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - [ ] Pass 29A, signed section storage (unverified)
   - [ ] Check the locked index-section, index and unit-store targets with and without Arrow and exercise outline, restart, section, zone map and cache tests.
   - [ ] Replay the section, moved-entry, summary, ordered-key and zone-map areas, their shell checks and in-place controls.
+
+- [ ] Pass 29B, persisted fold boundaries (unverified)
+  - [ ] Compile fold-persisted and writer with default, parquet and test-support features and check all series consumers.
+  - [ ] Exercise census, section marks, negative point evidence, cap settlement, SQL text epochs, series recovery, page reuse and detached reads.
+  - [ ] Replay affected Verus areas, in-place verification, shell controls and links for the moved modules.

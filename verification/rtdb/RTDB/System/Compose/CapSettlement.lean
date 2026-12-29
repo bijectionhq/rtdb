@@ -4,7 +4,7 @@ set_option autoImplicit false
 See spec/writer.allium.
 
 When a head may drop the caps of the forks and restores behind it, as
-`rust/crates/fold-persisted/src/history/settlement/decision.rs` decides it. A cap hides, from each run at or below its
+`rust/crates/fold-persisted/src/head/settlement/decision.rs` decides it. A cap hides, from each run at or below its
 marker, the versions above its position. A run is a file of the catalog or a run of the cold archive.
 
 * `settled_run`: a run above the highest cap reads the same without the caps.

@@ -438,7 +438,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, Sample, KeyId, Version};
-    use crate::{history::DbHead, persisted::timeseries_store::InstantSeriesDelta};
+    use crate::{history::DbHead, timeseries_store::InstantSeriesDelta};
     use rtdb_series::instant::{Edit, Op};
     use rtdb_schema::model::TableName;
     use rtdb_storage_encoding::{coord::{Cut, TimedCut}, schema::Schema};

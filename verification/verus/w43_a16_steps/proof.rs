@@ -4,7 +4,7 @@
 pub mod kind;
 pub mod filter { pub use crate::kind; }
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs"]
 mod values_w43_step;
 #[path = "../../../rust/crates/read/src/filter/operand/operand_w43_step.rs"]
 mod operand_w43_step;

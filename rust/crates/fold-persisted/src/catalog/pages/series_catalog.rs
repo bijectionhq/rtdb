@@ -4,9 +4,9 @@
 //! pages therefore need neither a resident body nor an I/O on the write path.
 use super::{BTreeMap, BTreeSet, Bytes, Digest, ObjectName, PageRef, PageStore, Result, RootImage,
     SeriesPages, corrupt, decode, encode, sha256};
-use crate::{history::InstantSeriesManifest, persisted::timeseries_store::{DecodeBudget, SeriesRecords}};
+use crate::{history::InstantSeriesManifest, timeseries_store::{DecodeBudget, SeriesRecords}};
 use imbl::OrdMap;
-use super::series::Buffered;
+use crate::series_pages::Buffered;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use std::sync::Arc;
 use serde::{Deserialize, Serialize};

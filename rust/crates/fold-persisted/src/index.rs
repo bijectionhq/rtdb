@@ -17,12 +17,10 @@ mod index_w50_step;
 mod captured_owner;
 pub mod derive;
 mod paged;
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub mod section_status;
+use crate::section_status;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_step;
 pub mod sql;
-pub mod sql_targets;
 
 use rtdb_value::error::public;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -1220,7 +1218,7 @@ mod tests {
         require_read_owner(&head, at).unwrap();
         assert_eq!(require_read_owner(&head, Cut::new([2; 16], 2)).unwrap_err().code, crate::errors::FOREIGN_BASIS);
         assert_eq!(require_read_owner(&head, Cut::new([1; 16], 3)).unwrap_err().code, rtdb_value::errors::BASIS_AHEAD);
-        let moved = crate::history::test_admission::admit_retired_family(&head.meta).unwrap();
+        let moved = crate::test_admission::admit_retired_family(&head.meta).unwrap();
         assert!(require_read_owner(&head.clone().with_meta(Arc::new(moved)), at).is_err());
         require_read_owner(&head, at).unwrap();
     }

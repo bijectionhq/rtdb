@@ -4,7 +4,7 @@ import RTDB.Erase.SeriesInstant
 
 /-! Which samples of a series a read at a cut sees. `format/src/timeseries/retraction_cut.rs` `seen_prefix`, the contract
 of `seen_at` in Verus area `retraction_cut`, is Lean `RTDB.Read.Changes.seenAt`. Its `masked`, the contract of `masked_at`,
-and `open_slot` of `fold-persisted/src/persisted/timeseries_store/standing_slot.rs`, over which `standing` is stated, are the
+and `open_slot` of `fold-persisted/src/timeseries_store/standing_slot.rs`, over which `standing` is stated, are the
 two halves of Lean `RTDB.Erase.SeriesInstant.Slot.openAt`. -/
 
 namespace RTDB.Link.series_slot

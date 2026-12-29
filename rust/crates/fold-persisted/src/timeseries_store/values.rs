@@ -15,7 +15,7 @@ mod values_w43_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod values_w47_step;
 
-pub(crate) use crate::catalog::ValueDelta;
+pub(crate) use crate::series_pages::ValueDelta;
 
 type Directory = BTreeMap<[u8; 32], ValueDelta>;
 
@@ -46,7 +46,7 @@ impl Values for InstantSeriesManifest {
         Ok(Some((id, len)))
     }
 
-    fn load_scratch(&self, length: u64) -> u64 { crate::catalog::SeriesPages::load_scratch(length) }
+    fn load_scratch(&self, length: u64) -> u64 { crate::series_pages::SeriesPages::load_scratch(length) }
 
     async fn load(&self, id: [u8; 32], length: u64) -> Result<Bytes> { self.pages.load(id, length).await }
 
@@ -54,7 +54,7 @@ impl Values for InstantSeriesManifest {
         &self, id: [u8; 32], length: u64, scratch: &mut impl rtdb_budget::admission::Admission,
         keep: impl FnOnce(&[u8]) -> Result<usize> + Send,
     ) -> Result<Bytes> {
-        let width = crate::catalog::SeriesPages::WIDTH as u64;
+        let width = crate::series_pages::SeriesPages::WIDTH as u64;
         scratch.charge(values_w42_step::first_charge(length, width))?;
         self.pages.load_prefix(id, length, |first| {
             let prefix = keep(first)?;
@@ -255,7 +255,7 @@ impl InstantSeriesManifest {
 
     /// The cold path independently counts every slot, including masked slots,
     /// and every put, including superseded puts without a corresponding slot.
-    pub(crate) fn check_directory(&self, pages: &crate::catalog::SeriesPages) -> Result<()> {
+    pub(crate) fn check_directory(&self, pages: &crate::series_pages::SeriesPages) -> Result<()> {
         let named = self.named_values()?;
         for (id, value) in &named {
             if !pages.matches(id, value.length, value.added) { return Err(invalid("Series value occurrence count mismatch")); }
@@ -276,7 +276,7 @@ impl InstantSeriesManifest {
         Ok(())
     }
 
-    pub(crate) fn bind_pages(&mut self, pages: crate::catalog::SeriesPages, through: Version, floor: Version) -> Result<()> {
+    pub(crate) fn bind_pages(&mut self, pages: crate::series_pages::SeriesPages, through: Version, floor: Version) -> Result<()> {
         self.check_value_cut(through)?;
         if !store_step::series_floor_matches_manifest(floor.0, self.retained_floor) {
             return Err(invalid("Series floor differs from register"));

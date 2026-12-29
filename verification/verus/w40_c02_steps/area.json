@@ -5,7 +5,7 @@
     "rust/crates/client/src/database.rs",
     "rust/crates/series/src/series_query.rs",
     "rust/crates/read/src/read/series/range.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/series.rs",
+    "rust/crates/fold-persisted/src/series_pages.rs",
     "rust/crates/domain/src/typed_tables.rs",
     "rust/crates/adapter-api/src/typed/read_admission.rs"
   ],
@@ -19,7 +19,7 @@
   "required_functions": {
     "proof::database_w40_step::pin_receipt": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::pin_advances": "rust/crates/client/src/database/database_w40_step.rs",
-    "proof::series_w40_step::occurrences": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::occurrences": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
     "proof::database_w40_step::asks_twice": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::judge": "rust/crates/client/src/database/database_w40_step.rs",
     "proof::database_w40_step::makes_room": "rust/crates/client/src/database/database_w40_step.rs",
@@ -36,10 +36,10 @@
     "proof::series_query_w40_step::rows_bytes": "rust/crates/series/src/series_query/series_query_w40_step.rs",
     "proof::range_w40_step::shared_range": "rust/crates/read/src/read/series/range/range_w40_step.rs",
     "proof::range_w40_step::is_last": "rust/crates/read/src/read/series/range/range_w40_step.rs",
-    "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+    "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+    "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+    "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
     "proof::typed_tables_w40_step::is_engine_only": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
     "proof::typed_tables_w40_step::is_typed": "rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs",
     "proof::read_admission_w40_step::is_based": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
@@ -371,14 +371,14 @@
       "defect": "Leaves the last short page of a value out of the count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "find": "else { pages > 0 && pages - 1 == whole }",
           "replace": "else { pages == whole }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "function": "is_paged",
           "category": "postcondition not satisfied"
         }
@@ -388,14 +388,14 @@
       "defect": "Asks for a full page where fewer bytes are left.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "find": "    if left < 262_144 { left } else { 262_144 }\n}",
           "replace": "    262_144\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "function": "part_of",
           "category": "postcondition not satisfied"
         }
@@ -405,14 +405,14 @@
       "defect": "Funds no memory for a value of several pages.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "find": "    if length > PAGE { PAGE } else { 0 }\n",
           "replace": "    0\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "function": "scratch",
           "category": "postcondition not satisfied"
         }
@@ -422,14 +422,14 @@
       "defect": "Takes nothing of a page that a prefix needs whole.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "find": "    if page < rest { page } else { rest }\n",
           "replace": "    if page < rest { 0 } else { rest }\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "function": "taken",
           "category": "postcondition not satisfied"
         }
@@ -575,14 +575,14 @@
       "defect": "Rejects removal of exactly the held count.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "find": "if removed > held { return None; }",
           "replace": "if removed >= held { return None; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+          "file": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
           "function": "occurrences",
           "category": "postcondition not satisfied"
         }

@@ -8,7 +8,7 @@ mod event_step;
 mod ipc_step;
 #[path = "../../../rust/crates/fold-persisted/src/head/head_step.rs"]
 mod head_step;
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/store_step.rs"]
 mod store_step;
 #[path = "../../../rust/crates/fold-persisted/src/snapshot/snapshot_step.rs"]
 mod snapshot_step;

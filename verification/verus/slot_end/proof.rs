@@ -13,16 +13,16 @@ pub mod database;
 mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/slot_end.rs"]
 mod slot_end;
 use slot_end::SlotEnd;
 
 #[path = "../../../rust/crates/domain/src/cut_selection.rs"]
 pub mod cut_selection;
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/admitted_cut.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/admitted_cut.rs"]
 mod admitted_cut;
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/displaced.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/sample_retention/displaced.rs"]
 mod displaced;
 
 mod laws;

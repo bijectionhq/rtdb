@@ -1,7 +1,7 @@
 {
   "summary": "Agreement of series value lengths and spatial test admission for declared column kinds.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/values.rs",
     "rust/crates/read/src/filter/operand.rs"
   ],
   "flags": [
@@ -12,7 +12,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::values_w43_step::same_length": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs",
+    "proof::values_w43_step::same_length": "rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs",
     "proof::operand_w43_step::declared_kind": "rust/crates/read/src/filter/operand/operand_w43_step.rs",
     "proof::operand_w43_step::spatial_fault": "rust/crates/read/src/filter/operand/operand_w43_step.rs",
     "proof::laws::shared_length": "verification/verus/w43_a16_steps/laws.rs",
@@ -24,14 +24,14 @@
       "defect": "Accepts a longer reference for an existing series value.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs",
           "find": "    recorded == observed\n",
           "replace": "    recorded <= observed\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w43_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w43_step.rs",
           "function": "same_length",
           "category": "postcondition not satisfied"
         }

@@ -2847,7 +2847,7 @@ async fn one_series_update_reuses_radix_subtrees_and_matches_a_cold_writer() -> 
     assert_eq!(prefix.as_ref(), &payload[..7]);
     let mut wrong = SeriesPages::default();
     wrong.install([0; 32], len, 1, opened.root.series.directory(&id).unwrap().2.to_vec())?;
-    wrong.attach(&opened.store);
+    wrong.attach(opened.store.series_reader());
     assert!(wrong.load_prefix([0; 32], len, |_| Ok(7)).await.is_err());
     let retained = *before.intersection(&after).next().unwrap();
     media.retire(&opened.store.key(retained)?).await.unwrap();

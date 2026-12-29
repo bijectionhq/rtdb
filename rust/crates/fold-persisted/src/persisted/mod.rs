@@ -20,14 +20,11 @@ mod page_fetch;
 mod page_reader;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_routes;
-#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod point_evidence;
-pub(crate) mod point_routes;
+use crate::point_routes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_ahead;
 mod read_set;
-pub mod timeseries_store;
+pub use crate::timeseries_store;
 mod visible;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};

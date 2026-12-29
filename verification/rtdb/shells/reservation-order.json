@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/point_routes.rs"
+        "rust/crates/fold-persisted/src/point_routes.rs"
       ],
       "require": {
         "only a complete point route competes for its own reservation under the cache lock": "let Learning \\{ key: learned, upper, fingerprints, charge \\} = learned;\\s*let Some\\(fingerprints\\) = fingerprints\\.complete\\(\\) else \\{ return \\};\\s*let route = Route \\{ upper, fingerprints, charge \\};\\s*let mut entries = self\\.0\\.lock\\(\\);\\s*let resident = entries\\.routes\\.contains_key\\(&learned\\);\\s*let pool = route\\.charge\\.budget\\(\\)\\.limit_bytes\\(\\);\\s*let total = loop \\{\\s*match publication\\(resident, pool, entries\\.bytes, route\\.charge\\.bytes\\(\\)\\) \\{\\s*Publication::AlreadyPresent => return,\\s*Publication::Insert\\(total\\) => break total,\\s*Publication::EvictOldest => \\{\\}\\s*\\}",

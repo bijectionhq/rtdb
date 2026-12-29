@@ -127,7 +127,7 @@ pub(crate) fn totals_mismatch() -> Anomaly {
 
 pub fn includes(table: &TableRef) -> bool {
     census_step::counts_table(
-        table.schema == rtdb_fold_core::temporal::time_map::SCHEMA, *table == crate::history::group_counts_table(),
+        table.schema == rtdb_fold_core::temporal::time_map::SCHEMA, *table == crate::branch_table::group_counts_table(),
     )
 }
 
@@ -159,7 +159,7 @@ fn index_cells<'a>(columns: impl Iterator<Item = &'a str>, cells: &StructFields<
 
 pub fn index_bytes(
     _table: &TableRef,
-    definition: Option<&crate::meta::BranchTable>,
+    definition: Option<&crate::branch_table::BranchTable>,
     cells: &StructFields<Value>,
     key_bytes: u64,
 ) -> Result<u64> {
@@ -182,7 +182,7 @@ fn row_id(cells: &StructFields<Value>) -> Result<EntityId> {
 
 pub fn measure(
     table: &TableRef,
-    definition: Option<&crate::meta::BranchTable>,
+    definition: Option<&crate::branch_table::BranchTable>,
     mut cells: StructFields<Value>,
 ) -> Result<(Vec<u8>, RowSize)> {
     let id = row_id(&cells)?;

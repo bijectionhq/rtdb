@@ -8,37 +8,37 @@
     "decision"
   ],
   "caller_sources": [
-    "rust/crates/fold-persisted/src/history/settlement.rs",
+    "rust/crates/fold-persisted/src/head/settlement.rs",
     "rust/crates/writer/src/pipeline/fork.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/maintenance/src/jobs/domain.rs"
   ],
   "required_functions": {
-    "proof::decision::Held::archived": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::Held::file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::archive_waits": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::defer_offload": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::free": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs"
+    "proof::decision::Held::archived": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::Held::file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::archive_waits": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::defer_offload": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::free": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::decide": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::top": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::Settled::at": "rust/crates/fold-persisted/src/head/settlement/decision.rs"
   },
   "controls": {
     "an_existing_blocker_delays_offload": {
       "defect": "The caller delays only when the archive already blocks settlement.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "find": "{ !blocked() } else { false }", "replace": "{ blocked() } else { false }"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "function": "defer_offload", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "{ !blocked() } else { false }", "replace": "{ blocked() } else { false }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "defer_offload", "category": "postcondition not satisfied"}]
     },
     "archive_at_birth_is_local": {
       "defect": "The last inherited run becomes local at the selected parent cut.",
       "mutate": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "find": "let inherited = match birth { Some(at) => through <= at, None => false };",
         "replace": "let inherited = match birth { Some(at) => through < at, None => false };"
       }],
       "expect": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "function": "archived",
         "category": "postcondition not satisfied"
       }]
@@ -46,12 +46,12 @@
     "catalog_uses_the_cap_as_admission": {
       "defect": "A file admitted at zero is taken for a child file because its cap coordinate is positive.",
       "mutate": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "find": "Self { capped_at, inherited: admitted == 0 }",
         "replace": "Self { capped_at, inherited: capped_at == 0 }"
       }],
       "expect": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "function": "file",
         "category": "postcondition not satisfied"
       }]
@@ -59,12 +59,12 @@
     "offload_uses_the_later_root": {
       "defect": "Offload tests inheritance against the birth edge's root instead of the selected parent version.",
       "mutate": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "find": "Held::archived(through, birth).waits_for(cap, edge)",
         "replace": "Held::archived(through, edge).waits_for(cap, edge)"
       }],
       "expect": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "function": "archive_waits",
         "category": "postcondition not satisfied"
       }]
@@ -72,12 +72,12 @@
     "skip_the_edge_without_caps": {
       "defect": "A birth edge without a restore cap skips the live catalog check.",
       "mutate": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "find": "caps.is_empty() && edge.is_none()",
         "replace": "caps.is_empty()"
       }],
       "expect": [{
-        "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+        "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
         "function": "free",
         "category": "postcondition not satisfied"
       }]
@@ -86,14 +86,14 @@
       "defect": "A run exactly at the highest cap is taken to need none.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "Some(marker) => self.capped_at <= marker, None => false };",
           "replace": "Some(marker) => self.capped_at < marker, None => false };"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "function": "waits_for",
           "category": "postcondition not satisfied"
         }
@@ -103,14 +103,14 @@
       "defect": "A run of the parent is free once no cap names it, though the birth edge stands.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "        reached || (edge.is_some() && self.inherited)\n",
           "replace": "        reached\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "function": "waits_for",
           "category": "postcondition not satisfied"
         }
@@ -120,14 +120,14 @@
       "defect": "The marker is the birth edge although a restore's cap lies above it, so the cap stays.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "if cap < birth { birth } else { cap }",
           "replace": "birth"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "function": "decide",
           "category": "postcondition not satisfied"
         }
@@ -137,14 +137,14 @@
       "defect": "Something the head can open that needs a cap does not stop the decision, as when only the catalog's files were asked.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "            return Settlement::Waiting;\n        }\n        i += 1;",
           "replace": "            break;\n        }\n        i += 1;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "function": "decide",
           "category": "postcondition not satisfied"
         }
@@ -154,14 +154,14 @@
       "defect": "`at` always ends with the answer `0`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "pub fn at(&self) -> u64 { self.at }",
           "replace": "pub fn at(&self) -> u64 { 0 }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "function": "at",
           "category": "postcondition not satisfied"
         }
@@ -171,14 +171,14 @@
       "defect": "`top` does not keep a higher cap.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "find": "top = Some(cap);",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+          "file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
           "function": "top",
           "category": "invariant not satisfied at end of loop body"
         }

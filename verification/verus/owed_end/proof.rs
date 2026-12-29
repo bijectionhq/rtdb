@@ -12,9 +12,9 @@ pub mod database;
 mod line;
 pub mod coord { pub use crate::{database::Version, line::{Lsn, WriterEpoch}}; }
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/slot_end.rs"]
 mod slot_end;
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/owed_end.rs"]
 mod owed_end;
 
 mod laws;

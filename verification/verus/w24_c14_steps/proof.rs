@@ -4,7 +4,7 @@
 mod score_step;
 #[path = "../../../rust/crates/storage-encoding/src/record_reader_step.rs"]
 mod record_reader_step;
-#[path = "../../../rust/crates/fold-persisted/src/persisted/point_evidence.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/point_evidence.rs"]
 mod point_evidence;
 #[path = "../../../rust/crates/domain/src/claim/reads_step.rs"]
 mod claim_step;

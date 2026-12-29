@@ -6,7 +6,7 @@ mod capabilities_step;
 mod fetch_w39_step;
 #[path = "../../../rust/crates/scalar/src/scalar_key_step.rs"]
 mod scalar_key_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/series_pages/series_w40_step.rs"]
 mod series_w40_step;
 
 mod laws;

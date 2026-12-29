@@ -18,7 +18,7 @@ use rtdb_storage_encoding::id::TableRef;
 use rtdb_text::spec::SearchSpec;
 use rtdb_value::error::Result;
 
-use super::sql::sql_step::{self, Maintained};
+use crate::sql_step::{self, Maintained};
 
 pub fn maintained_kind(kind: &KindId) -> bool {
     sql_step::is_kept(projection_of(kind))
@@ -68,7 +68,7 @@ pub(super) fn spatial_projection(declaration: &IndexDeclaration) -> Result<Kind>
 
 /// Sections maintained for this SQL table, including hidden stages with a live lease.
 pub fn maintained_targets(
-    table: &TableRef, definition: &crate::meta::BranchTable, time: i64,
+    table: &TableRef, definition: &crate::branch_table::BranchTable, time: i64,
 ) -> Result<Vec<IndexTarget<'static>>> {
     let generation = definition.generation;
     let mut result = Vec::new();
@@ -86,7 +86,7 @@ pub fn maintained_targets(
 /// the names that other builds give to it, because a record of such a build begins it under its own name. A declaration
 /// that does not decode maintains nothing.
 pub fn begun_text_sections(
-    previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable, time: i64,
+    previous: Option<&crate::branch_table::BranchTable>, next: &crate::branch_table::BranchTable, time: i64,
 ) -> BTreeSet<SectionKey> {
     let begun = text_sections(next, time);
     if begun.is_empty() { return BTreeSet::new(); }
@@ -105,7 +105,7 @@ pub fn begun_text_sections(
     names
 }
 
-fn text_sections(definition: &crate::meta::BranchTable, time: i64) -> BTreeMap<SectionKey, Projection> {
+fn text_sections(definition: &crate::branch_table::BranchTable, time: i64) -> BTreeMap<SectionKey, Projection> {
     definition.maintained_sql_indexes(time)
         .filter(|declaration| sql_step::holds_text(definition.dropped, declaration.kind == SEARCH_KIND))
         .flat_map(|declaration| sql_step::text_targets(targets(declaration, definition.generation)))
@@ -116,9 +116,9 @@ fn text_sections(definition: &crate::meta::BranchTable, time: i64) -> BTreeMap<S
 /// build gives to them. No later write or erase corrects the statistics held of one
 /// ([`crate::history::DbHead::begin_text_statistics`]). A stage is declared until a definition leaves it out, whatever its lease.
 pub fn ended_text_sections(
-    previous: Option<&crate::meta::BranchTable>, next: &crate::meta::BranchTable,
+    previous: Option<&crate::branch_table::BranchTable>, next: &crate::branch_table::BranchTable,
 ) -> BTreeSet<SectionKey> {
-    let names = |definition: &crate::meta::BranchTable| definition.maintained_sql_indexes(i64::MIN)
+    let names = |definition: &crate::branch_table::BranchTable| definition.maintained_sql_indexes(i64::MIN)
         .filter(|declaration| sql_step::holds_text(definition.dropped, declaration.kind == SEARCH_KIND))
         .flat_map(|declaration| sql_step::text_targets(targets(declaration, definition.generation)))
         .flat_map(|target| target.projection.other_identities().into_iter().chain([target.key.identity])

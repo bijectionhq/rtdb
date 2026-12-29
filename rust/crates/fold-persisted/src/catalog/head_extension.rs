@@ -42,7 +42,7 @@ mod tests {
     #[test]
     fn base_head_open_and_checkpoint_refuse_retired_family_sections() {
         let inventory = base_inventory();
-        let admitted = crate::history::test_admission::admit_retired_family(&DbHead::genesis([1; 16])).unwrap();
+        let admitted = crate::test_admission::admit_retired_family(&DbHead::genesis([1; 16])).unwrap();
         let write = BaseHead.checkpoint(&admitted, &inventory).unwrap_err();
         assert!(write.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)));
 

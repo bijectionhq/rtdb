@@ -16,7 +16,7 @@ pub enum CountedChange {
 }
 
 impl CountedChange {
-    pub fn of(table: &TableRef, definition: Option<&crate::meta::BranchTable>, operation: StoredOperation) -> Result<Self> {
+    pub fn of(table: &TableRef, definition: Option<&crate::branch_table::BranchTable>, operation: StoredOperation) -> Result<Self> {
         Ok(match operation {
             StoredOperation::Put(cells) => Self::Put(measure(table, definition, cells)?.1),
             StoredOperation::Delete(_) | StoredOperation::Redacted => Self::Delete,

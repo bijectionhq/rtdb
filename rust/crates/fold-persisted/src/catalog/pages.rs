@@ -48,7 +48,6 @@ use {
     rtdb_storage_encoding::hash::Digest,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest as _, Sha256};
 
 use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
@@ -60,7 +59,7 @@ use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
 mod absorb_read;
 mod cache_key;
-mod page_names;
+use crate::page_names::{self, PageRef, corrupt, sha256};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod floor_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -81,9 +80,8 @@ mod head_memory;
 mod walk;
 mod extension;
 mod census_pages;
-mod series;
 mod series_catalog;
-pub(crate) use series::{SeriesPages, ValueDelta};
+use crate::series_pages::SeriesPages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod census_shape;
@@ -346,27 +344,6 @@ impl FoldImage {
     /// one, the head would report a reclaimed key absent and could decide it a second time.
     pub fn reclaimed_within(&self, retry_floor: Option<Timestamp>) -> bool {
         HeadWitness(retry_floor).covers(HeadWitness(self.reclaimed_through.map(Timestamp)))
-    }
-}
-
-/// Bincode stores the object space, little-endian sequence and full digest inline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(from = "(Digest, u64, Digest)", into = "(Digest, u64, Digest)")]
-struct PageRef { name: ObjectName, digest: Digest }
-
-impl From<(Digest, u64, Digest)> for PageRef {
-    fn from((space, seq, digest): (Digest, u64, Digest)) -> Self {
-        Self { name: ObjectName { space: rtdb_storage_encoding::object::ObjectSpace::from_bytes(space), seq }, digest }
-    }
-}
-
-impl From<PageRef> for (Digest, u64, Digest) {
-    fn from(page: PageRef) -> Self { (page.name.space.bytes(), page.name.seq, page.digest) }
-}
-
-impl From<ObjectRef> for PageRef {
-    fn from(reference: ObjectRef) -> Self {
-        Self { name: reference.name, digest: reference.digest }
     }
 }
 
@@ -1007,12 +984,6 @@ fn record_table_object_diffs(was_body: Option<&TableBody>, is_body: Option<&Tabl
 
 mod codec;
 use codec::*;
-
-fn sha256(bytes: &[u8]) -> Digest { Sha256::digest(bytes).into() }
-
-fn corrupt(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::CORRUPT_PAGE, message.to_string())
-}
 
 #[cfg(test)]
 mod tests;

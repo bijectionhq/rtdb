@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/fold-persisted/src/catalog/successors.rs",
     "rust/crates/erasure/src/passes/erasure/patch.rs",
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs"
+    "rust/crates/fold-persisted/src/timeseries_store/values.rs"
   ],
   "flags": [
     "--edition",
@@ -17,8 +17,8 @@
     "proof::patch_w47_step::metadata_patch": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::patch_w47_step::extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
     "proof::patch_w47_step::parse_extension": "rust/crates/fold-persisted/src/catalog/successors/patch_w47_step.rs",
-    "proof::values_w47_step::block_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
-    "proof::values_w47_step::history_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+    "proof::values_w47_step::block_fits": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
+    "proof::values_w47_step::history_fits": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
     "proof::laws::patch_kind_round_trips": "verification/verus/w47_a14_steps/laws.rs",
     "proof::laws::accepted_suffix_is_canonical": "verification/verus/w47_a14_steps/laws.rs",
     "proof::laws::checkpoint_cut_advances": "verification/verus/w47_a14_steps/laws.rs",
@@ -97,14 +97,14 @@
       "defect": "Refuses a block changed exactly at the checkpoint cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
           "find": "    through >= last_change",
           "replace": "    through > last_change"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
           "function": "block_fits",
           "category": "postcondition not satisfied"
         }
@@ -114,14 +114,14 @@
       "defect": "Accepts a retained floor above the checkpoint cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
           "find": "if floor > through { return false; }",
           "replace": "if floor > through { return true; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/values/values_w47_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/values/values_w47_step.rs",
           "function": "history_fits",
           "category": "postcondition not satisfied"
         }

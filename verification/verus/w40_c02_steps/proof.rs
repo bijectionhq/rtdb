@@ -8,7 +8,7 @@ mod series_axis;
 mod series_query_w40_step;
 #[path = "../../../rust/crates/read/src/read/series/range/range_w40_step.rs"]
 mod range_w40_step;
-#[path = "../../../rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/series_pages/series_w40_step.rs"]
 mod series_w40_step;
 #[path = "../../../rust/crates/domain/src/typed_tables/typed_tables_w40_step.rs"]
 mod typed_tables_w40_step;

@@ -1,10 +1,20 @@
 //! Immutable value pages shared by the block index and retained feed edits.
 //! The parent authenticates each extent. A copied fork reads inherited pages
 //! only when it has to publish them under new names.
-use super::{Bytes, PageRef, PageStore, RootImage, ObjectName, Digest, Result, Arc, BTreeMap, corrupt, sha256};
+use std::{collections::BTreeMap, sync::Arc};
+use bytes::Bytes;
+use rtdb_storage_encoding::{hash::Digest, object::ObjectName};
+use rtdb_value::error::Result;
+use crate::page_names::{PageNames, PageRef, corrupt, sha256};
 use imbl::OrdMap;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use sha2::{Digest as _, Sha256};
+
+/// Reads authenticated value pages without retaining the installed head's memory lease.
+#[async_trait::async_trait]
+pub(crate) trait SeriesPageReader: std::fmt::Debug + Send + Sync {
+    async fn fetch(&self, page: PageRef) -> Result<Bytes>;
+}
 
 /// Occurrences in blocks and in the retained feed have independent lifetimes.
 #[derive(Debug)]
@@ -24,7 +34,7 @@ use series_w43_step::Revision;
 
 /// The delta can outlive its prepared catalog. Its slices share this lease
 /// until the last byte owner goes away, including on a failed publication.
-pub(super) struct Buffered {
+pub(crate) struct Buffered {
     bytes: Bytes,
     _reservation: Arc<MemoryReservation>,
 }
@@ -34,7 +44,7 @@ impl AsRef<[u8]> for Buffered {
 }
 
 impl Buffered {
-    pub(super) fn hold(bytes: Bytes, reservation: Arc<MemoryReservation>) -> Bytes {
+    pub(crate) fn hold(bytes: Bytes, reservation: Arc<MemoryReservation>) -> Bytes {
         Bytes::from_owner(Self { bytes, _reservation: reservation })
     }
 }
@@ -59,7 +69,7 @@ pub(crate) struct SeriesPages {
     // when the chosen base is older than the installed checkpoint.
     parts: OrdMap<PageRef, (Digest, usize)>,
     pending: OrdMap<Digest, Arc<Source>>,
-    store: Option<Arc<PageStore>>,
+    store: Option<Arc<dyn SeriesPageReader>>,
 }
 
 impl PartialEq for SeriesPages {
@@ -69,7 +79,7 @@ impl Eq for SeriesPages {}
 
 impl SeriesPages {
     pub(crate) const WIDTH: usize = series_w40_step::PAGE as usize;
-    pub(super) fn install(&mut self, id: Digest, length: u64, count: u64, pages: Vec<PageRef>) -> Result<()> {
+    pub(crate) fn install(&mut self, id: Digest, length: u64, count: u64, pages: Vec<PageRef>) -> Result<()> {
         Self::check_paged(length, &pages)?;
         match pages.as_slice() {
             [] if id != sha256(&[]) => return Err(corrupt("Wrong empty series value digest")),
@@ -89,7 +99,7 @@ impl SeriesPages {
         self.entries.insert(id, segment);
     }
 
-    pub(super) fn stored(&mut self, store: &PageStore) {
+    pub(crate) fn stored(&mut self, store: Arc<dyn SeriesPageReader>) {
         self.pending = OrdMap::new();
         self.attach(store);
     }
@@ -99,17 +109,17 @@ impl SeriesPages {
         Ok(())
     }
 
-    pub(super) fn attach(&mut self, store: &PageStore) {
-        self.store = Some(Arc::new(PageStore { memory: None, ..store.clone() }));
+    pub(crate) fn attach(&mut self, store: Arc<dyn SeriesPageReader>) {
+        self.store = Some(store);
     }
 
-    pub(super) fn directory(&self, id: &Digest) -> Option<(u64, u64, &[PageRef])> {
+    pub(crate) fn directory(&self, id: &Digest) -> Option<(u64, u64, &[PageRef])> {
         self.entries.get(id).map(|s| (s.length, s.count as u64, s.pages.as_ref()))
     }
 
-    pub(super) fn ids(&self) -> impl Iterator<Item = &Digest> { self.entries.keys() }
+    pub(crate) fn ids(&self) -> impl Iterator<Item = &Digest> { self.entries.keys() }
 
-    pub(super) fn changes<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (PageRef, bool)> + 'a {
+    pub(crate) fn changes<'a>(&'a self, next: &'a Self) -> impl Iterator<Item = (PageRef, bool)> + 'a {
         use imbl::ordmap::DiffItem;
         self.parts.diff(&next.parts).filter_map(|change| {
             let (page, before, after) = match change {
@@ -121,7 +131,7 @@ impl SeriesPages {
         })
     }
 
-    pub(super) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.parts.keys().copied() }
+    pub(crate) fn pages(&self) -> impl Iterator<Item = PageRef> + '_ { self.parts.keys().copied() }
 
     pub(crate) fn matches(&self, id: &Digest, len: u64, count: usize) -> bool {
         self.entries.get(id).is_some_and(|s| series_w43_step::entry_matches(s.length, s.count, len, count))
@@ -149,7 +159,7 @@ impl SeriesPages {
         let payload = if let Some(Source::Prepared(bytes)) = holder.pending.get(&id).map(Arc::as_ref) {
             bytes.clone()
         } else {
-            let store = || holder.store.as_ref().ok_or_else(|| corrupt("Detached series value directory"));
+            let store = || holder.store.as_deref().ok_or_else(|| corrupt("Detached series value directory"));
             Self::check_paged(length, &segment.pages)?;
             match segment.pages.as_ref() {
                 [] => Bytes::new(),
@@ -177,7 +187,7 @@ impl SeriesPages {
     }
 
     async fn assemble_prefix(
-        store: &PageStore, id: Digest, length: u64, first: PageRef, rest: &[PageRef],
+        store: &dyn SeriesPageReader, id: Digest, length: u64, first: PageRef, rest: &[PageRef],
         keep: impl FnOnce(&[u8]) -> Result<usize>,
     ) -> Result<Bytes> {
         let first = store.fetch(first).await?;
@@ -210,8 +220,8 @@ impl SeriesPages {
         Ok(())
     }
 
-    pub(super) fn revised(
-        &self, root: &mut RootImage, inherited: &Self, values: BTreeMap<Digest, ValueDelta>,
+    pub(crate) fn revised(
+        &self, root: &mut impl PageNames, inherited: &Self, values: BTreeMap<Digest, ValueDelta>,
     ) -> Result<(Self, Vec<Digest>)> {
         let mut next = self.clone();
         let mut dirty = Vec::new();
@@ -245,7 +255,7 @@ impl SeriesPages {
         Ok(series_w43_step::revision(held, count))
     }
 
-    fn add_value(&mut self, root: &mut RootImage, inherited: &Self, id: Digest, change: ValueDelta, count: usize) -> Result<()> {
+    fn add_value(&mut self, root: &mut impl PageNames, inherited: &Self, id: Digest, change: ValueDelta, count: usize) -> Result<()> {
         let (pages, source) = if let Some(data) = change.payload {
             let pages = data.chunks(Self::WIDTH).map(|part| root.name_bytes(part))
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -269,7 +279,7 @@ impl SeriesPages {
         Ok(Buffered::hold(self.load(id, length).await?, retained))
     }
 
-    pub(super) async fn prepared(&self, range: std::ops::Range<PageRef>, budget: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) async fn prepared(&self, range: std::ops::Range<PageRef>, budget: &Arc<MemoryBudget>) -> Result<Self> {
         let mut next = self.clone();
         for (_, &(id, _)) in self.parts.range(range) {
             if matches!(next.pending.get(&id).map(Arc::as_ref), Some(Source::Prepared(_))) { continue; }
@@ -282,7 +292,7 @@ impl SeriesPages {
 
     /// Moves each value with a page in `range`. The old and the new names can overlap, so every old page of all these values
     /// goes before the first new one comes.
-    pub(super) fn shifted(&self, range: std::ops::Range<PageRef>, shift: impl Fn(PageRef) -> Result<PageRef>) -> Result<Self> {
+    pub(crate) fn shifted(&self, range: std::ops::Range<PageRef>, shift: impl Fn(PageRef) -> Result<PageRef>) -> Result<Self> {
         let mut next = self.clone();
         let mut moved = BTreeMap::new();
         for (_, &(id, _)) in self.parts.range(range) {
@@ -298,10 +308,10 @@ impl SeriesPages {
         Ok(next)
     }
 
-    pub(super) async fn localized(&self, root: &mut RootImage, budget: &Arc<MemoryBudget>) -> Result<Self> {
+    pub(crate) async fn localized(&self, root: &mut impl PageNames, budget: &Arc<MemoryBudget>) -> Result<Self> {
         let mut next = self.clone();
         for (&id, old) in self.entries.iter() {
-            if old.pages.iter().all(|page| page.name.space == rtdb_storage_encoding::object::ObjectSpace::from(root.database_id)) { continue; }
+            if old.pages.iter().all(|page| page.name.space == rtdb_storage_encoding::object::ObjectSpace::from(root.database_id())) { continue; }
             let bytes = self.buffer(id, old.length, budget).await?;
             let mut segment = old.clone();
             for page in Arc::make_mut(&mut segment.pages) {
@@ -314,7 +324,7 @@ impl SeriesPages {
         Ok(next)
     }
 
-    pub(super) fn write(&self, range: std::ops::Range<PageRef>, out: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
+    pub(crate) fn write(&self, range: std::ops::Range<PageRef>, out: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
         for (page, &(id, slot)) in self.parts.range(range) {
             let Some(Source::Prepared(bytes)) = self.pending.get(&id).map(Arc::as_ref) else {
                 return Err(corrupt("Unprepared series page"));

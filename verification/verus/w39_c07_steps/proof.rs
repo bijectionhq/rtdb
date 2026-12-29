@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/budget/budget_step.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/budget/budget_step.rs"]
 mod budget_step;
 
 #[path = "../../../rust/crates/client/src/admin/messages/messages_w40_step.rs"]

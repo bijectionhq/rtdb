@@ -98,7 +98,7 @@ impl CensusFold {
     }
 
     pub fn apply_event(
-        &mut self, table: &TableRef, definition: Option<&crate::meta::BranchTable>, table_id: Iid, at: Timestamp, event: StoredEvent,
+        &mut self, table: &TableRef, definition: Option<&crate::branch_table::BranchTable>, table_id: Iid, at: Timestamp, event: StoredEvent,
     ) -> Result<()> {
         self.advance_timeline(at)?;
         let id = (table_id, event.iid);

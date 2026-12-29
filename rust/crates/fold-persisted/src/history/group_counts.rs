@@ -1,4 +1,4 @@
-//! Per-group row counts of each grouped count constraint, kept as rows of [`group_counts_table`] so that checking one
+//! Per-group row counts of each grouped count constraint, kept as rows of [`super::group_counts_table`] so that checking one
 //! is a point read and fold metadata stays bounded however many groups a table has.
 //!
 //! A group's count is a step function over valid time: the sum of the steps at or below `t` is how many rows count
@@ -37,8 +37,6 @@ use super::{Definitions, group_steps};
 pub const MAX_GROUP_COUNT_STEPS: usize = 4096;
 
 const STEPS_COLUMN: &str = "steps";
-
-pub fn group_counts_table() -> TableRef { TableRef::new("store", "group_counts") }
 
 pub const GROUP_COUNT_COLUMNS: [&str; 2] = ["_id", STEPS_COLUMN];
 

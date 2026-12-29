@@ -107,7 +107,7 @@ impl Learning {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::point_evidence::after_insertion;
+    use crate::point_evidence::after_insertion;
 
     #[test]
     fn a_late_learner_neither_replaces_the_winner_nor_evicts_its_neighbor() {

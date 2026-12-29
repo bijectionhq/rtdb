@@ -1,23 +1,23 @@
 {
   "summary": "Which settled blocks of an instant series are packed into one. A packed block is within the limits of rows and bytes, or it is one block that is larger by itself, and a run ends only before a block that it could not hold. For each start the packed blocks hold every version that the blocks wrote, once and in their order.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+    "rust/crates/fold-persisted/src/timeseries_store/sample_retention.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::settled_run::Load::none": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::Load::place": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::Load::with": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Load::none": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Load::place": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Load::with": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
     "proof::laws::a_packed_block_is_within_the_limits_or_one_block": "verification/verus/settled_run/laws.rs",
     "proof::laws::a_run_ends_only_at_a_limit": "verification/verus/settled_run/laws.rs",
-    "proof::settled_run::Run::new": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::Run::load": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::Run::take": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::Run::admits": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::Run::join": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
-    "proof::settled_run::an_absent_start_is_not_written": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::new": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::load": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::take": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::admits": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::Run::join": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
+    "proof::settled_run::an_absent_start_is_not_written": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
     "proof::laws::end_run": "verification/verus/settled_run/laws.rs",
     "proof::laws::no_version_of_a_sample_is_lost_or_doubled": "verification/verus/settled_run/laws.rs"
   },
@@ -94,14 +94,14 @@
       "defect": "A packed block takes more memory to decode than a read allows for one block.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "|| self.bytes > MOST_BYTES - block.bytes {",
           "replace": "{"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "place",
           "category": "postcondition not satisfied"
         }
@@ -111,14 +111,14 @@
       "defect": "A block that is larger than a packed block may be is packed.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "block.rows > MOST_ROWS || ",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "place",
           "category": "possible arithmetic underflow/overflow"
         }
@@ -128,14 +128,14 @@
       "defect": "The rows of a run are not counted, so its packed block has no limit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "rows: self.rows.saturating_add(block.rows)",
           "replace": "rows: self.rows"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "with",
           "category": "postcondition not satisfied"
         }
@@ -145,14 +145,14 @@
       "defect": "A block that writes a held start again joins the run, and the older version of the sample is lost.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "            if self.held.contains_key(&start) {",
           "replace": "            if false && self.held.contains_key(&start) {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "admits",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -162,14 +162,14 @@
       "defect": "Of two samples of one block with the same start one is lost.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "block[next - 1].0 >= start",
           "replace": "block[next - 1].0 > start"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "admits",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -179,14 +179,14 @@
       "defect": "`take` omits `std::mem::swap(self, &mut full)`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "std::mem::swap(self, &mut full);",
           "replace": ";"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "take",
           "category": "postcondition not satisfied"
         }
@@ -196,14 +196,14 @@
       "defect": "`join` omits the check `!self.admits(block.as_slice())`.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "if !self.admits(block.as_slice()) { return Err(block); }",
           "replace": "if false && !self.admits(block.as_slice()) { return Err(block); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "join",
           "category": "invariant not satisfied before loop"
         }
@@ -213,14 +213,14 @@
       "defect": "`Load::none` answers a load of one row.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "fn none() -> Self { Self { rows: 0, bytes: 0 } }",
           "replace": "fn none() -> Self { Self { rows: 1, bytes: 0 } }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "none",
           "category": "postcondition not satisfied"
         }
@@ -230,14 +230,14 @@
       "defect": "`Run::new` answers an empty run of the largest weight.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "load: Load::none()",
           "replace": "load: Load { rows: usize::MAX, bytes: u64::MAX }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "new",
           "category": "postcondition not satisfied"
         }
@@ -247,14 +247,14 @@
       "defect": "`Run::load` answers no load.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "find": "    pub(super) fn load(&self) -> Load { self.load }",
           "replace": "    pub(super) fn load(&self) -> Load { Load::none() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/settled_run.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/settled_run.rs",
           "function": "load",
           "category": "postcondition not satisfied"
         }

@@ -2,7 +2,7 @@
   "summary": "Pure decisions for scalar keys, the pages of series values, kept evidence, feature names, the origin of a root, root reads and the start after a loss.",
   "caller_sources": [
     "rust/crates/scalar/src/scalar_key.rs",
-    "rust/crates/fold-persisted/src/catalog/pages/series.rs",
+    "rust/crates/fold-persisted/src/series_pages.rs",
     "rust/crates/client/src/capabilities.rs",
     "rust/crates/fold-persisted/src/durable_roots/fetch.rs"
   ],
@@ -28,10 +28,10 @@
     "proof::scalar_key_step::place_of": "rust/crates/scalar/src/scalar_key_step.rs",
     "proof::scalar_key_step::pair_of": "rust/crates/scalar/src/scalar_key_step.rs",
     "proof::scalar_key_step::last_pair": "rust/crates/scalar/src/scalar_key_step.rs",
-    "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
-    "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/catalog/pages/series/series_w40_step.rs",
+    "proof::series_w40_step::is_paged": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+    "proof::series_w40_step::part_of": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+    "proof::series_w40_step::scratch": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
+    "proof::series_w40_step::taken": "rust/crates/fold-persisted/src/series_pages/series_w40_step.rs",
     "proof::capabilities_step::is_name_byte": "rust/crates/client/src/capabilities_step.rs",
     "proof::capabilities_step::has_header": "rust/crates/client/src/capabilities_step.rs",
     "proof::fetch_w39_step::confirms": "rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs",

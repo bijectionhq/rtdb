@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/settlement.rs"
+        "rust/crates/fold-persisted/src/head/settlement.rs"
       ],
       "require": {
         "a settlement drops a birth edge at the version of its root": "fn\\s*birth\\(\\&self\\)\\s*\\->\\s*Option<u64>\\s*\\{\\s*self\\.meta\\.fork_edge\\(\\)\\.map\\(\\|edge\\|\\s*edge\\.frontier\\.0\\)\\s*\\}",

@@ -4,7 +4,7 @@
 mod visit_step;
 #[path = "../../../rust/crates/eval/src/fold_step.rs"]
 mod fold_step;
-#[path = "../../../rust/crates/fold-persisted/src/history/settlement/decision.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/head/settlement/decision.rs"]
 mod decision;
 #[path = "../../../rust/crates/tx/src/text_erase_step.rs"]
 mod text_erase_step;

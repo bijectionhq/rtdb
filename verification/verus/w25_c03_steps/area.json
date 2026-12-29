@@ -3,7 +3,7 @@
   "caller_sources": [
     "rust/crates/maintenance/src/compact/step.rs",
     "rust/crates/eval/src/fold.rs",
-    "rust/crates/fold-persisted/src/history/settlement.rs",
+    "rust/crates/fold-persisted/src/head/settlement.rs",
     "rust/crates/tx/src/text_erase.rs",
     "rust/crates/cell/src/admin.rs"
   ],
@@ -28,15 +28,15 @@
     "proof::fold_step::runs_at_bind": "rust/crates/eval/src/fold_step.rs",
     "proof::fold_step::evaluates_call": "rust/crates/eval/src/fold_step.rs",
     "proof::fold_step::evaluates_cast": "rust/crates/eval/src/fold_step.rs",
-    "proof::decision::Held::archived": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::Held::file": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::archive_waits": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::free": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::defer_offload": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::top": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::decide": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
-    "proof::decision::Settled::at": "rust/crates/fold-persisted/src/history/settlement/decision.rs",
+    "proof::decision::Held::archived": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::Held::file": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::Held::waits_for": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::archive_waits": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::free": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::defer_offload": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::top": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::decide": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
+    "proof::decision::Settled::at": "rust/crates/fold-persisted/src/head/settlement/decision.rs",
     "proof::text_erase_step::mark_version": "rust/crates/tx/src/text_erase_step.rs",
     "proof::text_erase_step::asks_partials": "rust/crates/tx/src/text_erase_step.rs",
     "proof::text_erase_step::still_held": "rust/crates/tx/src/text_erase_step.rs",
@@ -72,8 +72,8 @@
     },
     "an_unrelated_offload_waits": {
       "defect": "A run beyond every cap delays offload.",
-      "mutate": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "find": "{ !blocked() } else { false }", "replace": "{ !blocked() } else { true }"}],
-      "expect": [{"file": "rust/crates/fold-persisted/src/history/settlement/decision.rs", "function": "defer_offload", "category": "postcondition not satisfied"}]
+      "mutate": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "find": "{ !blocked() } else { false }", "replace": "{ !blocked() } else { true }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/head/settlement/decision.rs", "function": "defer_offload", "category": "postcondition not satisfied"}]
     },
     "w25_c03_visit_asks_cohort": {
       "defect": "Asks the cohort of an erase and not that of a row.",

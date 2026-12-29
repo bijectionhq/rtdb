@@ -6,7 +6,7 @@
     "rust/crates/fold-persisted/src/persisted/page_reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
-    "rust/crates/fold-persisted/src/persisted/point_routes.rs",
+    "rust/crates/fold-persisted/src/point_routes.rs",
     "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
     "rust/crates/query-scan/src/fragment.rs",
     "rust/crates/query-scan/src/scan_tasks.rs",

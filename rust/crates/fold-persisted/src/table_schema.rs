@@ -1,7 +1,6 @@
 use {rtdb_value::error::{Anomaly, Result}, rtdb_storage_encoding::{id::EntityId, logical::{LogicalType, ScalarType}, ordered::StructFields, value::Value}};
 use serde::{Deserialize, Serialize};
 
-#[path = "schema_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod schema_step;
 use schema_step::Field;

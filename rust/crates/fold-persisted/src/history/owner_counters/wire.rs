@@ -4,7 +4,7 @@ use rtdb_storage_encoding::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
 use super::step::Action;
-use crate::{history::snapshot_refusal::{malformed, SNAPSHOT}, proto, schemas::*};
+use crate::{snapshot_refusal::{malformed, SNAPSHOT}, proto, schemas::*};
 
 pub fn encode_owner_counter_add(add: &Add) -> rtdb_tx_contract::fold::OwnerCounterAdd {
     rtdb_tx_contract::fold::OwnerCounterAdd {

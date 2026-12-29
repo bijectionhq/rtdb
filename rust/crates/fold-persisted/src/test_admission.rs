@@ -4,7 +4,7 @@ use rtdb_history::admission::{SchemaAdmitted, SchemaInventory};
 use rtdb_storage_encoding::schema::Schema;
 use rtdb_value::error::Result;
 
-use super::DbHead;
+use crate::history::DbHead;
 
 pub fn admit_retired_family(head: &DbHead) -> Result<DbHead> {
     let mut inventory = crate::catalog::roots::base_inventory();

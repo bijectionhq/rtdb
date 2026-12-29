@@ -1,7 +1,7 @@
 {
   "summary": "Pure decisions for sample retention, digest buffering, log-space recovery, router commits and table versions.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/sample_retention.rs",
     "rust/crates/storage-encoding/src/digest.rs",
     "rust/crates/writer/src/pipeline/writer/recovery/space.rs",
     "rust/crates/tx/src/transact/decide/router.rs",
@@ -21,22 +21,22 @@
     "proof::laws::a_stricter_cap_keeps_a_subset": "verification/verus/w19_c11_steps/laws.rs",
     "proof::laws::an_earlier_waiting_erase_respects_the_valid_time_cap": "verification/verus/w19_c11_steps/laws.rs",
     "proof::laws::a_recorded_calibration_follows_a_retained_activation": "verification/verus/w19_c11_steps/laws.rs",
-    "proof::sample_retention_step::retention_step": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::same_block": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::retention_step": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::same_block": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::checked_slot": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::laws::a_cached_slot_keeps_its_instant_and_origin": "verification/verus/w19_c11_steps/laws.rs",
-    "proof::sample_retention_step::cache_mask": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::grow_scratch": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::in_extent": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::index_available": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::decode_charge": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::newest": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::preserve_edit": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::within_cap": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::nonempty": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::unchanged": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::reached": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
-    "proof::sample_retention_step::is_settled": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::cache_mask": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::grow_scratch": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::in_extent": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::index_available": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::decode_charge": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::newest": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::preserve_edit": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::within_cap": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::nonempty": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::unchanged": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::reached": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
+    "proof::sample_retention_step::is_settled": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
     "proof::digest_step::free_space": "rust/crates/storage-encoding/src/digest_step.rs",
     "proof::digest_step::must_drain": "rust/crates/storage-encoding/src/digest_step.rs",
     "proof::digest_step::bypass_buffer": "rust/crates/storage-encoding/src/digest_step.rs",
@@ -141,14 +141,14 @@
       "defect": "Keeps the original samples or edits after filtering removed every entry.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "if empty { return Retention::Remove; }",
           "replace": "if empty { return Retention::Reuse; }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "retention_step",
           "category": "postcondition not satisfied"
         }
@@ -158,14 +158,14 @@
       "defect": "The cursor treats any earlier block as a cache hit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    asked == held\n",
           "replace": "    asked >= held\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "same_block",
           "category": "postcondition not satisfied"
         }
@@ -175,14 +175,14 @@
       "defect": "A seek returns an occurrence at an earlier instant under the selected instant's identity.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "if instant != actual { None }",
           "replace": "if instant < actual { None }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "checked_slot",
           "category": "postcondition not satisfied"
         }
@@ -192,14 +192,14 @@
       "defect": "Builds a full mask for a point lookup.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    !reverse && lo < hi\n}",
           "replace": "    !reverse && lo <= hi\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "cache_mask",
           "category": "postcondition not satisfied"
         }
@@ -209,14 +209,14 @@
       "defect": "Bills the entire peak again instead of the increase.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "Some((peak - held, peak))",
           "replace": "Some((peak, peak))"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "grow_scratch",
           "category": "postcondition not satisfied"
         }
@@ -226,14 +226,14 @@
       "defect": "Drops the last instant of the edit.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    first <= instant && instant <= last\n}",
           "replace": "    first <= instant && instant < last\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "in_extent",
           "category": "postcondition not satisfied"
         }
@@ -243,14 +243,14 @@
       "defect": "Hides the first indexed cut.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    cut >= since\n}",
           "replace": "    cut > since\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "index_available",
           "category": "postcondition not satisfied"
         }
@@ -260,14 +260,14 @@
       "defect": "Ignores a larger inline extent.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    if extent < need { need } else { extent }\n}",
           "replace": "    need\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "decode_charge",
           "category": "postcondition not satisfied"
         }
@@ -277,14 +277,14 @@
       "defect": "Drops the equal-origin label.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    origin >= held\n}",
           "replace": "    origin > held\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "newest",
           "category": "postcondition not satisfied"
         }
@@ -294,14 +294,14 @@
       "defect": "Preserves an address that includes erased samples.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    standing && !erased\n}",
           "replace": "    standing\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "preserve_edit",
           "category": "postcondition not satisfied"
         }
@@ -311,14 +311,14 @@
       "defect": "Removes a start on the cap.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "pub(crate) fn within_cap(at: i64, limit: i64) -> bool {\n    at <= limit\n}",
           "replace": "pub(crate) fn within_cap(at: i64, limit: i64) -> bool {\n    at < limit\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "within_cap",
           "category": "postcondition not satisfied"
         }
@@ -328,14 +328,14 @@
       "defect": "Drops single-instant deletions.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    first <= last\n}",
           "replace": "    first < last\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "nonempty",
           "category": "postcondition not satisfied"
         }
@@ -345,14 +345,14 @@
       "defect": "Reuses a block after removing slots.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    kept == original\n}",
           "replace": "    kept <= original\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "unchanged",
           "category": "postcondition not satisfied"
         }
@@ -362,14 +362,14 @@
       "defect": "Ignores newly settled masks on old blocks.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "    let masked = match delta { Some(at) => at <= floor, None => false };\n    (created > old_floor && is_settled(created, floor)) || masked\n}",
           "replace": "    created > old_floor && is_settled(created, floor)\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "reached",
           "category": "postcondition not satisfied"
         }
@@ -379,14 +379,14 @@
       "defect": "Excludes a block created at the floor.",
       "mutate": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "find": "pub(crate) fn is_settled(created: u64, floor: u64) -> bool {\n    created <= floor\n}",
           "replace": "pub(crate) fn is_settled(created: u64, floor: u64) -> bool {\n    created < floor\n}"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention/sample_retention_step.rs",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/sample_retention/sample_retention_step.rs",
           "function": "is_settled",
           "category": "postcondition not satisfied"
         }

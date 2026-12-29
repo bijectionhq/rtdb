@@ -24,7 +24,7 @@ pub mod timestamp;
 pub mod interval;
 pub mod basis { pub use crate::interval::UndoneSpan; }
 
-#[path = "../../../rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs"]
+#[path = "../../../rust/crates/fold-persisted/src/timeseries_store/undone.rs"]
 mod undone;
 
 mod laws;

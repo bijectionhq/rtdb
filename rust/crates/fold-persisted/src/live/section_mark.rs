@@ -5,13 +5,13 @@
 //! order. A record that is replayed alone is a group of one, so a head that was opened again has the marks of the head
 //! before it.
 //!
-//! The Verus area `section_group` mounts this file and proves it over the rule of [`crate::index::section_status`].
+//! The Verus area `section_group` mounts this file and proves it over the rule of [`crate::section_status`].
 
 #![allow(unexpected_cfgs)]
 
-use crate::index::section_status::{leaves_gap, marked, segment_covers};
+use crate::section_status::{leaves_gap, marked, segment_covers};
 #[cfg(verus_keep_ghost)]
-use crate::index::section_status::{marked_spec, segment_covers_spec};
+use crate::section_status::{marked_spec, segment_covers_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 

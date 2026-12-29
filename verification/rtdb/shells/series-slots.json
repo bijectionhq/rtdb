@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/timeseries_store/values.rs"
+        "rust/crates/fold-persisted/src/timeseries_store/values.rs"
       ],
       "require": {
         "a projected sample must name an installed value of the recorded length": "let \\(id, len\\) = reference\\(&sample\\.value\\)\\?;\\s*if !self\\.pages\\.contains\\(&id, len\\) \\{ return Err",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs"
+        "rust/crates/fold-persisted/src/timeseries_store/sample_retention.rs"
       ],
       "require": {
         "a cursor reuses only the standing block and its own mask": "Some\\(\\(held, _, Some\\(mask\\)\\)\\) if sample_retention_step::same_block\\(\\*held, index\\) => mask\\.contains\\(slot\\),\\s*_ => self\\.store\\.block\\(index\\)\\.retractions\\.at\\(self\\.cut\\)\\.hides\\(slot\\),[\\s\\S]*?let Some\\(\\(decoded, created_at\\)\\) = self\\.open_sample_block\\(index, lo, hi, reverse, scratch, budget\\)\\? else \\{ continue \\};[\\s\\S]*?fn open_sample_block\\([\\s\\S]*?let block = self\\.store\\.block\\(index\\);\\s*let opened = match self\\.decoded\\.take\\(\\) \\{\\s*Some\\(opened\\) if sample_retention_step::same_block\\(opened\\.0, index\\) => opened,\\s*other => \\{\\s*if !block\\.overlaps\\(lo, hi, self\\.zones\\) \\{\\s*self\\.decoded = other;\\s*return Ok\\(None\\);\\s*\\}\\s*drop\\(other\\);",
