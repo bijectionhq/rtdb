@@ -8,12 +8,14 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::group_order::Numbers::default": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Numbers::new": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Numbers::len": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Numbers::null": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Numbers::has_value": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Numbers::next": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::next_head": "rust/crates/query-operators/src/group_order.rs",
+    "proof::group_order::Merge::default": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Merge::new": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Merge::add": "rust/crates/query-operators/src/group_order.rs",
     "proof::group_order::Merge::next": "rust/crates/query-operators/src/group_order.rs",
@@ -21,6 +23,40 @@
     "proof::laws::a_key_is_first_met_at_its_first_row": "verification/verus/group_order/laws.rs"
   },
   "controls": {
+    "group_numbers_default": {
+      "defect": "Skip group zero before seeing the first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "fn default() -> Self { Numbers::new() }",
+          "replace": "fn default() -> Self { Self { len: 1, null: None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "group_merge_default": {
+      "defect": "Reject row zero as late before merging any group.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "fn default() -> Self { Merge::new() }",
+          "replace": "fn default() -> Self { Self { heads: Vec::new(), last: Some(0) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "null_is_no_group": {
       "defect": "Each batch gives NULL a group of its own.",
       "mutate": [

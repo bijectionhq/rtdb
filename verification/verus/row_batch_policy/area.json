@@ -7,6 +7,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::demand::RowBatchPolicy::default": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::merge": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::complete": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
     "proof::demand::RowBatchPolicy::include": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
@@ -17,6 +18,23 @@
     "proof::demand::crosses_inputs": "rust/crates/query-operators/src/row_batch_policy/demand.rs"
   },
   "controls": {
+    "row_batch_policy_default": {
+      "defect": "Limit batches before visiting any operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "fn default() -> Self { Self { fill: false, limit: false } }",
+          "replace": "fn default() -> Self { Self { fill: false, limit: true } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "stop_on_local_requirements": {
       "defect": "The last node alone decides whether to stop, losing a requirement from another node.",
       "mutate": [

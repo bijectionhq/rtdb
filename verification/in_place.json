@@ -114265,8 +114265,10 @@
         "rtdb_query_operators::group_admission::Admission::room": "rust/crates/query-operators/src/group_admission.rs",
         "rtdb_query_operators::group_admission::Admission::takes": "rust/crates/query-operators/src/group_admission.rs",
         "rtdb_query_operators::group_order::Merge::add": "rust/crates/query-operators/src/group_order.rs",
+        "rtdb_query_operators::group_order::Merge::default": "rust/crates/query-operators/src/group_order.rs",
         "rtdb_query_operators::group_order::Merge::new": "rust/crates/query-operators/src/group_order.rs",
         "rtdb_query_operators::group_order::Merge::next": "rust/crates/query-operators/src/group_order.rs",
+        "rtdb_query_operators::group_order::Numbers::default": "rust/crates/query-operators/src/group_order.rs",
         "rtdb_query_operators::group_order::Numbers::has_value": "rust/crates/query-operators/src/group_order.rs",
         "rtdb_query_operators::group_order::Numbers::len": "rust/crates/query-operators/src/group_order.rs",
         "rtdb_query_operators::group_order::Numbers::new": "rust/crates/query-operators/src/group_order.rs",
@@ -114602,6 +114604,7 @@
         "rtdb_query_operators::result::funding::width_matches": "rust/crates/query-operators/src/result/funding.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::aggregate": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::complete": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+        "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::default": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::include": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::join": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
         "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::merge": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
@@ -115373,6 +115376,20 @@
           "find": "Self::Free => None",
           "replace": "Self::Free => Some(0)",
           "defect": "Reports a zero byte limit for unbounded admission."
+        },
+        "group_numbers_default": {
+          "function": "rtdb_query_operators::group_order::Numbers::default",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "fn default() -> Self { Numbers::new() }",
+          "replace": "fn default() -> Self { Self { len: 1, null: None } }",
+          "defect": "Skip group zero before seeing the first key."
+        },
+        "group_merge_default": {
+          "function": "rtdb_query_operators::group_order::Merge::default",
+          "file": "rust/crates/query-operators/src/group_order.rs",
+          "find": "fn default() -> Self { Merge::new() }",
+          "replace": "fn default() -> Self { Self { heads: Vec::new(), last: Some(0) } }",
+          "defect": "Reject row zero as late before merging any group."
         },
         "group_reserves_null_before_any_row": {
           "function": "rtdb_query_operators::group_order::Numbers::new",
@@ -116757,6 +116774,13 @@
           "file": "rust/crates/query-operators/src/result/funding.rs",
           "find": "columns.checked_add(header)",
           "replace": "header.checked_add(columns / 2)"
+        },
+        "row_batch_policy_default": {
+          "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::default",
+          "file": "rust/crates/query-operators/src/row_batch_policy/demand.rs",
+          "find": "fn default() -> Self { Self { fill: false, limit: false } }",
+          "replace": "fn default() -> Self { Self { fill: false, limit: true } }",
+          "defect": "Limit batches before visiting any operator."
         },
         "row_batch_policy_aggregate": {
           "function": "rtdb_query_operators::row_batch_policy::demand::RowBatchPolicy::aggregate",

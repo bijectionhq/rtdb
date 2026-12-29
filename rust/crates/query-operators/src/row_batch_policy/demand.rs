@@ -7,7 +7,6 @@ use rtdb_plan::JoinKind;
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RowBatchPolicy {
     pub fill: bool,
@@ -19,6 +18,12 @@ verus! {
 pub(super) open spec fn union(a: RowBatchPolicy, b: RowBatchPolicy) -> RowBatchPolicy {
     RowBatchPolicy { fill: a.fill || b.fill, limit: a.limit || b.limit }
 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for RowBatchPolicy {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out.fill, !out.limit))]
+    fn default() -> Self { Self { fill: false, limit: false } }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -99,6 +104,16 @@ pub(super) fn crosses_inputs(a_left: bool, b_left: bool, a_right: bool, b_right:
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_policy_adds_no_requirements_to_either_side_of_a_merge() {
+        let empty = RowBatchPolicy::default();
+        for policy in [RowBatchPolicy::aggregate(0), RowBatchPolicy::sort(2, true)] {
+            for merged in [empty.merge(policy), policy.merge(empty)] {
+                assert_eq!((merged.fill, merged.limit), (policy.fill, policy.limit));
+            }
+        }
+    }
 
     #[test]
     fn fill_and_limit_from_separate_nodes_stop_the_walk_in_either_order() {

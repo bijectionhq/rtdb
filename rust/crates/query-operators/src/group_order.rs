@@ -17,7 +17,6 @@ use vstd::prelude::*;
 const MOST: usize = 0x7fff_ffff;
 
 /// How many groups there are, and which one is that of NULL.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Numbers {
     len: usize,
@@ -39,7 +38,6 @@ pub struct Head<'a> {
 }
 
 /// The groups of all workers on their way into one table.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Merge<'a> {
     heads: Vec<Head<'a>>,
@@ -96,6 +94,18 @@ impl<'a> Merge<'a> {
 }
 
 } // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Numbers {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.sound(), out.count() == 0, out.null_group() is None))]
+    fn default() -> Self { Numbers::new() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> Default for Merge<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.waiting().len() == 0, out.latest() is None))]
+    fn default() -> Self { Merge::new() }
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Numbers {
@@ -232,6 +242,23 @@ fn next_head(heads: &[Head<'_>]) -> Option<(usize, usize)> {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_can_take_the_first_number_by_default() {
+        let mut numbers = Numbers::default();
+        assert_eq!((numbers.len(), numbers.null()), (0, None));
+        assert!(matches!(numbers.next(true), Ok(0)));
+        assert_eq!((numbers.len(), numbers.null()), (1, Some(0)));
+    }
+
+    #[test]
+    fn an_empty_merge_accepts_row_zero_as_its_first_row() {
+        let mut merge = Merge::default();
+        assert!(matches!(merge.next(), Step::Done));
+        merge.add(&[0]);
+        assert!(matches!(merge.next(), Step::Group { worker: 0, group: 0 }));
+        assert!(matches!(merge.next(), Step::Done));
+    }
 
     fn merged(workers: &[&[usize]]) -> (Vec<(usize, usize)>, bool) {
         let mut merge = Merge::new();
