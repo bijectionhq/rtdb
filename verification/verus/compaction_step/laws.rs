@@ -86,19 +86,19 @@ pub fn no_erase_drops_a_receipt<S>(account: Accounted<S>, source: S, tally: Tall
 /// A rewrite of one file retires it only when every row it read was kept or left out for a granted reason, and its files
 /// record the rows kept.
 pub fn a_retired_file_is_accounted_for<S>(
-    database: DatabaseId, source: S, tally: Tally, grants: Grants, held: Option<u64>, rows: u64, recorded: Option<u64>,
+    database: DatabaseId, source: S, tally: &Tally, grants: &Grants, held: Option<u64>, rows: u64, recorded: Option<u64>,
     claimed: Option<DatabaseId>,
 ) {
-    let ghost (counted, reasons, named) = (tally, grants, source);
-    let kept = match Accounted::none(database).settle(source, tally, grants, held) {
+    let ghost named = source;
+    let kept = match Accounted::none(database).settle(source, *tally, *grants, held) {
         Some(accounted) => match accounted.written(1, rows) {
             Some(written) => written.recorded(recorded, claimed),
             None => None,
         },
         None => None,
     };
-    assert(kept matches Some(all) ==> settled(counted, reasons, held) && recorded == Some(counted.kept)
-        && all.sources_of() == Seq::<S>::empty().push(named) && all.tallies_of() == Seq::<Tally>::empty().push(counted));
+    assert(kept matches Some(all) ==> settled(*tally, *grants, held) && recorded == Some(tally.kept)
+        && all.sources_of() == Seq::<S>::empty().push(named) && all.tallies_of() == Seq::<Tally>::empty().push(*tally));
 }
 
 /// What the first `n` sources leave to the files: the `held` rows of each and those a split added, without those left out.
