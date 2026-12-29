@@ -5,15 +5,16 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 
 use crate::page_directory::PageDirectory;
 use crate::run_index::{
-    ABSENT_CHILD, LEGACY, MAGIC, PointDirectory, PointNode, Source, invalid, one_parent::OneParent,
-    page_leaves::PageLeaves, prefix, run_index_step as step,
+    ABSENT_CHILD, PointDirectory, Source, invalid, one_parent::OneParent,
+    page_leaves::PageLeaves, prefix, run_index_step as step, start_header,
 };
 use super::{LeafColumns, MetadataNode};
 
 impl PointDirectory {
     pub(crate) fn metadata_inventory_bound(&self) -> Result<usize> {
         self.nodes().iter().try_fold(0usize, |bytes, node| {
-            step::count_node(bytes, std::mem::size_of::<MetadataNode>(), inventory_extra(node))
+            node.inventory_extra(std::mem::size_of::<[Option<usize>; 4]>(), std::mem::size_of::<(Timestamp, usize)>())
+                .and_then(|extra| step::count_node(bytes, std::mem::size_of::<MetadataNode>(), extra))
                 .ok_or_else(|| invalid("Run index statistics inventory exceeds addressable memory"))
         })
     }
@@ -24,16 +25,6 @@ impl PointDirectory {
         let mut written = Encoding::begin(nodes.len(), pages, source)?;
         for (at, node) in nodes.iter().enumerate() { written.node(at, node, source)?; }
         written.finish()
-    }
-}
-
-/// What a decoded node takes in the inventory of the statistics, beside the node itself.
-fn inventory_extra(node: &PointNode) -> usize {
-    match node {
-        PointNode::Nil => 0,
-        PointNode::IidBranch(_) => std::mem::size_of::<[Option<usize>; 4]>(),
-        PointNode::RecencyBranch(children) => std::mem::size_of_val(children.as_slice()),
-        PointNode::Leaf { .. } => 256,
     }
 }
 
@@ -52,11 +43,9 @@ impl<'a> Encoding<'a> {
             Source::Slots(point, _) => (true, point.has_membership()),
         };
         let first = step::keeps_first_format(rewrites, membership);
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(if first { LEGACY } else { MAGIC });
-        bytes.extend_from_slice(&[0; 4]);
-        put_u32(&mut bytes, nodes)?;
-        put_u32(&mut bytes, pages.encoded_len()?)?;
+        let nodes_field = u32::try_from(nodes).map_err(invalid)?;
+        let directory = u32::try_from(pages.encoded_len()?).map_err(invalid)?;
+        let mut bytes = start_header(first, nodes_field, directory);
         pages.encode_into(&mut bytes)?;
         Ok(Self {
             bytes,

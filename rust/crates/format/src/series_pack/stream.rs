@@ -24,6 +24,16 @@ pub const CHECK: usize = 8;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_VALUES: u64 = 0x0fff_ffff_ffff_ffff;
 
+/// A stored count may exceed the address space of the reader.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> count <= usize::MAX,
+        out matches Some(rows) ==> rows as int == count as int,
+))]
+pub(crate) fn native_count(count: u64) -> Option<usize> {
+    if count > usize::MAX as u64 { None } else { Some(count as usize) }
+}
+
 /// The parts of a stream.
 pub struct Envelope<'a> {
     /// The bytes that the check stands for.
@@ -364,6 +374,15 @@ mod tests {
     use super::*;
 
     const MAGIC: &[u8; 4] = b"TEST";
+
+    #[test]
+    fn native_counts_preserve_the_last_addressable_row_count() {
+        let limit = usize::MAX as u64;
+        assert_eq!(native_count(limit), Some(usize::MAX));
+        if let Some(too_many) = limit.checked_add(1) {
+            assert_eq!(native_count(too_many), None);
+        }
+    }
 
     #[test]
     fn the_parts_of_a_stream_are_read_whole_or_not_at_all() {

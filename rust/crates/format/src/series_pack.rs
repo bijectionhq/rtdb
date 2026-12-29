@@ -44,7 +44,7 @@ pub(crate) fn open<'a>(bytes: &'a [u8], magic: &[u8; 4]) -> Result<(usize, &'a [
     let Some(stream) = read_envelope(bytes, magic).filter(|stream| Sha256::digest(stream.signed).starts_with(stream.check)) else {
         return Err(damaged("Invalid series stream envelope or checksum"));
     };
-    let count = usize::try_from(stream.count).map_err(|_| damaged("Series count exceeds address space"))?;
+    let count = stream::native_count(stream.count).ok_or_else(|| damaged("Series count exceeds address space"))?;
     Ok((count, stream.body))
 }
 

@@ -10,8 +10,8 @@ use rtdb_storage_encoding::field;
 #[cfg(verus_keep_ghost)]
 use {
     super::prefix::formed,
-    rtdb_storage_encoding::field::{number32, taken},
-    vstd::{bytes::spec_u64_from_le_bytes, prelude::*},
+    rtdb_storage_encoding::field::{bytes32, number32, taken},
+    vstd::{bytes::{spec_u64_from_le_bytes, spec_u64_to_le_bytes}, prelude::*},
 };
 
 /// `RTDBIDX1`, as a little-endian number.
@@ -94,6 +94,22 @@ fn form(magic: u64) -> Option<bool> {
     if magic == SECOND { Some(true) } else if magic == FIRST { Some(false) } else { None }
 }
 
+/// Leave the prefix length zero until the topology has been written and padded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out@ == spec_u64_to_le_bytes(if first { FIRST } else { SECOND })
+        + bytes32(0) + bytes32(nodes) + bytes32(directory),
+))]
+pub(crate) fn start_header(first: bool, nodes: u32, directory: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    field::put_u64(&mut bytes, if first { FIRST } else { SECOND });
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@ =~= spec_u64_to_le_bytes(if first { FIRST } else { SECOND })); }
+    field::put_u32(&mut bytes, 0);
+    field::put_u32(&mut bytes, nodes);
+    field::put_u32(&mut bytes, directory);
+    bytes
+}
+
 /// Whether a file that begins with these bytes has a prefix.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (form_in(bytes@) is Some)))]
 pub(super) fn begins(bytes: &[u8]) -> bool {
@@ -165,6 +181,11 @@ mod tests {
     fn a_prefix_states_its_form_its_length_and_its_directory() {
         for (magic, exact) in [(b"RTDBIDX1", false), (b"RTDBIDX2", true)] {
             let bytes = prefix(magic, 24, 3);
+            let mut written = start_header(!exact, 5, 3);
+            assert_eq!(written.get(8..12), Some(&[0; 4][..]));
+            written[8..12].copy_from_slice(&24u32.to_le_bytes());
+            written.extend([1, 2, 3, 4]);
+            assert_eq!(written, bytes);
             let header = read(&bytes).ok().unwrap();
             assert_eq!((header.exact, header.nodes, header.directory, header.topology), (exact, 5, &[1, 2, 3][..], &[4][..]));
             assert!(begins(&bytes[..8]) && !begins(&bytes[..7]));

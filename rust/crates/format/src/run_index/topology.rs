@@ -27,6 +27,30 @@ pub enum PointNode {
     Leaf { page: usize, rows: usize },
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PointNode {
+    /// Storage beyond the metadata node itself, using the caller's native layout.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match *self {
+            PointNode::Nil => out == Some(0),
+            PointNode::IidBranch(_) => out == Some(slots),
+            PointNode::RecencyBranch(edges) => match out {
+                Some(bytes) => bytes as int == edges@.len() * edge as int,
+                None => edges@.len() * edge as int > usize::MAX,
+            },
+            PointNode::Leaf { .. } => out == Some(256),
+        },
+    ))]
+    pub(crate) fn inventory_extra(&self, slots: usize, edge: usize) -> Option<usize> {
+        match self {
+            Self::Nil => Some(0),
+            Self::IidBranch(_) => Some(slots),
+            Self::RecencyBranch(edges) => edges.len().checked_mul(edge),
+            Self::Leaf { .. } => Some(256),
+        }
+    }
+}
+
 /// Where the ids of a page's rows lie, and their digest.
 pub(super) struct BlockPlace {
     pub page: usize,
@@ -439,6 +463,16 @@ impl Misread {
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_charges_slots_once_and_each_recency_edge() {
+        let edges = PointNode::RecencyBranch(vec![(Timestamp(1), 0), (Timestamp(2), 1)]);
+        assert_eq!(edges.inventory_extra(64, 16), Some(32));
+        assert_eq!(edges.inventory_extra(64, usize::MAX), None);
+        assert_eq!(PointNode::IidBranch([None; 4]).inventory_extra(64, 16), Some(64));
+        assert_eq!(PointNode::Nil.inventory_extra(64, 16), Some(0));
+        assert_eq!(PointNode::Leaf { page: 0, rows: 3 }.inventory_extra(64, 16), Some(256));
+    }
 
     fn leaf(page: u32, rows: u32) -> Vec<u8> {
         [&[3][..], &page.to_le_bytes(), &rows.to_le_bytes(), &[7; 32]].concat()

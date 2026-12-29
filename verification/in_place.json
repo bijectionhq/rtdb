@@ -71701,6 +71701,7 @@
         "rtdb_format::parquet::write::write_step::valid_group_size": "rust/crates/format/src/parquet/write_step.rs",
         "rtdb_format::parquet::write::write_step::write_whole": "rust/crates/format/src/parquet/write_step.rs",
         "rtdb_format::probe::probe_step::positions": "rust/crates/format/src/probe/probe_step.rs",
+        "rtdb_format::run_index::header::start_header": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::Misread::reason": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::begins": "rust/crates/format/src/run_index/header.rs",
         "rtdb_format::run_index::header::form": "rust/crates/format/src/run_index/header.rs",
@@ -71729,6 +71730,7 @@
         "rtdb_format::run_index::run_index_step::rows_fill": "rust/crates/format/src/run_index/run_index_step.rs",
         "rtdb_format::run_index::run_index_step::statistics_place": "rust/crates/format/src/run_index/run_index_step.rs",
         "rtdb_format::run_index::run_index_step::whole_block": "rust/crates/format/src/run_index/run_index_step.rs",
+        "rtdb_format::run_index::topology::PointNode::inventory_extra": "rust/crates/format/src/run_index/topology.rs",
         "rtdb_format::run_index::topology::Misread::reason": "rust/crates/format/src/run_index/topology.rs",
         "rtdb_format::run_index::topology::adopt": "rust/crates/format/src/run_index/topology.rs",
         "rtdb_format::run_index::topology::is_zero": "rust/crates/format/src/run_index/topology.rs",
@@ -71826,6 +71828,7 @@
         "rtdb_format::series_pack::page_codes::rows_of": "rust/crates/format/src/series_pack/page_codes.rs",
         "rtdb_format::series_pack::page_codes::run_end": "rust/crates/format/src/series_pack/page_codes.rs",
         "rtdb_format::series_pack::page_codes::width_of": "rust/crates/format/src/series_pack/page_codes.rs",
+        "rtdb_format::series_pack::stream::native_count": "rust/crates/format/src/series_pack/stream.rs",
         "rtdb_format::series_pack::stream::a_tail_follows": "rust/crates/format/src/series_pack/stream.rs",
         "rtdb_format::series_pack::stream::begin": "rust/crates/format/src/series_pack/stream.rs",
         "rtdb_format::series_pack::stream::envelope_parts": "rust/crates/format/src/series_pack/stream.rs",
@@ -72818,6 +72821,27 @@
           "find": "let zone_maps = if sections.zone_maps {",
           "replace": "let zone_maps = if sections.audit {",
           "defect": "Use the audit flag to decide whether to read zone maps."
+        },
+        "format_header_swaps_counts": {
+          "function": "rtdb_format::run_index::header::start_header",
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "field::put_u32(&mut bytes, nodes);\n    field::put_u32(&mut bytes, directory);",
+          "replace": "field::put_u32(&mut bytes, directory);\n    field::put_u32(&mut bytes, nodes);",
+          "defect": "Exchange node count and directory length in the run header."
+        },
+        "format_inventory_omits_leaf": {
+          "function": "rtdb_format::run_index::topology::PointNode::inventory_extra",
+          "file": "rust/crates/format/src/run_index/topology.rs",
+          "find": "Self::Leaf { .. } => Some(256),",
+          "replace": "Self::Leaf { .. } => Some(0),",
+          "defect": "Omit the per-leaf statistics charge."
+        },
+        "format_native_count_loses_limit": {
+          "function": "rtdb_format::series_pack::stream::native_count",
+          "file": "rust/crates/format/src/series_pack/stream.rs",
+          "find": "if count > usize::MAX as u64",
+          "replace": "if count >= usize::MAX as u64",
+          "defect": "Reject the largest representable native count."
         },
         "format_returns_parent_as_child": {
           "function": "rtdb_format::run_index::topology::adopt",

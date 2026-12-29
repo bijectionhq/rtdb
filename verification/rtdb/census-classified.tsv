@@ -16839,7 +16839,7 @@ rust/crates/format/src/ipc/file.rs	from_inspected_buffer	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	from_inspected_reader	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	from_inspected_reader_with_retained_ranges	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	from_reader	shell	read_step decides
-rust/crates/format/src/ipc/file.rs	hold_to	shell	read_step decides
+rust/crates/format/src/ipc/file.rs	hold_frames	shell	Reserves and copies the frame digests after directory_matches_footer accepts the layout.
 rust/crates/format/src/ipc/file.rs	leg_narrows_put	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	load_dictionary	shell	read_step decides
 rust/crates/format/src/ipc/file.rs	narrow_put_projection	shell	read_step decides
@@ -17062,6 +17062,7 @@ rust/crates/format/src/metadata.rs	stored_leaf	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	stored_leaf_columns_ref	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	stored_statistics	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	supports_direct_statistics	shell	metadata_step decides
+rust/crates/format/src/metadata.rs	times	shell	Reads the valid and system time extrema from the root column statistics.
 rust/crates/format/src/metadata.rs	timestamp_bound	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	try_direct_leaf_columns	shell	metadata_step decides
 rust/crates/format/src/metadata.rs	typed_ree_layout	shell	metadata_step decides
@@ -17102,6 +17103,18 @@ rust/crates/format-keys/src/ordered_index_key.rs	of_signed	shell	widens a signed
 rust/crates/format-keys/src/ordered_index_key.rs	of_unsigned	shell	reads an unsigned integer at its signed width
 rust/crates/format-keys/src/ordered_index_key.rs	primary_key	shell	Looks up columns in declaration order, passes primary_component results to KeyCodec and maps primary_text or either refusal to the entity ID result.
 rust/crates/format-keys/src/ordered_index_key.rs	to_order_key	shell	maps a plain atom to its order key and hands a measure to measure_order_key
+rust/crates/format/src/metadata/run_encoding.rs	begin	shell	Writes the directory after start_header using keeps_first_format and block_count.
+rust/crates/format/src/metadata/run_encoding.rs	block	shell	keeps a block that run_index_step::rows_fill admits, with its digest
+rust/crates/format/src/metadata/run_encoding.rs	child	shell	writes a child that one_parent admits
+rust/crates/format/src/metadata/run_encoding.rs	encode	shell	writes each node through Encoding
+rust/crates/format/src/metadata/run_encoding.rs	finish	shell	Checks PageLeaves and OneParent before patching the length from prefix::padded.
+rust/crates/format/src/metadata/run_encoding.rs	iid_branch	shell	writes the tag and each child of an id branch
+rust/crates/format/src/metadata/run_encoding.rs	leaf	shell	writes the page and the rows of a leaf that page_leaves admits
+rust/crates/format/src/metadata/run_encoding.rs	leaf_block	shell	takes the ids of a leaf from its page or from the block of the file that is rewritten
+rust/crates/format/src/metadata/run_encoding.rs	metadata_inventory_bound	shell	Folds inventory_extra and count_node over the decoded nodes.
+rust/crates/format/src/metadata/run_encoding.rs	node	shell	passes each kind of node to its writer
+rust/crates/format/src/metadata/run_encoding.rs	put_u32	shell	writes one integer that fits its field, and refuses any other
+rust/crates/format/src/metadata/run_encoding.rs	recency_branch	shell	writes the tag, the bounds and each child of a recency branch
 rust/crates/format/src/page_directory.rs	allocation_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	capture	shell	reads trailer and footer and streams frames through the digest callback
 rust/crates/format/src/page_directory.rs	capture_bytes	shell	borrows frame slices for the directory digest builder
@@ -17123,13 +17136,13 @@ rust/crates/format/src/page_directory.rs	evaluate_zone_map	shell	delegates filte
 rust/crates/format/src/page_directory.rs	evaluate_zone_map_query	shell	delegates filtering to available maps and keeps unindexed pages
 rust/crates/format/src/page_directory.rs	file_size	shell	reads the requested directory property
 rust/crates/format/src/page_directory.rs	from_footer	shell	collects frame digests in decoder page order
+rust/crates/format/src/page_directory.rs	hold_to	shell	Passes directory digests and the footer to hold_frames.
 rust/crates/format/src/page_directory.rs	invalid	shell	translates the caller's failure into the corresponding typed anomaly or wording
 rust/crates/format/src/page_directory.rs	open	shell	reserves the directory charge and delegates to decode_bytes
 rust/crates/format/src/page_directory.rs	patched	shell	copies the directory and replaces the requested digests
 rust/crates/format/src/page_directory.rs	read_frame	shell	feeds bounded frame chunks to the digest callback
 rust/crates/format/src/page_directory.rs	serialization_bound	shell	maps a checked size failure to the directory anomaly
 rust/crates/format/src/page_directory.rs	verify	shell	checks page membership and compares the frame digest
-rust/crates/format/src/page_directory.rs	verify_frame	shell	checks page membership and compares the frame digest
 rust/crates/format/src/page_directory.rs	with_zone_maps	shell	attaches maps after the coverage check
 rust/crates/format/src/page_directory.rs	zone_map	shell	borrows optional zone metadata from the index
 rust/crates/format/src/page_limit.rs	add	shell	maps failure of footprint::combined to the layout anomaly
@@ -17325,29 +17338,17 @@ rust/crates/format/src/parquet/write.rs	write_page	shell	holds encoding charges 
 rust/crates/format/src/parquet/write.rs	write_parquet_file	shell	opens the reserved writer and forwards pages in order
 rust/crates/format/src/parquet/write.rs	write_parquet_pages	shell	opens the reserved writer and forwards pages in order
 rust/crates/format/src/probe.rs	permutation	shell	sorts what positions answers by the order of the keys
+rust/crates/format/src/published_frames.rs	verify_frame	shell	Maps published_page and frame_is failures to distinct page and digest refusals.
 rust/crates/format/src/run_index.rs	allocation_bound	shell	words the refusal of run_index_step::allocation_room
-rust/crates/format/src/run_index.rs	begin	shell	writes the header; run_index_step::keeps_first_format picks the format
-rust/crates/format/src/run_index.rs	block	shell	keeps a block that run_index_step::rows_fill admits, with its digest
-rust/crates/format/src/run_index.rs	child	shell	writes a child that one_parent admits
 rust/crates/format/src/run_index.rs	decode	shell	refuses by run_index_step::covers and passes the parts to header, topology and the page directory
-rust/crates/format/src/run_index.rs	encode	shell	writes each node through Encoding
 rust/crates/format/src/run_index.rs	fingerprints	shell	maps each key of the block to its fingerprint
-rust/crates/format/src/run_index.rs	finish	shell	refuses by page_leaves and one_parent, and pads by prefix::padded
 rust/crates/format/src/run_index.rs	from	shell	copies the prefix length between the reference and its wire form; an absent one is zero, which prefix::fits refuses
 rust/crates/format/src/run_index.rs	iid_block	shell	one lookup of a page in the block list
-rust/crates/format/src/run_index.rs	iid_branch	shell	writes the tag and each child of an id branch
 rust/crates/format/src/run_index.rs	invalid	shell	names one error
-rust/crates/format/src/run_index.rs	inventory_extra	shell	table from each kind of node to its size in memory
-rust/crates/format/src/run_index.rs	leaf	shell	writes the page and the rows of a leaf that page_leaves admits
-rust/crates/format/src/run_index.rs	leaf_block	shell	takes the ids of a leaf from its page or from the block of the file that is rewritten
-rust/crates/format/src/run_index.rs	metadata_inventory_bound	shell	folds run_index_step::count_node over the nodes
 rust/crates/format/src/run_index.rs	new	shell	seeks to the begin of the statistics
-rust/crates/format/src/run_index.rs	node	shell	passes each kind of node to its writer
 rust/crates/format/src/run_index.rs	original_bytes	shell	cuts the block at run_index_step::block_place and passes it to verify
 rust/crates/format/src/run_index.rs	prefix_length	shell	passes the header to header::length
-rust/crates/format/src/run_index.rs	put_u32	shell	writes one integer that fits its field, and refuses any other
 rust/crates/format/src/run_index.rs	read	shell	passes the call to the inner reader
-rust/crates/format/src/run_index.rs	recency_branch	shell	writes the tag, the bounds and each child of a recency branch
 rust/crates/format/src/run_index.rs	route_fingerprint	shell	one hash of the bytes of an id; a collision only costs a look at the directory
 rust/crates/format/src/run_index.rs	seek	shell	moves by run_index_step::file_place and statistics_place
 rust/crates/format/src/run_index.rs	seek_error	shell	names one error
@@ -17365,7 +17366,8 @@ rust/crates/format/src/segment_bitmap.rs	iter	shell	expands chunk words and maps
 rust/crates/format/src/segment_bitmap.rs	len	shell	sums literal populations and verified fill sizes
 rust/crates/format/src/segment_bitmap.rs	next	shell	reads the lowest bit and commits the cleared word
 rust/crates/format/src/segment_bitmap.rs	union_with	shell	replaces the set only for a nonempty operand
-rust/crates/format/src/series_pack.rs	open	shell	checks the SHA prefix of read_envelope output and converts the count to native width
+rust/crates/format/src/series_pack.rs	invalid	shell	Formats the failure as an INVALID_EVENT_DATA anomaly.
+rust/crates/format/src/series_pack.rs	open	shell	Checks the SHA prefix of read_envelope output and translates native_count overflow.
 rust/crates/format/src/series_pack.rs	seal	shell	appends the CHECK-byte prefix from the SHA library to a framed stream
 rust/crates/format/src/series_pack.rs	unpacked	shell	renders the three code_frame refusal variants as damage anomalies
 rust/crates/format-keys/src/spatial_index_spec.rs	decode	shell	maps frame errors and UTF-8 conversion errors to the catalog anomaly and owns the name
@@ -17410,7 +17412,6 @@ rust/crates/format/src/statistics.rs	single_cells	shell	adapts Arrow type mismat
 rust/crates/format/src/statistics.rs	span	shell	translates mask coordinates to Arrow selection and bit operations
 rust/crates/format/src/statistics.rs	stored_count	shell	Dispatches the count_by plan to the validity buffer, the typed Arrow run reader or the masked stored-cell reader.
 rust/crates/format/src/statistics.rs	summary_place	shell	maps file_place overflow to the metadata anomaly
-rust/crates/format/src/statistics.rs	times	shell	reads time extrema from root columns
 rust/crates/format/src/statistics.rs	validity_count	shell	supplies validity and mask evidence to the counting steps
 rust/crates/format/src/statistics.rs	visible_run_spans	shell	clips Arrow physical run ends to the selected rows
 rust/crates/format/src/statistics.rs	with_parent_validity	shell	intersects the selected rows with parent validity
@@ -17507,7 +17508,6 @@ rust/crates/format/src/timeseries.rs	from_utf8	shell	thin time-series block and 
 rust/crates/format/src/timeseries.rs	get	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	has_columns	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	heap_bytes	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
-rust/crates/format/src/timeseries.rs	invalid	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	is_retracted_at	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	misframed	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks
 rust/crates/format/src/timeseries.rs	misframed_header_message	shell	thin time-series block and retraction wrapper delegating pure bounds, framing, compression, and mask decisions to series_step/block_frame/block_shape/row_masks

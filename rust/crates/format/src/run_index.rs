@@ -32,10 +32,10 @@ mod topology;
 pub use topology::PointNode;
 pub(crate) use topology::ABSENT_CHILD;
 
-pub(crate) const LEGACY: &[u8; 8] = b"RTDBIDX1";
-pub(crate) const MAGIC: &[u8; 8] = b"RTDBIDX2";
+pub(crate) use header::start_header;
 
-const _: () = assert!(u64::from_le_bytes(*LEGACY) == header::FIRST && u64::from_le_bytes(*MAGIC) == header::SECOND);
+const _: () = assert!(u64::from_le_bytes(*b"RTDBIDX1") == header::FIRST);
+const _: () = assert!(u64::from_le_bytes(*b"RTDBIDX2") == header::SECOND);
 
 pub(crate) fn has_magic(bytes: &[u8]) -> bool { header::begins(bytes) }
 
