@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a writer with nothing to flush cuts another root. idle_root replaces a complete newest root that is withheld, does not name the head catalog, leaves a rolled segment, stores a lapsed turn or cannot be used, and leaves any other. leaves_tail says when a root through the head frees a rolled segment. A root through the head never leaves one. No root of the catalog alone is cut while rows or batch times wait, and a writer without a root of its own cuts the first once it has a record, is a fork child or opened from a withheld root.",
+  "summary": "An idle writer can cut from the catalog only when no rows or batch times wait. It replaces a complete root if it is withheld, stale, unusable or holds a lapsed turn. A root behind the tables waits for a flush.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
@@ -8,9 +8,8 @@
   ],
   "required_functions": {
     "proof::idle_root::idle_root": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
-    "proof::idle_root::leaves_tail": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
-    "proof::laws::a_root_through_the_head_leaves_no_tail": "verification/verus/idle_root/laws.rs",
-    "proof::laws::a_segment_over_the_limit_asks_for_no_root": "verification/verus/idle_root/laws.rs",
+    "proof::laws::a_lapsed_turn_requires_replacement": "verification/verus/idle_root/laws.rs",
+    "proof::laws::a_withheld_first_root_is_due": "verification/verus/idle_root/laws.rs",
     "proof::laws::a_root_behind_its_tables_waits": "verification/verus/idle_root/laws.rs",
     "proof::idle_root::may_cut_catalog": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
     "proof::idle_root::first_root_due": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
@@ -53,12 +52,12 @@
       ]
     },
     "a_lapsed_turn_stays": {
-      "defect": "An idle writer keeps a root that stores a lapsed turn.",
+      "defect": "Keep a root with a lapsed turn.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
-          "find": "root.leaves_tail || root.lapsed_turn ||",
-          "replace": "root.leaves_tail ||"
+          "find": " || root.lapsed_turn || root.unusable",
+          "replace": " || root.unusable"
         }
       ],
       "expect": [
@@ -69,19 +68,19 @@
         }
       ]
     },
-    "a_covered_segment_asks_again": {
-      "defect": "A root that ends where the segment does is cut again.",
+    "unusable_root_stands": {
+      "defect": "Keep an unusable root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
-          "find": "end > through",
-          "replace": "end >= through"
+          "find": " || root.lapsed_turn || root.unusable",
+          "replace": " || root.lapsed_turn"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/idle_root.rs",
-          "function": "leaves_tail",
+          "function": "idle_root",
           "category": "postcondition not satisfied"
         }
       ]

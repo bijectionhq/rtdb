@@ -1,5 +1,5 @@
 {
-  "summary": "What a writer that opens still has to read. Records above the opened root are always replayed, erase ledgers read with the root stand only where nothing was replayed for a database without ancestors, and a newer root that the walk passed over is seen. A recovery export checks the tenure even at the root.",
+  "summary": "An opening replays every record above its root. Only a founder at the end of the log can use preloaded ledgers. Replayed epochs must lie at or below the writer tenure.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/seat.rs",
     "rust/crates/dr-export/src/image_export.rs"
@@ -8,25 +8,23 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::opening_step::clean_wake": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::work": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::passed_over": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::laws::a_writer_opens_at_the_end_of_its_log": "verification/verus/opening_step/laws.rs",
     "proof::cut_step::contribution": "rust/crates/dr-export/src/image_export/cut_step.rs",
     "proof::cut_step::certify": "rust/crates/dr-export/src/image_export/cut_step.rs",
     "proof::laws::root_at_cut": "verification/verus/opening_step/laws.rs",
-    "proof::opening_step::warm_candidate": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::founder": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
     "proof::opening_step::epoch_admitted": "rust/crates/writer/src/pipeline/seat/opening_step.rs"
   },
   "controls": {
-    "a_clean_wake_skips_the_log": {
-      "defect": "A writer that woke from a parked root does not read the records above it.",
+    "opening_skips_records": {
+      "defect": "Skip replay above the installed root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-          "find": "replay: !reached.clean || above,",
-          "replace": "replay: !reached.clean,"
+          "find": "replay: above,",
+          "replace": "replay: false,"
         }
       ],
       "expect": [
@@ -54,19 +52,19 @@
         }
       ]
     },
-    "a_wake_below_the_recorded_end_is_clean": {
-      "defect": "A head that recorded records above the root counts as a clean wake.",
+    "equal_root_passed_over": {
+      "defect": "Treat the installed root as newer than itself.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-          "find": "    empty_tail && opened == recorded && !continues_segment\n}",
-          "replace": "    empty_tail && opened <= recorded && !continues_segment\n}"
+          "find": "Some(at) => opened < at,",
+          "replace": "Some(at) => opened <= at,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-          "function": "clean_wake",
+          "function": "passed_over",
           "category": "postcondition not satisfied"
         }
       ]
@@ -144,19 +142,19 @@
         }
       ]
     },
-    "writer_warm_candidate": {
-      "defect": "Reuse a pre-seal look after the masking frontier changes.",
+    "founder_skips_preload": {
+      "defect": "Accept uninitialized erase ledgers at the root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-          "find": "    clean && looked == selected\n",
-          "replace": "    clean || looked == selected\n"
+          "find": "masks_stand: reached.preloaded && reached.founder && !above,",
+          "replace": "masks_stand: reached.founder && !above,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/opening_step.rs",
-          "function": "warm_candidate",
+          "function": "work",
           "category": "postcondition not satisfied"
         }
       ]

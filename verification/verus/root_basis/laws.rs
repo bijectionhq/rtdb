@@ -26,11 +26,10 @@ fn a_park_leaves_nothing_unflushed(head: ParkedHead)
     assert(check is Stands ==> !head.rows_wait && !head.times_wait && !head.cutting);
 }
 
-/// A park goes on only where the head names no rolled segment, the log is given up through the end of every segment below it.
-fn a_park_leaves_no_rolled_segment(left: RolledLeft)
-{
-    let keeps = keeps_rolled(left);
-    assert(!keeps ==> !left.tail && (left.below matches Some(end) ==> end <= left.given_up));
+/// A park that stands has a complete root of the current catalog.
+fn a_park_needs_a_current_root(head: ParkedHead) {
+    let check = park_check(head);
+    assert(check is Stands ==> (head.root matches Some(root) && root.current && root.complete));
 }
 
 /// A root that was prepared over another catalog is not published, whatever else stayed.

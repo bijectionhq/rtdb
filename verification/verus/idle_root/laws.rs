@@ -1,21 +1,21 @@
 // The root an idle writer cuts (`rtdb_writer` `FlushWriter::catalog_due`).
-use crate::idle_root::{IdleRoot, NewestRoot, first_root_due, idle_root, leaves_tail, may_cut_catalog};
+use crate::idle_root::{IdleRoot, NewestRoot, first_root_due, idle_root, may_cut_catalog};
 use vstd::prelude::*;
 
 verus! {
 
-/// A root through the head leaves no rolled segment behind, so a tail never makes an idle writer cut a second one.
-pub(crate) fn a_root_through_the_head_leaves_no_tail(rolled: bool, end: u64, limit: u64, head: u64) {
-    let again = leaves_tail(rolled, end, head, limit, head);
-    assert(!again);
+/// A lapsed turn cannot remain the basis of an idle root.
+pub(crate) fn a_lapsed_turn_requires_replacement(root: NewestRoot)
+    requires root.complete, root.lapsed_turn,
+{
+    let next = idle_root(root);
+    assert(next is Replace);
 }
 
-/// A segment that may not drop yet is no reason for a root, which could not free it.
-pub(crate) fn a_segment_over_the_limit_asks_for_no_root(rolled: bool, end: u64, through: u64, limit: u64, head: u64)
-    requires limit < end,
-{
-    let asks = leaves_tail(rolled, end, through, limit, head);
-    assert(!asks);
+/// A withheld first root is published even when the head has not yet reached the floor.
+pub(crate) fn a_withheld_first_root_is_due(head: u64, floor: u64) {
+    let due = first_root_due(false, true, head, floor);
+    assert(due);
 }
 
 /// A root that a table was flushed past is never replaced from the catalog alone, whatever else is wrong with it.

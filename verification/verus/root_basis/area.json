@@ -1,5 +1,5 @@
 {
-  "summary": "What a root rests on when it is published. The masking mark is the one of its own database and answers through its frontier, a second publication of a cut repeats the first, and a prepared root goes only over the state that it was prepared for. An object of a derived job is held only by a claim of its writer that lasts as long as the job. A park cuts its root only over a head whose rows and batch times all lie in files that the newest root reaches. A floor goes on the head only while nothing that it was judged under changed, and a checkpoint certifies the seal that its cut names. A park seals no head while a rolled segment waits for its drop.",
+  "summary": "A published root needs erasure evidence from the same database through its frontier. The catalog and predecessor must still stand. A park needs a flushed head with a complete current root.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs",
     "rust/crates/writer/src/pipeline/park.rs"
@@ -16,14 +16,11 @@
     "proof::laws::no_erase_below_the_frontier_is_left_out": "verification/verus/root_basis/laws.rs",
     "proof::laws::a_root_of_an_older_catalog_is_not_published": "verification/verus/root_basis/laws.rs",
     "proof::root_basis::park_check": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-    "proof::root_basis::completes_now": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::root_basis::stays_in_force": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-    "proof::root_basis::certifies_cut": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::laws::a_park_leaves_nothing_unflushed": "verification/verus/root_basis/laws.rs",
     "proof::root_basis::chain_start": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::root_basis::projected": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-    "proof::root_basis::keeps_rolled": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-    "proof::laws::a_park_leaves_no_rolled_segment": "verification/verus/root_basis/laws.rs"
+    "proof::laws::a_park_needs_a_current_root": "verification/verus/root_basis/laws.rs"
   },
   "controls": {
     "a_mark_below_the_frontier_is_enough": {
@@ -194,19 +191,19 @@
         }
       ]
     },
-    "a_boundary_waits_for_no_upload": {
-      "defect": "A boundary cut that froze rows is completed by a caller that does not upload them.",
+    "an_upload_ignores_the_head": {
+      "defect": "Name an upload above the applied head.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "{ boundary && (uploading || !froze) }",
-          "replace": "{ boundary }"
+          "find": "Some(at) => if at < head { at } else { head },",
+          "replace": "Some(at) => at,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "function": "completes_now",
+          "function": "projected",
           "category": "postcondition not satisfied"
         }
       ]
@@ -228,19 +225,19 @@
         }
       ]
     },
-    "a_checkpoint_of_another_chain": {
-      "defect": "A root is certified by a checkpoint over another chain than its cut names.",
+    "a_root_at_the_cut_is_behind": {
+      "defect": "Exclude a published root at the exact cut.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "Some(tip) => tip.same_position && tip.same_chain,",
-          "replace": "Some(tip) => tip.same_position,"
+          "find": "Some(frontier) => if frontier <= through",
+          "replace": "Some(frontier) => if frontier < through"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "function": "certifies_cut",
+          "function": "chain_start",
           "category": "postcondition not satisfied"
         }
       ]
@@ -318,42 +315,37 @@
         }
       ]
     },
-    "a_segment_below_the_head_is_forgotten": {
-      "defect": "A park goes on while the log is not given up through the last rolled segment, and its key stays with no writer to reach it.",
+    "park_accepts_a_missing_root": {
+      "defect": "Park without a root.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "        Some(end) => end > left.given_up,\n",
-          "replace": "        Some(_) => false,\n"
+          "find": "None => ParkCheck::NoRoot,",
+          "replace": "None => ParkCheck::Stands,"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "function": "keeps_rolled",
+          "function": "park_check",
           "category": "postcondition not satisfied"
         }
       ]
     },
-    "code_and_contract_pass_over_a_rolled_segment": {
-      "defect": "Code and contract park over a rolled segment that was not given up.",
+    "park_accepts_incomplete_root": {
+      "defect": "Park before the newest root holds every table.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "(left.tail || (left.below matches Some(end) && end > left.given_up))",
-          "replace": "left.tail"
-        },
-        {
-          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
-          "find": "        Some(end) => end > left.given_up,\n",
-          "replace": "        Some(_) => false,\n"
+          "find": "Some(root) => if root.complete && root.current",
+          "replace": "Some(root) => if root.current"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/root_basis/laws.rs",
-          "function": "a_park_leaves_no_rolled_segment",
-          "category": "assertion failed"
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "park_check",
+          "category": "postcondition not satisfied"
         }
       ]
     }
