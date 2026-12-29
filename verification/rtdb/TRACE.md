@@ -2090,7 +2090,7 @@ The table says what is registered. A run record says what passed.
 | [`w32_c06_steps`](../verus/w32_c06_steps/area.json) | 9 | 8 | `rust/crates/query/src/judge/judge_w32_step.rs` |
 | [`w32_c08_steps`](../verus/w32_c08_steps/area.json) | 32 | 32 | `rust/crates/frame-evidence/src/certificate_w32_step.rs`, `rust/crates/gc/src/collection_w32_step.rs`, `rust/crates/journal/src/journal_step.rs`, `rust/crates/writer/src/pipeline/writer/upkeep_step.rs`, `rust/crates/writer/src/pipeline/writer/writer_w32_step.rs` |
 | [`w32_c10_steps`](../verus/w32_c10_steps/area.json) | 9 | 6 | `rust/crates/embedded/src/replica/replica_step.rs` |
-| [`w33_c01_steps`](../verus/w33_c01_steps/area.json) | 24 | 9 | `rust/crates/embedded/src/database/database_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
+| [`w33_c01_steps`](../verus/w33_c01_steps/area.json) | 25 | 25 | `rust/crates/embedded/src/database/database_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/log_pressure_w33_step.rs`, `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`w33_c02_steps`](../verus/w33_c02_steps/area.json) | 3 | 3 | `rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs`, `rust/crates/writer/src/pipeline/bound_seed_w33_step.rs` |
 | [`w33_c03_steps`](../verus/w33_c03_steps/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/backup_w33_step.rs`, `rust/crates/writer/src/pipeline/writer/append/append_w33_step.rs` |
 | [`w33_c04_steps`](../verus/w33_c04_steps/area.json) | 4 | 2 | `rust/crates/fold-persisted/src/obligations/derive_step.rs` |

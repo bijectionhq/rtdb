@@ -35,9 +35,90 @@
     "proof::laws::only_a_refused_creation_finds_nothing": "verification/verus/w33_c01_steps/laws.rs",
     "proof::laws::a_lower_limit_is_admitted_too": "verification/verus/w33_c01_steps/laws.rs",
     "proof::laws::a_measure_waits_for_every_release": "verification/verus/w33_c01_steps/laws.rs",
-    "proof::laws::full_keepers_never_leave_the_writer_idle": "verification/verus/w33_c01_steps/laws.rs"
+    "proof::laws::idle_after_refusal": "verification/verus/w33_c01_steps/laws.rs",
+    "proof::laws::outstanding_pressure_gets_a_release": "verification/verus/w33_c01_steps/laws.rs"
   },
   "controls": {
+    "retry_ignores_publication": {
+      "defect": "Carry backoff across a change of published root.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "(Some(old), Some(new)) => old == new,", "replace": "(Some(old), Some(new)) => old <= new,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "retry_run", "category": "postcondition not satisfied"}]
+    },
+    "tiny_quota_needs_no_bytes": {
+      "defect": "Set a zero root threshold for quotas below four bytes.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "if quota >= 4 { quota / 4 } else { 1 }", "replace": "quota / 4"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "due_bytes", "category": "postcondition not satisfied"}]
+    },
+    "threshold_excludes_equality": {
+      "defect": "Wait for one byte beyond the threshold.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "Some(limit) => bytes >= limit,", "replace": "Some(limit) => bytes > limit,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "reaches_due", "category": "postcondition not satisfied"}]
+    },
+    "covered_bytes_still_count": {
+      "defect": "Count the whole retained log above the newest root.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "{ retained - covered }", "replace": "{ retained }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "uncovered_bytes", "category": "postcondition not satisfied"}]
+    },
+    "refusal_does_not_trigger_inspection": {
+      "defect": "Skip the work scan below the root threshold even after a refusal.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "noted || reaches_due(uncovered, threshold)", "replace": "reaches_due(uncovered, threshold)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "watches_uncovered", "category": "postcondition not satisfied"}]
+    },
+    "later_refusal_resets_pressure": {
+      "defect": "Replace the first retained-byte observation on each refusal.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "Some(first) => (first, false),\n        None => (observed, true),", "replace": "Some(_) => (observed, false),\n        None => (observed, true),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "first_pressure", "category": "postcondition not satisfied"}]
+    },
+    "cache_survives_trim": {
+      "defect": "Reuse covered bytes after the floor advances.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "if floor != saved_floor || end != saved_end", "replace": "if end != saved_end"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "cached_below", "category": "postcondition not satisfied"}]
+    },
+    "pending_cut_waits_after_refusal": {
+      "defect": "Ignore pressure when deciding whether to publish a pending cut.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "return if load.noted || due || load.trims", "replace": "return if due || load.trims"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "relief", "category": "postcondition not satisfied"}]
+    },
+    "exhaustion_ignores_early_root": {
+      "defect": "Forget pressure when uncovered work qualifies only for an early root.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "!(load.work && (load.full || load.share))", "replace": "!(load.work && load.full)"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "exhausted", "category": "postcondition not satisfied"}]
+    },
+    "empty_log_has_a_share": {
+      "defect": "Count zero uncovered bytes as a share of a tiny quota.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "find": "Some(bytes) => uncovered != 0 && uncovered >= bytes / 16,", "replace": "Some(bytes) => uncovered >= bytes / 16,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs", "function": "has_share", "category": "postcondition not satisfied"}]
+    },
+    "existing_database_requires_creation_permission": {
+      "defect": "Deny opening an existing database when creation is disabled.",
+      "mutate": [{"file": "verification/verus/w33_c01_steps/laws.rs", "find": "opened(true, may_create) is Open", "replace": "opened(may_create, may_create) is Open"}],
+      "expect": [{"file": "verification/verus/w33_c01_steps/laws.rs", "function": "a_database_that_is_there_is_never_created_over", "category": "postcondition not satisfied"}]
+    },
+    "absence_ignores_creation_permission": {
+      "defect": "Report absence even when the host authorizes creation.",
+      "mutate": [{"file": "verification/verus/w33_c01_steps/laws.rs", "find": "is Absent <==> !present && !may_create,", "replace": "is Absent <==> !present,"}],
+      "expect": [{"file": "verification/verus/w33_c01_steps/laws.rs", "function": "only_a_refused_creation_finds_nothing", "category": "postcondition not satisfied"}]
+    },
+    "lower_request_must_fit_smaller_limit": {
+      "defect": "Assume the original request fits a limit reduced to the smaller request.",
+      "mutate": [{"file": "verification/verus/w33_c01_steps/laws.rs", "find": "ensures database_w33_step::admitted(lower, limit),", "replace": "ensures database_w33_step::admitted(asked, lower),"}],
+      "expect": [{"file": "verification/verus/w33_c01_steps/laws.rs", "function": "a_lower_limit_is_admitted_too", "category": "postcondition not satisfied"}]
+    },
+    "measurement_ignores_release": {
+      "defect": "Expect measurement whenever evidence is unmeasured, even with a release pending.",
+      "mutate": [{"file": "verification/verus/w33_c01_steps/laws.rs", "find": "<==> relief_step::next_step(load) is None && unmeasured,", "replace": "<==> unmeasured,"}],
+      "expect": [{"file": "verification/verus/w33_c01_steps/laws.rs", "function": "a_measure_waits_for_every_release", "category": "postcondition not satisfied"}]
+    },
+    "exhausted_writer_skips_measurement": {
+      "defect": "Drop the measurement request after a refusal.",
+      "mutate": [{"file": "verification/verus/w33_c01_steps/laws.rs", "find": "let step = log_pressure_w33_step::asked_step(release, unmeasured);\n    assert((step is None)", "replace": "let step = log_pressure_w33_step::asked_step(release, false);\n    assert((step is None)"}],
+      "expect": [{"file": "verification/verus/w33_c01_steps/laws.rs", "function": "idle_after_refusal", "category": "assertion failed"}]
+    },
+    "outstanding_pressure_loses_release": {
+      "defect": "Discard the release before scheduling a step under outstanding pressure.",
+      "mutate": [{"file": "verification/verus/w33_c01_steps/laws.rs", "find": "        let step = log_pressure_w33_step::asked_step(release, unmeasured);", "replace": "        let step = log_pressure_w33_step::asked_step(None, unmeasured);"}],
+      "expect": [{"file": "verification/verus/w33_c01_steps/laws.rs", "function": "outstanding_pressure_gets_a_release", "category": "assertion failed"}]
+    },
     "w33_c01_database_image_admitted": {
       "defect": "Admits an image above the limit.",
       "mutate": [

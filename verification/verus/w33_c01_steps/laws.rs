@@ -37,11 +37,27 @@ proof fn a_measure_waits_for_every_release(load: LoadFacts, unmeasured: bool)
 {
 }
 
-/// A log whose keepers are full always has a step to run, measured or not.
-proof fn full_keepers_never_leave_the_writer_idle(load: LoadFacts, unmeasured: bool)
-    requires load.crowded,
-    ensures log_pressure_w33_step::asked(relief_step::next_step(load), unmeasured) is Some,
+/// After a refusal, the writer can idle exactly when neither release nor measurement is possible.
+fn idle_after_refusal(load: LoadFacts, unmeasured: bool)
+    requires load.noted,
 {
+    let exhausted = relief_step::exhausted(load);
+    let release = relief_step::relief(load);
+    let step = log_pressure_w33_step::asked_step(release, unmeasured);
+    assert((step is None) <==> (exhausted && !unmeasured));
+    assert((step == Some(Relief::Measure)) <==> (exhausted && unmeasured));
+}
+
+/// Pressure that survives the retained-byte check must have a release to run before measurement.
+fn outstanding_pressure_gets_a_release(load: LoadFacts, noted: u64, retained: u64, unmeasured: bool)
+    requires load.noted,
+{
+    if !relief_step::relieved(noted, retained, load) {
+        let release = relief_step::relief(load);
+        let step = log_pressure_w33_step::asked_step(release, unmeasured);
+        assert(step is Some && step != Some(Relief::Measure));
+        assert(step == release);
+    }
 }
 
 }
