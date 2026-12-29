@@ -167,7 +167,7 @@ fn a_row_and_a_query_name_one_key(value: &Value) {
 proof fn the_odd_floats_have_one_place(nan: u64, other: u64)
     requires crate::float_bits::nan(nan),
     ensures ({
-        let float = |bits: u64| Value::Float64(crate::model::F64(bits));
+        let float = |bits: u64| Value::Float64(crate::model::F64::from_bits(bits));
         &&& order(float(nan), float(other)) == (if crate::float_bits::nan(other) { Ordering::Equal } else { Ordering::Greater })
         &&& order(float(0x8000_0000_0000_0000), float(0)) == Ordering::Less
         &&& (order(float(other), float(0x8000_0000_0000_0000)) == Ordering::Greater ==> order(float(other), float(0)) != Ordering::Less)

@@ -25,6 +25,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::model::F64::get": "verification/verus/interest_keys/proof.rs",
     "proof::model::F64::order_key": "verification/verus/interest_keys/proof.rs",
     "proof::held_keys::held_keys_step::same_texts": "rust/crates/adapter-services/src/protocol/interests/held_keys_step.rs",
     "proof::place_step::listed": "rust/crates/adapter-services/src/protocol/interests/place_step.rs",
@@ -55,6 +56,23 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "f64_get_discards_the_stored_float": {
+      "defect": "The reader returns zero for every stored float.",
+      "mutate": [
+        {
+          "file": "verification/verus/interest_keys/proof.rs",
+          "find": "ensures out == self.held(),\n        {\n            self.1",
+          "replace": "ensures out == self.held(),\n        {\n            0.0f64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interest_keys/proof.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "f64_order_key_returns_raw_bits": {
       "defect": "The float comparison key leaves the sign bit and negative magnitude unchanged.",
       "mutate": [

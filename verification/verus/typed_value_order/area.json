@@ -26,6 +26,7 @@
     "laws"
   ],
   "required_functions": {
+    "proof::model::F64::get": "verification/verus/typed_value_order/model.rs",
     "proof::model::F64::order_key": "verification/verus/typed_value_order/model.rs",
     "proof::alike::compare_decimals": "rust/crates/read/src/query/tuple_expr/alike.rs",
     "proof::model::Value::ordered_scalar": "rust/crates/schema/src/model/index_value.rs",
@@ -46,6 +47,23 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "f64_get_discards_the_stored_float": {
+      "defect": "The reader returns zero for every stored float.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_value_order/model.rs",
+          "find": "ensures out == self.held(),\n    {\n        self.1",
+          "replace": "ensures out == self.held(),\n    {\n        0.0f64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_value_order/model.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "f64_order_key_returns_raw_bits": {
       "defect": "The float comparison key leaves the sign bit and negative magnitude unchanged.",
       "mutate": [

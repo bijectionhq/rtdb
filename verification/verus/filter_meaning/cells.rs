@@ -118,7 +118,7 @@ impl<'a> Cells<'a> {
             Cells::Integers(own) => match own@[i] { Some(number) => Value::Int64(number), None => Value::Null },
             Cells::Decimals { own, scale, .. } =>
                 match own@[i] { Some(unscaled) => Value::Decimal { scale, unscaled }, None => Value::Null },
-            Cells::Floats(own) => match own@[i] { Some(float) => Value::Float64(F64(float)), None => Value::Null },
+            Cells::Floats(own) => match own@[i] { Some(bits) => Value::Float64(F64::from_bits(bits)), None => Value::Null },
             Cells::Texts(own) => match own@[i] { Some(text) => Value::Utf8(text), None => Value::Null },
             Cells::Bytes(own) => match own@[i] { Some(bytes) => Value::Binary(bytes), None => Value::Null },
             Cells::Ids(own) => match own@[i] { Some(id) => Value::Id(id), None => Value::Null },

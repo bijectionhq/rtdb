@@ -1,6 +1,5 @@
 //! The declarations of `rtdb_schema::model` that `value_bytes.rs` and the order of values read. Their matches name every
-//! variant and every field, so they compile against these declarations and the crate's only while both have the same. A float
-//! is its bits here: `raw` are the bits, and `word` is the key that the total order compares.
+//! variant and every field, so they compile against these declarations and the crate's only while both have the same.
 
 use std::collections::BTreeMap;
 
@@ -8,27 +7,24 @@ use vstd::prelude::*;
 
 verus! {
 
+/// The crate supplies a float and its bits together.
+/// Allow every pair here so reading the float assumes no conversion law.
 #[derive(Clone, Copy)]
-pub struct F64(pub u64);
-
-/// The float that these bits are.
-pub uninterp spec fn float_of(bits: u64) -> f64;
+pub struct F64(pub u64, pub f64);
 
 impl F64 {
     pub open spec fn raw(self) -> u64 { self.0 }
 
     pub open spec fn word(self) -> u64 { crate::float_bits::key_of(self.0) }
 
-    pub open spec fn held(self) -> f64 { float_of(self.0) }
+    pub open spec fn held(self) -> f64 { self.1 }
 
     pub fn bits(self) -> (out: u64) ensures out == self.raw() { self.0 }
 
-    /// The crate returns the field itself. This body never answers, so the contract assumes nothing.
-    #[verifier::exec_allows_no_decreases_clause]
     pub fn get(self) -> (out: f64)
         ensures out == self.held(),
     {
-        loop {}
+        self.1
     }
 
     pub fn order_key(self) -> (out: u64)

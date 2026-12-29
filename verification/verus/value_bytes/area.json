@@ -13,6 +13,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::model::F64::get": "verification/verus/value_bytes/model.rs",
     "proof::value_bytes::shown_columns": "rust/crates/read/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_flag": "rust/crates/read/src/count_contributors/value_bytes.rs",
     "proof::value_bytes::put_count": "rust/crates/read/src/count_contributors/value_bytes.rs",
@@ -40,6 +41,23 @@
     "proof::value_bytes::room_for_the_next_name": "rust/crates/read/src/count_contributors/value_bytes.rs"
   },
   "controls": {
+    "f64_get_discards_the_stored_float": {
+      "defect": "The reader returns zero for every stored float.",
+      "mutate": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "find": "ensures out == self.held(),\n    {\n        self.1",
+          "replace": "ensures out == self.held(),\n    {\n        0.0f64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/value_bytes/model.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "each_nan_keeps_its_bits": {
       "defect": "A NaN keeps its bits where every NaN is one.",
       "mutate": [
