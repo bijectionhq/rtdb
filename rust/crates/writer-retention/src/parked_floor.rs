@@ -31,7 +31,7 @@ use rtdb_log::{DurableRoot, RtdbLog, StorageRefusal};
 use rtdb_observe::IncidentSink;
 use rtdb_unit_store::cache_budget::CacheBudget;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
-use crate::{retention::RetentionSnapshot, standing::{Phase, RaisedFloor, Standings}};
+use crate::{retention::RetentionSnapshot, standing::{Phase, Standings}};
 use rtdb_value::{
     error::{Anomaly, Result},
 };
@@ -193,9 +193,17 @@ impl ParkedFloor {
     ) -> Result<RestorableFloor> {
         let standing = self.standings.read(database).await.map_err(StorageRefusal::anomaly)?
             .ok_or_else(|| StorageRefusal::NotFound.anomaly())?;
-        let Phase::Live { suspended_at: fence, moving } = standing.phase else { return Err(refused(step::Refusal::Gone)) };
-        let witnessed = match step::floor(moving.is_some(), witnessed) {
-            step::Floor::InForce => return Ok(standing.floor.map(in_force).unwrap_or_default()),
+        let live = match standing.phase {
+            Phase::Live { suspended_at, moving } => Some((suspended_at, moving.is_some())),
+            Phase::Ended(_) => None,
+        };
+        let (fence, floor) = step::live_floor(live, witnessed).map_err(refused)?;
+        let witnessed = match floor {
+            step::Floor::InForce => {
+                let raised = standing.floor.map(|floor| (floor.position.0, floor.time_micros));
+                let (position, time_micros) = step::in_force(raised);
+                return Ok(RestorableFloor { position, time_micros });
+            }
             step::Floor::Project(lower) => step::projection_witness(lower),
         };
         let (state, buffers) = self.committed(database, root).await?;
@@ -260,10 +268,6 @@ impl DomainFloor for ParkedFloor {
     fn frame_facts(&self) -> &'static dyn FrameFacts { self.frame_facts }
 
     fn head_codec(&self) -> &'static dyn rtdb_fold_persisted::HeadExtension { self.head_codec }
-}
-
-fn in_force(floor: RaisedFloor) -> RestorableFloor {
-    RestorableFloor { position: floor.position.0, time_micros: floor.time_micros }
 }
 
 async fn parked_image(roots: &StoredRoots<'_>, database: Uuid, root: &DurableRoot) -> Result<ColdImage> {

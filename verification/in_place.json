@@ -155774,6 +155774,8 @@
       "required": {
         "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::parked_floor::parked_floor_step::live_floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
+        "rtdb_writer_retention::parked_floor::parked_floor_step::in_force": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::parked_floor::parked_floor_step::projection_witness": "rust/crates/writer-retention/src/parked_floor_step.rs",
         "rtdb_writer_retention::reclaim::reclaim_step::record": "rust/crates/writer-retention/src/reclaim_step.rs",
         "rtdb_writer_retention::floor_step::fence_retired": "rust/crates/writer-retention/src/retention/floor_step.rs",
@@ -155833,6 +155835,18 @@
           "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "find": "    if !moving { Floor::Project(witnessed) }",
           "replace": "    if moving { Floor::Project(witnessed) }"
+        },
+        "w25_c15_parked_floor_live_floor": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::live_floor",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "        None => Err(Refusal::Gone),\n        Some((fence, moving)) => Ok((fence, floor(moving, witnessed))),",
+          "replace": "        None => Err(Refusal::NoWriter),\n        Some((fence, moving)) => Ok((fence, floor(moving, witnessed))),"
+        },
+        "w25_c15_parked_floor_in_force": {
+          "function": "rtdb_writer_retention::parked_floor::parked_floor_step::in_force",
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "        None => (0, None),",
+          "replace": "        None => (1, None),"
         },
         "w25_c15_parked_floor_projection_witness": {
           "function": "rtdb_writer_retention::parked_floor::parked_floor_step::projection_witness",

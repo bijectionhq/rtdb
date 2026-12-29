@@ -38,6 +38,8 @@
     "proof::claim_step::oversized": "rust/crates/domain/src/claim/claim_step.rs",
     "proof::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::parked_floor_step::floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
+    "proof::parked_floor_step::live_floor": "rust/crates/writer-retention/src/parked_floor_step.rs",
+    "proof::parked_floor_step::in_force": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::parked_floor_step::projection_witness": "rust/crates/writer-retention/src/parked_floor_step.rs",
     "proof::laws::raw_overflow_wins_even_with_two_bounds": "verification/verus/w25_c15_steps/laws.rs",
     "proof::laws::unbounded_range_still_needs_measurement": "verification/verus/w25_c15_steps/laws.rs",
@@ -382,6 +384,40 @@
         {
           "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
           "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_live_floor": {
+      "defect": "Treats an ended standing as a missing cold image.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "        None => Err(Refusal::Gone),\n        Some((fence, moving)) => Ok((fence, floor(moving, witnessed))),",
+          "replace": "        None => Err(Refusal::NoWriter),\n        Some((fence, moving)) => Ok((fence, floor(moving, witnessed))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "function": "live_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w25_c15_parked_floor_in_force": {
+      "defect": "Advances the restore boundary before the first raise.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "find": "        None => (0, None),",
+          "replace": "        None => (1, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/parked_floor_step.rs",
+          "function": "in_force",
           "category": "postcondition not satisfied"
         }
       ]

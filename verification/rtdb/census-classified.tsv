@@ -36970,7 +36970,8 @@ rust/crates/writer-index/src/publication/directory.rs	stored_charge	shell	part_c
 rust/crates/writer-retention/src/parked_floor.rs	committed	shell	confines storage to the lineage and opens the checked cold root with its catalogs
 rust/crates/writer-retention/src/parked_floor.rs	parked_image	shell	reads the cold image only for a continuing head and translates parked_floor_step refusals
 rust/crates/writer-retention/src/parked_floor.rs	readable_window	shell	opens the checked head and reads its declared history window
-rust/crates/writer-retention/src/parked_floor.rs	retention_floor	shell	reads move and suspension fences and projects the selected snapshot lane
+rust/crates/writer-retention/src/parked_floor.rs	refused	shell	renders the typed refusal from cold_image or live_floor as a storage anomaly
+rust/crates/writer-retention/src/parked_floor.rs	retention_floor	shell	reads the standing and checked head, then applies live_floor and in_force or projects the fenced lane
 rust/crates/writer-retention/src/reclaim.rs	check_cold_object_reachability	shell	reach_with_cold decides
 rust/crates/writer-retention/src/reclaim.rs	decide_cold_gc_removal	shell	decide_cold_object_removal decides
 rust/crates/writer-retention/src/reclaim.rs	evaluate_cold_gc_candidates	shell	decide_cold_gc_removal decides each candidate and reclaim_step keeps the decision

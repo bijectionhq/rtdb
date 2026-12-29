@@ -46,3 +46,28 @@ pub(crate) fn floor<W>(moving: bool, witnessed: W) -> Floor<W> {
 pub(crate) fn projection_witness<W>(witnessed: W) -> Option<W> {
     Some(witnessed)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match live {
+        None => Err(Refusal::Gone),
+        Some((fence, moving)) => Ok((fence, permitted(moving, witnessed))),
+    },
+))]
+pub(crate) fn live_floor<F, W>(live: Option<(F, bool)>, witnessed: W) -> Result<(F, Floor<W>), Refusal> {
+    match live {
+        None => Err(Refusal::Gone),
+        Some((fence, moving)) => Ok((fence, floor(moving, witnessed))),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        raised.is_some() ==> Some(out) == raised,
+        raised.is_none() ==> out == (0u64, None),
+))]
+pub(crate) fn in_force(raised: Option<(u64, Option<i64>)>) -> (u64, Option<i64>) {
+    match raised {
+        Some(boundary) => boundary,
+        None => (0, None),
+    }
+}
