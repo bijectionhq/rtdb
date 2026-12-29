@@ -85,16 +85,35 @@ class NativeDecisions(ShellCase):
             self.check_rejected_replacements("multi-replay", law, original, (changed,))
 
     def test_failed_refresh(self):
-        law = "a failed refresh probes only the surviving seat and withdraws before returning a fenced current error"
+        law = "tip and replay failures propagate and a contradictory history withdraws the writer and clears its mirror"
         for before, after in (
-            ("let applied = self.seat.phase.prefix().map(|state| state.head.0);", "let applied = Some(0);"),
-            ("self.seat.phase.serving().and(self.db_log.seat())", "self.db_log.seat()"),
-            ("stand.segment.genesis.base.0", "another.genesis.base.0"),
-            ("purpose.failed(error, fenced, applied, active)", "purpose.failed(error, true, applied, active)"),
-            ("AfterFailure::Withdraw(result) => Err(result)", "AfterFailure::Withdraw(_) => Err(Ok(()))"),
-            ("seat.holds_segment(expected)", "seat.owned_head()"),
-            ("&head, self.seat.phase.serves_now().as_ref(), None", "&head, Some(&token), None"),
-            ('self.writes().withdraw_writer();\n                result?;', 'result?;\n                self.writes().withdraw_writer();'),
+            ("error.code == rtdb_log::errors::LOG_CORRUPTED", "false"),
+            ("prefix: true, contradicts: contradicts(&error)", "prefix: true, contradicts: false"),
+            ("let error = self.keep_replayed(error);", "let error = no_writer();"),
+            ("return Err(error);", "return Ok(None);"),
+            ("self.rebase_writer()?;", ""),
+            ("prefix: resume.is_some(), contradicts: contradicts(&error)", "prefix: true, contradicts: false"),
+            ("Stopped::Regressed, error, None", "Stopped::Extension, error, None"),
+            ("Health::Regressed { error: error.clone(), prefix }", "Health::Unloaded"),
+            ("self.clear_exact_mirror();", "self.publish_exact_mirror();"),
+        ):
+            self.check_rejected_replacements("multi-replay", law, before, (after,))
+
+    def test_receipt_refresh(self):
+        law = "receipt refresh rejects recovery and requires the replayed end at the applied prefix"
+        for before, after in (
+            ("self.refresh_settled().await.map_err(", "self.refresh_log().await.map_err("),
+            ("self.refresh_settled().await.map(drop)", "self.refresh_log().await.map(drop)"),
+            ("if self.seat.phase.recovering()", "if false"),
+            ("let end = self.replay(None).await?;", "let end = self.replay(None).await.ok().flatten();"),
+            ("self.erasure_work().refresh_ledgers().await?;", ""),
+            ("state.epoch, self.prefix_at(state.head)", "state.epoch, self.prefix_at(Lsn(0))"),
+            ("self.seat.phase.writer().and(self.db_log.seat())", "self.db_log.seat()"),
+            ("seat.generation().epoch().0", "epoch.0"),
+            ("self.writes().withdraw_writer();", ""),
+            ("end.and_then(|end| ReceiptsNow::of_log(&end, prefix))", "end.map(|_| unchecked())"),
+            ("&self.db_log.led_now().await?, Some(&serves), prefix", "&self.db_log.led_now().await?, None, prefix"),
+            ("None => self.end_at_prefix().await?", "None => self.end_at_prefix().await.ok().flatten()"),
         ):
             self.check_rejected_replacements("multi-replay", law, before, (after,))
 
@@ -103,13 +122,6 @@ class NativeDecisions(ShellCase):
             "boundary-basis", "the applied prefix selects the segment opening",
             "SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(head.0))",
             ("SegmentStart::of(&stand.segment.genesis).opening(rtdb_storage_encoding::coord::Lsn(stand.segment.genesis.base.0))",))
-        admission = "receipt refresh requires a current prefix before consulting the cold head or replaying"
-        self.check_rejected_replacements(
-            "multi-replay", admission, "self.refresh_as(Refresh::Current).await.map_err(", ("self.refresh_as(Refresh::Read).await.map_err(",))
-        self.check_rejected_replacements(
-            "multi-replay", admission, "self.seat.phase.recovering()) else {", ("false) else {",))
-        self.check_rejected_replacements(
-            "multi-replay", admission, "Refresh::Current => Some(self.opened_root_receipts().await?),", ("Refresh::Current => None,",))
         self.check_rejected_replacements(
             "staged-publication", "a settled epoch checks the live serving opening and the entire reservation frontier",
             "writer.next, writer.pipeline.in_flight()).then_some(epoch)",

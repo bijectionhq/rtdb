@@ -438,6 +438,14 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Receipt refresh and replay failures
+
+`multi-replay` requires a serving writer to check the latest tip against the database log and codec before it can reuse an applied prefix.
+The writer now propagates replay errors directly, so a failed read cannot produce receipt evidence from a seat probe.
+A contradictory tip or replay leaves a regression fault and clears the exact mirror.
+Receipt refresh refuses recovery, refreshes the erasure ledgers, compares the applied epoch with the seat generation and requires a log end matching the applied prefix.
+For a retained receipt the serving path checks current leadership and the other path checks the end at the prefix.
+
 ## Writer refresh before submission
 
 `adapter-erase` follows the optional committed packet through the ordered database and writer entry points.
