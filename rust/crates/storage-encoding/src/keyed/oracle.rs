@@ -3177,3 +3177,157 @@ pub(super) fn removed_alias(before: usize, after: usize, original: bool, alias: 
 pub(super) fn retained_rows(entries: &[(u32, u32)]) -> bool {
     entries.len() == 2 && entries[0] == (3, 8) && entries[1] == (1, 3)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (consumed <= total && hint.0 <= total - consumed
+        && (hint.1 is Some ==> total - consumed <= hint.1->Some_0)),
+))]
+pub(super) fn walk_hint(total: usize, consumed: usize, hint: (usize, Option<usize>)) -> bool {
+    if consumed > total { return false; }
+    let remaining = total - consumed;
+    hint.0 <= remaining && match hint.1 { Some(limit) => remaining <= limit, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit { Some(pair) => Some(pair.0), None => after }),
+))]
+pub(super) fn resume_key(after: Option<u32>, hit: Option<(u32, u32)>) -> Option<u32> {
+    match hit { Some((key, _)) => Some(key), None => after }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (second is Some ==> first is Some && first->Some_0.0 < second->Some_0.0),
+))]
+pub(super) fn range_progress(first: Option<(u32, u32)>, second: Option<(u32, u32)>) -> bool {
+    match (first, second) {
+        (_, None) => true,
+        (Some((key, _)), Some((next, _))) => key < next,
+        (None, Some(_)) => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hi <= lo { visits == 0 } else if lo < 3 && hi >= 3 { visits == 3 - lo }
+        else if lo >= 3 { visits == 1 } else { visits == hi - lo }),
+))]
+pub(super) fn trace_length(lo: i32, hi: i32, visits: usize) -> bool {
+    if hi <= lo { return visits == 0; }
+    let stop = if lo >= 3 { lo + 1 } else if hi >= 3 { 3 } else { hi };
+    visits as i128 == stop as i128 - lo as i128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lookup == Some(9u32) && least == Some((3u32, 8u32)) && odd == Some((7u32, 5u32))),
+))]
+pub(super) fn exact_duplicates(lookup: Option<u32>, least: Option<(u32, u32)>, odd: Option<(u32, u32)>) -> bool {
+    lookup == Some(9) && least == Some((3, 8)) && odd == Some((7, 5))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows@.len() == 3 && rows@[0] == (3u32, 8u32)
+        && rows@[1] == (1u32, 3u32) && rows@[2] == (7u32, 4u32)),
+))]
+pub(super) fn replacement_rows(rows: &[(u32, u32)]) -> bool {
+    rows.len() == 3 && rows[0] == (3, 8) && rows[1] == (1, 3) && rows[2] == (7, 4)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (captured == (step % 16 == 0) && (captured ==> saved * 16 == step)),
+))]
+pub(super) fn map_capture(step: u32, saved: usize, captured: bool) -> bool {
+    captured == (step % 16 == 0) && (!captured || saved == (step / 16) as usize)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (captured == (step % 10 == 0) && (captured ==> saved * 10 == step)),
+))]
+pub(super) fn set_capture(step: u32, saved: usize, captured: bool) -> bool {
+    captured == (step % 10 == 0) && (!captured || saved == (step / 10) as usize)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (failure == Some((3u32, Some(8u32), None))),
+))]
+pub(super) fn stale_lookup(failure: Option<(u32, Option<u32>, Option<u32>)>) -> bool {
+    failure == Some((3, Some(8), None))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (failure == Some((7u32, Some(9u32), None, None))),
+))]
+pub(super) fn stale_transition(failure: Option<(u32, Option<u32>, Option<u32>, Option<u32>)>) -> bool {
+    failure == Some((7, Some(9), None, None))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (failure == Some((0u32, None, None, None))),
+))]
+pub(super) fn missing_write(failure: Option<(u32, Option<u32>, Option<u32>, Option<u32>)>) -> bool {
+    failure == Some((0, None, None, None))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (minimum == Some(i64::MIN) && middle == Some(0i64) && maximum == Some(i64::MAX)),
+))]
+pub(super) fn instant_edges(minimum: Option<i64>, middle: Option<i64>, maximum: Option<i64>) -> bool {
+    minimum == Some(i64::MIN) && middle == Some(0) && maximum == Some(i64::MAX)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (equal is None && reversed is None),
+))]
+pub(super) fn empty_cuts(equal: Option<i64>, reversed: Option<i64>) -> bool {
+    equal.is_none() && reversed.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (front@.len() > 0 && back@.len() > 0
+        && front@[front@.len() - 1] == 11 && back@[0] == 11),
+))]
+pub(super) fn sentinel_order(front: &[u32], back: &[u32]) -> bool {
+    !front.is_empty() && !back.is_empty()
+        && front[front.len() - 1] == 11 && back[0] == 11
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before.0 == Some(1u32) && before.1 is None && size == 1),
+))]
+pub(super) fn alias_state(before: (Option<u32>, Option<u32>), size: usize) -> bool {
+    size == 1 && before.0 == Some(1) && before.1.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (was_empty && !displaced && size == 1 && !empty),
+))]
+pub(super) fn group_insert(was_empty: bool, displaced: bool, size: usize, empty: bool) -> bool {
+    was_empty && !displaced && size == 1 && !empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (states.0 && states.1),
+))]
+pub(super) fn complete_cycle(states: (bool, bool)) -> bool {
+    let (initially_empty, restored) = states;
+    initially_empty && restored
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (original && equal && sibling && equal_sibling),
+))]
+pub(super) fn alias_pairs(original: bool, equal: bool, sibling: bool, equal_sibling: bool) -> bool {
+    original && sibling && equal == original && equal_sibling == sibling
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!removed && sibling && retained && !missing),
+))]
+pub(super) fn alias_partition(removed: bool, sibling: bool, retained: bool, missing: bool) -> bool {
+    sibling && retained && !removed && !missing
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == 1 && repeated == 1 && cleared == 0),
+))]
+pub(super) fn group_sizes(first: usize, repeated: usize, cleared: usize) -> bool {
+    first == 1 && repeated == first && cleared == 0
+}
