@@ -31,6 +31,58 @@
     "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
   },
   "controls": {
+    "an_envelope_without_a_capability_has_no_guarantee": {
+      "defect": "Leave envelope access unspecified when the caller has no capability.",
+      "mutate": [{
+        "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+        "find": "ensures out == (match held {\n    None => read is Envelope,",
+        "replace": "ensures (held is None && read is Envelope) || out == (match held {\n    None => read is Envelope,"
+      }],
+      "expect": [{
+        "file": "verification/verus/directory_reach/laws.rs",
+        "function": "envelope_scope",
+        "category": "assertion failed"
+      }]
+    },
+    "a_database_read_loses_its_cell_boundary": {
+      "defect": "Leave database access unspecified for a capability from another cell.",
+      "mutate": [{
+        "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+        "find": "ensures out == (match held {\n    None => read is Envelope,",
+        "replace": "ensures (read is Database && held is Some && !held->0.cell) || out == (match held {\n    None => read is Envelope,"
+      }],
+      "expect": [{
+        "file": "verification/verus/directory_reach/laws.rs",
+        "function": "no_capability_of_another_cell_reaches_a_read",
+        "category": "assertion failed"
+      }]
+    },
+    "a_pool_ceiling_no_longer_excludes_the_journal": {
+      "defect": "Leave journal access unspecified for a local pool capability with the read right.",
+      "mutate": [{
+        "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+        "find": "ensures out == (match held {\n    None => read is Envelope,",
+        "replace": "ensures (read is Journal && held is Some && held->0.cell && held->0.right && !held->0.cell_wide) || out == (match held {\n    None => read is Envelope,"
+      }],
+      "expect": [{
+        "file": "verification/verus/directory_reach/laws.rs",
+        "function": "the_journal_is_open_to_a_whole_cell_alone",
+        "category": "assertion failed"
+      }]
+    },
+    "a_matching_ordinal_no_longer_guarantees_the_database": {
+      "defect": "Leave owner continuity unspecified when the database changes.",
+      "mutate": [{
+        "file": "rust/crates/adapter-services/src/cell/heads/route/reach_step.rs",
+        "find": "out == ((expected is None || expected->0 == ordinal) && same_database)",
+        "replace": "same_database ==> out == (expected is None || expected->0 == ordinal)"
+      }],
+      "expect": [{
+        "file": "verification/verus/directory_reach/laws.rs",
+        "function": "a_feed_stays_with_its_owner",
+        "category": "assertion failed"
+      }]
+    },
     "a_capability_of_another_pool_reads_the_feed": {
       "defect": "A capability of another pool reads the feed of this one.",
       "mutate": [
