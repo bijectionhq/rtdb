@@ -45,6 +45,46 @@
     "proof::laws::a_filled_coefficient_keeps_its_digits": "verification/verus/w20_c02_steps/laws.rs"
   },
   "controls": {
+    "allow_192_bit_decimals": {
+      "defect": "Admit a noncanonical decimal width.",
+      "mutate": [{"file": "rust/crates/columnar/src/values_step.rs", "find": "bit_width == 128 || bit_width == 256", "replace": "bit_width == 128 || bit_width == 192 || bit_width == 256"}],
+      "expect": [{"file": "rust/crates/columnar/src/values_step.rs", "function": "decimal_bit_width_valid", "category": "postcondition not satisfied"}]
+    },
+    "missing_catalog_closes_row": {
+      "defect": "Treat an unread catalog as proof of closure.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "any_closed(units@, closed), None => false", "replace": "any_closed(units@, closed), None => true"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "only_readable_units_can_close_a_page_row", "category": "postcondition not satisfied"}]
+    },
+    "charge_second_member_twice": {
+      "defect": "Count the second member twice in the reversed sum.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "balancer_step::load_sum(second, a)", "replace": "balancer_step::load_sum(second, b)"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "demand_ignores_the_order_of_members", "category": "assertion failed"}]
+    },
+    "count_new_sample_without_writer": {
+      "defect": "Increase the sample count without counting the new writer.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "balancer_step::complete_load(writers + 1, samples + 1)", "replace": "balancer_step::complete_load(writers, samples + 1)"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "a_missed_writer_stays_missed", "category": "assertion failed"}]
+    },
+    "admit_reversed_tip": {
+      "defect": "Test admission with the previous and current positions reversed.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "balancer_step::rate_sample(span, previous, tip)", "replace": "balancer_step::rate_sample(span, tip, previous)"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "an_admitted_window_is_the_true_time", "category": "assertion failed"}]
+    },
+    "reset_sample_origin": {
+      "defect": "Measure the later observation from now instead of the original sample.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "pressure_step::elapsed(sampled, later)", "replace": "pressure_step::elapsed(now, later)"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "a_later_clock_tells_no_shorter_time", "category": "assertion failed"}]
+    },
+    "miss_high_bit_boundary": {
+      "defect": "Treat a leading byte of 128 as nonnegative.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "filled(held, start, 0) >= 128", "replace": "filled(held, start, 0) > 128"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "a_filled_coefficient_keeps_its_sign", "category": "postcondition not satisfied"}]
+    },
+    "pad_first_digit": {
+      "defect": "Extend the padding through the first stored digit.",
+      "mutate": [{"file": "verification/verus/w20_c02_steps/laws.rs", "find": "filled(held, start, at) == held[at]", "replace": "filled(held, start + 1, at) == held[at]"}],
+      "expect": [{"file": "verification/verus/w20_c02_steps/laws.rs", "function": "a_filled_coefficient_keeps_its_digits", "category": "postcondition not satisfied"}]
+    },
     "w20_c02_units_known_units": {
       "defect": "Drops every recorded attachment before the mask can inspect it.",
       "mutate": [
