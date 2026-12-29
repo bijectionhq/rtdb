@@ -96,6 +96,23 @@
         }
       ]
     },
-    "the_contract_reads_an_open_log": {"defect": "The contract no longer says that only a parked log is read.", "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs", "find": "    out is Read ==> parked,\n    out is Take ==> open && !parked,\n", "replace": "    out is Take ==> open,\n"}], "expect": [{"file": "verification/verus/quarantine_bound/laws.rs", "function": "a_log_is_read_only_after_it_was_taken", "category": "assertion failed"}]}
+    "the_contract_reads_an_open_log": {"defect": "The contract no longer says that only a parked log is read.", "mutate": [{"file": "rust/crates/cell/src/lifecycle/seats/quarantine_step.rs", "find": "    out is Read ==> parked,\n    out is Take ==> open && !parked,\n", "replace": "    out is Take ==> open,\n"}], "expect": [{"file": "verification/verus/quarantine_bound/laws.rs", "function": "a_log_is_read_only_after_it_was_taken", "category": "assertion failed"}]},
+    "the_database_name_substitutes_for_the_mark": {
+      "defect": "A matching database name suffices even when the quarantine marks another incident.",
+      "mutate": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "find": "bound(named, marked, parked, open)",
+          "replace": "bound(named, named, parked, open)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/quarantine_bound/laws.rs",
+          "function": "another_incident_touches_no_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
   }
 }

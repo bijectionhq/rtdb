@@ -174,6 +174,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_answer_omits_the_reaching_packet": {
+      "defect": "The response excludes the first packet that reaches the requested position.",
+      "mutate": [
+        {
+          "file": "verification/verus/link_step/laws.rs",
+          "find": "if step::page_complete(ends[i], through) { return i + 1; }",
+          "replace": "if step::page_complete(ends[i], through) { return i; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/link_step/laws.rs",
+          "function": "answer_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

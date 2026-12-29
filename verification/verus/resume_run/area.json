@@ -266,6 +266,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_repeat_requires_a_lookup_for_success": {
+      "defect": "A repeat discards a successful seat when completion lookups are disabled.",
+      "mutate": [
+        {
+          "file": "verification/verus/resume_run/laws.rs",
+          "find": "let last: Turn<R, F, C> = run.on(Told::Completed { seated, shown: seated, record });\n    match last {\n        Next::Done(Ok(record)) => Some(record),",
+          "replace": "let last: Turn<R, F, C> = run.on(Told::Completed { seated, shown: seated, record });\n    match last {\n        Next::Done(Ok(record)) if looks => Some(record),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/resume_run/laws.rs",
+          "function": "a_repeat_ends_in_the_one_successor",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

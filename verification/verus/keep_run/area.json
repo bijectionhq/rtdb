@@ -145,6 +145,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "eviction_uses_the_requested_frontier": {
+      "defect": "Eviction treats the requested frontier as already archived and drops an owed proof.",
+      "mutate": [
+        {
+          "file": "verification/verus/keep_run/laws.rs",
+          "find": "retain_commit(false, last, archived)",
+          "replace": "retain_commit(false, last, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keep_run/laws.rs",
+          "function": "eviction_preserves_an_owed_proof",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retry_uses_the_old_frontier": {
+      "defect": "A retry checks the debt against the frontier from before publication.",
+      "mutate": [
+        {
+          "file": "verification/verus/keep_run/laws.rs",
+          "find": "owed_through(last, archive_frontier(archived, last), through)",
+          "replace": "owed_through(last, archived, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keep_run/laws.rs",
+          "function": "publication_discharges_the_packet",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

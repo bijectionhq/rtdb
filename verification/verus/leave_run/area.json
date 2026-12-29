@@ -286,6 +286,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_move_ignores_departure": {
+      "defect": "A move treats a head that already left the pool as local.",
+      "mutate": [
+        {
+          "file": "verification/verus/leave_run/laws.rs",
+          "find": "found_at(ended, left, parked)",
+          "replace": "found_at(ended, false, parked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leave_run/laws.rs",
+          "function": "a_move_leaves_only_a_head_of_its_pool",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
