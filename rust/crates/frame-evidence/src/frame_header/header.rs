@@ -238,6 +238,16 @@ impl FrameHeader {
         matches!(self, Self::Genesis { .. })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (birth_only ==> self is Genesis)))]
+    pub(crate) fn admits_opening(&self, birth_only: bool) -> bool {
+        !birth_only || self.is_genesis()
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (local == (self is Local))))]
+    pub(crate) fn matches_cell(&self, local: bool) -> bool {
+        matches!(self, Self::Local(_)) == local
+    }
+
     /// Whether this opening requires the frame extension's interpreter.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.readable()))]
     pub fn requires_extension(&self) -> bool {

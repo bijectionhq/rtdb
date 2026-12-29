@@ -82,7 +82,7 @@
         "rust/crates/frame-evidence/src/certificate.rs"
       ],
       "require": {
-        "a birth that names an import cut is refused unless the interpreter opens it": "if\\s+birth\\.import_cut\\(\\)\\.is_some\\(\\)\\s+\\&\\&\\s+facts\\.imported\\(opening\\)\\.map_err\\(ForkRefused::Facts\\)\\?\\.is_none\\(\\)\\s+\\{\\s*return\\s+Err\\(ForkRefused::Birth\\(Invalid::Seal\\)\\);\\s*\\}"
+        "a birth that names an import cut is refused unless the interpreter opens it": "if\\s+!step::import_opened\\(birth\\.import_cut\\(\\)\\.is_some\\(\\),\\s*\\|\\|\\s*facts\\.imported\\(opening\\)\\.map\\(\\|root\\| root\\.is_some\\(\\)\\)\\)\\s*\\.map_err\\(ForkRefused::Facts\\)\\?\\s+\\{\\s*return\\s+Err\\(ForkRefused::Birth\\(Invalid::Seal\\)\\);\\s*\\}"
       }
     },
     {

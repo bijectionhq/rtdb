@@ -24,6 +24,7 @@
     "proof::control_entries_step::cache_age": "rust/crates/cell/src/peer/control_entries_step.rs",
     "proof::certificate_step::same_segment": "rust/crates/frame-evidence/src/certificate_step.rs",
     "proof::certificate_step::wire_segment": "rust/crates/frame-evidence/src/certificate_step.rs",
+    "proof::certificate_step::import_opened": "rust/crates/frame-evidence/src/certificate_step.rs",
     "proof::certificate_step::first_batch": "rust/crates/frame-evidence/src/certificate_step.rs",
     "proof::certificate_step::predecessor_allowed": "rust/crates/frame-evidence/src/certificate_step.rs",
     "proof::certificate_step::plain_read": "rust/crates/frame-evidence/src/certificate_step.rs",
@@ -215,6 +216,23 @@
         {
           "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "function": "wire_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c16_certificate_missing_import": {
+      "defect": "Accepts a fork whose named import the interpreter could not open.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "if named { read() } else { Ok(true) }",
+          "replace": "if named { match read() { Ok(_) => Ok(true), Err(error) => Err(error) } } else { Ok(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "function": "import_opened",
           "category": "postcondition not satisfied"
         }
       ]

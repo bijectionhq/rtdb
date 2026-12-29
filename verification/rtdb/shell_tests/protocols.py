@@ -1312,7 +1312,7 @@ class ProtocolsShellTests(ShellCase):
             ("a signed tip reaches a version only by the line its own batch's frame states",
              "decode_opening(payload, batch_index, tags, false)?", "decode_opening(payload, 0, tags, false)?"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
-             "if matches!(parsed.stored.opening.header, FrameHeader::Local(_)) { return None; }", ""),
+             "if !parsed.stored.opening.header.matches_cell(false) { return None; }", ""),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
              "self.0.id().0, batch.seal.segment_id().0, payload, index, tags", "self.0.id().0, self.0.id().0, payload, index, tags"),
             ("a writer receipt uses the canonical header and verified membership of its own batch",
@@ -1494,7 +1494,7 @@ class ProtocolsShellTests(ShellCase):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (
             ("single-log evidence binds the cell kind, database and witnessed version (CR5)",
-             "is_local_cell(&self.genesis.log_ref.cluster) != matches!(header, FrameHeader::Local(_))", ("false",)),
+             "!header.matches_cell(is_local_cell(&self.genesis.log_ref.cluster))", ("false",)),
             ("single-log evidence binds the cell kind, database and witnessed version (CR5)",
              "opened.database == database, opened.version, v, opened.header.witnesses_version()", ("true, opened.version, v, true",)),
             ("single-log evidence binds the cell kind, database and witnessed version (CR5)",

@@ -17619,7 +17619,7 @@ rust/crates/frame-evidence/src/certificate.rs	committed	shell	Logkeeper wire dec
 rust/crates/frame-evidence/src/certificate.rs	database	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	decode	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	decode_birth	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	decode_opening	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	decode_opening	shell	Decodes the payload and batch path and passes the birth restriction to FrameHeader::admits_opening.
 rust/crates/frame-evidence/src/certificate.rs	decode_with	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	forked_birth	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	from_authenticated	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
@@ -17628,10 +17628,10 @@ rust/crates/frame-evidence/src/certificate.rs	genesis_root	shell	Logkeeper wire 
 rust/crates/frame-evidence/src/certificate.rs	id	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	judge	shell	Dispatches the evidence route to the single-log verifier or judge_embedded.
 rust/crates/frame-evidence/src/certificate.rs	judge_embedded	shell	embedded_cut decides; names each refusal
-rust/crates/frame-evidence/src/certificate.rs	open	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
+rust/crates/frame-evidence/src/certificate.rs	open	shell	Authenticates the payload, checks matches_cell, routes a genesis to require_birth_place and maps an uninterpreted extension to its refusal.
 rust/crates/frame-evidence/src/certificate.rs	open_single_log	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	opened_after	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
-rust/crates/frame-evidence/src/certificate.rs	opened_fork	shell	Reads the birth and the import through the installed interpreter and asks begins_segment for the place
+rust/crates/frame-evidence/src/certificate.rs	opened_fork	shell	Reads the fork through the installed interpreter and delegates placement to begins_segment and the optional import check to import_opened.
 rust/crates/frame-evidence/src/certificate.rs	position	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	require_birth_place	shell	Logkeeper wire decode, trait verifier dispatch, and Anomaly mapping delegating checks to frame_header, writer_evidence, and page_continues
 rust/crates/frame-evidence/src/certificate.rs	require_cells	shell	holds_a_cell decides
@@ -17755,7 +17755,7 @@ rust/crates/frame-evidence/src/writer_evidence.rs	decode	shell	BatchOpening chec
 rust/crates/frame-evidence/src/writer_evidence.rs	decode_history	shell	Binds the decoded segment to the requested cell and database with admit_segment and authenticates the original writer under certificate::verify_writer.
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
 rust/crates/frame-evidence/src/writer_evidence.rs	genesis_chain	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
-rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment
+rust/crates/frame-evidence/src/writer_evidence.rs	open_frame	shell	Supplies the hosted header check, canonical bytes, batch position and VerifiedOpening verifier to open_receipt, then projects the authenticated frame.
 rust/crates/frame-evidence/src/writer_evidence.rs	opens	shell	check::opens_tag decides over the tags of the batch; BatchSeal::matches_tag_slice of Logkeeper folds them
 rust/crates/frame-evidence/src/writer_evidence.rs	opens_log	shell	Supplies the predecessor shape and first position to commitment::is_create_segment
 rust/crates/frame-evidence/src/writer_evidence.rs	pool	shell	SHA-256 genesis digest and logkeeper_contract adapter delegating checks to writer_evidence::{check,commit,path} and frame_header::commitment

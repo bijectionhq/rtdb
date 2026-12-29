@@ -2,7 +2,7 @@
 
 use {logkeeper_contract::{BatchSeal, Digest32, Lsn, MAX_APPEND_RECORDS, Replication, SegmentId, chain_base}, logkeeper_proto::SegmentGenesis};
 
-use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameHeader, FrameOpening, open_receipt}};
+use crate::{certificate::{Invalid, OpenedFrame}, frame_facts::VerifiedOpening, frame_header::{FrameOpening, open_receipt}};
 
 /// R79 §3.2: the domain-separated SHA-256 of a segment's canonical genesis bytes.
 pub fn segment_genesis_digest(genesis: &[u8]) -> Digest32 {
@@ -185,7 +185,7 @@ impl WriterSegment {
             self.0.id().0, batch.seal.segment_id().0, payload, index, tags, Invalid::Seal, Invalid::Malformed,
             |bytes, index| {
                 let parsed = crate::stored_frame::AppendedPayload::decode(&bytes::Bytes::copy_from_slice(bytes)).ok()?;
-                if matches!(parsed.stored.opening.header, FrameHeader::Local(_)) { return None; }
+                if !parsed.stored.opening.header.matches_cell(false) { return None; }
                 let canonical = parsed.encode().ok()?.to_vec();
                 let at = parsed.stored.opening.batch_position(&self.0, seal, index).map(|p| p.0);
                 Some((parsed.stored.opening, canonical, at))

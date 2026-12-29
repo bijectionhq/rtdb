@@ -5,6 +5,7 @@
     "rust/crates/history/src/identity/mod.rs",
     "rust/crates/frame-evidence/src/certificate.rs",
     "rust/crates/frame-evidence/src/frame_facts.rs",
+    "rust/crates/frame-evidence/src/writer_evidence.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/replay.rs"
   ],
@@ -50,6 +51,8 @@
     "proof::header::ContinuingHeader::idle_tail": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::ContinuingHeader::system_time": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::admits_opening": "rust/crates/frame-evidence/src/frame_header/header.rs",
+    "proof::header::FrameHeader::matches_cell": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::FrameHeader::is_genesis": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::FrameHeader::requires_extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
     "proof::header::FrameHeader::extension_bytes": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -275,6 +278,40 @@
         {
           "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
           "function": "requires_extension",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_accepts_continuing_header": {
+      "defect": "Accepts a continuing frame as a singleton birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "!birth_only || self.is_genesis()",
+          "replace": "birth_only || self.is_genesis()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "admits_opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hosted_cell_accepts_local_header": {
+      "defect": "Accepts a local frame under a hosted genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "matches!(self, Self::Local(_)) == local",
+          "replace": "matches!(self, Self::Local(_)) || !local"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "function": "matches_cell",
           "category": "postcondition not satisfied"
         }
       ]

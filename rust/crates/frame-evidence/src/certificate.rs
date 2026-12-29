@@ -103,7 +103,8 @@ pub fn opened_fork(
     let birth = facts.birth(opening).map_err(ForkRefused::Facts)?
         .and_then(rtdb_history::lineage::Birth::forked).ok_or(ForkRefused::Birth(Invalid::Malformed))?;
     begins_segment(genesis, seal, rtdb_history::lineage::Birth::Forked(birth)).map_err(ForkRefused::Birth)?;
-    if birth.import_cut().is_some() && facts.imported(opening).map_err(ForkRefused::Facts)?.is_none() {
+    if !step::import_opened(birth.import_cut().is_some(), || facts.imported(opening).map(|root| root.is_some()))
+        .map_err(ForkRefused::Facts)? {
         return Err(ForkRefused::Birth(Invalid::Seal));
     }
     Ok(birth)
@@ -257,7 +258,7 @@ fn decode_opening<S: AsRef<[u8]>>(
 ) -> Result<(FrameOpening, bytes::Bytes, BatchOpening), Invalid> {
     let payload = bytes::Bytes::copy_from_slice(payload);
     let parsed = crate::stored_frame::AppendedPayload::decode(&payload).map_err(|_| Invalid::Malformed)?;
-    if birth_only && !parsed.stored.opening.header.is_genesis() {
+    if !parsed.stored.opening.header.admits_opening(birth_only) {
         return Err(Invalid::Malformed);
     }
     Ok((parsed.stored.opening, payload, BatchOpening::decode(batch_index, tags)?))
@@ -412,7 +413,7 @@ impl SealedFrame {
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
         let at = self.authenticate()?;
         let header = self.opening.header.clone();
-        if is_local_cell(&self.genesis.log_ref.cluster) != matches!(header, FrameHeader::Local(_)) { return Err(Invalid::Identity); }
+        if !header.matches_cell(is_local_cell(&self.genesis.log_ref.cluster)) { return Err(Invalid::Identity); }
         match &header {
             FrameHeader::Continuing(_) | FrameHeader::Local(_) => {}
             FrameHeader::Extension { .. } => return Err(Invalid::FrameExtensionUnsupported),
@@ -1938,6 +1939,13 @@ mod tests {
     }
 
     #[test]
+    fn only_a_named_import_consults_the_interpreter_and_preserves_its_refusal() {
+        assert_eq!(super::step::import_opened(false, || Err(Invalid::Judge)), Ok(true));
+        assert_eq!(super::step::import_opened(true, || Err(Invalid::Judge)), Err(Invalid::Judge));
+        assert_eq!(super::step::import_opened(true, || Ok::<_, Invalid>(false)), Ok(false));
+    }
+
+    #[test]
     fn forked_birth_enforces_singleton_placement_and_import_opening() {
         use rtdb_history::lineage::{Audience, AudienceSalt, Birth, BirthStatement, ForkOrigin, ForkPoint, ForkedBirth};
         use rtdb_storage_encoding::coord::{Cut, DatabaseId, TimedCut, WriterEpoch};
@@ -1982,6 +1990,9 @@ mod tests {
         assert_eq!(created_frame.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
 
         let continuing = seal_frame(&first, &signer, Lsn(1), untimed_header(first.id()));
+        assert!(super::decode_opening(&created_frame.payload, 0, &created_frame.path.tags, true).is_ok());
+        assert!(super::decode_opening(&continuing.payload, 0, &continuing.path.tags, false).is_ok());
+        assert!(matches!(super::decode_opening(&continuing.payload, 0, &continuing.path.tags, true), Err(Invalid::Malformed)));
         assert_eq!(continuing.forked_birth(facts).unwrap_err().code, crate::errors::CERTIFICATE_INVALID);
 
         let foreign = test_genesis(child_u128 + 10, Lsn(1), Lsn(1000), 3, &signer, members);

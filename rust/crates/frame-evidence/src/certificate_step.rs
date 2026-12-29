@@ -66,6 +66,17 @@ pub(crate) fn predecessor_allowed(created: bool, empty: bool) -> bool {
     !created || empty
 }
 
+/// Only a fork naming an import cut needs the interpreter's answer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires named ==> read.requires(()),
+    ensures
+        !named ==> out == Ok(true),
+        named ==> read.ensures((), out),
+))]
+pub(super) fn import_opened<E>(named: bool, read: impl FnOnce() -> Result<bool, E>) -> Result<bool, E> {
+    if named { read() } else { Ok(true) }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == plain(owner, scan),
 ))]

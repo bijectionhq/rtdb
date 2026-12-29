@@ -69855,6 +69855,7 @@
         "rtdb_frame_evidence::audit::placed::placed_step::has_room": "rust/crates/frame-evidence/src/audit/placed_step.rs",
         "rtdb_frame_evidence::certificate::certificate_step::anomaly_kind": "rust/crates/frame-evidence/src/certificate_step.rs",
         "rtdb_frame_evidence::certificate::certificate_step::embedded_allowed": "rust/crates/frame-evidence/src/certificate_step.rs",
+        "rtdb_frame_evidence::certificate::certificate_step::import_opened": "rust/crates/frame-evidence/src/certificate_step.rs",
         "rtdb_frame_evidence::certificate::certificate_step::first_batch": "rust/crates/frame-evidence/src/certificate_step.rs",
         "rtdb_frame_evidence::certificate::certificate_step::frame_route": "rust/crates/frame-evidence/src/certificate_step.rs",
         "rtdb_frame_evidence::certificate::certificate_step::plain_read": "rust/crates/frame-evidence/src/certificate_step.rs",
@@ -69938,6 +69939,8 @@
         "rtdb_frame_evidence::frame_header::header::FrameHeader::extension_bytes": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::idle_floor": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::idle_witness": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::admits_opening": "rust/crates/frame-evidence/src/frame_header/header.rs",
+        "rtdb_frame_evidence::frame_header::header::FrameHeader::matches_cell": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::is_genesis": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::requires_extension": "rust/crates/frame-evidence/src/frame_header/header.rs",
         "rtdb_frame_evidence::frame_header::header::FrameHeader::restore_digest": "rust/crates/frame-evidence/src/frame_header/header.rs",
@@ -70843,6 +70846,13 @@
           "file": "rust/crates/frame-evidence/src/certificate_step.rs",
           "find": "    plain_read(owner, scan)\n",
           "replace": "    plain_read(false, scan)\n"
+        },
+        "w26_c16_certificate_missing_import": {
+          "function": "rtdb_frame_evidence::certificate::certificate_step::import_opened",
+          "file": "rust/crates/frame-evidence/src/certificate_step.rs",
+          "find": "if named { read() } else { Ok(true) }",
+          "replace": "if named { match read() { Ok(_) => Ok(true), Err(error) => Err(error) } } else { Ok(true) }",
+          "defect": "Accepts a fork whose named import the interpreter could not open."
         },
         "w26_c16_certificate_first_batch": {
           "function": "rtdb_frame_evidence::certificate::certificate_step::first_batch",
@@ -71864,6 +71874,20 @@
           "find": "bytes: ExtensionBytes { segment, encoded }",
           "replace": "bytes: ExtensionBytes { segment: SegmentId(0), encoded }",
           "defect": "Puts every extension on segment zero."
+        },
+        "birth_accepts_continuing_header": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::admits_opening",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "!birth_only || self.is_genesis()",
+          "replace": "birth_only || self.is_genesis()",
+          "defect": "Accepts a continuing frame as a singleton birth."
+        },
+        "hosted_cell_accepts_local_header": {
+          "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::matches_cell",
+          "file": "rust/crates/frame-evidence/src/frame_header/header.rs",
+          "find": "matches!(self, Self::Local(_)) == local",
+          "replace": "matches!(self, Self::Local(_)) || !local",
+          "defect": "Accepts a local frame under a hosted genesis."
         },
         "a_local_frame_is_a_genesis": {
           "function": "rtdb_frame_evidence::frame_header::header::FrameHeader::is_genesis",

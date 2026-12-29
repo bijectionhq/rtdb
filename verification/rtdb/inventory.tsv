@@ -4562,6 +4562,7 @@ rust/crates/frame-evidence/src/unborn/unborn_step.rs	w39_c09_steps	verus	keep	r-
 rust/crates/frame-evidence/src/writer_evidence.rs	codec	verus	keep	r-w2-fold	Caller input for codec Verus contract	design	active
 rust/crates/frame-evidence/src/writer_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer evidence input	design	active
 rust/crates/frame-evidence/src/writer_evidence.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover bounded signed seal admission and exact path and replay residuals	design	active
+rust/crates/frame-evidence/src/writer_evidence.rs	signed_header	verus	keep	r-w1-core	A hosted writer receipt checks the header against its cell kind (signed_header)	design	active
 rust/crates/frame-evidence/src/writer_evidence/batch.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.PacketCover positions, commitment and the relation between two verified writer batches.	design	active
 rust/crates/frame-evidence/src/writer_evidence/check.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.CommitEvidence.shown_in_journal: the verdict on a reply that states a decision (at_cut, certifies, admit_segment, check)	design	active
 rust/crates/frame-evidence/src/writer_evidence/commit.rs	packet_cover	verus	keep	r-w1-log-link	RTDB.Log.CommitEvidence.shown_in_journal: a commit shown by signatures, and the decision a reply may claim from it (shown, settle, attests)	design	active
