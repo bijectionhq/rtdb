@@ -199061,8 +199061,8 @@
         "w15_c09_desk_step_version_placed": {
           "function": "rtdb_writer::pipeline::writer::desk_step::version_placed",
           "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "None => false",
-          "replace": "None => true"
+          "find": "Some(version) => version == granted,\n        None => false,",
+          "replace": "Some(version) => version == granted,\n        None => true,"
         },
         "w16_c01_evidence_is_deposed": {
           "function": "rtdb_writer::pipeline::replay::evidence_step::is_deposed",

@@ -694,8 +694,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
-          "find": "None => false",
-          "replace": "None => true"
+          "find": "Some(version) => version == granted,\n        None => false,",
+          "replace": "Some(version) => version == granted,\n        None => true,"
         }
       ],
       "expect": [
