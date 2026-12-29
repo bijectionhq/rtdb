@@ -226,9 +226,81 @@
     "proof::keyed::oracle::overwrite_twice": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::kept_sentinel": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::fill_missing": "rust/crates/storage-encoding/src/keyed/oracle.rs",
-    "proof::keyed::oracle::new_group": "rust/crates/storage-encoding/src/keyed/oracle.rs"
+    "proof::keyed::oracle::new_group": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_history": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_history": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::map_cardinality": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::set_cardinality": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::filter_refines": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::hit_ends_trace": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::time_advances": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::lookup_witness": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_witness": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_alias": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::reinsert_removed": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::repeat_in_group": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "oracle_map_history": {
+      "defect": "The map accepts missing snapshots after the first edit interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "saved == (step / 16) as usize + 1", "replace": "saved <= (step / 16) as usize + 1"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_history", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_history": {
+      "defect": "The set uses the map snapshot interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "saved == (step / 10) as usize + 1", "replace": "saved == (step / 16) as usize + 1"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_history", "category": "postcondition not satisfied"}]
+    },
+    "oracle_map_cardinality": {
+      "defect": "Matching lengths hide a map larger than the key domain.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size <= 24 && entries.len() == size", "replace": "entries.len() == size"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "map_cardinality", "category": "postcondition not satisfied"}]
+    },
+    "oracle_set_cardinality": {
+      "defect": "The size limit excludes the sentinel from a full set.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "size <= 12 && items.len() == size", "replace": "size <= 11 && items.len() == size"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "set_cardinality", "category": "postcondition not satisfied"}]
+    },
+    "oracle_filter_refines": {
+      "defect": "An even hit passes the odd filter after an even first result.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "accepts_value(hit.1, true) && earlier(Some(pair), hit) == pair", "replace": "accepts_value(hit.1, false) && earlier(Some(pair), hit) == pair"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "filter_refines", "category": "postcondition not satisfied"}]
+    },
+    "oracle_hit_ends_trace": {
+      "defect": "A hit exactly at the visit threshold is rejected.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "meets_threshold(value, 30) && !visits.is_empty()", "replace": "meets_threshold(value, 31) && !visits.is_empty()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "hit_ends_trace", "category": "postcondition not satisfied"}]
+    },
+    "oracle_time_advances": {
+      "defect": "A timestamp can appear after the search has run out of hits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "None => next.is_none(),", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "time_advances", "category": "postcondition not satisfied"}]
+    },
+    "oracle_lookup_witness": {
+      "defect": "A mismatch outside the probe domain counts as a lookup failure.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "key < 24 && actual != model", "replace": "key <= 24 && actual != model"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "lookup_witness", "category": "postcondition not satisfied"}]
+    },
+    "oracle_edit_witness": {
+      "defect": "An edit failure requires disagreement with both the model and the expected transition.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "actual != model || actual != value_after(probe, key, prior, written)", "replace": "actual != model && actual != value_after(probe, key, prior, written)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_witness", "category": "postcondition not satisfied"}]
+    },
+    "oracle_borrowed_alias": {
+      "defect": "The alias probe reads the selected key twice and misses a divergent equivalent key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let (left, right) = borrowed_pair(map, selected, equal);", "replace": "let (left, right) = borrowed_pair(map, selected, selected);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_alias", "category": "postcondition not satisfied"}]
+    },
+    "oracle_reinsert_removed": {
+      "defect": "A successful removal hides an item that was already present before reinsertion.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "fresh && cleared", "replace": "fresh || cleared"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "reinsert_removed", "category": "postcondition not satisfied"}]
+    },
+    "oracle_repeat_in_group": {
+      "defect": "Any nonempty group counts as evidence of a duplicate insertion.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "!added && !empty", "replace": "!added || !empty"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "repeat_in_group", "category": "postcondition not satisfied"}]
+    },
     "a_probe_lends_the_clone_of_a_clone": {
       "defect": "A borrowed key is looked up under a clone of its clone, which need not be a clone of the key.",
       "mutate": [
