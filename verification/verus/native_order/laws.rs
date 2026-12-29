@@ -2,9 +2,10 @@
 
 use crate::{
     float_bits::{canonical_of, from_key, from_retained, key, key_of, retained, retained_words},
-    native_order::{native, read},
+    native_order::{native, one_order, read},
     truth::Order,
 };
+use std::cmp::Ordering;
 use vstd::prelude::*;
 
 verus! {
@@ -14,6 +15,14 @@ pub fn an_order_comes_back(order: Order) -> (out: Order)
     ensures out == order,
 {
     read(native(order))
+}
+
+// LAW: From preserves the comparison at each crossing of the library boundary.
+pub fn converted_order(order: Order) -> (out: (Ordering, Order))
+    ensures one_order(order, out.0), out.1 == order,
+{
+    let library = Ordering::from(order);
+    (library, Order::from(library))
 }
 
 // LAW: a float that is kept under its key comes back as itself, and every NaN as the quiet NaN.

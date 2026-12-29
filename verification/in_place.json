@@ -139793,6 +139793,7 @@
         "rtdb_scalar::text_order::texts_are_ordered": "rust/crates/scalar/src/text_order.rs",
         "rtdb_scalar::text_order::three_texts": "rust/crates/scalar/src/text_order.rs",
         "rtdb_scalar::text_order::two_texts": "rust/crates/scalar/src/text_order.rs",
+        "rtdb_scalar::truth::Order::from": "rust/crates/scalar/src/native_order.rs",
         "rtdb_scalar::truth::absent_equality": "rust/crates/scalar/src/truth.rs",
         "rtdb_scalar::truth::absorbs": "rust/crates/scalar/src/truth.rs",
         "rtdb_scalar::truth::and": "rust/crates/scalar/src/truth.rs",
@@ -141561,6 +141562,13 @@
           "find": "Tie::Away => true,",
           "replace": "Tie::Away => false,",
           "defect": "Rounds a half toward zero where it goes away from it."
+        },
+        "native_conversion_always_greater": {
+          "function": "rtdb_scalar::truth::Order::from",
+          "file": "rust/crates/scalar/src/native_order.rs",
+          "find": "fn from(order: Ordering) -> Self { read(order) }",
+          "replace": "fn from(order: Ordering) -> Self { Order::Greater }",
+          "defect": "Reads every native order as greater."
         },
         "equal_operands_are_less_natively": {
           "function": "rtdb_scalar::native_order::native",

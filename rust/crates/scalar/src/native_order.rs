@@ -42,3 +42,54 @@ pub fn native(order: Order) -> Ordering {
 /// Whether the operands tie.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (native is Equal)))]
 pub fn ties(native: Ordering) -> bool { matches!(native, Ordering::Equal) }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl vstd::std_specs::convert::FromSpecImpl<Ordering> for Order {
+    open spec fn obeys_from_spec() -> bool { true }
+    open spec fn from_spec(order: Ordering) -> Self {
+        match order {
+            Ordering::Less => Self::Less,
+            Ordering::Equal => Self::Equal,
+            Ordering::Greater => Self::Greater,
+        }
+    }
+}
+
+impl vstd::std_specs::convert::FromSpecImpl<Order> for Ordering {
+    open spec fn obeys_from_spec() -> bool { true }
+    open spec fn from_spec(order: Order) -> Self {
+        match order {
+            Order::Less => Self::Less,
+            Order::Equal => Self::Equal,
+            Order::Greater => Self::Greater,
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl From<Ordering> for Order {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures one_order(out, order)))]
+    fn from(order: Ordering) -> Self { read(order) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl From<Order> for Ordering {
+    fn from(order: Order) -> Self { native(order) }
+}
+
+#[cfg(test)]
+#[test]
+fn conversions_preserve_each_order() {
+    for (scalar, library) in [
+        (Order::Less, Ordering::Less),
+        (Order::Equal, Ordering::Equal),
+        (Order::Greater, Ordering::Greater),
+    ] {
+        assert_eq!(Order::from(library), scalar);
+        assert_eq!(Ordering::from(scalar), library);
+    }
+}

@@ -12,6 +12,8 @@
     "proof::native_order::read": "rust/crates/scalar/src/native_order.rs",
     "proof::native_order::native": "rust/crates/scalar/src/native_order.rs",
     "proof::native_order::ties": "rust/crates/scalar/src/native_order.rs",
+    "proof::truth::Order::from": "rust/crates/scalar/src/native_order.rs",
+    "core::cmp::Ordering::from": "rust/crates/scalar/src/native_order.rs",
     "proof::float_bits::is_nan": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::key": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::from_key": "rust/crates/scalar/src/float_bits.rs",
@@ -20,10 +22,50 @@
     "proof::float_bits::from_retained": "rust/crates/scalar/src/float_bits.rs",
     "proof::float_bits::retained_words": "rust/crates/scalar/src/float_bits.rs",
     "proof::laws::an_order_comes_back": "verification/verus/native_order/laws.rs",
+    "proof::laws::converted_order": "verification/verus/native_order/laws.rs",
     "proof::laws::a_float_comes_back": "verification/verus/native_order/laws.rs",
     "proof::laws::a_retained_float_comes_back": "verification/verus/native_order/laws.rs"
   },
   "controls": {
+    "round_trip_returns_a_fixed_scalar": {
+      "defect": "The caller replaces the comparison it received from the library with a tie.",
+      "mutate": [{
+        "file": "verification/verus/native_order/laws.rs",
+        "find": "(library, Order::from(library))",
+        "replace": "(library, Order::Equal)"
+      }],
+      "expect": [{
+        "file": "verification/verus/native_order/laws.rs",
+        "function": "converted_order",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "from_native_discards_the_order": {
+      "defect": "The scalar conversion treats every comparison as a tie.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/native_order.rs",
+        "find": "fn from(order: Ordering) -> Self { read(order) }",
+        "replace": "fn from(order: Ordering) -> Self { Order::Equal }"
+      }],
+      "expect": [{
+        "file": "rust/crates/scalar/src/native_order.rs",
+        "function": "from",
+        "category": "postcondition not satisfied"
+      }]
+    },
+    "from_scalar_discards_the_order": {
+      "defect": "The library conversion always reports a smaller operand.",
+      "mutate": [{
+        "file": "rust/crates/scalar/src/native_order.rs",
+        "find": "fn from(order: Order) -> Self { native(order) }",
+        "replace": "fn from(order: Order) -> Self { Ordering::Less }"
+      }],
+      "expect": [{
+        "file": "rust/crates/scalar/src/native_order.rs",
+        "function": "from",
+        "category": "postcondition not satisfied"
+      }]
+    },
     "retained_field_writes_an_order_key": {
       "defect": "Writing an order key discards the original NaN payload.",
       "mutate": [{

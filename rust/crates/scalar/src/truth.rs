@@ -38,22 +38,6 @@ pub enum Order {
     Greater,
 }
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl From<std::cmp::Ordering> for Order {
-    fn from(order: std::cmp::Ordering) -> Self {
-        crate::native_order::read(order)
-    }
-}
-
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
-impl From<Order> for std::cmp::Ordering {
-    fn from(order: Order) -> Self {
-        crate::native_order::native(order)
-    }
-}
-
 /// A comparison operator: `=`, `<>`, `<`, `<=`, `>` and `>=`.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[derive(Clone, Copy)]
