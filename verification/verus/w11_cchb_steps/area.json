@@ -112,7 +112,8 @@
     "proof::laws::config_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
     "proof::laws::standing_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
     "proof::laws::terminal_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
-    "proof::laws::fork_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs"
+    "proof::laws::fork_step_invariants_hold": "verification/verus/w11_cchb_steps/laws.rs",
+    "proof::seats_step::unopened_matches": "rust/crates/cell/src/lifecycle/seats/seats_step.rs"
   },
   "controls": {
     "a_read_forgets_its_initial_reservation": {
@@ -1658,6 +1659,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/terminal/terminal_step.rs",
           "function": "retention_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_unopened_matches": {
+      "defect": "Allows a stale drop judgment when only the standing matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "find": "seen == expected && same_standing\n}",
+          "replace": "seen == expected || same_standing\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/seats_step.rs",
+          "function": "unopened_matches",
           "category": "postcondition not satisfied"
         }
       ]

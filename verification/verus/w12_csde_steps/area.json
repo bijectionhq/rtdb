@@ -149,7 +149,9 @@
     "proof::replica_step::burst_lag": "rust/crates/database/src/replica/replica_step.rs",
     "proof::replica_step::refresh_masks_due": "rust/crates/database/src/replica/replica_step.rs",
     "proof::replica_step::prefix_answers": "rust/crates/database/src/replica/replica_step.rs",
-    "proof::replica_step::pushed_step": "rust/crates/database/src/replica/replica_step.rs"
+    "proof::replica_step::pushed_step": "rust/crates/database/src/replica/replica_step.rs",
+    "proof::observed_line_step::line_kind": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+    "proof::observed_line_step::frame_position": "rust/crates/cell/src/observed_line/observed_line_step.rs"
   },
   "controls": {
     "cell_floor_accepts_foreign_head": {
@@ -2193,6 +2195,40 @@
         {
           "file": "rust/crates/database/src/replica/replica_step.rs",
           "function": "pushed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_line_kind": {
+      "defect": "Reads a live frame for an ended database without a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+          "find": "(true, _, false) => HeadLineKind::EndWithoutRoot",
+          "replace": "(true, _, false) => HeadLineKind::Hot"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+          "function": "line_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_frame_position": {
+      "defect": "Skips the first committed frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+          "find": "if last == 0 { None } else { Some(last) }",
+          "replace": "if last <= 1 { None } else { Some(last) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed_line/observed_line_step.rs",
+          "function": "frame_position",
           "category": "postcondition not satisfied"
         }
       ]

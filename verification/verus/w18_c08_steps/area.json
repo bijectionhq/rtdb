@@ -47,7 +47,8 @@
     "proof::laws::a_later_watermark_forgets_no_less": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::weights_ignore_the_order_of_leaves": "verification/verus/w18_c08_steps/laws.rs",
     "proof::laws::an_eviction_never_costs_room": "verification/verus/w18_c08_steps/laws.rs",
-    "proof::laws::a_full_share_leaves_room_for_reads": "verification/verus/w18_c08_steps/laws.rs"
+    "proof::laws::a_full_share_leaves_room_for_reads": "verification/verus/w18_c08_steps/laws.rs",
+    "proof::turn_step::refresh_target": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs"
   },
   "controls": {
     "pool_watch_uses_erasure_scope": {
@@ -522,6 +523,23 @@
         {
           "file": "rust/crates/fold-persisted/src/catalog/pages/read/read_step.rs",
           "function": "must_evict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_refresh_target": {
+      "defect": "Discards the version of a parked recovery target.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "find": "Some((version, true)) => Some(version),",
+          "replace": "Some((version, true)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+          "function": "refresh_target",
           "category": "postcondition not satisfied"
         }
       ]

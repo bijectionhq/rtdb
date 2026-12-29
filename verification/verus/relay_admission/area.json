@@ -13,7 +13,8 @@
     "proof::relay_admission::RelayAdmission::is_drained": "rust/crates/cell/src/peer/relay_admission.rs",
     "proof::laws::a_closed_follower_takes_no_read": "verification/verus/relay_admission/laws.rs",
     "proof::laws::the_last_permit_back_ends_the_drain": "verification/verus/relay_admission/laws.rs",
-    "proof::laws::an_ended_read_leaves_nothing_behind": "verification/verus/relay_admission/laws.rs"
+    "proof::laws::an_ended_read_leaves_nothing_behind": "verification/verus/relay_admission/laws.rs",
+    "proof::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
   },
   "controls": {
     "a_release_ends_the_drain": {
@@ -80,6 +81,23 @@
         {
           "file": "rust/crates/cell/src/peer/relay_admission.rs",
           "function": "is_drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_relay_permit": {
+      "defect": "Issues a permit without counting its relayed read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "find": "Some(next) => (next, true),",
+          "replace": "Some(next) => (self, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/relay_admission.rs",
+          "function": "relay_permit",
           "category": "postcondition not satisfied"
         }
       ]

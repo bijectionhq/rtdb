@@ -61,7 +61,8 @@
     "proof::collection_step::after_collection": "rust/crates/cell/src/maintenance/executor/collection_step.rs",
     "proof::collection_step::awake_action": "rust/crates/cell/src/maintenance/executor/collection_step.rs",
     "proof::attachment_step::successor_key": "rust/crates/cell/src/agent/residency/attachment_step.rs",
-    "proof::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs"
+    "proof::disposable_step::eligible": "rust/crates/cell/src/disposable/disposable_step.rs",
+    "proof::disposable_step::disposal_order": "rust/crates/cell/src/disposable/disposable_step.rs"
   },
   "controls": {
     "cell_before_first_writer": {
@@ -468,6 +469,23 @@
         {
           "file": "rust/crates/cell/src/disposable/disposable_step.rs",
           "function": "eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_disposal_order": {
+      "defect": "Hides the order authorizing disposal of a dropped database.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/disposable/disposable_step.rs",
+          "find": "Over::Dropped { order, .. } => Some(order),",
+          "replace": "Over::Dropped { order, .. } => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/disposable/disposable_step.rs",
+          "function": "disposal_order",
           "category": "postcondition not satisfied"
         }
       ]

@@ -91,7 +91,8 @@
     "proof::receipt_step::cut_proven": "rust/crates/cell/src/lifecycle/seats/evidence/receipt_step.rs",
     "proof::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
     "proof::succession::refusal_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
-    "proof::succession::retire_selection_step": "rust/crates/cell/src/lifecycle/succession.rs"
+    "proof::succession::retire_selection_step": "rust/crates/cell/src/lifecycle/succession.rs",
+    "proof::observation_step::visible_writer": "rust/crates/cell/src/observed/observation_step.rs"
   },
   "controls": {
     "due_retry_waits_an_extra_tick": {
@@ -1452,6 +1453,23 @@
         {
           "file": "rust/crates/cell/src/lifecycle/succession.rs",
           "function": "retire_selection_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_visible_writer": {
+      "defect": "Exposes a stale seat after the log stops writing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "find": "if writing { seated } else { None }",
+          "replace": "if !writing { seated } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/observed/observation_step.rs",
+          "function": "visible_writer",
           "category": "postcondition not satisfied"
         }
       ]

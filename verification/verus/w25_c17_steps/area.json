@@ -68,7 +68,8 @@
     "proof::laws::more_input_never_reduces_scratch": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::exact_width_has_no_padding": "verification/verus/w25_c17_steps/laws.rs",
     "proof::laws::padding_fills_the_width": "verification/verus/w25_c17_steps/laws.rs",
-    "proof::laws::a_separator_cannot_repeat": "verification/verus/w25_c17_steps/laws.rs"
+    "proof::laws::a_separator_cannot_repeat": "verification/verus/w25_c17_steps/laws.rs",
+    "proof::movement_step::preparation_result": "rust/crates/cell/src/lifecycle/acts/movement_step.rs"
   },
   "controls": {
     "w25_c17_profile_unversioned": {
@@ -807,6 +808,23 @@
         {
           "file": "rust/crates/xtql/src/literal_step.rs",
           "function": "duration_months_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_preparation_result": {
+      "defect": "Reports a move at zero after an equivocation.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "find": "None => Err(Quarantine::Preparation),",
+          "replace": "None => Ok((destination, 0)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/acts/movement_step.rs",
+          "function": "preparation_result",
           "category": "postcondition not satisfied"
         }
       ]

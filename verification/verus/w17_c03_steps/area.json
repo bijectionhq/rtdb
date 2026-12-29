@@ -79,7 +79,8 @@
     "proof::laws::a_scope_has_one_first_place": "verification/verus/w17_c03_steps/laws.rs",
     "proof::laws::a_single_entry_stays_at_both_ends": "verification/verus/w17_c03_steps/laws.rs",
     "proof::laws::the_next_entry_becomes_the_oldest": "verification/verus/w17_c03_steps/laws.rs",
-    "proof::laws::four_entries_fit": "verification/verus/w17_c03_steps/laws.rs"
+    "proof::laws::four_entries_fit": "verification/verus/w17_c03_steps/laws.rs",
+    "proof::barrier_step::same_bucket_line": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs"
   },
   "controls": {
     "w17_c03_algebra_clock_bound": {
@@ -979,6 +980,23 @@
         {
           "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
           "function": "with_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cell_same_bucket_line": {
+      "defect": "Rotates on a bucket of another database in the same class.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "find": "same_database && same_class\n}",
+          "replace": "same_database || same_class\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
+          "function": "same_bucket_line",
           "category": "postcondition not satisfied"
         }
       ]
