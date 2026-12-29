@@ -439,6 +439,16 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Fork admission and image selection
+
+`suspension` follows the birth plan through the open and write acts to the fresh observation of the parent at the requested cut.
+An ended parent must retain that cut.
+`hold-private-rewind` and `suspension` check that the restore frame is translated to a version before the undone interval is tested and that a live parent passes quarantine and suspension checks.
+
+`database-runtime` follows the requested position into the fork image.
+Only a seat that matches the observed tenure supplies the ordinary image.
+The cold path selects a reader from the observed log and standing, opens its runtime and uses both ends of the keeper time window.
+
 ## Thread CPU time and core dumps through rustix
 
 After `bdefa18474`, the `host-effects` shell follows the current thread's CPU clock through the checked seconds and nanoseconds conversions into the returned duration.
