@@ -1713,6 +1713,17 @@ fn adbc_set_reaches_a_bound_arrow_list_with_null_components() {
 }
 
 #[test]
+fn session_configure_distinguishes_omitted_and_empty_transaction_messages() {
+    let mut native = Native::open_ephemeral();
+    let operation = native.operation();
+    let mut error = 0;
+    let omitted = unsafe { (abi().session_configure)(native.session, operation, NO_BYTES, NO_BYTES, &mut error) };
+    ok(omitted, error);
+    let empty = unsafe { (abi().session_configure)(native.session, operation, NO_BYTES, given(b""), &mut error) };
+    assert_eq!(diagnostic(empty, error).code, rtdb_session::errors::MISSING_ACCESS_MODE);
+}
+
+#[test]
 fn session_configure_applies_protobuf_settings_and_enforces_read_write_client_key() {
     let mut native = Native::open_ephemeral();
     let operation = native.operation();
