@@ -175780,6 +175780,7 @@
     },
     "rust/crates/tx-contract": {
       "required": {
+        "rtdb_tx_contract::adapter::clock::submit_refusal": "rust/crates/tx-contract/src/adapter/clock.rs",
         "rtdb_tx_contract::diagnostic::charges::header": "rust/crates/tx-contract/src/diagnostic/charges.rs",
         "rtdb_tx_contract::diagnostic::charges::node": "rust/crates/tx-contract/src/diagnostic/charges.rs",
         "rtdb_tx_contract::diagnostic::charges::reading": "rust/crates/tx-contract/src/diagnostic/charges.rs",
@@ -175894,6 +175895,20 @@
         "rtdb_tx_contract::system_time::supplied_bound": "rust/crates/tx-contract/src/system_time.rs"
       },
       "controls": {
+        "adapter_clock_loses_predecessor": {
+          "function": "rtdb_tx_contract::adapter::clock::submit_refusal",
+          "file": "rust/crates/tx-contract/src/adapter/clock.rs",
+          "find": "predecessor: Timestamp(predecessor),",
+          "replace": "predecessor: Timestamp(0),",
+          "defect": "Report the epoch instead of the predecessor that rejected the submit."
+        },
+        "adapter_clock_confuses_exhaustion_with_lead": {
+          "function": "rtdb_tx_contract::adapter::clock::submit_refusal",
+          "file": "rust/crates/tx-contract/src/adapter/clock.rs",
+          "find": "TimeRefusal::Exhausted => ClockRefusal::ClockExhausted,",
+          "replace": "TimeRefusal::Exhausted => ClockRefusal::LeadsTooFar,",
+          "defect": "Report clock exhaustion as a lead violation."
+        },
         "slot_order_loses_key_contents": {
           "function": "rtdb_tx_contract::identity::TxKey::ordered_slots",
           "file": "rust/crates/tx-contract/src/slot_order.rs",

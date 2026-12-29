@@ -2,21 +2,34 @@
 
 use rtdb_domain::table_versions::VersionExpectation;
 use rtdb_submit::submit::Refusal;
-use rtdb_value::timestamp::Timestamp;
 
+use self::clock::ClockRefusal;
 use crate::premises::FreshPremises;
 use crate::system_time::TimeRefusal;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod clock;
+
 impl From<TimeRefusal> for Refusal {
     fn from(refusal: TimeRefusal) -> Self {
-        match refusal {
-            TimeRefusal::NotAfterPredecessor { predecessor } => Self::NotAfterPredecessor {
-                predecessor: Timestamp(predecessor),
-            },
-            TimeRefusal::LeadsTooFar => Self::LeadsTooFar,
-            TimeRefusal::Exhausted => Self::ClockExhausted,
+        match clock::submit_refusal(refusal) {
+            ClockRefusal::NotAfterPredecessor { predecessor } => Self::NotAfterPredecessor { predecessor },
+            ClockRefusal::LeadsTooFar => Self::LeadsTooFar,
+            ClockRefusal::ClockExhausted => Self::ClockExhausted,
         }
     }
+}
+
+#[test]
+fn submit_preserves_clock_failures_and_signed_predecessors() {
+    use rtdb_value::timestamp::Timestamp;
+
+    assert_eq!(
+        Refusal::from(TimeRefusal::NotAfterPredecessor { predecessor: -17 }),
+        Refusal::NotAfterPredecessor { predecessor: Timestamp(-17) },
+    );
+    assert_eq!(Refusal::from(TimeRefusal::LeadsTooFar), Refusal::LeadsTooFar);
+    assert_eq!(Refusal::from(TimeRefusal::Exhausted), Refusal::ClockExhausted);
 }
 
 /// A serving scope that fresh adapter work must still hold.

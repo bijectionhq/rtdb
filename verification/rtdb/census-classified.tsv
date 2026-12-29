@@ -30927,6 +30927,7 @@ rust/crates/trust/src/session.rs	rights_at_birth	shell	Looks up the subject's ex
 rust/crates/trust/src/session.rs	rights_on	shell	Combines Coverage::admits and AccessTarget::is_feed through Asked::for_target and RoleRights::on under the lease observation.
 rust/crates/trust/src/session.rs	stating_signer	shell	Delegates installed and opened signer state to stating and maps absence of the required signer to unavailable.
 rust/crates/tx-contract/src/adapter.rs	decide	shell	sets the one mark that the copies of a request share
+rust/crates/tx-contract/src/adapter.rs	from	shell	wraps each clock::submit_refusal variant in the same submit refusal with its timestamp intact
 rust/crates/tx-contract/src/adapter.rs	is_decided	shell	reads the mark that the copies of a request share
 rust/crates/tx-contract/src/diagnostic.rs	anomaly_bytes	shell	reads the message and diagnostic capacities and folds context entries through header, with_key and with_child
 rust/crates/tx-contract/src/diagnostic.rs	encode	shell	shares an existing wire reservation or funds the Serde buffer at charges::writing before encoding
