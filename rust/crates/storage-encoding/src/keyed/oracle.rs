@@ -1600,3 +1600,172 @@ pub(super) fn lookup_and_minima(
 ) -> (Option<u32>, Option<(u32, u32)>, Option<(u32, u32)>) {
     (get(entries, key), first(entries, after, Some(key), false), first(entries, after, Some(key), true))
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None ==> forall|k: u32| k < 24 ==> first_value(entries@, k, #[trigger] map.held(k)),
+        out is Some ==> ({
+            let (key, expected, actual) = out->Some_0;
+            &&& key < 24
+            &&& first_value(entries@, key, expected)
+            &&& actual == map.held(key)
+            &&& exists|v: Option<u32>| first_value(entries@, key, v) && v != actual
+            &&& forall|k: u32| k < key ==> first_value(entries@, k, #[trigger] map.held(k))
+        }),
+))]
+pub(super) fn lookup_failure<M: Tables<u32, u32>>(
+    map: &M, entries: &[(u32, u32)],
+) -> Option<(u32, Option<u32>, Option<u32>)> {
+    let key = lookup_prefix(map, entries);
+    if key == 24 { return None; }
+    let (_, expected, actual) = check_lookup(map, entries, key);
+    Some((key, expected, actual))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out is None ==> forall|k: u32| k < 24 ==>
+            follows_edit(prior@, current@, k, key, written, #[trigger] map.held(k)),
+        out is Some ==> ({
+            let (probe, previous, model, actual) = out->Some_0;
+            &&& probe < 24
+            &&& first_value(prior@, probe, previous)
+            &&& first_value(current@, probe, model)
+            &&& actual == map.held(probe)
+            &&& exists|prev: Option<u32>, next: Option<u32>|
+                first_value(prior@, probe, prev) && first_value(current@, probe, next)
+                && (next != actual || actual != (if probe == key { written } else { prev }))
+            &&& forall|k: u32| k < probe ==> follows_edit(prior@, current@, k, key, written, #[trigger] map.held(k))
+        }),
+))]
+pub(super) fn transition_failure<M: Tables<u32, u32>>(
+    map: &M, prior: &[(u32, u32)], current: &[(u32, u32)], key: u32, written: Option<u32>,
+) -> Option<(u32, Option<u32>, Option<u32>, Option<u32>)> {
+    let probe = transition_prefix(map, prior, current, key, written);
+    if probe == 24 { return None; }
+    let (_, previous, model, actual) = check_transition(map, prior, current, probe, key, written);
+    Some((probe, previous, model, actual))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.1 == (match hit { Some((t, _)) => Some(*t), None => None }),
+        out.0 == (out.1 == (if after is None { Some(i64::MIN) }
+            else if after->Some_0 < 0 && through >= 0 { Some(0i64) }
+            else if after->Some_0 < i64::MAX && through == i64::MAX { Some(i64::MAX) }
+            else { None }) && match hit {
+                None => true,
+                Some((t, v)) => (*t == i64::MIN && *v == 1) || (*t == 0 && *v == 2) || (*t == i64::MAX && *v == 3),
+            }),
+))]
+pub(super) fn check_instant(hit: Option<(&i64, &i32)>, after: Option<i64>, through: i64) -> (bool, Option<i64>) {
+    let (matches, time) = check_timestamp(hit, after, through);
+    (matches && timestamp_payload(hit), time)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == Some(replacement_value), only(*old(map), *final(map), key, Some(replacement_value)),
+        final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key).push((key, replacement_value)),
+))]
+pub(super) fn replace_and_record<M: Edited<u32, u32>>(
+    map: &mut M, entries: &mut Vec<(u32, u32)>, key: u32, replacement_value: u32,
+) -> Option<u32> {
+    let observed = write_and_read(map, key, replacement_value);
+    record_replace(entries, key, replacement_value);
+    observed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match held {
+            Some(v) => result == Err(v) && map.held(key) == Some(v),
+            None => result == Ok(()) && map.held(key) == Some(value),
+        }),
+        final(entries)@ == (if held is Some { old(entries)@ } else {
+            other_entries(old(entries)@, old(entries)@.len(), key).push((key, value))
+        }),
+))]
+pub(super) fn insert_and_record<M: Tables<u32, u32>>(
+    map: &M, entries: &mut Vec<(u32, u32)>, key: u32, held: Option<u32>, result: Result<(), u32>, value: u32,
+) -> bool {
+    let matches = check_insert(map, key, held, result, value);
+    record_insert(entries, key, held, value);
+    matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held == old(map).held(key)), only(*old(map), *final(map), key, None::<u32>),
+        final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key),
+))]
+pub(super) fn take_and_record<M: Rows<u32, u32>>(
+    map: &mut M, entries: &mut Vec<(u32, u32)>, key: u32, held: Option<u32>,
+) -> bool {
+    let matches = check_take(map, key, held);
+    record_remove(entries, key);
+    matches
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures first_value(entries@, key, out.1),
+        out.0 == (out.1 == expected && actual == entries@.len()
+            && before as int + (if expected is Some { 1int } else { 0int })
+                == actual as int + (if held is Some { 1int } else { 0int })),
+))]
+pub(super) fn check_written(
+    entries: &[(u32, u32)], key: u32, before: usize, actual: usize, held: Option<u32>, expected: Option<u32>,
+) -> (bool, Option<u32>) {
+    let written = get(entries, key);
+    (check_map_state(before, actual, entries.len(), held, written, expected), written)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out == (old(set).has(((step * 5) % 11) as u32) == (step % 3 == 0)),
+        forall|other: u32| #[trigger] final(set).has(other)
+            == (if other == (step * 5) % 11 { step % 3 != 0 } else { old(set).has(other) }),
+))]
+pub(super) fn apply_set_step<S: Members<u32>>(set: &mut S, step: u32) -> bool {
+    let (item, removing, _) = set_step(step);
+    apply_membership(set, item, removing)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires step < 60,
+    ensures out == (observed == model@.contains(probe)
+        && observed == (if probe == (step * 5) % 11 { step % 3 != 0 } else { prior@.contains(probe) })),
+))]
+pub(super) fn check_step_probe(prior: &[u32], model: &[u32], probe: u32, step: u32, observed: bool) -> bool {
+    let (item, removing, _) = set_step(step);
+    check_item(prior, model, probe, item, removing, observed)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first != second && !old(set).has(first) && !old(set).has(second)),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) || other == first || other == second),
+))]
+pub(super) fn seed_pairs<T: Copy, S: Members<T>>(set: &mut S, first: T, second: T) -> bool {
+    let fresh = check_duplicate(set, first);
+    let extended = extend_pair(set, first, second);
+    fresh && extended
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(missing) && old(set).has(retained)),
+        forall|other: T| #[trigger] final(set).has(other)
+            == (old(set).has(other) && other != missing && other != retained),
+))]
+pub(super) fn finish_pairs<T: Copy, S: Members<T>>(set: &mut S, missing: T, retained: T) -> bool {
+    let added = add_once(set, missing, missing);
+    let cleared = remove_both(set, &retained, &missing);
+    added && cleared
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures final(entries)@ == other_entries(old(entries)@, old(entries)@.len(), key),
+        first_value(final(entries)@, key, out.0),
+        minimum(final(entries)@, final(entries)@.len() as int, after, Some(key), true, out.1),
+        minimum(final(entries)@, final(entries)@.len() as int, None, None, true, out.2),
+))]
+pub(super) fn erase_and_search(
+    entries: &mut Vec<(u32, u32)>, key: u32, after: Option<u32>,
+) -> (Option<u32>, Option<(u32, u32)>, Option<(u32, u32)>) {
+    record_remove(entries, key);
+    (get(entries, key), first(entries, after, Some(key), true), first(entries, None, None, true))
+}

@@ -623,9 +623,7 @@ mod tests {
     use super::*;
 
     fn agrees_table<M: Tables<u32, u32>>(map: &M, plain: &[(u32, u32)]) {
-        let key = oracle::lookup_prefix(map, plain);
-        if key != 24 {
-            let (_, expected, actual) = oracle::check_lookup(map, plain, key);
+        if let Some((key, expected, actual)) = oracle::lookup_failure(map, plain) {
             panic!("{key} expected={expected:?} actual={actual:?}");
         }
     }
@@ -659,10 +657,7 @@ mod tests {
         assert!(!oracle::valid_hit(Some((1, 3)), Some(1), Some(7), false));
         let replaced = oracle::put(&plain, 7, Some(4));
         assert_eq!(replaced, [(3, 8), (1, 3), (7, 4)]);
-        plain = oracle::put(&plain, 7, None);
-        assert_eq!(oracle::get(&plain, 7), None);
-        assert_eq!(oracle::first(&plain, Some(1), Some(7), true), None);
-        assert_eq!(oracle::first(&plain, None, None, true), Some((1, 3)));
+        assert_eq!(oracle::erase_and_search(&mut plain, 7, Some(1)), (None, None, Some((1, 3))));
     }
 
     #[test]
@@ -704,13 +699,11 @@ mod tests {
             let prior = plain.clone();
             match edit {
                 oracle::Edit::Replace => {
-                    assert_eq!(oracle::write_and_read(&mut map, key, step), Some(step));
-                    oracle::record_replace(&mut plain, key, step);
+                    assert_eq!(oracle::replace_and_record(&mut map, &mut plain, key, step), Some(step));
                 }
                 oracle::Edit::Insert => {
                     let result = change_one(&mut map, key, |previous| oracle::try_insert(previous, step));
-                    assert!(oracle::check_insert(&map, key, held, result, step), "{step}");
-                    oracle::record_insert(&mut plain, key, held, step);
+                    assert!(oracle::insert_and_record(&map, &mut plain, key, held, result, step), "{step}");
                 }
                 oracle::Edit::Increment => {
                     alter(&mut map, key, oracle::bump);
@@ -721,18 +714,15 @@ mod tests {
                     oracle::record_even(&mut plain, key, held);
                 }
                 oracle::Edit::Remove => {
-                    assert!(oracle::check_take(&mut map, key, held), "{step}");
-                    oracle::record_remove(&mut plain, key);
+                    assert!(oracle::take_and_record(&mut map, &mut plain, key, held), "{step}");
                 }
             }
-            let written = oracle::get(&plain, key);
             let expected = oracle::scheduled_value(step, held);
-            assert!(oracle::check_map_state(prior.len(), map.len(), plain.len(), held, written, expected),
-                "{step} written={written:?} expected={expected:?}");
-            let probe = oracle::transition_prefix(&map, &prior, &plain, key, written);
-            if probe != 24 {
-                let (_, previous, model, actual) =
-                    oracle::check_transition(&map, &prior, &plain, probe, key, written);
+            let (matches, written) = oracle::check_written(&plain, key, prior.len(), map.len(), held, expected);
+            assert!(matches, "{step} written={written:?} expected={expected:?}");
+            if let Some((probe, previous, model, actual)) =
+                oracle::transition_failure(&map, &prior, &plain, key, written)
+            {
                 panic!("{probe} previous={previous:?} model={model:?} actual={actual:?}");
             }
         }
@@ -754,14 +744,13 @@ mod tests {
         let times = BTreeMap::from([(i64::MIN, 1), (0, 2), (i64::MAX, 3)]);
         let first = |after: Option<i64>, through: i64| {
             let hit = times.first_where(after.as_ref(), Some(&through), |_, _| true);
-            assert!(oracle::timestamp_payload(hit), "{hit:?}");
-            let (matches, time) = oracle::check_timestamp(hit, after, through);
-            assert!(matches, "{after:?} {through} {time:?}");
+            let (matches, time) = oracle::check_instant(hit, after, through);
+            assert!(matches, "{after:?} {through} {hit:?}");
             time
         };
         assert!(!oracle::valid_time(Some(i64::MIN), Some(i64::MIN), i64::MAX));
         assert!(!oracle::valid_time(Some(i64::MAX), None, 0));
-        assert!(!oracle::timestamp_payload(Some((&0, &3))));
+        assert_eq!(oracle::check_instant(Some((&0, &3)), Some(i64::MIN), 0), (false, Some(0)));
         for case in 0..30 {
             let (after, through) = oracle::time_case(case);
             let _ = first(after, through);
@@ -778,9 +767,9 @@ mod tests {
         let (mut map, mut plain) = (BTreeMap::<u32, u32>::default(), Vec::new());
         let mut before = Vec::new();
         let stale = [(7, 9), (3, 8)];
-        assert_eq!(oracle::lookup_prefix(&map, &stale), 3);
-        assert_eq!(oracle::transition_prefix(&map, &stale, &plain, 3, None), 7);
-        assert_eq!(oracle::transition_prefix(&map, &plain, &plain, 0, Some(1)), 0);
+        assert_eq!(oracle::lookup_failure(&map, &stale), Some((3, Some(8), None)));
+        assert_eq!(oracle::transition_failure(&map, &stale, &plain, 3, None), Some((7, Some(9), None, None)));
+        assert_eq!(oracle::transition_failure(&map, &plain, &plain, 0, Some(1)), Some((0, None, None, None)));
         agrees_ascending(&map, &plain);
         for step in 0..96_u32 {
             let (key, snapshot) = oracle::map_step(step);
@@ -811,13 +800,13 @@ mod tests {
             let (item, removing, snapshot) = oracle::set_step(step);
             if snapshot { before.push((set.clone(), plain.clone())); }
             let prior = plain.clone();
-            let changed = oracle::apply_membership(&mut set, item, removing);
+            let changed = oracle::apply_set_step(&mut set, step);
             let (matches, there) = oracle::check_membership_step(&prior, step, changed, holds(&set, item));
             assert!(matches, "{step}");
             assert!(oracle::record_membership(&mut plain, item, removing, there, holds(&set, 11)), "{step}");
             for probe in 0..=11 {
                 let actual = holds(&set, probe);
-                assert!(oracle::check_item(&prior, &plain, probe, item, removing, actual),
+                assert!(oracle::check_step_probe(&prior, &plain, probe, step, actual),
                     "{probe} model={plain:?} actual={actual}");
             }
         }
@@ -838,8 +827,7 @@ mod tests {
         assert!(oracle::only_selected(holds(&set, &one), holds(&set, &other)));
         assert!(oracle::remove_selected(&mut set, &&other, &&one));
         assert!(!holds(&set, &one));
-        assert!(oracle::check_duplicate(&mut pairs, (1, &one)));
-        assert!(oracle::extend_pair(&mut pairs, (1, &one), (2, &one)));
+        assert!(oracle::seed_pairs(&mut pairs, (1, &one), (2, &one)));
         assert!(oracle::install_missing(&mut pairs, (1, &other)));
         let equal = one.clone();
         assert!(oracle::remove_existing(&mut pairs, (1, &equal)));
@@ -848,8 +836,7 @@ mod tests {
         ));
         assert!(oracle::remove_once(&mut pairs, &(2, &equal), &(2, &one)));
         assert!(oracle::only_selected(pair_holds(&pairs, 1, &other), pair_holds(&pairs, 2, &other)));
-        assert!(oracle::add_once(&mut pairs, (2, &other), (2, &other)));
-        assert!(oracle::remove_both(&mut pairs, &(1, &other), &(2, &other)));
+        assert!(oracle::finish_pairs(&mut pairs, (2, &other), (1, &other)));
     }
 
     #[test]
