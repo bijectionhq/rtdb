@@ -473,16 +473,19 @@ async fn shared_core_without_reopen() {
     }
 }
 
-#[tokio::test]
-async fn standalone_recovers_the_shared_contract_between_operations() {
-    for schedule in [Reopen::Wal, Reopen::Checkpoint] {
+/// Each case has a directory of its own and mostly waits for its disk, so several threads share the cases.
+#[cfg(test)]
+fn recovers_the_shared_contract(schedule: Reopen) {
+    const THREADS: usize = 8;
+    let share = |thread: usize| {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let mut exercised = 0;
-        for vector in vectors::<CoreRunner>(Timestamp(10_000_000)) {
-            if let Some(reason) = standalone_exclusion(&vector) {
+        for vector in vectors::<CoreRunner>(Timestamp(10_000_000)).iter().skip(thread).step_by(THREADS) {
+            if let Some(reason) = standalone_exclusion(vector) {
                 eprintln!("{} excluded from {schedule:?}: {reason}", vector.name);
                 continue;
             }
-            run(&mut CoreRunner::reopening(schedule).unwrap(), &vector).await
+            runtime.block_on(run(&mut CoreRunner::reopening(schedule).unwrap(), vector))
                 .unwrap_or_else(|error| panic!("{} {schedule:?}: {error}", vector.name));
             if !vector.setup.is_empty() || vector.operation.iter()
                 .any(|step| !matches!(&step.operation, rtdb_conformance::Operation::Evolution { .. }))
@@ -490,6 +493,17 @@ async fn standalone_recovers_the_shared_contract_between_operations() {
                 exercised += 1;
             }
         }
-        assert!(exercised > 0);
-    }
+        exercised
+    };
+    let exercised: usize = std::thread::scope(|scope| {
+        let shares: Vec<_> = (0..THREADS).map(|thread| scope.spawn(move || share(thread))).collect();
+        shares.into_iter().map(|share| share.join().unwrap()).sum()
+    });
+    assert!(exercised > 0);
 }
+
+#[test]
+fn standalone_recovers_the_shared_contract_from_its_log() { recovers_the_shared_contract(Reopen::Wal); }
+
+#[test]
+fn standalone_recovers_the_shared_contract_from_its_checkpoints() { recovers_the_shared_contract(Reopen::Checkpoint); }
