@@ -56,7 +56,14 @@
     "proof::series_step::signed_series": "rust/crates/lang/src/series_step.rs",
     "proof::series_step::series_zone": "rust/crates/lang/src/series_step.rs",
     "proof::date_shift::series_unit": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::series_point": "rust/crates/lang/src/date_shift.rs",
+    "proof::date_shift::series_ticks": "rust/crates/lang/src/date_shift.rs",
     "proof::series_members::direction": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::advances": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::CalendarCursor::begin": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::CalendarCursor::take": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs",
+    "proof::series_members::clock_step": "rust/crates/lang/src/series_members.rs",
     "proof::series_step::millis_to_nanos": "rust/crates/lang/src/series_step.rs",
     "proof::series_members::calendar_step": "rust/crates/lang/src/series_members.rs",
     "proof::series_step::move_calendar": "rust/crates/lang/src/series_step.rs",
@@ -75,6 +82,101 @@
     "proof::batches_step::distinct_page_step": "rust/crates/query-operators/src/batches_step.rs"
   },
   "controls": {
+    "stride_precision_ignored": {
+      "defect": "The output follows the finer endpoint even when the stride needs finer ticks.",
+      "mutate": [{"file": "rust/crates/lang/src/date_shift.rs", "find": "if tick_nanos(stride) < tick_nanos(finer) { stride } else { finer }", "replace": "finer"}],
+      "expect": [{"file": "rust/crates/lang/src/date_shift.rs", "function": "series_unit", "category": "postcondition not satisfied"}]
+    },
+    "negative_fraction_not_reflected": {
+      "defect": "A pre-epoch point keeps the reflected remainder.",
+      "mutate": [{"file": "rust/crates/lang/src/date_shift.rs", "find": "(-1 - seconds, 999_999_999 - rest)", "replace": "(-1 - seconds, rest)"}],
+      "expect": [{"file": "rust/crates/lang/src/date_shift.rs", "function": "series_point", "category": "postcondition not satisfied"}]
+    },
+    "fractional_ticks_lost": {
+      "defect": "Encoding drops the subsecond part of the instant.",
+      "mutate": [{"file": "rust/crates/lang/src/date_shift.rs", "find": "base.checked_add(point.1 / each)", "replace": "Some(base)"}],
+      "expect": [{"file": "rust/crates/lang/src/date_shift.rs", "function": "series_ticks", "category": "postcondition not satisfied"}]
+    },
+    "zero_stride_descends": {
+      "defect": "A zero stride starts a descending walk.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "else if first < 0 { Some(Direction::Descending) } else { None }", "replace": "else { Some(Direction::Descending) }"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "direction", "category": "postcondition not satisfied"}]
+    },
+    "equal_instants_advance": {
+      "defect": "A stalled clock counts as forward progress.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "left.1 < right.1", "replace": "left.1 <= right.1"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "advances", "category": "postcondition not satisfied"}]
+    },
+    "exclusive_endpoint_emitted": {
+      "defect": "The walk emits the endpoint even for an exclusive bound.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "advances(way, at, end) || (inclusive && last)", "replace": "advances(way, at, end) || last"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "calendar_step", "category": "postcondition not satisfied"}]
+    },
+    "cursor_starts_charged": {
+      "defect": "A new cursor counts a point before admission.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "Self { way, inclusive, emitted: 0, finished: false }", "replace": "Self { way, inclusive, emitted: 1, finished: false }"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "begin", "category": "postcondition not satisfied"}]
+    },
+    "cursor_forgets_endpoint": {
+      "defect": "The cursor can emit the final point again.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "self.finished = last;", "replace": "self.finished = false;"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "growth_ignores_tail": {
+      "defect": "A full buffer doubles past the list limit.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "if wanted < left { wanted } else { left }", "replace": "wanted"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "growth", "category": "postcondition not satisfied"}]
+    },
+    "carry_loses_second": {
+      "defect": "The remainder wraps without advancing the second.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "Some((second + 1, sum - 1_000_000_000))", "replace": "Some((second, sum - 1_000_000_000))"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "carry_nanos", "category": "postcondition not satisfied"}]
+    },
+    "wrong_direction_moves": {
+      "defect": "Elapsed time can reverse the calendar move without a refusal.",
+      "mutate": [{"file": "rust/crates/lang/src/series_members.rs", "find": "if advances(way, at, next) { ClockStep::Move(next) } else { ClockStep::WrongDirection }", "replace": "ClockStep::Move(next)"}],
+      "expect": [{"file": "rust/crates/lang/src/series_members.rs", "function": "clock_step", "category": "postcondition not satisfied"}]
+    },
+    "first_element_skipped": {
+      "defect": "The subscript at the lower bound is rejected.",
+      "mutate": [{"file": "rust/crates/lang/src/places.rs", "find": "subscript >= base && subscript - base < count as i128", "replace": "subscript > base && subscript - base < count as i128"}],
+      "expect": [{"file": "rust/crates/lang/src/places.rs", "function": "element_index", "category": "postcondition not satisfied"}]
+    },
+    "suffix_must_leave_rows": {
+      "defect": "The last chunk cannot consume the whole suffix.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "remaining) <= remaining,", "replace": "remaining) < remaining,"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "every_nonempty_suffix_makes_progress", "category": "postcondition not satisfied"}]
+    },
+    "group_must_leave_room": {
+      "defect": "An exact fill is treated as an overrun.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "remaining) <= limit,", "replace": "remaining) < limit,"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "an_unfilled_group_cannot_overrun", "category": "postcondition not satisfied"}]
+    },
+    "spill_without_budget_order": {
+      "defect": "A spill is claimed to persist even when the budget grows.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "requires small <= large, batches_step::spills(batch, keys, large),", "replace": "requires small >= large, batches_step::spills(batch, keys, large),"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "a_tight_budget_cannot_prevent_a_spill", "category": "postcondition not satisfied"}]
+    },
+    "threshold_skips_estimate": {
+      "defect": "The exemption includes a first batch of exactly 128 rows.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "requires rows < 128,", "replace": "requires rows <= 128,"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "first_small_batch_bypasses_the_estimate", "category": "postcondition not satisfied"}]
+    },
+    "positive_overflow_accepted": {
+      "defect": "The first positive decimal above the signed limit is accepted.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "!delivery_step::representable(delivery_step::decimal(922337203685477580i64, 8, false))", "replace": "delivery_step::representable(delivery_step::decimal(922337203685477580i64, 8, false))"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "signed_decimal_limits", "category": "postcondition not satisfied"}]
+    },
+    "finished_endpoint_repeated": {
+      "defect": "The finished walk emits its inclusive endpoint again.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "next is Done,", "replace": "next is Emit,"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "an_inclusive_endpoint_is_emitted_once", "category": "postcondition not satisfied"}]
+    },
+    "last_slot_reserved": {
+      "defect": "Growth always leaves a spare slot even at the list limit.",
+      "mutate": [{"file": "verification/verus/w19_c15_steps/laws.rs", "find": "0 < growth_slots(used) <= 0x7fff_ffff - used,", "replace": "0 < growth_slots(used) < 0x7fff_ffff - used,"}],
+      "expect": [{"file": "verification/verus/w19_c15_steps/laws.rs", "function": "growth_fits_the_remaining_slots", "category": "postcondition not satisfied"}]
+    },
     "distinct_replays_unrelated_refusal": {
       "defect": "A non-memory refusal triggers a spill instead of returning the original error.",
       "mutate": [
