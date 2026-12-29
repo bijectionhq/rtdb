@@ -22,16 +22,17 @@ proof fn bytes_name_one_range(a: HistoryRange, b: HistoryRange)
 fn a_root_reads_back(root: HistoryRoot, size: i64)
     requires placed(root, size as int),
 {
-    let ghost stored = root;
+    proof { root.says(); }
+    let directory = root.range();
+    assert(directory.start == root.offset && directory.end as int == size as int);
     let bytes = root.encode();
-    proof { stored.says(); }
     match HistoryRoot::read(bytes.as_slice(), size) {
         Ok(read) => {
             proof {
                 crate::directory::a_laid_root_stands(read);
-                crate::directory::a_laid_root_stands(stored);
+                crate::directory::a_laid_root_stands(root);
             }
-            assert(read.offset == stored.offset && read.length == stored.length && read.digest@ == stored.digest@);
+            assert(read.offset == root.offset && read.length == root.length && read.digest@ == root.digest@);
         }
         Err(_) => { assert(false); }
     }
@@ -40,7 +41,8 @@ fn a_root_reads_back(root: HistoryRoot, size: i64)
 /// An entry reads back from the bytes that the writer puts behind the others.
 fn a_range_reads_back(range: &HistoryRange) {
     let mut bytes: Vec<u8> = Vec::new();
-    range.put(&mut bytes);
+    let entry = *range;
+    entry.put(&mut bytes);
     proof { a_laid_range_stands(*range); }
     assert(bytes@ =~= laid(*range));
     let mut rest = bytes.as_slice();

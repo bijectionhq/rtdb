@@ -35,10 +35,10 @@ pub(super) const MAX_ROOT_BYTES: usize = 4194304;
 pub(super) const MAX_RANGE_BYTES: usize = 16777216;
 
 /// The place and the digest of a directory, as the catalog records them.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[derive(Clone, Copy)]
 pub struct HistoryRoot { pub offset: u64, pub length: u32, pub(super) digest: [u8; 32] }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[derive(Clone, Copy)]
 pub struct HistoryRange {
     pub first: Iid,
     pub last: Iid,

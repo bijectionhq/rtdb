@@ -3,9 +3,11 @@
 // Mounted sources name the crate that owns the byte order.
 extern crate self as rtdb_value;
 
-pub mod id {
-    pub struct Iid(pub [u8; 16]);
-}
+#[path = "../../../rust/crates/storage-encoding/src/id/placed.rs"]
+mod placed;
+#[path = "../../../rust/crates/storage-encoding/src/id/iid.rs"]
+mod iid;
+pub mod id { pub use crate::iid::Iid; }
 
 extern crate self as rtdb_scalar;
 extern crate self as rtdb_storage_encoding;
