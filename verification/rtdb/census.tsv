@@ -1580,7 +1580,7 @@ rust/crates/deploy/src/providers.rs	rust/crates/deploy	kernel	35	0	0	2	0	0	2	31	
 rust/crates/deploy/src/providers/cloud.rs	rust/crates/deploy	out-of-scope	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/deploy/src/providers/cloud/tests.rs	rust/crates/deploy	test	11	0	0	0	0	0	0	0	11	0	0	0	-
 rust/crates/deploy/src/providers/head_look.rs	rust/crates/deploy	kernel	8	0	0	0	0	5	0	3	0	0	0	0	-
-rust/crates/deploy/src/providers/head_look_step.rs	rust/crates/deploy	kernel	8	8	0	0	0	0	0	0	0	0	8	0	w26_c14_steps
+rust/crates/deploy/src/providers/head_look_step.rs	rust/crates/deploy	kernel	17	12	0	0	0	0	0	0	0	5	12	0	w26_c14_steps
 rust/crates/deploy/src/providers/keepers.rs	rust/crates/deploy	kernel	7	0	0	0	0	0	0	7	0	0	0	0	-
 rust/crates/deploy/src/providers/keepers_step.rs	rust/crates/deploy	kernel	2	2	0	0	0	0	0	0	0	0	2	0	w26_c13_steps
 rust/crates/deploy/src/providers/key_home.rs	rust/crates/deploy	kernel+test	19	0	0	1	0	0	0	16	2	0	0	0	-
@@ -1703,7 +1703,7 @@ rust/crates/domain/src/witness_key/key.rs	rust/crates/domain	kernel	1	1	0	0	0	0	
 rust/crates/domain/src/write_fence.rs	rust/crates/domain	kernel	2	0	0	1	0	0	0	0	0	1	0	0	-
 rust/crates/dr-export/src/image_export.rs	rust/crates/dr-export	kernel	22	0	0	1	0	4	0	17	0	0	0	0	-
 rust/crates/dr-export/src/image_export/cut_step.rs	rust/crates/dr-export	kernel+test	5	1	1	0	0	0	0	0	2	1	2	0	opening_step;w19_c01_steps
-rust/crates/dr-export/src/image_export/export_step.rs	rust/crates/dr-export	kernel	8	7	1	0	0	0	0	0	0	0	8	0	w19_c01_steps
+rust/crates/dr-export/src/image_export/export_step.rs	rust/crates/dr-export	kernel	10	9	1	0	0	0	0	0	0	0	10	0	w19_c01_steps
 rust/crates/dr-export/src/image_export/tests.rs	rust/crates/dr-export	test	4	0	0	0	0	0	0	0	4	0	0	0	-
 rust/crates/dr-recovery/src/family_head.rs	rust/crates/dr-recovery	kernel	21	0	0	7	0	0	0	13	0	1	0	0	-
 rust/crates/dr-recovery/src/family_head/erase_retirement.rs	rust/crates/dr-recovery	kernel+test	10	0	0	2	0	0	0	1	4	3	0	0	-
@@ -4129,7 +4129,7 @@ rust/crates/query-operators/src/list_collection.rs	rust/crates/query-operators	k
 rust/crates/query-operators/src/list_collection_step.rs	rust/crates/query-operators	kernel	12	12	0	0	0	0	0	0	0	0	12	0	w25_c13_steps
 rust/crates/query-operators/src/list_step.rs	rust/crates/query-operators	kernel	10	10	0	0	0	0	0	0	0	0	10	0	w23_c14_steps
 rust/crates/query-operators/src/literals.rs	rust/crates/query-operators	kernel	30	0	0	4	0	5	0	21	0	0	0	0	-
-rust/crates/query-operators/src/literals/literals_step.rs	rust/crates/query-operators	kernel+test	55	32	0	0	0	0	0	0	18	5	32	0	w21_c18_steps
+rust/crates/query-operators/src/literals/literals_step.rs	rust/crates/query-operators	kernel+test	62	37	0	0	0	0	0	0	20	5	37	0	w21_c18_steps
 rust/crates/query-operators/src/literals/tests.rs	rust/crates/query-operators	test	2	0	0	0	0	0	0	0	2	0	0	0	-
 rust/crates/query-operators/src/mark.rs	rust/crates/query-operators	kernel+test	67	0	0	0	0	0	0	60	2	5	0	0	-
 rust/crates/query-operators/src/mark_pairs.rs	rust/crates/query-operators	kernel	2	1	0	0	0	0	0	0	0	1	1	0	mark_pairs
