@@ -3414,7 +3414,7 @@ impl Writes<'_> {
                     if self.database.authority().is_ok() {
                         self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
                     }
-                    self.database.erasure().require_told(position).await.map_err(Anomaly::with_prior_use_unknown)?;
+                    self.database.erasure().require_told(position).await?;
                 }
                 Err(error)
             }
