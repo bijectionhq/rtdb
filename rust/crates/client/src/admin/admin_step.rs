@@ -58,3 +58,17 @@ pub(super) fn key_dated(issued: Option<i64>) -> bool {
         None => false,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (position == 0 && !timed && !sealed || position > 0 && sealed),
+))]
+pub(super) fn terminal_cut(position: u64, timed: bool, sealed: bool) -> bool {
+    if position == 0 { !timed && !sealed } else { sealed }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (epoch > 0 && epoch >= first_epoch && head >= floor && head >= birth),
+))]
+pub(super) fn lineage_bounds(epoch: u64, first_epoch: u64, head: u64, floor: u64, birth: u64) -> bool {
+    epoch > 0 && epoch >= first_epoch && head >= floor && head >= birth
+}

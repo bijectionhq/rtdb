@@ -5,7 +5,13 @@
 //! Region failover and grant root management use the operator listener.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admin_step;
+mod custody;
 mod messages;
+pub use custody::{
+    BirthReceipt, CreateOutcome, ForkOutcome, ForkReceipt, FreezeOutcome, FrozenWriter, TerminalEvidence, VerifiedLineage,
+};
+pub use rtdb_client_api::evidence::EvidenceSettlement;
+pub use rtdb_storage_encoding::coord::WriterEpoch;
 pub use messages::DatabaseStatus;
 
 use std::{future::Future, sync::Arc, time::Duration};
@@ -227,45 +233,57 @@ impl AdminClient {
     pub fn new(connections: Arc<Connections>, config: AdminConfig) -> Self { Self { connections, config } }
 
     pub async fn database_status(&self, database: DatabaseId) -> Result<DatabaseHead, Anomaly> {
+        messages::status(database, self.database_status_reply(database).await?)
+    }
+
+    async fn database_status_reply(&self, database: DatabaseId) -> Result<proto::DatabaseStatus, Anomaly> {
         let session = DatabaseSession::new(database);
-        let told = self.ordered(&session, || {
+        self.ordered(&session, || {
             let request = addressed(&session, proto::DatabaseStatusRequest { database_id: database.0.to_vec() });
             self.send(request, |mut client, request| async move { client.database_status(request).await })
-        }).await?;
-        messages::status(database, told)
+        }).await
     }
 
     /// Makes a database under this name and id, or finds the one that was made so before.
     pub async fn create_database(&self, order: &CreateDatabase) -> Result<DatabaseId, Anomaly> {
+        messages::named(order.database, &order.name, self.create_database_reply(order).await?)
+    }
+
+    async fn create_database_reply(&self, order: &CreateDatabase) -> Result<proto::NamedDatabase, Anomaly> {
         let message = messages::create(order);
         let session = DatabaseSession::new(order.database);
-        let made = self.ordered(&session, || {
+        self.ordered(&session, || {
             let request = Request::new(message.clone());
             self.send(request, |mut client, request| async move { client.create_database(request).await })
-        }).await?;
-        messages::named(order.database, &order.name, made)
+        }).await
     }
 
     /// Branches a database at one of its versions. The parent goes on unchanged.
     pub async fn fork_database(&self, order: &ForkDatabase) -> Result<DatabaseId, Anomaly> {
+        messages::named(order.child, &order.name, self.fork_database_reply(order).await?)
+    }
+
+    async fn fork_database_reply(&self, order: &ForkDatabase) -> Result<proto::NamedDatabase, Anomaly> {
         let message = messages::fork(order);
         let session = DatabaseSession::new(order.parent);
-        let made = self.ordered(&session, || {
+        self.ordered(&session, || {
             let request = addressed(&session, message.clone());
             self.send(request, |mut client, request| async move { client.fork_database(request).await })
-        }).await?;
-        messages::named(order.child, &order.name, made)
+        }).await
     }
 
     /// Stops every commit but an erase. Reads go on.
     pub async fn suspend_database(&self, order: &SuspendDatabase) -> Result<Suspension, Anomaly> {
-        let message = messages::suspend(order);
+        messages::suspended(order, self.suspend_database_reply(order, None).await?)
+    }
+
+    async fn suspend_database_reply(&self, order: &SuspendDatabase, writer_epoch: Option<u64>) -> Result<proto::Suspension, Anomaly> {
+        let message = messages::suspend(order, writer_epoch);
         let session = DatabaseSession::new(order.database);
-        let told = self.ordered(&session, || {
+        self.ordered(&session, || {
             let request = addressed(&session, message.clone());
             self.send(request, |mut client, request| async move { client.suspend_database(request).await })
-        }).await?;
-        messages::suspended(order, told)
+        }).await
     }
 
     /// Lifts exactly this suspension, and lets a new writer go on from the head.

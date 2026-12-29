@@ -176,13 +176,16 @@ fn malformed_request_frame(error: impl std::fmt::Display) -> Status {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DecodedFloorRequest(pub DatabaseId);
+pub struct DecodedFloorRequest(pub DatabaseId, pub Option<[u8; 16]>);
 
 impl TryFrom<proto::RetainedFloorRequest> for DecodedFloorRequest {
     type Error = Status;
 
     fn try_from(request: proto::RetainedFloorRequest) -> std::result::Result<Self, Status> {
-        measured(&request.database_id).map(Self)
+        let challenge = request.lineage_challenge.as_deref().map(|bytes| {
+            bytes.try_into().map_err(|_| invalid_request_status("A lineage challenge is 16 bytes"))
+        }).transpose()?;
+        Ok(Self(measured(&request.database_id)?, challenge))
     }
 }
 
@@ -956,14 +959,17 @@ mod tests {
         let database_id = [11; 16].to_vec().into();
         let retained = proto::RetainedFloorRequest { database_id, ..Default::default() };
         assert_eq!(DecodedFloorRequest::try_from(retained).unwrap().0, DatabaseId([11; 16]));
-        let restorable = proto::RetainedFloorRequest { database_id: vec![7; 15].into() };
+        let attest = |n| proto::RetainedFloorRequest { database_id: vec![7; 16].into(), lineage_challenge: Some(vec![1; n].into()) };
+        assert_eq!(DecodedFloorRequest::try_from(attest(16)).unwrap().1, Some([1; 16]));
+        for size in [0, 15, 17] { assert!(DecodedFloorRequest::try_from(attest(size)).is_err()); }
+        let restorable = proto::RetainedFloorRequest { database_id: vec![7; 15].into(), lineage_challenge: None };
         assert_eq!(DecodedFloorRequest::try_from(restorable).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 
     #[test]
     fn a_footprint_read_of_the_zero_id_is_a_mistake_and_not_an_unknown_database() {
         let zero = Bytes::from_static(&[0; 16]);
-        let retained = proto::RetainedFloorRequest { database_id: zero.clone() };
+        let retained = proto::RetainedFloorRequest { database_id: zero.clone(), lineage_challenge: None };
         assert_eq!(DecodedFloorRequest::try_from(retained).unwrap_err().code(), tonic::Code::InvalidArgument);
     }
 

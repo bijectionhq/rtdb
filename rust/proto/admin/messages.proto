@@ -17,6 +17,12 @@ message NamedDatabase {
   rtdb.v1.Basis basis = 2;
   // The database id confirmed by CreateDatabase or ForkDatabase.
   bytes database_id = 3;
+  // Each arm carries the writer's encoded BirthEvidence. Create reports the winning reservation.
+  oneof birth {
+    bytes created = 4;
+    bytes already_born = 5;
+    bytes forked = 6;
+  }
 }
 
 message DatabaseStatusRequest {
@@ -38,6 +44,21 @@ message DatabaseStatus {
   State state = 2;
   // Compare this revision in DeleteDatabase. It is independent of the last data position.
   optional uint64 head_version = 3;
+  // Present only for an End that selected a single successor.
+  oneof terminal {
+    TerminalSeal sealed = 4;
+    bool awaiting_evidence = 5;
+  }
+}
+
+message TerminalSeal {
+  bytes successor = 1;
+  bytes capture_digest = 2;
+  bytes evidence_digest = 3;
+  Cut final_cut = 4;
+  optional bytes sealed_batch = 5;
+  uint64 retain_for_seconds = 6;
+  optional int64 retain_until_micros = 7;
 }
 
 // A version of one database, with the time of its data. The position is required, also when it is zero.
@@ -62,6 +83,8 @@ message SuspendDatabaseRequest {
   bytes retry_key = 1;
   // The pool selects the writer once under the retry key.
   bytes database_id = 2;
+  // If present, freeze exactly this writer and report the current standing with its saved fence.
+  optional uint64 writer_epoch = 3;
 }
 // Return the opaque token unchanged on resume.
 message Suspension {
@@ -70,6 +93,13 @@ message Suspension {
   bytes retry_key = 2;
   // The head that it fixed. No commit but an erase lies behind it.
   Cut fence = 3;
+  // Only for epoch-scoped orders. The first two arms carry the exact SuspensionReceipt.
+  // An ended epoch answers with its ScopeRef alone and supplies no resume token.
+  oneof freeze {
+    bytes frozen = 4;
+    bytes already_suspended = 5;
+    bytes epoch_ended = 6;
+  }
 }
 message ResumeDatabaseRequest {
   bytes retry_key = 1;

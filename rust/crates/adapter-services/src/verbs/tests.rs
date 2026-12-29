@@ -2884,7 +2884,7 @@ async fn retained_floor_advance_wakes_held_changes_and_registration_can_catch_up
     backend.grant(5, Grant { reads_floors: true, ..Grant::default() });
     backend.grant(1, Grant::default());
     let retained = |collected_before| proto::RetainedFloor {
-        floor: Some(cut(7)), collected_before, seal: Bytes::new(),
+        lineage: None, floor: Some(cut(7)), collected_before, seal: Bytes::new(),
     };
     backend.retained.send_replace(Some(retained(0)));
     let (commands, mut replies) = open_feed(&backend, feed_open(9), 1 << 20);

@@ -378,6 +378,13 @@ fn retained_floor_digest(retained: &proto::RetainedFloor) -> [u8; 32] {
     hash.update(b"rtdb.v1.tables.retained-floor.v1");
     put_cut(&mut hash, retained.floor.as_ref());
     hash.update(retained.collected_before.to_be_bytes());
+    put_present(&mut hash, retained.lineage.is_some());
+    if let Some(lineage) = &retained.lineage {
+        put_bytes(&mut hash, &lineage.challenge);
+        put_bytes(&mut hash, &lineage.birth);
+        put_position(&mut hash, lineage.writer_epoch);
+        put_cut(&mut hash, lineage.head.as_ref());
+    }
     hash.finalize().into()
 }
 
@@ -412,7 +419,7 @@ mod tests {
     #[test]
     fn the_retained_floor_seal_binds_the_floor_and_collection_progress() {
         let signer = PoolSigner::new(1, &[7; 32]);
-        let mut retained = proto::RetainedFloor { floor: cut(10), collected_before: 5, seal: Bytes::new() };
+        let mut retained = proto::RetainedFloor { lineage: None, floor: cut(10), collected_before: 5, seal: Bytes::new() };
         seal_retained(&mut retained, "cell", "pool", &signer).unwrap();
         let verified = verify_retained(&retained, &signer.slot()).unwrap();
         assert_eq!((verified.activation, verified.cell.as_str(), verified.pool.as_str()), (1, "cell", "pool"));
@@ -423,6 +430,30 @@ mod tests {
         assert!(verify_retained(&retained, &signer.slot()).is_err());
         assert_ne!(RetainedFloorSeal::DOMAIN, RaiseSeal::DOMAIN);
         assert_ne!(RetainedFloorSeal::DOMAIN, FloorsSeal::DOMAIN);
+    }
+
+    #[test]
+    fn the_pool_binds_every_lineage_field_to_the_same_retained_floor() {
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let mut retained = proto::RetainedFloor {
+            floor: cut(10), collected_before: 5, seal: Bytes::new(),
+            lineage: Some(proto::LineageObservation {
+                challenge: Bytes::from(vec![1; 16]), birth: Bytes::from_static(b"birth"), writer_epoch: Some(4), head: cut(25),
+            }),
+        };
+        seal_retained(&mut retained, "cell", "pool", &signer).unwrap();
+        assert!(verify_retained(&retained, &signer.slot()).is_ok());
+        let reject = |edit: fn(&mut proto::LineageObservation)| {
+            let mut changed = retained.clone();
+            edit(changed.lineage.as_mut().unwrap());
+            assert!(verify_retained(&changed, &signer.slot()).is_err());
+        };
+        reject(|read| read.challenge = Bytes::from(vec![2; 16]));
+        reject(|read| read.birth = Bytes::new());
+        reject(|read| read.writer_epoch = None);
+        reject(|read| read.head = cut(26));
+        retained.lineage = None;
+        assert!(verify_retained(&retained, &signer.slot()).is_err());
     }
 
     fn floors() -> inventory::RestorableFloors {
@@ -480,7 +511,7 @@ mod tests {
     #[test]
     fn a_retained_prefix_and_a_raise_are_bounded_by_the_floor_in_force() {
         let db = [7; 16];
-        let mut retained = proto::RetainedFloor { floor: cut(10), collected_before: 10, seal: Bytes::new() };
+        let mut retained = proto::RetainedFloor { lineage: None, floor: cut(10), collected_before: 10, seal: Bytes::new() };
         assert_eq!(admit_retained(&db, &retained).unwrap().collected_before, 10);
         assert!(admit_retained(&[8; 16], &retained).is_err());
         retained.collected_before = 11;

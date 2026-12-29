@@ -10,6 +10,13 @@
 use rtdb_frame_evidence::writer_evidence::CommitEvidence;
 use rtdb_storage_encoding::{coord::Version, hash::Digest};
 
+/// A live operation may still settle. A refusal or an unverifiable answer is an error in either state.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum EvidenceSettlement<T> {
+    Pending,
+    Settled(T),
+}
+
 /// What a read asks to have verified of its cut.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Verify {

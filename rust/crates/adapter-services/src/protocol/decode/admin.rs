@@ -32,6 +32,7 @@ pub struct DecodedDatabaseFork {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedDatabaseSuspend {
+    pub writer_epoch: Option<u64>,
     pub database: Db,
     pub retry_key: Bytes,
 }
@@ -64,7 +65,8 @@ impl TryFrom<admin::SuspendDatabaseRequest> for DecodedDatabaseSuspend {
 
     fn try_from(request: admin::SuspendDatabaseRequest) -> Result<Self, Status> {
         retry_key(&request.retry_key)?;
-        Ok(Self { database: reserved_uuid(&request.database_id)?, retry_key: request.retry_key.into() })
+        if request.writer_epoch == Some(0) { return Err(invalid_request_status("A writer epoch must be positive")); }
+        Ok(Self { database: reserved_uuid(&request.database_id)?, retry_key: request.retry_key.into(), writer_epoch: request.writer_epoch })
     }
 }
 
@@ -145,7 +147,7 @@ mod tests {
     fn suspension() -> admin::Suspension {
         let reference = crate::protocol::proto::ScopeRef { database_id: DATABASE.to_vec().into(), writer_epoch: 3 };
         admin::Suspension {
-            token: reference.encode_to_vec(),
+            freeze: None, token: reference.encode_to_vec(),
             retry_key: vec![1; 16],
             fence: Some(at(DATABASE, Some(12))),
         }

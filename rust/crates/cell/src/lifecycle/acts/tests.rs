@@ -474,7 +474,7 @@ impl HeadAuthority for Trace {
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_registers::records::DatabaseEnd>> { Ok(None) }
     async fn forks_no_more(&self, _: Db, _: Db) -> Result<bool> { Ok(false) }
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(*self.unopened.lock()) }
-    async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
+    async fn birth_evidence(&self, db: Db) -> Result<Option<Vec<u8>>> { self.fork_birth(db).await }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<crate::lifecycle::acts::AbandonedUnborn> { Ok(crate::lifecycle::acts::AbandonedUnborn::Occupied) }
     async fn arm_unbound_birth(&self, db: Db) -> Result<Option<crate::dues::due_queue::ArmedTimer>> {
         self.armed_births.lock().push(db);
@@ -1202,8 +1202,10 @@ async fn create_births_cold_binds_the_name_and_reports_exact_before_answering_an
 
     trace.events.lock().clear();
     let replayed = acts.act(LifecycleAct::Create { statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(), access: test_birth_access(&acts.cell, "alice"), name: name("orders"), db, window, claim: IdClaim::First }).await.unwrap();
-    assert_eq!(replayed, created);
-    assert_eq!(*trace.events.lock(), vec![format!("birth-replayed:{db}"), "exact:v1".into(), "hygiene".into()]);
+    assert_eq!(replayed, LifecycleOutcome::Created {
+        database: db, writer_epoch: EPOCH, pool: Pool::new("p1"), birth_bytes: db.0.as_bytes().to_vec(),
+    });
+    assert!(trace.events.lock().is_empty());
 
     trace.armed_births.lock().clear();
     trace.events.lock().clear();

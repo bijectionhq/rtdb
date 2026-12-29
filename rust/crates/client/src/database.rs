@@ -494,17 +494,7 @@ impl Database for HostedDatabase {
     }
 
     async fn retained_floor(&self) -> Result<Version, Anomaly> {
-        let message = proto::RetainedFloorRequest { database_id: self.id_bytes() };
-        let retained = self.repeated(|| self.in_time(async {
-            let request = self.admitted(message.clone()).await?;
-            let mut client = self.connections.call(self.connections.turn());
-            let reply = client.read_lookup(request).await.map_err(answers::failed)?.into_inner();
-            answers::from_database(self.config.id, &reply.database_id)?;
-            match reply.outcome.ok_or_else(malformed)? {
-                proto::retained_floor_reply::Outcome::Retained(retained) => Ok(retained),
-                proto::retained_floor_reply::Outcome::Refusal(refusal) => Err(answers::rejection(&refusal)),
-            }
-        })).await?;
+        let retained = self.read_retained(None).await?;
         let admitted = rtdb_adapter_api::evidence::floors::admit_retained(&self.config.id.0, &retained).map_err(|_| malformed())?;
         self.verify_retained(&retained).await?;
         Ok(Version(admitted.floor.position))

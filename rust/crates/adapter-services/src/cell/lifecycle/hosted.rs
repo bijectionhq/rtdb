@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use prost::Message as _;
 use rtdb_cell::lifecycle::placement::DatabaseCreate;
 use rtdb_cell::lifecycle::desk::{
     CallerScope, DeskReads, DropScope, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
@@ -160,7 +161,7 @@ impl LifecycleApi {
     }
 
     pub(super) async fn database_status(&self, caller: &CallerScope, database: Db) -> Reply<admin::DatabaseStatus> {
-        use admin::database_status::State;
+        use admin::database_status::{State, Terminal};
 
         let head = self.reads.desk.suspension(caller, &self.pool, database).await.map_err(|error| refusal(&error))?.ok_or_else(unavailable)?;
         let live = match &head.view().standing {
@@ -173,7 +174,33 @@ impl LifecycleApi {
             }, quarantine.is_some())),
         };
         let state = hosted_step::database_state(live, State::Ended, State::Quarantined);
-        Ok(admin::DatabaseStatus { database_id: database.0.as_bytes().to_vec(), state: state as i32, head_version: Some(head.view().version) })
+        let terminal = match &head.view().standing {
+            Standing::Ended(rtdb_cell_registers::standing::TerminalDecision::Sealed { successor, capture_digest, evidence_digest, .. }) => {
+                match self.desk.records().read_terminal_evidence(self.desk.cell(), database, head.view().version).await {
+                    Err(error) if error.code == rtdb_cell_registers::errors::TERMINAL_EVIDENCE_UNSETTLED =>
+                        Some(Terminal::AwaitingEvidence(true)),
+                    Err(error) => return Err(refusal(&error)),
+                    Ok(evidence) => {
+                        if evidence.database != database || evidence.successor != *successor || evidence.capture_digest != *capture_digest
+                            || evidence.digest() != *evidence_digest { return Err(Reason::Internal(Empty {})); }
+                        Some(Terminal::Sealed(admin::TerminalSeal {
+                            successor: successor.as_bytes().to_vec(), capture_digest: capture_digest.to_vec(),
+                            evidence_digest: evidence_digest.to_vec(),
+                            final_cut: Some(admin::Cut {
+                                database_id: database.0.as_bytes().to_vec(), position: Some(evidence.cut_version.0),
+                                time_micros: evidence.cut_time_micros,
+                            }),
+                            sealed_batch: evidence.sealed_batch.map(|seal| seal.encode().to_vec()),
+                            retain_for_seconds: evidence.retain_for, retain_until_micros: evidence.retain_until_micros,
+                        }))
+                    }
+                }
+            }
+            _ => None,
+        };
+        Ok(admin::DatabaseStatus {
+            database_id: database.0.as_bytes().to_vec(), state: state as i32, head_version: Some(head.view().version), terminal,
+        })
     }
 
     /// The scope that serves `database` now.
@@ -202,7 +229,15 @@ impl LifecycleApi {
             name, database: planned, id_chosen: request.database_id.is_some(), actor: actor.clone(), statement,
         };
         match self.placement.create_database(&key, req).await {
-            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
+            Ok(outcome) => {
+                let made = self.render_outcome(&outcome).await.map_err(|e| Refused::open(refusal(&e)))??;
+                let Done::Created(created) = made else { return Err(Refused::open(unavailable())) };
+                let record = self.desk.records().named(self.desk.cell(), planned).await.map_err(|e| Refused::open(refusal(&e)))?;
+                let reservation = record.and_then(|row| row.value.provisioned).ok_or_else(|| Refused::open(unavailable()))?;
+                let owner = rtdb_cell_registers::records::RetryId::new(caller.principal(), key.key.as_bytes());
+                if !reservation.owned_by(&owner) { return Err(Refused::open(unavailable())); }
+                Ok(if reservation.owner == owner { Done::Created(created) } else { Done::AlreadyBorn(created) })
+            }
             Err(error) => Err(Refused::open(refusal(&error))),
         }
     }
@@ -496,8 +531,9 @@ impl LifecycleApi {
             LifecycleOutcome::Created { database, writer_epoch, pool, birth_bytes } =>
                 self.render_created_outcome(*database, *writer_epoch, pool, birth_bytes, cell).await?,
             LifecycleOutcome::Forked { child, birth_bytes, .. } => {
-                seal_evidence::fork_birth(&packet(birth_bytes)?)?;
-                Done::Forked(*child)
+                let birth = seal_evidence::fork_birth(&packet(birth_bytes)?)?;
+                let proof = proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(birth)) }.encode_to_vec();
+                Done::Forked(*child, proof)
             }
             LifecycleOutcome::Dropped { database, record, .. } => {
                 Done::Dropped(proto::Dropped {
@@ -622,7 +658,7 @@ fn kept_evidence(kept: Option<&CommittedPacket>, cut: &SuspensionCut) -> Result<
     }
 }
 
-fn render_suspension_receipt(
+pub(super) fn render_suspension_receipt(
     identity: &SuspensionId, cut: &SuspensionCut, kept: Option<&CommittedPacket>, pool: &Pool, cell: &Cell,
 ) -> Result<proto::SuspensionReceipt> {
     let db = Db(identity.database_id);

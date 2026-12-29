@@ -132,6 +132,8 @@ entity ErasureCertificate {
     -- The signed births must lead to the issuer at or above the erase position.
     -- A route without a signer refuses the call.
     -- Only durable settlement with distributed attestation permits Destroyed.
+    -- Erasure settlement returns Pending for a verified pending certificate and Settled with the verified certificate for Destroyed.
+    -- A missing or invalid certificate remains a refusal.
     -- The certificate exposes no physical surface, log hold, or member settlement.
     -- Missing, local, volatile, pending and unproven settlement cannot attest destruction.
     -- A cut without a committed erase entry answers NoDecision, including when a prepared entry lies beyond the live mark.

@@ -30,6 +30,10 @@ mod birth_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_w46_step;
 
+fn unsigned_birth() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::SEAL_UNAVAILABLE, "The writer has not signed the birth yet")
+}
+
 pub(super) fn birth_conflict(db: Db) -> Anomaly {
     Anomaly::from_code(rtdb_cell_registers::errors::CLAIMED_ID_BOUND, format!("{db} is already bound to another name"))
 }
@@ -153,13 +157,31 @@ impl LifecycleActs {
             birth_step::BirthAdmissionTag::Fresh => BirthAdmission::Fresh,
             birth_step::BirthAdmissionTag::Replay => BirthAdmission::Replay,
         };
-        let is_created = matches!(plan, BirthPlan::Created { .. });
         // The birth root holds the birth statement and signs the creator's access, so storage refuses the root of another birth as a
         // conflict of bytes. The record says whose birth the id has, before anything is written. A genesis compared it above.
-        if is_created && claim != IdClaim::Genesis && admission == BirthAdmission::Replay
-            && self.records.named(&self.cell, db).await?.is_some_and(|bound| !same_birth(&bound.value, &named))
+        if takes_name && claim != IdClaim::Genesis && admission == BirthAdmission::Replay
+            && let Some(bound) = self.records.named(&self.cell, db).await?
         {
-            return Err(birth_conflict(db));
+            if !same_birth(&bound.value, &named) { return Err(birth_conflict(db)); }
+            // Once published, opening the cold root again would reject a database whose writer has advanced.
+            if already_bound && let Some(head) = self.heads.head_view(db).await?
+                && !head.standing.is_ended() && !head.standing.is_unbound()
+            {
+                let (head, birth_bytes) = match self.heads.birth_evidence(db).await? {
+                    Some(proof) => (head, proof),
+                    None => {
+                        // Publication can have succeeded just before the first writer was interrupted.
+                        self.sign_birth(db, tenancy, head.version).await?;
+                        let proof = self.heads.birth_evidence(db).await?.ok_or_else(unsigned_birth)?;
+                        let head = self.heads.head_view(db).await?.ok_or_else(rtdb_log::no_head)?;
+                        if head.standing.is_ended() { return Err(Anomaly::ended()); }
+                        (head, proof)
+                    }
+                };
+                return Ok(Born {
+                    version: head.version, lsn: head.position.0, writer_epoch: head.writer_epoch, birth_bytes, loss_cut: None,
+                });
+            }
         }
         let order = create_run::Order {
             fresh: admission == BirthAdmission::Fresh, records: claim != IdClaim::Genesis, names: takes_name,
@@ -188,7 +210,7 @@ impl LifecycleActs {
         {
             let _ = self.heads.clear_unbound_birth(armed).await;
         }
-        if birth_step::post_birth_wake_needed(is_created, born.birth_bytes.is_empty()) {
+        if birth_step::post_birth_wake_needed(takes_name, born.birth_bytes.is_empty()) {
             let _permit = self.residency.admit_wake(db)?;
             if matches!(
                 self.wake_locked(db, tenancy, &super::WakeBasis::Ordinary, SeatKind::Serving, None).await?,
@@ -202,6 +224,7 @@ impl LifecycleActs {
                 }
             }
         }
+        if takes_name && born.birth_bytes.is_empty() { return Err(unsigned_birth()); }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
         self.due_reporter.report(db.0, self.report_position(&self.residency.tenancy(db), false, born.writer_epoch, born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;

@@ -104,6 +104,13 @@ pub(super) fn decode_step(
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (kind == 1 && key == 0 && !fork && ended),
+))]
+pub fn ended_birth(kind: i32, key: i32, fork: bool, ended: bool) -> bool {
+    kind == 1 && key == 0 && !fork && ended
+}
+
 /// The number that names `effect` in an error and in a refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     effect is NotApplied ==> out == 1,

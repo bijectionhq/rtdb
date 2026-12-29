@@ -72,6 +72,7 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
         diagnostic_code: native.diagnostic_code().to_owned(),
         key_state: key_state(native) as i32,
         fork_id_spent: native.has_detail(public::FORK_ID_SPENT),
+        birth_ended_unborn: native.has_detail(public::BIRTH_ENDED_UNBORN),
         message: message.to_owned(),
         diagnostics: Some(ErrorDiagnostics {
             retry_after: native.retry_after().map(proto_duration),
@@ -98,10 +99,13 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
 
 fn decoded_code(wire: &Error) -> rtdb_value::error::Code {
     use table::Decoded;
+    if table::ended_birth(wire.kind, wire.key_state, wire.fork_id_spent, wire.birth_ended_unborn) {
+        return public::BIRTH_ENDED_UNBORN.code();
+    }
     let limit = wire.diagnostics.as_ref().and_then(|d| d.limit).and_then(table::limit_of);
     let overload = wire.overload.and_then(table::overload_of);
     match table::decode_step(
-        wire.kind, wire.key_state, wire.receipt_position, wire.fork_id_spent, wire.feature.is_some(), limit, overload,
+        wire.kind, wire.key_state, wire.receipt_position, wire.fork_id_spent && !wire.birth_ended_unborn, wire.feature.is_some(), limit, overload,
     ) {
         Decoded::Detail(detail) => detail.code(),
         Decoded::Native(kind) => kind.code(),

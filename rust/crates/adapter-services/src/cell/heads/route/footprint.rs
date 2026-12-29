@@ -115,16 +115,41 @@ impl BoundHeads {
         Ok(FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?)
     }
 
-    pub(super) async fn retained_history_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
+    pub(super) async fn retained_history_floor(&self, database: DatabaseId, challenge: Option<[u8; 16]>) -> Reply<proto::RetainedFloor> {
         let grant = self.footprint_grant()?;
         let binding = self.footprint_access(uuid::Uuid::from_bytes(database.0), grant).await?;
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
-        let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;
+        let retained = match challenge {
+            None => self.heads.retained_floor_at(pool, *database, &database_id).await,
+            Some(challenge) => self.lineage_at(pool, *database, database_id, challenge).await,
+        };
         grant.release(self.renewed().await?, &binding)?;
         let mut retained = retained?;
-        FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal_retained(&mut retained)?;
+        let sealer = FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?;
+        if challenge.is_some() && !sealer.signs() { return Err(Reason::Unavailable(Empty {})); }
+        sealer.seal_retained(&mut retained)?;
         Ok(retained)
+    }
+
+    async fn lineage_at(
+        &self, pool: &str, database: AdmittedDatabase, database_id: Bytes, challenge: [u8; 16],
+    ) -> Reply<proto::RetainedFloor> {
+        self.directory_release(database.uuid(), pool).await?;
+        let read = self.heads.access.lineage(pool, database, self.heads.seal_history.get()).await.map_err(|e| refusal(&e))?;
+        let birth = crate::protocol::seal_evidence::birth_evidence_bytes(&read.birth).map_err(|e| refusal(&e))?;
+        self.directory_release(database.uuid(), pool).await?;
+        Ok(proto::RetainedFloor {
+            floor: Some(proto::Cut {
+                database_id: database_id.clone(), position: Some(read.retained.floor.position),
+                time_micros: read.retained.floor.time_micros,
+            }),
+            collected_before: read.retained.collected_before, seal: Bytes::new(),
+            lineage: Some(proto::LineageObservation {
+                challenge: Bytes::copy_from_slice(&challenge), birth: birth.into(), writer_epoch: Some(read.writer_epoch),
+                head: Some(proto::Cut { database_id, position: Some(read.head.0), time_micros: None }),
+            }),
+        })
     }
 }
 
@@ -155,7 +180,7 @@ impl NodeHeads {
                 position: Some(history.floor.position),
                 time_micros: history.floor.time_micros,
             }),
-            collected_before: history.collected_before,
+            collected_before: history.collected_before, lineage: None,
             seal: Bytes::new(),
         })
     }

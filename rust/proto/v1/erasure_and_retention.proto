@@ -160,6 +160,15 @@ message AdvanceRetentionFloorReply {
 // progress under whole-database ReadFootprint authority.
 message RetainedFloorRequest {
   bytes database_id = 1;
+  // A fresh 16-byte challenge asks for an attestation of this same standing.
+  optional bytes lineage_challenge = 2;
+}
+
+message LineageObservation {
+  bytes challenge = 1;
+  bytes birth = 2;
+  optional uint64 writer_epoch = 3;
+  Cut head = 4;
 }
 
 message RetainedFloor {
@@ -172,6 +181,7 @@ message RetainedFloor {
   // Pool signer's COSE_Sign1 under RetainedFloor.
   // Empty for a configured principal without a pool signer.
   bytes seal = 3;
+  LineageObservation lineage = 4;
 }
 
 message RetainedFloorReply {

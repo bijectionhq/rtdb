@@ -1324,11 +1324,26 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A first Create may wait for the pool’s published view within the act deadline when a member is already eligible and the view has not been loaded.
 -- The pool listener checks the database administration grant before dispatching lifecycle orders and status reads.
 -- A principal with the grant to create alone orders none of the others.
+-- CreateDatabase answers Created for the order that owns the reservation and AlreadyBorn for a continuation by the same account of the same birth.
+-- Both answers carry the signed birth of the requested database with its original statement.
+-- A live published birth answers from its standing even after its writer advances.
+-- While creation is unavailable the client reports BirthInProgress and the caller can repeat the identical order.
+-- Only the matching owner's BirthEndedUnborn settles a create as IdSpent.
+-- A denial of access or collision with another reservation discloses no such fact.
 -- ForkDatabase, RestoreDatabase, SuspendDatabase and ResumeDatabase are orders of the configured account under a retry key that the account chose. Their refusals speak of every attempt under that key, as those of a capability's orders do.
 -- ForkDatabase branches a whole database at a version that the caller names, under a name and an unused id that it names too. The child keeps its parent's audience, explicit ceilings and birth statement. It needs no Attach.
+-- A successful fork carries the signed child birth naming the exact parent and inherited version.
+-- The client reports ParentCutGone for a retired or undone parent cut and IdSpent for ForkIdSpent.
 -- The administrator names a database by identity for SuspendDatabase and RestoreDatabase.
 -- Before dispatch, the desk records the selected writer with the suspension order.
 -- Concurrent attempts and retries under that key use the same selection even if a successor now serves.
+-- With an explicit writer epoch, SuspendDatabase confines the order to that epoch and confirms the standing before answering.
+-- Frozen and AlreadySuspended name the standing suspension, including its original key and the evidence at its fence even when a later erase advanced the head.
+-- A retired epoch or ended database answers EpochEnded without a resume token.
+-- A stored receipt alone cannot establish that the suspension still stands.
+-- DatabaseStatus identifies a single-successor seal by its ended head revision and the evidence digest selected by that decision.
+-- Inspection is Pending while the database is live or the selected evidence is awaiting publication.
+-- Only matching terminal evidence settles the seal, and an end for another reason refuses the inspection.
 -- ResumeDatabase names the whole suspension that SuspendDatabase answered: its scope, its retry key and its fence.
 -- RestoreDatabase needs no suspension. In one call it suspends the database that serves, compares the fence with the head that the caller judged, restores under exactly that suspension, and resumes.
 -- A head other than the judged one is refused HeadMoved, and nothing is undone. Without a judged head every commit behind the target is undone.

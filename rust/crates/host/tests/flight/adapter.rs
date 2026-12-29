@@ -1121,6 +1121,12 @@ mod pool_desk {
         pub creates_at_control: Mutex<Vec<rtdb_cell::lifecycle::placement::DatabaseCreate>>,
     }
 
+    fn fence() -> rtdb_cell_registers::standing::SuspensionCut {
+        rtdb_cell_registers::standing::SuspensionCut {
+            head_position: 0, head_version: 2, cut_version: rtdb_storage_encoding::coord::Version(0), time_micros: None, frame_digest: None,
+        }
+    }
+
     #[async_trait::async_trait]
     impl ActDispatcher for AnsweringPool {
         async fn dispatch(&self, pool: &Pool, act: LifecycleAct, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleOutcome> {
@@ -1135,9 +1141,7 @@ mod pool_desk {
                 LifecycleAct::Drop { db, record, .. } => Ok(LifecycleOutcome::Dropped { database: db, end_position: 4, record }),
                 LifecycleAct::Suspend { identity, .. } => Ok(LifecycleOutcome::Suspended {
                     identity,
-                    cut: rtdb_cell_registers::standing::SuspensionCut {
-                        head_position: 0, head_version: 2, cut_version: rtdb_storage_encoding::coord::Version(0), time_micros: None, frame_digest: None,
-                    },
+                    cut: fence(),
                     sealed: None,
                 }),
                 other => panic!("unexpected act: {other:?}"),
@@ -1146,6 +1150,22 @@ mod pool_desk {
 
         async fn read(&self, _: &Pool, read: LifecycleRead, _budget: &rtdb_cell_membership::dispatch::DispatchBudget) -> Result<LifecycleReadAnswer> {
             match read {
+                LifecycleRead::Suspension { db } => {
+                    use rtdb_cell::lifecycle::desk::{HeadView, SealedView};
+                    use rtdb_cell_registers::standing::Standing;
+                    let held = self.acts.lock().unwrap().iter().rev().find_map(|act| match act {
+                        LifecycleAct::Suspend { db: target, identity } if *target == db => Some(identity.clone()),
+                        _ => None,
+                    });
+                    let standing = match held {
+                        Some(identity) => Standing::default().suspend_at(identity, fence(), None)?,
+                        None => Standing::default(),
+                    };
+                    let view = HeadView {
+                        version: 2, position: rtdb_storage_encoding::coord::Lsn(0), time_micros: None, writer_epoch: 1, standing,
+                    };
+                    Ok(LifecycleReadAnswer::Suspension(Some(SealedView::of(view, None)?)))
+                }
                 LifecycleRead::Head { .. } => Ok(LifecycleReadAnswer::Head(Some(rtdb_cell::lifecycle::desk::HeadView {
                     version: 1, position: rtdb_storage_encoding::coord::Lsn(0), time_micros: None, writer_epoch: 1, standing: Default::default(),
                 }))),
@@ -1286,12 +1306,15 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     let control = pool.creates_at_control.lock().unwrap().clone();
     let actor = rtdb_domain::tenant::PrincipalIdentity::Local { realm: "c".to_owned().try_into().unwrap(), subject: "rtdb".into(), incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) };
     assert!(matches!(control.as_slice(), [request] if request.name.as_str() == "ledger" && request.database.0.as_bytes() == &TENANT.0 && request.actor == actor));
+    assert!(matches!(&created.birth, Some(admin::named_database::Birth::Created(_))));
     assert_eq!(created, admin::NamedDatabase {
+        birth: created.birth.clone(),
         name: "ledger".into(), basis: None, database_id: TENANT.0.to_vec(),
     });
     let mut retry_key = rtdb_effects::system::wall().now().as_millis().to_be_bytes().to_vec();
     retry_key.extend([9; 8]);
     let suspend = admin::SuspendDatabaseRequest {
+        writer_epoch: None,
         retry_key: retry_key.clone(), database_id: TENANT.0.to_vec(),
     };
     let suspension = client.suspend_database(cell.request(suspend.clone())).await.unwrap().into_inner();
@@ -1301,9 +1324,14 @@ async fn databases_are_administered_through_the_lifecycle_desk_over_admin_grpc()
     assert_eq!(status.database_id, TENANT.0.to_vec());
     assert_eq!(status.state, admin::database_status::State::Suspended as i32);
     assert_eq!(suspension, admin::Suspension {
+        freeze: None,
         token: suspension.token.clone(), retry_key,
         fence: Some(admin::Cut { database_id: TENANT.0.to_vec(), position: Some(0), time_micros: None }),
     });
+    let freeze = admin::SuspendDatabaseRequest { writer_epoch: Some(1), ..suspend.clone() };
+    let held = client.suspend_database(cell.request(freeze)).await.unwrap().into_inner();
+    assert!(matches!(held.freeze, Some(admin::suspension::Freeze::AlreadySuspended(_))));
+    assert_eq!((held.fence, held.token), (suspension.fence.clone(), suspension.token.clone()));
     assert_eq!(client.suspend_database(cell.request(suspend)).await.unwrap().into_inner(), suspension, "a repeat answers the first receipt");
     let order = |expected_version| admin::DeleteDatabaseRequest { database_id: TENANT.0.to_vec(), expected_version };
     let unnamed = client.delete_database(cell.request(order(None))).await.unwrap_err();

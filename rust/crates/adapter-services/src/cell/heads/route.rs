@@ -402,7 +402,11 @@ impl BoundHeads {
     }
 
     pub async fn retained_floor(&self, database: DatabaseId) -> Reply<proto::RetainedFloor> {
-        self.told(self.retained_history_floor(database).await)
+        self.told(self.retained_history_floor(database, None).await)
+    }
+
+    pub(crate) async fn lineage(&self, database: DatabaseId, challenge: [u8; 16]) -> Reply<proto::RetainedFloor> {
+        self.told(self.retained_history_floor(database, Some(challenge)).await)
     }
 
     pub async fn seals_after(&self, request: DecodedSealsAfter) -> Reply<proto::SealsAfterPage> {

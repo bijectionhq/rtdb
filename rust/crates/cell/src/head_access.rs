@@ -35,6 +35,14 @@ use rtdb_seal_history::{HistoryError, RestoreChainPage};
 pub use crate::seal_history::SealHistoryRead;
 use crate::seal_history::StoredSealHistory;
 
+/// One committed tip bracketed by the same standing revision.
+pub struct LineageObservation {
+    pub birth: CommittedPacket,
+    pub writer_epoch: u64,
+    pub head: Version,
+    pub retained: RetainedHistory,
+}
+
 /// A database whose access policy admitted the caller. Only the access policy checks of [`HeadAccess`] make one, so a read that
 /// takes it cannot be asked for a database that nobody checked.
 ///
@@ -223,6 +231,26 @@ impl HeadAccess {
         let (_, observed) = self.observe(&here, database.uuid()).await?;
         self.ended_or_moved(&here, &observed).await?;
         Ok(observed.record.value.retained().clone())
+    }
+
+    /// The standing fixes the writer and retention. Its revision must survive the asynchronous log read.
+    pub async fn lineage(
+        &self, pool: &str, database: AdmittedDatabase, history: Option<&StoredSealHistory>,
+    ) -> Result<LineageObservation> {
+        let here = Pool::new(pool);
+        let (log, observed) = self.observe(&here, database.uuid()).await?;
+        self.ended_or_moved(&here, &observed).await?;
+        let absent = crate::floor_evidence::floor_unavailable;
+        if !matches!(observed.log, LogPlace::Writing(_) | LogPlace::Parked { .. }) { return Err(absent()); }
+        let birth = birth_packet(&log, &observed, history).await?.ok_or_else(absent)?;
+        let first = birth.frames().first().ok_or_else(absent)?;
+        let line = rtdb_frame_evidence::stored_frame::StoredFrame::decode(&first.body)?.opening.header.coordinates()?;
+        let head = line.version(observed.position(&log).await?)?;
+        let after = self.registers.control_records().read_standing(&self.cell, observed.db).await?.ok_or_else(absent)?;
+        if after.value.revision() != observed.version() { return Err(absent()); }
+        Ok(LineageObservation {
+            birth, writer_epoch: observed.writer_epoch(), head, retained: observed.record.value.retained().clone(),
+        })
     }
 
     /// Resolve a route only after checking attachment access and the exact database key.

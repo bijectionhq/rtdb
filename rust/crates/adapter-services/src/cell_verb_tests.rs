@@ -400,7 +400,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
     assert_eq!(denied.retained_floor(DatabaseId::from_slice(&id).unwrap()).await.err(), Some(Reason::Unauthorized(Default::default())));
     let route = fixture.heads.clone().bind(footprint_reader(&["orders"]).await, None);
-    let (reply, checked) = crate::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone() })
+    let (reply, checked) = crate::verbs::retained_floor(&route, proto::RetainedFloorRequest { database_id: id.clone(), lineage_challenge: None })
         .await.unwrap().into_parts();
     assert!(checked.is_some());
     assert_eq!(reply.database_id, id);

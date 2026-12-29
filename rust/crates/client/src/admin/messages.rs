@@ -37,9 +37,9 @@ pub(super) fn fork(order: &ForkDatabase) -> proto::ForkDatabaseRequest {
     }
 }
 
-pub(super) fn suspend(order: &SuspendDatabase) -> proto::SuspendDatabaseRequest {
+pub(super) fn suspend(order: &SuspendDatabase, writer_epoch: Option<u64>) -> proto::SuspendDatabaseRequest {
     proto::SuspendDatabaseRequest {
-        retry_key: order.key.as_bytes().to_vec(),
+        writer_epoch, retry_key: order.key.as_bytes().to_vec(),
         database_id: order.database.0.to_vec(),
     }
 }
@@ -91,7 +91,7 @@ pub(super) fn failover(order: &FailoverRegion, digest: [u8; 32]) -> proto::Failo
 
 fn suspension(suspension: &Suspension) -> proto::Suspension {
     proto::Suspension {
-        token: suspension.token.clone(),
+        token: suspension.token.clone(), freeze: None,
         retry_key: suspension.key.as_bytes().to_vec(), fence: Some(cut(suspension.database, suspension.fence)),
     }
 }
@@ -143,7 +143,7 @@ pub(super) fn failed_over(
     Ok(told)
 }
 
-fn standing(database: DatabaseId, told: Option<proto::Cut>) -> Result<Standing, Anomaly> {
+pub(super) fn standing(database: DatabaseId, told: Option<proto::Cut>) -> Result<Standing, Anomaly> {
     let told = told.ok_or_else(malformed)?;
     if !step::is_same(&told.database_id, &database.0) { return Err(malformed()); }
     Ok(Standing { version: Version(told.position.ok_or_else(malformed)?), time: told.time_micros.map(Timestamp) })
@@ -161,7 +161,7 @@ mod tests {
     fn order() -> SuspendDatabase { SuspendDatabase { key: key(), database: DB } }
 
     fn answer() -> proto::Suspension {
-        proto::Suspension { token: vec![42], retry_key: key().as_bytes().to_vec(), fence: Some(cut(DB, Standing { version: Version(0), time: None })) }
+        proto::Suspension { token: vec![42], freeze: None, retry_key: key().as_bytes().to_vec(), fence: Some(cut(DB, Standing { version: Version(0), time: None })) }
     }
 
     #[test]
@@ -195,7 +195,7 @@ mod tests {
         ] {
             assert_eq!(suspended(&order(), told), Err(malformed()));
         }
-        let named_as = |name: &str, id: DatabaseId| proto::NamedDatabase { name: name.into(), basis: None, database_id: id.0.to_vec() };
+        let named_as = |name: &str, id: DatabaseId| proto::NamedDatabase { name: name.into(), basis: None, birth: None, database_id: id.0.to_vec() };
         assert_eq!(named(DB, "app", named_as("app", DB)).unwrap(), DB);
         assert_eq!(named(DB, "app", named_as("app", other)), Err(malformed()));
         assert_eq!(named(DB, "app", named_as("other", DB)), Err(malformed()));
@@ -205,7 +205,7 @@ mod tests {
     fn status_requires_a_known_state_of_the_requested_database() {
         use proto::database_status::State;
 
-        let reply = |state| proto::DatabaseStatus { database_id: DB.0.to_vec(), state, head_version: Some(4) };
+        let reply = |state| proto::DatabaseStatus { database_id: DB.0.to_vec(), state, terminal: None, head_version: Some(4) };
         for (wire, expected) in [
             (State::Serving, DatabaseStatus::Serving),
             (State::Suspending, DatabaseStatus::Suspending),

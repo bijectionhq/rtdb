@@ -63,7 +63,7 @@ impl DatabaseLifecycle for AdministeredDatabase {
 
     async fn database_status(&self, database: rtdb_cell_registers::records::Db, _: &PrincipalIdentity) -> Result<proto::DatabaseStatus> {
         self.work.lookup.fetch_add(1, Ordering::Relaxed);
-        Ok(proto::DatabaseStatus { database_id: database.0.as_bytes().to_vec(), state: proto::database_status::State::Serving as i32, head_version: Some(1) })
+        Ok(proto::DatabaseStatus { terminal: None, database_id: database.0.as_bytes().to_vec(), state: proto::database_status::State::Serving as i32, head_version: Some(1) })
     }
 
     async fn create_database(&self, request: proto::CreateDatabaseRequest, _: &PrincipalIdentity) -> Result<proto::NamedDatabase> {
@@ -142,6 +142,7 @@ async fn denied_admin_requests_observe_the_same_reply_and_work_with_a_private_da
         let denied = work.snapshot();
         assert_eq!(denied, WorkSnapshot { admission: 3, lookup: 0, effect: 0 });
         let suspend = proto::SuspendDatabaseRequest {
+            writer_epoch: None,
             retry_key: vec![7; 16], database_id: vec![3; 16],
         };
         let denied_suspend = client.suspend_database(authenticated(READER, suspend)).await.unwrap_err();

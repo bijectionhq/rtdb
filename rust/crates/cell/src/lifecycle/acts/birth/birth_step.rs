@@ -133,12 +133,12 @@ pub fn clear_unbound_timer_needed(cleared: bool, has_timer: bool) -> bool {
     cleared && has_timer
 }
 
-/// Whether `birth_under_turn` must wake the newly created database to sign its birth evidence.
+/// Whether `birth_under_turn` must wake a creation or branch to sign its birth evidence.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (is_created && birth_bytes_empty),
+    ensures out <==> (takes_name && birth_bytes_empty),
 ))]
-pub fn post_birth_wake_needed(is_created: bool, birth_bytes_empty: bool) -> bool {
-    is_created && birth_bytes_empty
+pub fn post_birth_wake_needed(takes_name: bool, birth_bytes_empty: bool) -> bool {
+    takes_name && birth_bytes_empty
 }
 
 /// Projects a standing tag to its `BoundHeadKind` for `bound_head`.

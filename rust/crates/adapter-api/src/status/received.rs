@@ -266,6 +266,8 @@ fn capacity_leaf(reason: &Reason) -> Option<Code> {
 
 fn identity_leaf(reason: &Reason) -> Option<Code> {
     Some(match reason {
+        Reason::BirthEndedUnborn(_) => public::BIRTH_ENDED_UNBORN.code(),
+        Reason::ForkIdSpent(_) => public::FORK_ID_SPENT.code(),
         Reason::Duplicate(_) => public::DUPLICATE.code(),
         Reason::NameTaken(_) => public::NAME_TAKEN.code(),
         Reason::KeyConflict(_) => public::KEY_CONFLICT.code(),

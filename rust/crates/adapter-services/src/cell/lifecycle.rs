@@ -50,8 +50,9 @@ enum Request {
 enum Done {
     Restored(proto::RestoreDone),
     Created(proto::Created),
+    AlreadyBorn(proto::Created),
     Dropped(proto::Dropped),
-    Forked(Db),
+    Forked(Db, Vec<u8>),
     Suspended(proto::SuspensionReceipt),
     Resumed(proto::ResumptionReceipt),
 }
@@ -247,7 +248,8 @@ impl DatabaseLifecycle for PoolLifecycle {
         self.api.require_current_administrator(actor).await?;
         let caller = CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() };
         let response = match self.api.create_database(&caller, &request, actor).await {
-            Ok(Done::Created(created)) => named_database(request, created),
+            Ok(Done::Created(created)) => named_database(request, created, admin::named_database::Birth::Created),
+            Ok(Done::AlreadyBorn(created)) => named_database(request, created, admin::named_database::Birth::AlreadyBorn),
             Ok(_) => Err(admin_refusal(&unavailable())),
             Err(refused) => Err(admin_refusal(refused.reason())),
         };
@@ -282,9 +284,12 @@ impl DatabaseLifecycle for PoolLifecycle {
         let answer = self.api.fork_database(&self.administrator(actor), order).await;
         self.api.require_current_administrator(actor).await?;
         match answer {
-            Ok(Done::Forked(forked)) => Ok(admin::NamedDatabase {
+            Ok(Done::Forked(forked, proof)) => Ok(admin::NamedDatabase {
+                birth: Some(admin::named_database::Birth::Forked(proof)),
                 name, basis: None, database_id: forked.0.as_bytes().to_vec(),
             }),
+            Err(refused) if matches!(refused.reason(), Reason::Undone(_) | Reason::CutRetired(_) | Reason::BasisRetired(_)) =>
+                Err(Anomaly::from_code(Kind::NotFound(rtdb_value::error::NotFoundKind::NotRetained).code(), "The parent cut is gone")),
             answer => Err(unmade(Call::ForkDatabase, answer)),
         }
     }
@@ -303,12 +308,14 @@ impl DatabaseLifecycle for PoolLifecycle {
     }
 
     async fn suspend_database(&self, order: DecodedDatabaseSuspend, actor: &rtdb_domain::tenant::PrincipalIdentity) -> Result<admin::Suspension> {
+        if let Some(epoch) = order.writer_epoch {
+            self.api.require_current_administrator(actor).await?;
+            let answer = self.freeze(&self.administrator(actor), actor, order, epoch).await;
+            self.api.require_current_administrator(actor).await?;
+            return answer;
+        }
         match self.administer(Request::SuspendDatabase(order), actor).await? {
-            Ok(Done::Suspended(receipt)) => Ok(admin::Suspension {
-                token: told(told(receipt.scope)?.r#ref)?.encode_to_vec(),
-                retry_key: receipt.retry_key.to_vec(),
-                fence: Some(admin_cut(told(receipt.fence_cut)?)),
-            }),
+            Ok(Done::Suspended(receipt)) => suspension(receipt, None),
             answer => Err(unmade(Call::SuspendDatabase, answer)),
         }
     }
@@ -325,6 +332,54 @@ impl DatabaseLifecycle for PoolLifecycle {
 }
 
 impl PoolLifecycle {
+    // A cached receipt can outlive a resume. Only the standing can confirm that this fence still holds.
+    async fn freeze(
+        &self, caller: &CallerScope, actor: &rtdb_domain::tenant::PrincipalIdentity, order: DecodedDatabaseSuspend, epoch: u64,
+    ) -> Result<admin::Suspension> {
+        if let Some(held) = self.frozen(caller, order.database, epoch, None).await? { return Ok(held); }
+        let request = Request::Suspend(DecodedSuspend {
+            scope: rtdb_cell_registers::records::ScopeRef { database_id: order.database, writer_epoch: epoch },
+            retry_key: order.retry_key.clone(),
+        });
+        let answer = self.api.dispatch(caller, Some(actor), None, request).await;
+        let acquired = match &answer {
+            Ok(Done::Suspended(own)) if own.retry_key == order.retry_key => Some(own),
+            _ => None,
+        };
+        match self.frozen(caller, order.database, epoch, acquired).await? {
+            Some(held) => Ok(held),
+            None => Err(unmade(Call::SuspendDatabase, answer)),
+        }
+    }
+
+    async fn frozen(
+        &self, caller: &CallerScope, database: Db, epoch: u64,
+        acquired: Option<&proto::SuspensionReceipt>,
+    ) -> Result<Option<admin::Suspension>> {
+        use rtdb_cell_registers::standing::{Service, Standing};
+        let head = self.api.reads.desk.suspension(caller, &self.pool, database).await?
+            .ok_or_else(|| admin_refusal(&unavailable()))?;
+        let view = head.view();
+        if let Standing::Live { service: Service::Suspended { identity, fence, .. }, .. } = &view.standing
+            && identity.writer_epoch == epoch
+        {
+            let receipt = hosted::render_suspension_receipt(identity, fence, head.fence_seal(), &self.pool, self.api.desk().cell())?;
+            let freeze = if acquired == Some(&receipt) {
+                admin::suspension::Freeze::Frozen(receipt.encode_to_vec())
+            } else {
+                admin::suspension::Freeze::AlreadySuspended(receipt.encode_to_vec())
+            };
+            return suspension(receipt, Some(freeze)).map(Some);
+        }
+        if view.standing.is_ended() || epoch <= view.standing.retired_through() {
+            let scope = proto::ScopeRef { database_id: hosted::wire(database), writer_epoch: epoch };
+            return Ok(Some(admin::Suspension {
+                freeze: Some(admin::suspension::Freeze::EpochEnded(scope.encode_to_vec())), ..Default::default()
+            }));
+        }
+        Ok(None)
+    }
+
     fn administrator(&self, actor: &rtdb_domain::tenant::PrincipalIdentity) -> CallerScope {
         CallerScope::Pool { principal: rtdb_trust::actor::administrator_principal(actor), pool: self.pool.clone() }
     }
@@ -364,6 +419,15 @@ fn told<T>(field: Option<T>) -> Result<T> {
     field.ok_or_else(|| Anomaly::from_code(crate::protocol::errors::CREATE_SCOPE, "The order of the pool answered no scope or no cut"))
 }
 
+fn suspension(receipt: proto::SuspensionReceipt, freeze: Option<admin::suspension::Freeze>) -> Result<admin::Suspension> {
+    Ok(admin::Suspension {
+        token: told(told(receipt.scope)?.r#ref)?.encode_to_vec(),
+        retry_key: receipt.retry_key.to_vec(),
+        fence: Some(admin_cut(told(receipt.fence_cut)?)),
+        freeze,
+    })
+}
+
 fn admin_cut(cut: proto::Cut) -> admin::Cut {
     admin::Cut { database_id: cut.database_id.to_vec(), position: cut.position, time_micros: cut.time_micros }
 }
@@ -379,11 +443,15 @@ fn restored_database(done: proto::RestoreDone) -> Result<admin::RestoredDatabase
 }
 
 /// The `NamedDatabase` a create answers: the database it created, which is the request's id when it named one.
-fn named_database(request: admin::CreateDatabaseRequest, created: proto::Created) -> Result<admin::NamedDatabase> {
+fn named_database(
+    request: admin::CreateDatabaseRequest, created: proto::Created, receipt: fn(Vec<u8>) -> admin::named_database::Birth,
+) -> Result<admin::NamedDatabase> {
     if !lifecycle_step::made_as_asked(request.database_id.as_deref(), &created.database_id) {
         return Err(Anomaly::from_code(crate::protocol::errors::CREATED_DATABASE_ID, "The pool created another database than the id asked"));
     }
+    let birth = created.birth.ok_or_else(|| admin_refusal(&unavailable()))?;
     Ok(admin::NamedDatabase {
+        birth: Some(receipt(birth.encode_to_vec())),
         name: request.name,
         basis: None,
         database_id: created.database_id.to_vec(),
@@ -403,6 +471,7 @@ fn admin_refusal(reason: &Reason) -> Anomaly {
 /// What the name or the id of the request binds instead.
 fn binding_refusal(reason: &Reason) -> Option<Anomaly> {
     Some(match reason {
+        Reason::BirthEndedUnborn(_) => Anomaly::from_code(public::BIRTH_ENDED_UNBORN.code(), "The reserved birth ended unborn"),
         Reason::NameTaken(taken) => Anomaly::from_code(crate::protocol::errors::NAME_TAKEN, format!("{} binds another database", taken.name))
             .with_taken_name(&taken.name),
         Reason::KeyConflict(_) => Anomaly::from_code(crate::protocol::errors::RETRY_KEY_REUSED, "The database id was asked for under another name"),

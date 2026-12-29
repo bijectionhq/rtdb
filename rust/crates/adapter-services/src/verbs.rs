@@ -854,8 +854,12 @@ pub async fn retained_floor(
     let reply = |outcome| proto::RetainedFloorReply { database_id: database_id.clone(), outcome: Some(outcome) };
     let refused = |reason| UnaryAnswer::refused(reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Query, reason, true))));
     if let Err(reason) = backend.footprint_right() { return Ok(refused(reason)); }
-    let DecodedFloorRequest(database) = DecodedFloorRequest::try_from(request)?;
-    Ok(match backend.retained_floor(database).await {
+    let DecodedFloorRequest(database, challenge) = DecodedFloorRequest::try_from(request)?;
+    let result = match challenge {
+        Some(challenge) => backend.lineage(database, challenge).await,
+        None => backend.retained_floor(database).await,
+    };
+    Ok(match result {
         Ok(retained) => {
             directory::retained_floor_reply(&database_id, &retained)?;
             UnaryAnswer::cleared(Cleared::unerasable(reply(Outcome::Retained(retained)), NoErasable::HistoryFloors))

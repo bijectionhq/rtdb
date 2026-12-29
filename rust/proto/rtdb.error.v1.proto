@@ -185,4 +185,6 @@ message Error {
   // Absent if no repeat cures the refusal, or if the node does not know one.
   Remedy remedy = 19;
   bool fork_id_spent = 20;
+  // Only the admitted owner of the exact reservation may learn its permanent end.
+  bool birth_ended_unborn = 21;
 }

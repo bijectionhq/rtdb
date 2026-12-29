@@ -224,6 +224,10 @@ pub(crate) fn key_tag(state: KeyState) -> causes_w50_step::Key {
 
 fn unwitnessed_reason(class: ErrorKind, error: &rtdb_wire::error::v1::Error) -> Option<Reason> {
     use causes_w50_step::{Class, Fallback};
+    if error.birth_ended_unborn {
+        return rtdb_wire::error_codec::table::ended_birth(error.kind, error.key_state, error.fork_id_spent, true)
+            .then_some(Reason::BirthEndedUnborn(Empty {}));
+    }
     let class = refusal_class!(class, ErrorKind => Class, ErrorKind::Unspecified => return None);
     let key = key_tag(error.key_state());
     match causes_w50_step::fallback(class, key, error.fork_id_spent, error.receipt_position, error.feature.is_some())? {
@@ -293,6 +297,17 @@ mod semantic_error_tests {
         reply.evidence = None;
         assert!(matches!(reply.reason(), Some(Reason::Unavailable(_))));
         reply.error.as_mut().unwrap().kind = ErrorKind::UniqueViolation.into();
+        assert!(reply.reason().is_none());
+    }
+
+    #[test]
+    fn only_a_consistent_birth_refusal_identifies_an_unborn_reservation() {
+        let mut reply = Refusal::new(Reason::BirthEndedUnborn(Empty {}), RefusalEffect::MayHaveApplied);
+        assert!(matches!(reply.reason(), Some(Reason::BirthEndedUnborn(_))));
+        reply.error.as_mut().unwrap().fork_id_spent = true;
+        assert!(reply.reason().is_none());
+        reply.error.as_mut().unwrap().fork_id_spent = false;
+        reply.error.as_mut().unwrap().kind = ErrorKind::Unauthorized.into();
         assert!(reply.reason().is_none());
     }
 

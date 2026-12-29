@@ -73,7 +73,7 @@ pub(super) async fn restore(orders: &dyn Orders, order: &DecodedDatabaseRestore)
 impl<'a> Stopped<'a> {
     async fn begin(orders: &dyn Orders, order: &'a DecodedDatabaseRestore) -> Ordered<Self> {
         let retry_key = step_key(order, b"suspend", None);
-        let Done::Suspended(receipt) = orders.order(Request::SuspendDatabase(DecodedDatabaseSuspend { database: order.database, retry_key: retry_key.clone() })).await? else {
+        let Done::Suspended(receipt) = orders.order(Request::SuspendDatabase(DecodedDatabaseSuspend { writer_epoch: None, database: order.database, retry_key: retry_key.clone() })).await? else {
             return Err(Refused::open(unavailable()));
         };
         let reference = receipt.scope.as_ref().and_then(|scope| scope.r#ref.as_ref()).ok_or_else(|| Refused::open(unavailable()))?;
@@ -329,7 +329,7 @@ mod tests {
     async fn a_database_that_does_not_stop_is_not_restored() {
         let refused = Refused::settled(Reason::Forbidden(Empty {}));
         assert_eq!(run(&order(), [Err(refused.clone())]).await, (Err(refused), vec![Request::SuspendDatabase(DecodedDatabaseSuspend {
-            database: order().database, retry_key: step_key(&order(), b"suspend", None),
+            writer_epoch: None, database: order().database, retry_key: step_key(&order(), b"suspend", None),
         })]));
     }
 
