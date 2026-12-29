@@ -68,6 +68,46 @@
     "proof::laws::exposure_needs_both_observations": "verification/verus/w20_c19_steps/laws.rs"
   },
   "controls": {
+    "w20_c19_compare_held_to_itself": {
+      "defect": "Use the held database generation as the requested one.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "regional_key(name, held, region, asked)", "replace": "regional_key(name, held, region, held)"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "another_database_cannot_supply_a_regional_key", "category": "assertion failed"}]
+    },
+    "w20_c19_reuse_first_observation": {
+      "defect": "Check the pre-exposure tip twice and ignore a changed tip.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "let last = authority_step::still_current(after, observed);", "replace": "let last = authority_step::still_current(before, observed);"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "exposure_needs_both_observations", "category": "assertion failed"}]
+    },
+    "w20_c19_deny_unfiltered_id": {
+      "defect": "Treat an omitted ID filter as a failed comparison.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "selected(any, None)", "replace": "selected(any, Some(false))"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "whole_place_includes_every_id", "category": "postcondition not satisfied"}]
+    },
+    "w20_c19_select_absent_place": {
+      "defect": "Select rows as if the absent place were present.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "selected(false, test)", "replace": "selected(true, test)"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "an_absent_place_has_neither_rows_nor_summary", "category": "postcondition not satisfied"}]
+    },
+    "w20_c19_append_protocol_byte": {
+      "defect": "Append a zero byte to the negotiated protocol before looking it up.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "members_step::listed(offers, chosen)", "replace": "members_step::listed(offers, chosen.push(0u8))"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "an_offered_protocol_survives_exact_negotiation", "category": "postcondition not satisfied"}]
+    },
+    "w20_c19_omit_incoming_type": {
+      "defect": "Reserve space for cached types only and omit the incoming type.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "bytes * (count + 1)", "replace": "bytes * count"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "the_type_reservation_covers_the_cache", "category": "postcondition not satisfied"}]
+    },
+    "w20_c19_spend_page_on_version": {
+      "defect": "Treat another version of the same row as a row change.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "front_step::changes(Some(true))", "replace": "front_step::changes(Some(false))"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "a_version_of_the_same_row_never_exhausts_the_page", "category": "postcondition not satisfied"}]
+    },
+    "w20_c19_lose_resume_key": {
+      "defect": "Retain the previous key only when the page still has room.",
+      "mutate": [{"file": "verification/verus/w20_c19_steps/laws.rs", "find": "front_step::page(left, true, None) is None", "replace": "front_step::page(left, true, None) is Some"}],
+      "expect": [{"file": "verification/verus/w20_c19_steps/laws.rs", "function": "exhaustion_leaves_the_previous_key", "category": "postcondition not satisfied"}]
+    },
     "recovery_witness_still_current": {
       "defect": "An absent tip authorizes exposure.",
       "mutate": [

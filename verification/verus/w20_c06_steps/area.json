@@ -98,6 +98,51 @@
     "proof::reply_step::writer_effect": "rust/crates/adapter-api/src/reply_step.rs"
   },
   "controls": {
+    "w20_c06_restart_service": {
+      "defect": "Use the retry dequeue time as the start of service.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "service_start(again) == Some(first)", "replace": "service_start(again) == Some(third)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "service_starts_once", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_decide_queued": {
+      "defect": "Give a queued write a decision time before service begins.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "WriteStage::Queued(offered), now)) is None", "replace": "WriteStage::Queued(offered), now)) is Some"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "a_queued_write_is_never_ready", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_repeat_peak_sample": {
+      "defect": "Count the second send twice and omit the first in the reverse traversal.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "higher(peak, other), one)", "replace": "higher(peak, other), other)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "the_peak_ignores_the_order_of_sends", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_ignore_range": {
+      "defect": "Check an instant for conflicts as if no range were present.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "exclusive(instant is Some, ranged)", "replace": "exclusive(instant is Some, false)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "a_checked_instant_stands_alone", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_drop_last_statement": {
+      "defect": "Discard the last explicit statement time.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "stated(Some(other), admission_step::stated(one, held))", "replace": "stated(None, admission_step::stated(one, held))"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "the_last_statement_sets_the_clock", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_reset_field_charge": {
+      "defect": "Start each field charge at zero and lose prior charges.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "with_field(held as int, counts,", "replace": "with_field(0, counts,"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "a_charge_never_falls", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_double_string_span": {
+      "defect": "Charge four bytes per span unit instead of two.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "4 * string + 64 + 2 * span", "replace": "4 * string + 64 + 4 * span"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "every_string_is_charged", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_alias_holder_fields": {
+      "defect": "Assign descriptor paths to the action field.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "!= messages_step::holds_strings_in(messages_step::StringHolder::Descriptor)", "replace": "== messages_step::holds_strings_in(messages_step::StringHolder::Descriptor)"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "holders_use_different_fields", "category": "postcondition not satisfied"}]
+    },
+    "w20_c06_misreport_missing_value": {
+      "defect": "Blame the key byte count when the value byte count is absent.",
+      "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "is NoValueBytes ==> value is None", "replace": "is NoValueBytes ==> key is None"}],
+      "expect": [{"file": "verification/verus/w20_c06_steps/laws.rs", "function": "refused_totals_lack_what_is_named", "category": "postcondition not satisfied"}]
+    },
     "w20_c06_trust_confirmation_owner": {
       "defect": "Substitute the current epoch for the confirmation owner and accept a stale confirmation.",
       "mutate": [{"file": "verification/verus/w20_c06_steps/laws.rs", "find": "applied, None, Some((owner, at))", "replace": "applied, None, Some((epoch, at))"}],

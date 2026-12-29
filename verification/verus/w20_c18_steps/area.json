@@ -108,6 +108,36 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "w20_c18_start_empty_chain": {
+      "defect": "Start a self-linked row with the empty chain count.",
+      "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "link(Some(row), row) == vectorized_join_step::Link::Start(1)", "replace": "link(Some(row), row) == vectorized_join_step::Link::Start(0)"}],
+      "expect": [{"file": "verification/verus/w20_c18_steps/laws.rs", "function": "admitting_a_build_preserves_row_numbers", "category": "postcondition not satisfied"}]
+    },
+    "w20_c18_replace_chain_head": {
+      "defect": "Extend the duplicate row instead of the original head.",
+      "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "link(Some(head), row) == vectorized_join_step::Link::Extend(head)", "replace": "link(Some(head), row) == vectorized_join_step::Link::Extend(row)"}],
+      "expect": [{"file": "verification/verus/w20_c18_steps/laws.rs", "function": "a_duplicate_extends_the_original_head", "category": "postcondition not satisfied"}]
+    },
+    "w20_c18_include_lower_bound": {
+      "defect": "Pass a point exactly on the excluded lower bound.",
+      "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "!spatial_step::past(Some(false))", "replace": "spatial_step::past(Some(false))"}],
+      "expect": [{"file": "verification/verus/w20_c18_steps/laws.rs", "function": "the_lower_bound_is_exclusive", "category": "postcondition not satisfied"}]
+    },
+    "w20_c18_forget_used_cpu": {
+      "defect": "Discard prior CPU usage when charging elapsed time.",
+      "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "query_cpu_step::charged(used, elapsed)", "replace": "query_cpu_step::charged(0, elapsed)"}],
+      "expect": [{"file": "verification/verus/w20_c18_steps/laws.rs", "function": "a_charge_never_reopens_a_spent_window", "category": "postcondition not satisfied"}]
+    },
+    "w20_c18_charge_from_end": {
+      "defect": "Add the measured interval to its end instead of its start.",
+      "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "charged(start, delta) == end", "replace": "charged(end, delta) == end"}],
+      "expect": [{"file": "verification/verus/w20_c18_steps/laws.rs", "function": "charging_measured_time_reaches_the_end", "category": "postcondition not satisfied"}]
+    },
+    "w20_c18_reject_exact_frame": {
+      "defect": "Exclude frames that exactly fill the payload limit.",
+      "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "<= read_token_step::framed(limit as int, overhead as int)", "replace": "< read_token_step::framed(limit as int, overhead as int)"}],
+      "expect": [{"file": "verification/verus/w20_c18_steps/laws.rs", "function": "framing_preserves_the_payload_limit", "category": "postcondition not satisfied"}]
+    },
     "samples_drop_at_limit": {
       "defect": "Drops compacted samples exactly at the coordinate limit.",
       "mutate": [
