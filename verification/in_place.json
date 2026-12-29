@@ -106997,6 +106997,195 @@
           "replace": "pub fn presence_serves(counted: bool, valued: bool) -> bool { counted || !valued }",
           "defect": "Serves a column by its presence where its value is read."
         },
+        "backfill_ignores_drop": {
+          "function": "rtdb_plan::backfill_span::BackfillSpan::bytes",
+          "file": "rust/crates/plan/src/backfill_span.rs",
+          "find": "let out = SpanBytes { from, added: big_endian::encode(self.added) };",
+          "replace": "let out = SpanBytes { from: None, added: big_endian::encode(self.added) };",
+          "defect": "Shows a backfill to unversioned rows after a drop."
+        },
+        "unknown_operator_is_total": {
+          "function": "rtdb_plan::failure_step::never_fails",
+          "file": "rust/crates/plan/src/failure_step.rs",
+          "find": "Asks::Unknown => return false,",
+          "replace": "Asks::Unknown => return true,",
+          "defect": "Certifies an unknown operator as unable to fail."
+        },
+        "uncertain_negated_mark_becomes_anti_join": {
+          "function": "rtdb_plan::join_push::mark_joins",
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "    !negated || certain\n}",
+          "replace": "    !negated || !certain\n}",
+          "defect": "Allows an anti join for a negated mark with unknown comparisons."
+        },
+        "walk_repeats_root": {
+          "function": "rtdb_plan::node_walk::nodes",
+          "file": "rust/crates/plan/src/node_walk.rs",
+          "find": "found.push(node);",
+          "replace": "found.push(root);",
+          "defect": "Reports the root in place of each descendant."
+        },
+        "column_pick_uses_request_order": {
+          "function": "rtdb_plan::output_sources::picked",
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "places.push(place);",
+          "replace": "places.push(at);",
+          "defect": "Uses the request position as the input column position."
+        },
+        "output_alias_reverses_mapping": {
+          "function": "rtdb_plan::output_sources::sources",
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "find": "found.push((read, source));",
+          "replace": "found.push((source, read));",
+          "defect": "Reverses the mapping from a requested alias to its input."
+        },
+        "scan_sort_omits_failing_tests": {
+          "function": "rtdb_plan::plan_shape::by_column",
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "    certain.append(&mut failing);\n",
+          "replace": "",
+          "defect": "Drops every scan test that can fail."
+        },
+        "cost_sort_discards_singleton": {
+          "function": "rtdb_plan::plan_shape::cheapest_first",
+          "file": "rust/crates/plan/src/plan_shape.rs",
+          "find": "    let n = tests.len();",
+          "replace": "    let n = tests.len();\n    if n == 1 { return Vec::new(); }",
+          "defect": "Loses the only test in a singleton selection."
+        },
+        "inner_join_keeps_kind_without_condition": {
+          "function": "rtdb_plan::rule_shapes::condition_below_join",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "let new_kind = if matches!(kind, JoinKind::Inner) && condition.is_none() { JoinKind::Cross } else { kind };",
+          "replace": "let new_kind = kind;",
+          "defect": "Leaves a conditionless inner join after pushing every conjunct."
+        },
+        "join_loses_given_condition": {
+          "function": "rtdb_plan::rule_shapes::same_condition",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(on) => Some(BuiltTest::Given(on.expr)),",
+          "replace": "Some(_) => None,",
+          "defect": "Discards an existing join condition."
+        },
+        "left_selection_ignores_null_extension": {
+          "function": "rtdb_plan::rule_shapes::select_below_join",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "if query.test.binds_left && join_push::selection_moves(query.kind, true) {",
+          "replace": "if query.test.binds_left {",
+          "defect": "Pushes a selection into the null-extended left side of a right join."
+        },
+        "apply_exchanges_inputs": {
+          "function": "rtdb_plan::rule_shapes::select_beneath_apply",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "input: new_input, dependent: new_dependent, above: above_sel.test",
+          "replace": "input: new_dependent, dependent: new_input, above: above_sel.test",
+          "defect": "Exchanges the input and dependent plans beneath an apply."
+        },
+        "constant_push_ignores_fixed_input": {
+          "function": "rtdb_plan::rule_shapes::select_constants_below_join",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "if !moves_below(!query.test.total, true) || !query.input_fixed { return None; }",
+          "replace": "if !moves_below(!query.test.total, true) { return None; }",
+          "defect": "Pushes constant equalities through a join whose input is not fixed."
+        },
+        "scan_accepts_multiple_columns": {
+          "function": "rtdb_plan::rule_shapes::select_in_scan",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "if !query.is_steady || !query.test_reads_one { return None; }",
+          "replace": "if !query.is_steady { return None; }",
+          "defect": "Admits a multi-column predicate as a single-column scan test."
+        },
+        "optional_selection_loses_stage": {
+          "function": "rtdb_plan::rule_shapes::selected",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "Some(stage) => OptionalSelection { input, test: Some(stage) },",
+          "replace": "Some(_) => OptionalSelection { input, test: None },",
+          "defect": "Omits a nonempty selection stage."
+        },
+        "split_accepts_single_conjunct": {
+          "function": "rtdb_plan::rule_shapes::split_selection",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "if !query.is_steady || query.conjunct_count < 2 { return None; }",
+          "replace": "if !query.is_steady || query.conjunct_count < 1 { return None; }",
+          "defect": "Splits a selection with only one conjunct."
+        },
+        "swap_retains_original_order": {
+          "function": "rtdb_plan::rule_shapes::swap_selections",
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "    tests.push(query.test.expr);\n    tests.push(query.first.expr);",
+          "replace": "    tests.push(query.first.expr);\n    tests.push(query.test.expr);",
+          "defect": "Keeps the original lower test first when swapping selections."
+        },
+        "selection_crosses_row_loss": {
+          "function": "rtdb_plan::selection_step::moves_below",
+          "file": "rust/crates/plan/src/selection_step.rs",
+          "find": "    !(can_fail && leaves_out)\n}",
+          "replace": "    !(can_fail && !leaves_out)\n}",
+          "defect": "Lets a failing predicate run on rows the operator discards."
+        },
+        "partition_swaps_sides": {
+          "function": "rtdb_plan::test_places::parted",
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "    Parted { left, right, above }\n}",
+          "replace": "    Parted { left: right, right: left, above }\n}",
+          "defect": "Sends each side's tests to the opposite side."
+        },
+        "placement_loses_residual": {
+          "function": "rtdb_plan::test_places::placed",
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "    Placed { left, right, above }\n}",
+          "replace": "    Placed { left, right, above: Vec::new() }\n}",
+          "defect": "Drops predicates that must remain above the join."
+        },
+        "selection_stack_loses_tests": {
+          "function": "rtdb_plan::test_places::stacked",
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "    Selected { input, tests: out }\n}",
+          "replace": "    Selected { input, tests: Vec::new() }\n}",
+          "defect": "Returns an empty selection stack for nonempty input tests."
+        },
+        "stage_number_reset": {
+          "function": "rtdb_plan::test_stages::by_stage",
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "            current = stage;",
+          "replace": "            current = 0;",
+          "defect": "Labels every new group as stage zero."
+        },
+        "failing_test_holds_own_stage": {
+          "function": "rtdb_plan::test_stages::held_before",
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "held.push(if tests[at].1 { first } else { 0 });",
+          "replace": "held.push(if tests[at].1 { at } else { 0 });",
+          "defect": "Makes a failing test hold earlier tests from its own stage."
+        },
+        "ordered_condition_loses_later_stages": {
+          "function": "rtdb_plan::test_stages::in_order",
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "                    before.behind.push(stage);\n",
+          "replace": "",
+          "defect": "Keeps only the first stage of a multi-stage condition."
+        },
+        "stage_loses_later_tests": {
+          "function": "rtdb_plan::test_stages::one_stage",
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "                before.rest.push(test);\n",
+          "replace": "",
+          "defect": "Keeps only the first test within a stage."
+        },
+        "mandatory_test_stays_below": {
+          "function": "rtdb_plan::test_stages::rising",
+          "file": "rust/crates/plan/src/test_stages.rs",
+          "find": "rise.push(test.must || (test.fails && behind));",
+          "replace": "rise.push(test.fails && behind);",
+          "defect": "Leaves a mandatory test below when it cannot fail."
+        },
+        "missing_column_allows_stored_probe": {
+          "function": "rtdb_plan::tests_beneath::beneath",
+          "file": "rust/crates/plan/src/tests_beneath.rs",
+          "find": "    if stores { Beneath::StoredOrMissing } else { Beneath::Missing }\n}",
+          "replace": "    Beneath::StoredOrMissing\n}",
+          "defect": "Offers a stored alternative for a column no version stores."
+        },
         "a_bound_passes_a_computing_projection": {
           "function": "rtdb_plan::rule_shapes::bound_below_projection",
           "file": "rust/crates/plan/src/rule_shapes.rs",
