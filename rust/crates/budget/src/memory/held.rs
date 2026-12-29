@@ -15,14 +15,18 @@ use rtdb_storage_encoding::budget::count_admits;
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
-pub trait Ledger {}
+pub trait Ledger<R> {}
 #[cfg(not(verus_keep_ghost))]
-impl<C, T, E, L, B> Ledger for super::levels::Chain<'_, C, T, E, L, B> {}
+impl<'a, C, T, E, L, B> Ledger<super::levels::Denied<'a, C, T, E, L>>
+    for super::levels::Chain<'a, C, T, E, L, B> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub trait Ledger {
+pub trait Ledger<R> {
+    /// The refusal for an unrepresentable total names this account and the requested increment.
+    spec fn overflow(&self, bytes: usize) -> R;
+
     /// Whether all shared counter readings so far agree with the opening balances.
     spec fn consistent(&self) -> bool;
 
@@ -42,7 +46,7 @@ impl Held {
 
 /// Where a reservation takes its bytes.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub trait Account<R>: Ledger + Sized {
+pub trait Account<R>: Ledger<R> + Sized {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).consistent() ==> old(self).stands(),
         ensures
@@ -64,7 +68,8 @@ pub trait Account<R>: Ledger + Sized {
     fn give_back(&mut self, bytes: usize);
 
     /// The refusal of a total that no count holds.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == old(self).overflow(bytes),
         final(self).consistent() == old(self).consistent(),
         final(self).stands() == old(self).stands(),
         final(self).most() == old(self).most(),
@@ -102,6 +107,7 @@ impl Held {
                 && final(account).taken() == final(self).spec_bytes(),
             final(account).most() == old(account).most(),
             out is Ok ==> final(self).spec_bytes() == old(self).spec_bytes() + more,
+            old(self).spec_bytes() + more > usize::MAX ==> out == Err(old(account).overflow(more)),
             final(account).consistent() && out is Ok ==> final(account).taken() <= final(account).most(),
             out is Err ==> final(self).spec_bytes() == old(self).spec_bytes(),
     ))]

@@ -23,6 +23,9 @@
     "proof::turn_step::claim": "rust/crates/budget/src/memory/turns/step.rs",
     "proof::turn_step::pass_wake": "rust/crates/budget/src/memory/turns/step.rs",
     "proof::turn_step::release": "rust/crates/budget/src/memory/turns/step.rs",
+    "proof::levels::Chain::give_back": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Chain::refuse": "rust/crates/budget/src/memory/levels.rs",
+    "proof::levels::Chain::take": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::Funding::inspect": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::Funding::prepaid": "rust/crates/budget/src/memory/levels.rs",
     "proof::levels::Funding::record": "rust/crates/budget/src/memory/levels.rs",
@@ -67,6 +70,57 @@
     "proof::laws::delayed_root_charge": "verification/verus/budget_level/laws.rs"
   },
   "controls": {
+    "chain_takes_zero": {
+      "defect": "Charge zero bytes for a successful reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let out = take_at(self.level, &mut self.books, bytes);",
+          "replace": "let out = take_at(self.level, &mut self.books, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_returns_zero": {
+      "defect": "Keep the full charge when a holder returns bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "give_at::<C, T, E, L, B>(self.level, &mut self.books, bytes);",
+          "replace": "give_at::<C, T, E, L, B>(self.level, &mut self.books, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "give_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chain_misreports_overflow": {
+      "defect": "Report contention instead of an unrepresentable total.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ Denied::TooLarge { level: self.level, bytes } }",
+          "replace": "{ Denied::Lent { level: self.level, bytes } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "refuse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "turn_spends_nothing": {
       "defect": "Allow a turn without spending fuel, even at zero.",
       "mutate": [

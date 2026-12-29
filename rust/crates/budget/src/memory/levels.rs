@@ -381,7 +381,10 @@ pub proof fn seen_from_below<C, T, E, L>(
     }
 }
 
-impl<'a, C, T, E, L, B> Ledger for Chain<'a, C, T, E, L, B> {
+impl<'a, C, T, E, L, B> Ledger<Denied<'a, C, T, E, L>> for Chain<'a, C, T, E, L, B> {
+    open spec fn overflow(&self, bytes: usize) -> Denied<'a, C, T, E, L> {
+        Denied::TooLarge { level: self.level, bytes }
+    }
     open spec fn consistent(&self) -> bool { self.books.consistent() }
     open spec fn taken(&self) -> int { self.books.sheet().held[self.level.depth as int] - self.others@ }
     open spec fn most(&self) -> int { self.level.limit - self.others@ }

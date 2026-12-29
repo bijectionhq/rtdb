@@ -40,6 +40,23 @@
     "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
+    "extension_reports_previous_size": {
+      "defect": "Report the prior balance instead of the requested increment on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "None => return Err(account.refuse(more)),",
+          "replace": "None => return Err(account.refuse(self.bytes)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_independent_charge_can_cross_budgets": {
       "defect": "The destination ignores whether it is charged to the same budget.",
       "mutate": [{"file":"rust/crates/budget/src/memory/transfer.rs","find":"absorb_precheck(same_budget, independent)","replace":"absorb_precheck(true, independent)"}],

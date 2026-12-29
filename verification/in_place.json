@@ -14965,6 +14965,9 @@
         "rtdb_budget::memory::held::Held::settle": "rust/crates/budget/src/memory/held.rs",
         "rtdb_budget::memory::held::Held::split": "rust/crates/budget/src/memory/held.rs",
         "rtdb_budget::memory::held::admitted": "rust/crates/budget/src/memory/held.rs",
+        "rtdb_budget::memory::levels::Chain::give_back": "rust/crates/budget/src/memory/levels.rs",
+        "rtdb_budget::memory::levels::Chain::refuse": "rust/crates/budget/src/memory/levels.rs",
+        "rtdb_budget::memory::levels::Chain::take": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::Funding::inspect": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::Funding::prepaid": "rust/crates/budget/src/memory/levels.rs",
         "rtdb_budget::memory::levels::Funding::record": "rust/crates/budget/src/memory/levels.rs",
@@ -15088,6 +15091,34 @@
         "rtdb_budget::workspace::workspace_step::try_absorb_checked": "rust/crates/budget/src/workspace/workspace_step.rs"
       },
       "controls": {
+        "chain_takes_zero": {
+          "function": "rtdb_budget::memory::levels::Chain::take",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "let out = take_at(self.level, &mut self.books, bytes);",
+          "replace": "let out = take_at(self.level, &mut self.books, 0);",
+          "defect": "Charge zero bytes for a successful reservation."
+        },
+        "chain_returns_zero": {
+          "function": "rtdb_budget::memory::levels::Chain::give_back",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "give_at::<C, T, E, L, B>(self.level, &mut self.books, bytes);",
+          "replace": "give_at::<C, T, E, L, B>(self.level, &mut self.books, 0);",
+          "defect": "Keep the full charge when a holder returns bytes."
+        },
+        "chain_misreports_overflow": {
+          "function": "rtdb_budget::memory::levels::Chain::refuse",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ Denied::TooLarge { level: self.level, bytes } }",
+          "replace": "{ Denied::Lent { level: self.level, bytes } }",
+          "defect": "Report contention instead of an unrepresentable total."
+        },
+        "extension_reports_previous_size": {
+          "function": "rtdb_budget::memory::held::Held::extend",
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "None => return Err(account.refuse(more)),",
+          "replace": "None => return Err(account.refuse(self.bytes)),",
+          "defect": "Report the prior balance instead of the requested increment on overflow."
+        },
         "returned_share_increases_balance": {
           "function": "rtdb_budget::memory::levels::Journal::give_share",
           "file": "rust/crates/budget/src/memory/levels.rs",
