@@ -131582,6 +131582,188 @@
         "rtdb_storage_encoding::index_key::prefix::consumed": "rust/crates/storage-encoding/src/index_key/prefix.rs"
       },
       "controls": {
+        "storage_distinct_cuts": {
+          "function": "rtdb_storage_encoding::algebra::cut::one_cut",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures a != b,",
+          "defect": "Requires two cuts of the same slice by the same test to differ."
+        },
+        "storage_cut_orders_whole_input": {
+          "function": "rtdb_storage_encoding::algebra::cut::a_cut_descends",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "ensures descends(items, passes, from, to),",
+          "replace": "ensures descends(items, passes, 0, items.len() as int),",
+          "defect": "Extends the ordering guarantee beyond the slice that was cut."
+        },
+        "storage_pages_reversed": {
+          "function": "rtdb_storage_encoding::algebra::cut::pages_join",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "items.take(at) + items.skip(at) == items,",
+          "replace": "items.skip(at) + items.take(at) == items,",
+          "defect": "Reassembles the suffix before the prefix."
+        },
+        "storage_addition_unit_one": {
+          "function": "rtdb_storage_encoding::algebra::fold::adding_is_lawful",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures lawful(adding()),",
+          "replace": "ensures lawful(adding()), adding().unit == 1,",
+          "defect": "Assigns one as the identity of integer addition."
+        },
+        "storage_joining_unit_singleton": {
+          "function": "rtdb_storage_encoding::algebra::fold::joining_is_lawful",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures lawful(joining::<R>()),",
+          "replace": "ensures lawful(joining::<R>()), joining::<R>().unit.len() == 1,",
+          "defect": "Gives the concatenation identity one element."
+        },
+        "storage_positive_total": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_total_is_no_debt",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures 0 <= total(rows),",
+          "replace": "ensures 0 < total(rows),",
+          "defect": "Requires a positive total even for an empty fold."
+        },
+        "storage_prefix_over_whole": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_part_fits",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures 0 <= total(rows.take(count)) <= total(rows),",
+          "replace": "ensures total(rows.take(count)) >= total(rows),",
+          "defect": "Requires a prefix to cover the whole total even with a positive suffix."
+        },
+        "storage_empty_sum_one": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_sum_folds",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures folds(summing(), adding(), amount()),",
+          "replace": "ensures folds(summing(), adding(), amount()), sum(Seq::<u64>::empty()) == 1,",
+          "defect": "Starts the sum at one on empty input."
+        },
+        "storage_all_keys_tie": {
+          "function": "rtdb_storage_encoding::algebra::heap::comparable",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures no_later(order, a, b) || no_later(order, b, a),",
+          "replace": "ensures no_later(order, a, b) && no_later(order, b, a),",
+          "defect": "Requires both order directions even for distinct ordered keys."
+        },
+        "storage_swap_loses_left": {
+          "function": "rtdb_storage_encoding::algebra::heap::swap_keeps_occurrences",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures swapped(heads, left, right).to_multiset() =~= heads.to_multiset(),",
+          "replace": "ensures swapped(heads, left, right).to_multiset() =~= heads.remove(left).to_multiset(),",
+          "defect": "Drops one occurrence of the left head during a swap."
+        },
+        "storage_hole_stays_at_parent": {
+          "function": "rtdb_storage_encoding::algebra::heap::move_hole",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ordered_except(order, swapped(heads, hole, child), start, child),",
+          "replace": "ordered_except(order, swapped(heads, hole, child), start, hole),",
+          "defect": "Leaves the order exception at the parent while the displaced head may still exceed its children."
+        },
+        "storage_root_after_descendant": {
+          "function": "rtdb_storage_encoding::algebra::heap::root_is_no_later",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures no_later(order, heads[0], heads[index]),",
+          "replace": "ensures no_later(order, heads[index], heads[0]),",
+          "defect": "Requires every descendant to precede or tie the root."
+        },
+        "storage_last_head_least": {
+          "function": "rtdb_storage_encoding::algebra::heap::root_is_least",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures least(order, heads[0], heads),",
+          "replace": "ensures least(order, heads.last(), heads),",
+          "defect": "Selects the last heap entry as the minimum."
+        },
+        "storage_bound_must_occur": {
+          "function": "rtdb_storage_encoding::algebra::heap::least_survives",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures least(order, head, to),",
+          "replace": "ensures least(order, head, to), to.contains(head),",
+          "defect": "Requires a lower bound to occur in the permuted heap even when the heap is empty."
+        },
+        "storage_chain_reversed": {
+          "function": "rtdb_storage_encoding::algebra::join::covers_through",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, a, c),",
+          "replace": "ensures covers(on, c, a),",
+          "defect": "Reverses the endpoints of a coverage chain."
+        },
+        "storage_join_above_bound": {
+          "function": "rtdb_storage_encoding::algebra::join::join_is_least",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, high, join(on, a, b)),",
+          "replace": "ensures covers(on, join(on, a, b), high),",
+          "defect": "Requires the join to cover even a strictly higher common bound."
+        },
+        "storage_join_drops_left": {
+          "function": "rtdb_storage_encoding::algebra::join::join_commutes",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures level(on, join(on, a, b), join(on, b, a)),",
+          "replace": "ensures level(on, join(on, a, b), join(on, b, b)),",
+          "defect": "Repeats the right operand instead of exchanging the two operands."
+        },
+        "storage_join_cannot_rise": {
+          "function": "rtdb_storage_encoding::algebra::join::join_rises",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, join(on, more_a, more_b), join(on, a, b)),",
+          "replace": "ensures covers(on, join(on, a, b), join(on, more_a, more_b)),",
+          "defect": "Claims the old join covers the join of raised operands."
+        },
+        "storage_start_caps_raises": {
+          "function": "rtdb_storage_encoding::algebra::join::raises_cover",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "covers(on, raised_by(on, start, marks), start),",
+          "replace": "covers(on, start, raised_by(on, start, marks)),",
+          "defect": "Makes the starting value an upper bound on every raise."
+        },
+        "storage_raises_reach_bound": {
+          "function": "rtdb_storage_encoding::algebra::join::raises_are_least",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, high, raised_by(on, start, marks)),",
+          "replace": "ensures covers(on, raised_by(on, start, marks), high),",
+          "defect": "Forces the final value to reach any upper bound even without raises."
+        },
+        "storage_repeats_preserve_length": {
+          "function": "rtdb_storage_encoding::algebra::join::order_is_irrelevant",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures level(on, raised_by(on, start, first), raised_by(on, start, second)),",
+          "replace": "ensures level(on, raised_by(on, start, first), raised_by(on, start, second)), first.len() == second.len(),",
+          "defect": "Requires equal lengths even when one sequence repeats a mark."
+        },
+        "storage_extra_marks_ignored": {
+          "function": "rtdb_storage_encoding::algebra::join::more_marks_cover",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, raised_by(on, start, more), raised_by(on, start, fewer)),",
+          "replace": "ensures covers(on, raised_by(on, start, fewer), raised_by(on, start, more)),",
+          "defect": "Requires fewer marks to cover the result of adding a higher mark."
+        },
+        "storage_absent_covers_zero": {
+          "function": "rtdb_storage_encoding::algebra::join::marks_are_lawful",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures lawful(marks()),",
+          "replace": "ensures lawful(marks()), mark_covers(None, Some(0u64)),",
+          "defect": "Lets an absent mark satisfy a request for position zero."
+        },
+        "storage_push_requires_existing": {
+          "function": "rtdb_storage_encoding::algebra::members::pushed",
+          "file": "rust/crates/storage-encoding/src/algebra/members.rs",
+          "find": "held.push(last).contains(last),",
+          "replace": "held.contains(last),",
+          "defect": "Claims the appended item was already present before the push."
+        },
+        "storage_mirror_keeps_operands": {
+          "function": "rtdb_storage_encoding::flat_truth::a_swapped_comparison_is_mirrored",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "ensures compares(mirror, right, left) == compares(relation, left, right),",
+          "replace": "ensures compares(mirror, left, right) == compares(relation, left, right),",
+          "defect": "Mirrors the relation without swapping the operands."
+        },
+        "storage_negation_keeps_result": {
+          "function": "rtdb_storage_encoding::flat_truth::a_failed_comparison_is_the_negated_one",
+          "file": "rust/crates/storage-encoding/src/flat_truth.rs",
+          "find": "ensures compares(other, left, right) == negation(compares(relation, left, right)),",
+          "replace": "ensures compares(other, left, right) == compares(relation, left, right),",
+          "defect": "Keeps a definite comparison result unchanged when the relation is negated."
+        },
         "storage_prefix_strictly_smaller": {
           "function": "rtdb_storage_encoding::algebra::fold::a_part_of_a_sum_fits",
           "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
