@@ -36,7 +36,6 @@ impl<T> FrozenVec<T> {
 }
 
 /// Transfers the vector's existing allocation and exact charge to a frozen owner without copying.
-#[allow(unsafe_code)]
 pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
     let bytes = values.capacity() * std::mem::size_of::<T>();
     #[allow(clippy::expect_used, reason = "The vector holds its allocator's credit, so that credit is shared and has charged these bytes. A frozen vector without its charge would hide memory from the budget.")]
@@ -45,6 +44,7 @@ pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
     let (ptr, len, capacity, allocator) = values.into_raw_parts_with_alloc();
     // SAFETY: BudgetAlloc delegates to Global with the same layout. The vector
     // transfers its allocation and initialized elements, and the reservation now owns its charge.
+    #[allow(unsafe_code)]
     let values = unsafe { allocator_api2::vec::Vec::from_raw_parts_in(ptr, len, capacity, Global) };
     drop(allocator);
     FrozenVec { values, reservation }

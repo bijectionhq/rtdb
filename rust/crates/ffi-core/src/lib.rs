@@ -452,13 +452,14 @@ mod boundary {
     }
 
     impl<'call, T> Argument<'call, *mut T> {
-        #[allow(unsafe_code)]
         pub(super) fn output(self) -> Result<Output<'call, T>> {
             let pointer = self.value;
             if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
             // SAFETY: argument guarantees exclusive storage and any Arrow release field.
             // Consuming the argument lends the slot once. MaybeUninit accepts unwritten bytes.
-            unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() }.map(Output).ok_or_else(|| invalid("Output pointer is null"))
+            #[allow(unsafe_code)]
+            let slot = unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() };
+            slot.map(Output).ok_or_else(|| invalid("Output pointer is null"))
         }
     }
 
@@ -468,12 +469,13 @@ mod boundary {
             std::ptr::eq(self.value, out.value)
         }
 
-        #[allow(unsafe_code)]
         fn arrow_input(self) -> Result<&'call T> where T: ArrowHeader {
             let pointer = self.value;
             if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
             // SAFETY: argument guarantees an immutable initialized input when aligned and non-null.
-            unsafe { pointer.as_ref() }.ok_or_else(|| invalid("Input pointer is null"))
+            #[allow(unsafe_code)]
+            let input = unsafe { pointer.as_ref() };
+            input.ok_or_else(|| invalid("Input pointer is null"))
         }
     }
 
@@ -504,7 +506,6 @@ mod boundary {
             Ok((!omitted).then_some(bytes))
         }
 
-        #[allow(unsafe_code)]
         pub(super) fn bytes(self) -> Result<&'call [u8]> {
             let span = self.value;
             if span.length == 0 {
@@ -514,7 +515,9 @@ mod boundary {
                 return Err(invalid("Input pointer or length is invalid"));
             }
             // SAFETY: argument keeps the original allocation live and immutable. The span is non-null and bounded.
-            Ok(unsafe { std::slice::from_raw_parts(span.data, span.length) })
+            #[allow(unsafe_code)]
+            let bytes = unsafe { std::slice::from_raw_parts(span.data, span.length) };
+            Ok(bytes)
         }
     }
 

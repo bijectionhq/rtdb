@@ -95,7 +95,6 @@ pub(crate) struct Bridge<'call> {
 
 impl<'call> Bridge<'call> {
     /// Consumes the call's one offer of a host context before validating callbacks.
-    #[allow(unsafe_code)]
     pub(crate) fn adopt(argument: crate::boundary::Argument<'call, *const RtdbKeystore>) -> Answer<Self> {
         let (keys, scope) = argument.into_keystore();
         let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
@@ -105,6 +104,7 @@ impl<'call> Bridge<'call> {
         // SAFETY: The call boundary binds the original pointer once. The host lends the
         // size word and, on a match, the whole initialized table for this copy.
         // Its callbacks and context stay valid through the single release.
+        #[allow(unsafe_code)]
         let RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. } = unsafe {
             if keys.cast::<usize>().read() != size_of::<RtdbKeystore>() {
                 return Err(invalid("The keystore has another size than sizeof(RtdbKeystore)"));
@@ -119,7 +119,6 @@ impl<'call> Bridge<'call> {
         Ok(Self { host, wrap, unwrap, calling: Mutex::new(()) })
     }
 
-    #[allow(unsafe_code)]
     fn call(&self, key: &HostKey<'_>, context: &[u8], request: Request<'_>) -> Answer<()> {
         let key = RtdbKey { id: borrowed(key.id), algorithm: key.algorithm };
         let context = borrowed(context);
@@ -127,6 +126,7 @@ impl<'call> Bridge<'call> {
         // SAFETY: the bridge owns the live context and serializes its callbacks.
         // Each request lends disjoint buffers through the call. The host writes
         // at most the supplied capacity for wrap and exactly 32 bytes for unwrap.
+        #[allow(unsafe_code)]
         let status = in_callback(|| unsafe {
             match request {
                 Request::Wrap { directory_key, out, written } => {
@@ -165,10 +165,10 @@ impl<'call> Bridge<'call> {
 }
 
 impl Drop for HostContext<'_> {
-    #[allow(unsafe_code)]
     fn drop(&mut self) {
         // SAFETY: adoption acquired this context once. Exclusive drop follows
         // the last callback, including when validation refused the table.
+        #[allow(unsafe_code)]
         in_callback(|| unsafe { (self.release)(self.ctx) });
     }
 }

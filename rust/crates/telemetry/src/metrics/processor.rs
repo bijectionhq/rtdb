@@ -50,12 +50,12 @@ fn sample(at: Tick) -> Option<CpuSample> {
 }
 
 #[cfg(unix)]
-#[allow(unsafe_code)]
 fn process_cpu_time() -> Option<Duration> {
     let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
     let ptr = usage.as_mut_ptr();
     // SAFETY: getrusage has exclusive, aligned storage for one rusage.
     // Success initializes both timevals. No other fields are read.
+    #[allow(unsafe_code)]
     let (user, system) = unsafe {
         if libc::getrusage(libc::RUSAGE_SELF, ptr) != 0 { return None; }
         ((*ptr).ru_utime, (*ptr).ru_stime)
@@ -85,10 +85,10 @@ fn parse_system_ticks(line: &str) -> Option<SystemTicks> {
 }
 
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
-#[allow(unsafe_code)]
 fn load_average() -> Option<f64> {
     let mut load = [0f64; 1];
     // SAFETY: the buffer holds the one sample requested.
+    #[allow(unsafe_code)]
     let count = unsafe { libc::getloadavg(load.as_mut_ptr(), 1) };
     step::load_available(count, load[0] >= 0.0).then_some(load[0])
 }

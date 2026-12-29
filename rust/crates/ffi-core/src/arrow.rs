@@ -317,11 +317,11 @@ pub(super) enum ArrowOutput<'a, 'call> {
 }
 
 impl ArrowOutput<'_, '_> {
-    #[allow(unsafe_code)]
     pub(super) fn is_owned(&self) -> bool {
         // SAFETY: The call boundary lends the matching repr(C) slot with release initialized.
         // Output cannot be written or consumed during this borrow. A raw field
         // address avoids borrowing any uninitialized fields.
+        #[allow(unsafe_code)]
         unsafe {
             match self {
                 Self::Array(slot) => (&raw const (*slot.as_ptr().cast::<ArrayHeader>()).release).read().is_some(),
@@ -382,10 +382,10 @@ fn output_ownership_reads_only_the_initialized_callback_of_each_header() {
     }
 }
 
-#[allow(unsafe_code)]
 fn header<H: ExportHeader>(arrow: &H::Arrow) -> &H {
     // SAFETY: the two private ExportHeader implementations pair each repr(C)
     // header with its matching Arrow layout. The view borrows the original.
+    #[allow(unsafe_code)]
     unsafe { &*std::ptr::from_ref(arrow).cast::<H>() }
 }
 
@@ -431,18 +431,19 @@ fn export_slots_preserve_child_order_and_skip_absent_dictionaries() {
 /// Install leases in postorder on a fresh arrow-rs export.
 /// On error the root still owns all nodes, including those already leased.
 fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<H::Arrow> {
-    #[allow(unsafe_code)]
     fn visit<H: ExportHeader>(node: &mut H::Arrow, prepare: &mut impl FnMut(&H::Arrow) -> Result<H::Attachment>) -> Result<()> {
         for slot in header::<H>(node).slots() {
             // SAFETY: H::export initialized each child and present dictionary
             // slot with a distinct, exclusively owned node of the same type.
             // No visitor sees the parent until all its descendants are visited.
+            #[allow(unsafe_code)]
             let child = unsafe { &mut **slot };
             visit::<H>(child, prepare)?;
         }
         let attachment = prepare(node)?;
         // SAFETY: H matches the layout of this fresh, exclusively owned Arrow node.
         // The slot iterator and the read-only preparation borrow have ended.
+        #[allow(unsafe_code)]
         let header = unsafe { &mut *std::ptr::from_mut(node).cast::<H>() };
         let lease = header.lease(attachment);
         *header.private_data() = Box::into_raw(lease).cast();

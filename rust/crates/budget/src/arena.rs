@@ -47,9 +47,9 @@ impl Chunk {
 }
 
 impl Drop for Chunk {
-    #[allow(unsafe_code)]
     fn drop(&mut self) {
         // SAFETY: `self.ptr` was allocated with `self.layout` from `self.alloc` and is deallocated once here.
+        #[allow(unsafe_code)]
         unsafe { self.alloc.deallocate(self.ptr, self.layout) };
     }
 }
@@ -161,7 +161,6 @@ impl FundedArena {
         chunk
     }
 
-    #[allow(unsafe_code)]
     fn initialize<'a, T: 'a, U: ?Sized>(
         &'a self,
         count: usize,
@@ -173,7 +172,9 @@ impl FundedArena {
         // disjoint from all earlier and later bumps until exclusive reset.
         // Empty layouts still supply a non-null aligned address. MaybeUninit
         // accepts unwritten storage and has T's size and alignment.
-        init(unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), count) })
+        #[allow(unsafe_code)]
+        let slots = unsafe { std::slice::from_raw_parts_mut(ptr.as_ptr(), count) };
+        init(slots)
     }
 
     /// Allocates `value` in the arena and returns a reference valid for the arena's lifetime.
@@ -218,13 +219,13 @@ impl FundedArena {
     }
 
     /// Drops all arena-allocated values in reverse order and releases all chunks back to [`Credit`].
-    #[allow(unsafe_code)]
     pub fn reset(&mut self) {
         let state = self.state.get_mut();
         while let Some(entry) = state.drops.pop() {
             // SAFETY: alloc recorded the pointer only after initializing T.
             // Exclusive access ends all loans, pop consumes this entry once,
             // and the chunks stay live while the vtable dispatches T's drop glue.
+            #[allow(unsafe_code)]
             unsafe { std::ptr::drop_in_place(entry.as_ptr()) };
         }
         state.chunks.clear();
