@@ -35,8 +35,8 @@ mod cursor;
 mod inquiry;
 #[path = "../../../rust/crates/writer/src/speculation/durable.rs"]
 mod durable;
-#[path = "../../../rust/crates/writer/src/pipeline/refresh.rs"]
-mod refresh;
+#[path = "../../../rust/crates/writer/src/pipeline/replay/evidence_step.rs"]
+mod evidence_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/append/stamped.rs"]
 mod stamped;
 #[path = "../../../rust/crates/value/src/error/diagnostics.rs"]

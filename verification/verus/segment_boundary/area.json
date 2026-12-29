@@ -1,5 +1,5 @@
 {
-  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A writer can probe for an expired empty segment only at the physical predecessor that replay accepts. A failed current lookup marks prior use unknown and cannot report absence. Replay checks boundary adjacency before consulting the logical frontier and retains an empty boundary above it. A pending own cut recovers the exact local transaction key only when the version matches and no cut awaits publication. A writer recovering at a fresh tip keeps it exactly when the acknowledged position and every landed claim are at or below it. A writer opening from a root keeps the tip only if it reaches that root. The serving token requires replay for the same database exactly through the tip and, on opening, from an image no newer than the installed root. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and a boundary naming that head is accepted exactly at the resumed position. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query. A writer starts only if the serving token names its database and epoch and both the prefix and acknowledged end match its tip. The time of a version at or above the newest batch is the restore's cut time after a restore, the head's own time where the head holds that batch, and otherwise only the batch index knows it (`trailing_time`).",
+  "summary": "A supplied checkpoint version and time have an exact signed key iff the version fits. A staged tail reopens at its own key. A replay above the seated writer epoch deposes that writer. A recorded reply requires acknowledgement on the current history. A failed current lookup marks prior use unknown and cannot report absence. Replay checks boundary adjacency before consulting the logical frontier and retains an empty boundary above it. A pending own cut recovers the exact local transaction key only when the version matches and no cut awaits publication. A writer recovering at a fresh tip keeps it exactly when the acknowledged position and every landed claim are at or below it. A writer opening from a root keeps the tip only if it reaches that root. The serving token requires replay for the same database exactly through the tip and, on opening, from an image no newer than the installed root. A head's applied basis never lies below the row cut of its metadata (a type invariant every metadata replacement keeps), so a head captured at the fresh head's version holds neither an applied position nor a row cut beyond it, so no durable decision lies beyond the head, the successor's cursor resumes at the next position, and a boundary naming that head is accepted exactly at the resumed position. A retry after a lost acknowledgement reads the original transaction: the serving token forms only when the replayed prefix reached exactly the kept head, the successor's pipeline is captured only at that prefix and its durable state only moves forward from there, so every position the predecessor acknowledged or settled, and every durable position at or below the fresh head, lies at or below the cut of any read the retry lookup accepts (the readiness premise of Lean Placement.original_turn). A status inquiry answers from the durable summary, the principal and the query alone once no writer is deciding the key, so a writer recovered from a fresh checkpoint, whose summary is the uninterrupted writer's (Lean CheckpointReadback.recovered_answers), gives every principal the uninterrupted answer to every query. A writer starts only if the serving token names its database and epoch and both the prefix and acknowledged end match its tip. The time of a version at or above the newest batch is the restore's cut time after a restore, the head's own time where the head holds that batch, and otherwise only the batch index knows it (`trailing_time`).",
   "flags": [
     "--cfg",
     "fold_area",
@@ -51,11 +51,12 @@
     "proof::laws::failed_lookup": "verification/verus/segment_boundary/laws.rs",
     "proof::stamped::carries": "rust/crates/writer/src/pipeline/writer/append/stamped.rs",
     "proof::laws::a_group_is_stamped": "verification/verus/segment_boundary/laws.rs",
-    "proof::refresh::Refresh::start": "rust/crates/writer/src/pipeline/refresh.rs",
-    "proof::refresh::Refresh::failed": "rust/crates/writer/src/pipeline/refresh.rs",
-    "proof::laws::failed_refresh": "verification/verus/segment_boundary/laws.rs",
+    "proof::evidence_step::judged": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::is_deposed": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::evidence_step::is_foreground": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+    "proof::laws::receipt_admission": "verification/verus/segment_boundary/laws.rs",
     "proof::laws::opening_at_prefix": "verification/verus/segment_boundary/laws.rs",
-    "proof::laws::admission": "verification/verus/segment_boundary/laws.rs",
+    "proof::laws::replay_deposes_older_writers": "verification/verus/segment_boundary/laws.rs",
     "proof::position::TransactionKey::advances": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::position::TransactionKey::at_or_before": "rust/crates/storage-encoding/src/position/key.rs",
     "proof::boundary::Boundary::through_tx": "rust/crates/fold-persisted/src/live/boundary.rs",
@@ -138,6 +139,108 @@
     "proof::diagnostics::Diagnostics::set_busy_code": "rust/crates/value/src/error/diagnostics.rs"
   },
   "controls": {
+    "missing_lookup_loses_uncertainty": {
+      "defect": "Report an empty lookup after a failed current read.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "    marked.mark_prior_use_unknown();",
+          "replace": "    if !missing { marked.mark_prior_use_unknown(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "failed_lookup",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "replay_discards_writer": {
+      "defect": "Ignore the seated epoch while checking replay.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "let withdrawn = is_deposed(applied, writer);",
+          "replace": "let withdrawn = is_deposed(applied, None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "replay_deposes_older_writers",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "unrecorded_reply_is_accepted": {
+      "defect": "Treat an unrecorded reply as acknowledged.",
+      "mutate": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "find": "if replayed { Some(holds) } else { None }",
+          "replace": "if replayed { Some(holds) } else { Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/segment_boundary/laws.rs",
+          "function": "receipt_admission",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "refused_replay_answers": {
+      "defect": "Report a replay outside the acknowledged history.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "Some(false) => Judged::Unknown,",
+          "replace": "Some(false) => Judged::Recorded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_writer_runs_foreground": {
+      "defect": "Run in the foreground without an occupant.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "Some(serves) => serves,\n        None => false",
+          "replace": "Some(serves) => serves,\n        None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "is_foreground",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_writer_is_deposed": {
+      "defect": "Withdraw the writer at its own generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "find": "Some(epoch) => applied > epoch,",
+          "replace": "Some(epoch) => applied >= epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/replay/evidence_step.rs",
+          "function": "is_deposed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "capture_contract_without_row": {
       "defect": "The capture's contract forgets that the row cut lies at or below the captured position, so a durable decision beyond the head is not excluded.",
       "mutate": [

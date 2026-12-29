@@ -4,7 +4,7 @@ use crate::cut::{classify, own, replay, CutReplay, Misplaced, OwnError};
 use crate::diagnostics::Diagnostics;
 use crate::outcome::{Fate, Outcome, Recourse, Standing, cause_of, fate_of};
 use crate::position::{TransactionKey, TxId, rises};
-use crate::refresh::{AfterFailure, Refresh};
+use crate::evidence_step::{is_deposed, is_foreground, judged};
 use crate::sections::FlushCut;
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
@@ -63,50 +63,21 @@ pub fn emitted_boundary(
     }
 }
 
-pub fn admission(serving: bool, recovering: bool) {
-    let current = Refresh::Current.start(serving, recovering);
-    let read = Refresh::Read.start(serving, recovering);
-    let write = Refresh::Write.start(serving, recovering);
-    assert((current == None) == recovering);
-    assert(!recovering ==> current == Some(Refresh::Current));
-    assert(read == Some(Refresh::Read));
-    assert(write == if serving { Some(Refresh::Write) } else { read });
+pub fn replay_deposes_older_writers(applied: u64, writer: Option<u64>) {
+    let withdrawn = is_deposed(applied, writer);
+    assert(withdrawn <==> (writer matches Some(epoch) && epoch < applied));
+    let idle = is_foreground(None);
+    let background = is_foreground(Some(false));
+    let serving = is_foreground(Some(true));
+    assert(!idle && !background && serving);
 }
 
-// Inspect the whole refresh decision with the original request, error
-// and seat. A possible expiry requires that the exact boundary the
-// writer could append there would itself pass the reader's cut check.
-pub fn failed_refresh<E, S: Copy>(
-    request: Refresh, serving: bool, recovering: bool, error: E, fenced: bool,
-    applied: Option<u64>, active: Option<(Lsn, S)>, position: Version,
-) {
-    let Some(purpose) = request.start(serving, recovering) else {
-        assert(request is Current && recovering);
-        return;
-    };
-    let result = purpose.failed(error, fenced, applied, active);
-    assert((result is Stop) == (!fenced || applied is None));
-    if !fenced || applied.is_none() {
-        assert(result == AfterFailure::Stop(error));
-        return;
-    }
-    let end = Lsn(applied.unwrap());
-    let probe = match active {
-        Some((base, seat)) => {
-            let cut = FlushCut::Boundary { end, through_tx: None };
-            let trial = replay(&cut, base, position, None, false);
-            if trial.is_ok() { Some(seat) } else { None }
-        }
-        None => None,
-    };
-    assert(result == match request {
-        Refresh::Current => AfterFailure::Withdraw(Err(error)),
-        Refresh::Write if serving && probe is Some => AfterFailure::Probe(probe->Some_0),
-        _ => AfterFailure::Withdraw(Ok(())),
-    });
-    assert((result is Probe) == (
-        request is Write && serving && (active matches Some((base, _)) && end.0 + 1 == base.0)
-    ));
+/// A response that has no recorded row waits. A replay whose row is outside this history cannot answer.
+pub fn receipt_admission(replayed: bool, holds: bool) {
+    let disposition = judged(if replayed { Some(holds) } else { None });
+    assert(disposition is Waiting <==> !replayed);
+    assert(disposition is Recorded <==> replayed && holds);
+    assert(disposition is Unknown <==> replayed && !holds);
 }
 
 // E carries all fields of the refusal other than the actual production
@@ -134,26 +105,12 @@ fn selected_status<T, E>(
 // For *any* refusal code, even UnknownTransaction itself, a current
 // refresh failure cannot release an empty lookup. The marker changes
 // neither the cause, the retry delay nor the original Busy code.
-pub fn failed_lookup<T, E, S>(
-    serving: bool, recovering: bool, error: E, diagnostics: Diagnostics, missing: bool,
-    fenced: bool, applied: Option<u64>, active: Option<(Lsn, S)>,
-) {
-    let refusal = (error, diagnostics);
-    let refreshed = match Refresh::Current.start(serving, recovering) {
-        None => Err(refusal),
-        Some(current) => match current.failed(refusal, fenced, applied, active) {
-            AfterFailure::Stop(e) => Err(e),
-            AfterFailure::Withdraw(result) => result,
-            AfterFailure::Probe(_) => Ok(()),
-        },
-    };
-    assert(refreshed == Err(refusal));
-    if let Err((cause, mut marked)) = refreshed {
-        marked.mark_prior_use_unknown();
-        let answer = selected_status::<T, E>(Err((cause, marked)), missing);
-        assert(answer matches Err((held, d)) && held == error && d.prior_use_unknown
-            && d.retry_after == diagnostics.retry_after && d.busy_code == diagnostics.busy_code);
-    }
+pub fn failed_lookup<T, E>(error: E, diagnostics: Diagnostics, missing: bool) {
+    let mut marked = diagnostics;
+    marked.mark_prior_use_unknown();
+    let answer = selected_status::<T, E>(Err((error, marked)), missing);
+    assert(answer matches Err((held, d)) && held == error && d.prior_use_unknown
+        && d.retry_after == diagnostics.retry_after && d.busy_code == diagnostics.busy_code);
 }
 
 // The saved state is consumed only when the writer future returns.
