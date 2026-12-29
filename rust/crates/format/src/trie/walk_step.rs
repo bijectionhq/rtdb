@@ -25,6 +25,7 @@ verus! {
     broadcast use {vstd::seq_lib::group_seq_properties, vstd::multiset::group_multiset_properties};
 
     /// The leaves of a list with their rows, in its order.
+    #[verifier::opaque]
     pub(crate) open spec fn runs_listed<'a, N: Layer>(listed: Seq<Listed<'a, N>>) -> Seq<StoredRun>
         decreases listed.len(),
     {
@@ -157,6 +158,7 @@ verus! {
 verus! {
 
     /// The leaves with their rows that a walk has still to visit. The last node of `nodes` comes first.
+    #[verifier::opaque]
     pub(crate) open spec fn unread<'a, N: Layer>(nodes: Seq<&'a N>) -> Seq<StoredRun>
         decreases nodes.len(),
     {
@@ -187,6 +189,7 @@ verus! {
         }
     }
 
+    #[verifier::opaque]
     spec fn nodes_left<'a, N: Layer>(nodes: Seq<&'a N>) -> nat
         decreases nodes.len(),
     {
@@ -314,6 +317,7 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
             None => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
+                    assert(unread(nodes@).len() == 0) by { reveal(unread); }
                     assert(unread(old(nodes)@) == unread(nodes@));
                 }
                 return None;
@@ -322,12 +326,14 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(before.last() == node && nodes@ == before.drop_last());
+            assert(nodes_left(before) == nodes_in(*node) + nodes_left(nodes@)) by { reveal(nodes_left); }
             assert(well(*before[before.len() - 1], witness));
             assert forall|iid_at: IidAt| #[trigger] all_well(all, iid_at) implies
                 all_well(nodes@, iid_at) && well(*node, iid_at) by {
                 assert(all_well(before, iid_at));
                 assert(well(*before[before.len() - 1], iid_at));
             }
+            assert(unread(before) == runs_of(*node) + unread(nodes@)) by { reveal(unread); }
             assert(unread(old(nodes)@) == runs_of(*node) + unread(nodes@));
         }
         let Opened::Branch(children) = node.open() else { return Some(node); };
@@ -392,6 +398,8 @@ fn push_child<'a, N: Node>(nodes: &mut Vec<&'a N>, child: &'a Option<N>) {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(nodes@.last() == node && nodes@.drop_last() =~= before);
+                assert(unread(nodes@) == runs_of(*node) + unread(before)) by { reveal(unread); }
+                assert(nodes_left(nodes@) == nodes_in(*node) + nodes_left(before)) by { reveal(nodes_left); }
                 assert forall |iid_at: IidAt| #[trigger] all_well(before, iid_at) && well(*node, iid_at)
                     implies all_well(nodes@, iid_at) by {
                     assert forall |i: int| 0 <= i < nodes@.len() implies well(*#[trigger] nodes@[i], iid_at) by {
@@ -420,6 +428,8 @@ pub(crate) fn nodes_of<'a, N: Node>(root: &'a N) -> Vec<Listed<'a, N>> {
     proof_decl! { let ghost iid_at = choose|iid_at: IidAt| #[trigger] well(*root, iid_at); }
     let mut listed = Vec::new();
     #[cfg(verus_keep_ghost)]
+    proof! { assert(runs_listed(listed@) == Seq::<StoredRun>::empty()) by { reveal(runs_listed); } }
+    #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(iid_at) }
     let _ = list_node(root, &mut listed);
     #[cfg(verus_keep_ghost)]
@@ -444,7 +454,10 @@ fn list_node<'a, N: Node>(node: &'a N, listed: &mut Vec<Listed<'a, N>>) -> usize
     let Opened::Branch(children) = node.open() else {
         listed.push(Listed::Leaf(node));
         #[cfg(verus_keep_ghost)]
-        proof! { assert(listed@.drop_last() =~= start); }
+        proof! {
+            assert(listed@.drop_last() =~= start);
+            assert(runs_listed(listed@) == runs_listed(start) + runs_of(*node)) by { reveal(runs_listed); }
+        }
         return listed.len() - 1;
     };
     #[cfg(verus_keep_ghost)]
@@ -478,6 +491,7 @@ fn list_node<'a, N: Node>(node: &'a N, listed: &mut Vec<Listed<'a, N>>) -> usize
     proof! {
         let all = listed@;
         assert(all.drop_last() =~= four);
+        assert(runs_listed(all) =~= runs_listed(four)) by { reveal(runs_listed); }
         assert(extends(four, all));
         assert(extends(three, all));
         assert(extends(two, all));
