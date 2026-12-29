@@ -2,7 +2,7 @@
 
 // The mounted sources name the crates that own the bits of a word, of a bitmap and the frame of a message.
 extern crate self as rtdb_columnar;
-extern crate self as rtdb_value;
+extern crate self as rtdb_scalar;
 
 #[path = "../../../rust/crates/scalar/src/word_bits.rs"]
 pub mod word_bits;
