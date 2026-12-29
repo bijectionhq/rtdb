@@ -1230,7 +1230,7 @@ async fn a_fork_childs_positions_are_its_own_logs_from_the_cap_after_reopening_p
     let receipt = reopened.apply_transaction(&put(3, 3, "after reopen")).await.unwrap();
     let head = cell.committed(CHILD).await;
     assert!(receipt.basis.position() > at, "the child's positions continue above its cap");
-    assert_eq!(receipt.basis.position(), head.0, "and are its own log's");
+    assert_eq!(receipt.basis.version(), reopened.state().version_at(head).unwrap(), "and are its own log's");
 }
 
 #[tokio::test]
@@ -2768,9 +2768,10 @@ async fn a_status_reports_an_erase_only_once_its_mark_is_raised() {
     assert!(pending.prior_use_unknown(), "the erase committed, so no refusal may say that it did not");
     assert!(marks.read(DATABASE).await.unwrap().erase < Some(position));
 
-    assert_eq!(writer.writes().tx_status(&request.key).await.unwrap().basis.position(), position);
+    let withheld = rtdb_tx::ledger::retry_unverifiable(position).kind;
+    assert_eq!(writer.writes().tx_status(&request.key).await.unwrap_err().kind, withheld);
     assert_eq!(marks.read(DATABASE).await.unwrap().erase, Some(position));
-    assert_eq!(reader.writes().tx_status(&request.key).await.unwrap().basis.position(), position);
+    assert_eq!(reader.writes().tx_status(&request.key).await.unwrap_err().kind, withheld);
 }
 
 /// The erase committed and its mark did not rise. A root over it would leave the next opening without a notice, and that

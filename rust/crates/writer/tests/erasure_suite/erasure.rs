@@ -1359,7 +1359,8 @@ async fn a_follower_folds_an_erase_receipt_armed_as_its_writer_does() {
     let cell = Cell::new();
     let (_writer, receipt) = armed_erase(&cell).await;
     let mut follower = cell.reader(DATABASE).await;
-    assert_eq!(follower.tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap().erasure, receipt.erasure);
+    let withheld = rtdb_tx::ledger::retry_unverifiable(receipt.basis.position()).kind;
+    assert_eq!(follower.tx_status(&rtdb_domain::retry_identity::RetryIdentity::perpetual([2; 16]).unwrap()).await.unwrap_err().kind, withheld);
 }
 
 #[tokio::test]

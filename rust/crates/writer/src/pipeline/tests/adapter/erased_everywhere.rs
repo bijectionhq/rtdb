@@ -258,11 +258,11 @@ impl World {
                 let mut writer = cell.writer(db, 1).await;
                 loop {
                     cell.pass_writes_of(&writer);
-                    match writer.erasure_work().hold_family_closure().await {
-                        Ok(()) => break,
+                    match writer.apply_lineage_masks().await {
+                        Ok(_) => break,
                         Err(error) if error.code == crate::errors::FAMILY_ERASE_UNRESOLVED
                             && error.message.as_deref().is_some_and(|m| m.contains("rtdb.tx/erase-stamp-pending")) => continue,
-                        Err(error) => panic!("hold_family_closure({db}) failed: {error:?}"),
+                        Err(error) => panic!("apply_lineage_masks({db}) failed: {error:?}"),
                     }
                 }
                 writer.forks().retained_root(None).await.unwrap();

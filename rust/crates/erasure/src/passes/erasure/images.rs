@@ -628,7 +628,10 @@ impl Collector {
         let records = CollectionRecords::new(store.as_ref());
         let pages = store.list(Some(&page_directory(database_id(member))?)).await?.into_iter().map(|page| page.key).collect();
         let claims = records.claims(member).await?;
-        let ancestors = self.ancestors(member).await?;
+        let ancestors = match self.ancestors(member).await {
+            Err(error) if error.code == crate::errors::ROOT_DAMAGED => return Ok(None),
+            ancestors => ancestors?,
+        };
         let mut inherited = Vec::new();
         for &ancestor in &ancestors {
             inherited.push(records.claims(ancestor).await?);

@@ -3398,8 +3398,25 @@ impl Writes<'_> {
         let found = self.database.write_view()
             .durable_lookup(BTreeSet::new(), |state, set| state.anchored_tx_status(set, key, namespace, anchor, wanted)).await
             .map(|(receipt, _)| receipt);
-        let receipt = Recorded::at(applied, found).answer(&current)?.map_err(unread_status)?;
-        Ok(self.tell(receipt).await?)
+        let answer = Recorded::at(applied, found).answer(&current)?.map_err(unread_status);
+        self.tell_status(answer).await
+    }
+
+    async fn tell_status(&mut self, answer: Result<Receipt>) -> Result<Receipt> {
+        match answer {
+            Ok(receipt) => Ok(self.tell(receipt).await?),
+            Err(error) => {
+                if let rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) = error.kind
+                    && self.database.require_prefix()?.transactions.owed_notice().is_some_and(|owed| owed.at().0 == position)
+                {
+                    if self.database.authority().is_ok() {
+                        self.database.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+                    }
+                    self.database.erasure().require_told(position).await.map_err(Anomaly::with_prior_use_unknown)?;
+                }
+                Err(error)
+            }
+        }
     }
 
     /// The receipt as a status may report it. One that names an erase waits until the erase reached its descendants: a
@@ -3419,8 +3436,8 @@ impl Writes<'_> {
         scope: Option<WriteAuthority>,
     ) -> Result<Receipt> {
         let current = self.database.refresh_receipts().await.map_err(Anomaly::with_prior_use_unknown)?;
-        let receipt = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status)?;
-        Ok(self.tell(receipt).await?)
+        let answer = self.database.write_view().current_tx_status(key, scope).await?.answer(&current)?.map_err(unread_status);
+        self.tell_status(answer).await
     }
 
     pub(super) fn note_flush_pressure(&mut self) {

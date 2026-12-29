@@ -4908,7 +4908,7 @@ async fn a_pass_leaves_the_posting_until_a_sleeping_fork_has_named_its_own_versi
 
     let mut fork = cell.writer(CHILD, 2).await;
     cell.pass_writes_of(&fork);
-    fork.erasure_work().hold_family_closure().await.unwrap();
+    fork.apply_lineage_masks().await.unwrap();
     let resolved = resolution_of(&fork, CHILD, DATABASE, position).await.expect("the woken fork resolves the erase");
     assert_eq!(named_versions(&fork, CHILD, resolved).await, [again.basis.position()]);
     fork.forks().retained_root(None).await.unwrap();
@@ -6003,7 +6003,7 @@ async fn an_erase_takes_the_row_and_the_retraction_that_a_fork_at_a_valid_time_l
         assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
         root.forks().retained_root(None).await.unwrap();
         cell.pass_writes_of(&fork);
-        fork.erasure_work().hold_family_closure().await.unwrap();
+        fork.apply_lineage_masks().await.unwrap();
         fork.forks().retained_root(None).await.unwrap();
         purge_newest(&cell, &root).await;
         for (writer, database) in [(&root, "root"), (&fork, "fork")] {
@@ -6103,7 +6103,7 @@ async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it(
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     root.forks().retained_root(None).await.unwrap();
     cell.pass_writes_of(&fork);
-    fork.erasure_work().hold_family_closure().await.unwrap();
+    fork.apply_lineage_masks().await.unwrap();
     fork.forks().retained_root(None).await.unwrap();
     purge_newest(&cell, &root).await;
     let named = versions_named_by_sections(&cell, &root).await;

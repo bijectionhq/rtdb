@@ -454,8 +454,10 @@ pub fn feed_renewal(
     }
     require_same_account(name, held, terms.account)?;
     check_window(HistoryPinState { expires: until, ..held }, witnessed)?;
-    if rtdb_domain::lapse::lapsed(until, witnessed) { return Err(expiry_refusal(until, witnessed)); }
-    Ok(longer(held, until, terms.settling))
+    let next = longer(held, until, terms.settling);
+    let effective = next.unwrap_or(held.expires);
+    if rtdb_domain::lapse::lapsed(effective, witnessed) { return Err(expiry_refusal(effective, witnessed)); }
+    Ok(next)
 }
 
 /// The refusal names the latest end that the pin can have. If the end asked for is not after the pinned time, it also names the

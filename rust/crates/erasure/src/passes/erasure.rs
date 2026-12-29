@@ -1839,14 +1839,24 @@ impl Collector {
     async fn settled_family_disposals(&self, retired: &BTreeSet<Uuid>) -> Result<Option<BTreeMap<Uuid, u64>>> {
         let records = CollectionRecords::new(self.storage.store().as_ref());
         let mut receipts = Vec::new();
+        let mut covered = BTreeMap::new();
         for &database in retired {
-            let Some(receipt) = records.disposal_settled(database).await? else { return Ok(None) };
-            receipts.push((database, receipt));
+            if let Some(receipt) = records.disposal_settled(database).await? {
+                receipts.push((database, receipt));
+            } else if let Some(lost) = records.lost_cut(database).await?
+                && records.final_retirement(database).await?.is_some_and(|r| r.end == rtdb_reclaim_ledger::collection::DisposalEnd::DeclaredLoss)
+            {
+                covered.insert(database, lost.end_at);
+            } else {
+                return Ok(None);
+            }
         }
-        if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
+        if receipts.is_empty() { return Ok(Some(covered)) }
         let now = self.time.observe().await?;
         if !receipts.iter().all(|(_, receipt)| receipt.lease_deadline.judge(now) == Verdict::Past) { return Ok(None); }
-        self.cleared_disposals(receipts, now).await
+        let Some(mut cleared) = self.cleared_disposals(receipts, now).await? else { return Ok(None) };
+        cleared.extend(covered);
+        Ok(Some(cleared))
     }
 
     /// Clears what each ended member can still store and credits its disposal, or `None` while one is not clear.
