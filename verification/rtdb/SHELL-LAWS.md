@@ -439,6 +439,15 @@ Every section after this one records what became of an earlier law at the commit
 
 <!-- end index: live-shells -->
 
+## Session admission and receipt lookup
+
+After `cd2ecd5a1fa`, `exact-replica-admission` checks tenant membership before either authorization path.
+`authz-erasure` follows the original request through authorization and checks the erase right on the attached database.
+`change-feed` preserves the context refusal, treats cancellation as interruption and checks the attachment again before reading.
+`view-cache` follows receipt lookup through the same final attachment check as submission, keeping prior use uncertain on refusal.
+The controls bypass each decision, conflate refusal with cancellation and release a receipt without checking its attachment.
+Separate controls target submission and lookup so that either path can fail independently.
+
 ## Protected catalogs after disposal
 
 After `3b89ebc3603`, `erase-shards` checks the protected image on disposal and when the covered image is absent or empty.

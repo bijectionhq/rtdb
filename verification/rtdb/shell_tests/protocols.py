@@ -1996,8 +1996,16 @@ class ProtocolsShellTests(ShellCase):
         law = "the unscoped feed opens its read context and reconfirms the attachment before reading"
         self.check_rejected_replacements(
             "change-feed", law,
-            ")).await.ok_or_else(interrupted)??;\n        self.check_still_attached()?;",
-            (")).await.ok_or_else(interrupted)??;",),
+            ")).await).map_err(|refusal| refusal.unwrap_or_else(interrupted))?;\n        self.check_still_attached()?;",
+            (")).await).map_err(|refusal| refusal.unwrap_or_else(interrupted))?;",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", law, "refusal.unwrap_or_else(interrupted)", ("interrupted()",),
+        )
+        self.check_rejected_replacements(
+            "change-feed", "feed context admission distinguishes cancellation from a refused read",
+            "Some(Err(refused)) => Err(Some(refused)),\n        None => Err(None),\n    }\n}",
+            ("Some(Err(_)) => Err(None),\n        None => Err(None),\n    }\n}",),
         )
         self.check_rejected_replacements(
             "change-feed", law,

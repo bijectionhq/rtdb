@@ -5255,8 +5255,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_native_transact_keeps_prior_use_after_refusing_a_reply(self):
         law = "native attachment refusal after an ordered receipt keeps prior use indeterminate"
         self.check_rejected_replacements(
-            "scoped-delivery", law, "confirm_transact_reply(receipt, || self.check_still_attached())",
-            ("Ok(receipt)",),
+            "scoped-delivery", law,
+            ".transact(request, visibility, ports.cancellation).await?;\n        confirm_transact_reply(receipt, || self.check_still_attached())",
+            (".transact(request, visibility, ports.cancellation).await?;\n        Ok(receipt)",),
         )
         self.check_rejected_replacements(
             "scoped-delivery", law, "admission_step::release_receipt(receipt, check_attachment()).map_err(WriteEnd::behind)",

@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/session/src/admission.rs"],
       "require": {
-        "exact replica admission proves tenant membership before checking rights": "if !target\\.access\\.admits\\(principal\\.tenant_member\\(\\)\\) \\{\\s*return Err\\(catalog_not_admitted\\(\\)\\);\\s*\\}\\s*let scoped = principal\\.role_session\\(\\)\\.map",
+        "exact replica admission proves tenant membership before checking rights": "pub fn admit_exact_replica<'a>\\([^{]*\\{\\s*admission_step::replica_start\\(cancellation\\.is_cancelled\\(\\)\\)\\s*\\.map_err\\(\\|\\(\\)\\| Anomaly::from_code\\(crate::errors::CONNECTION_CANCELLED, \"[^\"]+\"\\)\\)\\?;\\s*admission_step::replica_tenant\\(target\\.access\\.admits\\(principal\\.tenant_member\\(\\)\\)\\)\\s*\\.map_err\\(\\|\\(\\)\\| catalog_not_admitted\\(\\)\\)\\?;\\s*let scoped = principal\\.role_session\\(\\)\\.map",
         "exact replica capability admission shares the cell pool and birth decision": "let scoped = principal\\.role_session\\(\\)\\.map\\(\\|capability\\| \\(capability, capability\\.cell\\(\\) == &target\\.cell\\)\\);\\s*let authority = if let Some\\(capability\\) = admission_step::replica_capability\\(scoped\\)\\.map_err\\(\\|\\(\\)\\| catalog_not_admitted\\(\\)\\)\\? \\{\\s*capability\\.authorize_database\\(\\s*target\\.pool\\.as_str\\(\\), target\\.id, &target\\.birth_key, target\\.access\\.explicit_ceilings\\(\\), RightSet::only\\(Right::Read\\)"
       }
     },
@@ -17,6 +17,12 @@
       "paths": ["rust/crates/native-api/src/grpc/query.rs"],
       "require": {
         "native reopens the same replica target and read port before release": "if !query_step::same_enrollment\\(current\\.target == replica\\.target, Arc::ptr_eq\\(&current\\.read, &replica\\.read\\)\\) \\{\\s*return Err\\(status::map_status\\(placement_changed\\(\\)\\)\\);\\s*\\}\\s*self\\.admit_exact_replica\\(call, &current\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/admission/admission_step.rs"],
+      "require": {
+        "only an admitted tenant may proceed to replica authorization": "fn replica_tenant\\(admitted: bool\\) -> Result<\\(\\), \\(\\)> \\{\\s*if admitted \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(\\(\\)\\) \\}\\s*\\}"
       }
     }
   ]

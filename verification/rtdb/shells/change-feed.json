@@ -338,7 +338,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "the unscoped feed opens its read context and reconfirms the attachment before reading": "(?s)pub async fn changes\\(&self, change: Changes\\)[^{]*\\{\\s*let ports = &self\\.ports;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let cancellation = ports\\.cancellation;\\s*let context = cancellation\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*ports\\.database\\.name\\(\\), ports\\.principal, false, cancellation,\\s*\\)\\)\\.await\\.ok_or_else\\(interrupted\\)\\?\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let answer = ports\\.database\\.serving\\(\\)\\.feed\\(\\)\\s*\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await\\?;",
+        "the unscoped feed opens its read context and reconfirms the attachment before reading": "pub async fn changes\\(&self, change: Changes\\)[^{]*\\{\\s*let ports = &self\\.ports;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let cancellation = ports\\.cancellation;\\s*let context = admission_step::uncancelled\\(cancellation\\.run_until_cancelled\\(ports\\.node\\.wire_query_context\\(\\s*ports\\.database\\.name\\(\\), ports\\.principal, false, cancellation,\\s*\\)\\)\\.await\\)\\.map_err\\(\\|refusal\\| refusal\\.unwrap_or_else\\(interrupted\\)\\)\\?;\\s*self\\.check_still_attached\\(\\)\\?;\\s*let answer = ports\\.database\\.serving\\(\\)\\.feed\\(\\)\\s*\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await\\?;",
         "the change feed re-checks the reader's authority and attachment after the ordered read, before delivery": "(?s)pub fn check_attachment\\(.*?rtdb_database::serving::check_attachment\\(\\s*database\\.as_ref\\(\\), principal\\.tenant_member\\(\\), \\|\\| \\{\\s*if let Some\\(capability\\) = principal\\.role_session\\(\\) \\{\\s*capability\\.check\\(WallTime::from_micros\\(node\\.now\\(\\)\\.0\\)\\)\\?;\\s*\\}.*?node\\.catalog\\(\\)\\.with_current_attachment\\(database, \\|\\| Ok\\(\\(\\)\\)\\).*?\\.changes_with_delivery\\(change, context, self\\.reader_scope\\(\\), cancellation\\)\\.await\\?;\\s*self\\.check_delivery_after_read\\(ports\\.node\\.monotonic\\(\\)\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(answer\\).*?async fn check_delivery_after_read\\(&self, snapshot: bijection_effects::Tick\\) -> Result<\\(\\)> \\{\\s*let ports = &self\\.ports;\\s*assert!\\(snapshot <= ports\\.node\\.monotonic\\(\\)\\.now\\(\\), .*?\\);\\s*ports\\.principal\\.revalidate\\(ports\\.node\\.now\\(\\)\\)\\.await\\?;\\s*self\\.check_still_attached\\(\\)\\s*\\}"
       }
     },
@@ -469,6 +469,12 @@
       ],
       "require": {
         "the writer orders cursor enrollment on its own task": "Self::UpdateCursorPin \\{ name, command, reply \\} => \\{\\s*let result = db\\.forks\\(\\)\\.update_cursor_pin\\(name, command\\)\\.await;"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/admission/admission_step.rs"],
+      "require": {
+        "feed context admission distinguishes cancellation from a refused read": "fn uncancelled<T, E>\\(answer: Option<Result<T, E>>\\) -> Result<T, Option<E>> \\{\\s*match answer \\{\\s*Some\\(Ok\\(value\\)\\) => Ok\\(value\\),\\s*Some\\(Err\\(refused\\)\\) => Err\\(Some\\(refused\\)\\),\\s*None => Err\\(None\\),\\s*\\}\\s*\\}"
       }
     }
   ]

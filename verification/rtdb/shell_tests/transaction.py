@@ -512,8 +512,10 @@ class TransactionShellTests(ShellCase):
     def test_exact_replica_admission_mutants(self):
         for law, original, mutant in (
             ("exact replica admission proves tenant membership before checking rights",
-             "if !target.access.admits(principal.tenant_member()) {",
-             "if false {"),
+             "admission_step::replica_tenant(target.access.admits(principal.tenant_member()))",
+             "admission_step::replica_tenant(true)"),
+            ("only an admitted tenant may proceed to replica authorization",
+             "if admitted { Ok(()) } else { Err(()) }", "Ok(())"),
             ("exact replica capability admission shares the cell pool and birth decision",
              "capability.cell() == &target.cell",
              "true"),

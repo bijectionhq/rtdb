@@ -33,7 +33,7 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native ordering rechecks erasure and other writes on the bound attachment": "(?s)pub async fn transact\\((?:(?!\\n    \\}\\n).)*?let request = self\\.admitted_write\\(request\\)(?:(?!\\n    \\}\\n).)*?self\\.transaction_writer\\(\\)\\.transact\\(.*?fn admitted_write\\(&self, request: NativeWrite\\) -> Result<NativeWrite> \\{\\s*self\\.check_still_attached\\(\\)\\?;\\s*self\\.authorize_write\\(&request\\)\\?;\\s*Ok\\(request\\)\\s*\\}.*?fn authorize_write\\(.*?RightSet::of_write\\(WritePath::Native, WriteUse \\{\\s*erases: request\\.uses_erasure\\(\\), writes: request\\.uses_other_writes\\(\\), reads: request\\.reads_rows\\(\\),\\s*\\}\\);.*?if needed\\.contains\\(Right::Erase\\) \\{\\s*ports\\.principal\\.require_erasure\\(ports\\.database\\.name\\(\\)\\)\\?;\\s*\\}\\s*Ok\\(\\(needed, authorize_principal\\(ports\\.principal, ports\\.database, needed, ports\\.node\\.now\\(\\)\\)\\?\\)\\)"
+        "native ordering rechecks erasure and other writes on the bound attachment": "pub async fn transact\\(&self, request: NativeWrite\\)[^{]*\\{\\s*let ports = &self\\.ports;\\s*(?://[^\\n]*\\s*)*let request = self\\.admitted_write\\(request\\)\\.map_err\\(\\|error\\| WriteEnd::before\\(error, Key::Uncompared\\)\\)\\?;\\s*let visibility = ports\\.principal\\.decision_visibility\\(ports\\.database\\.name\\(\\)\\);\\s*let receipt = self\\.transaction_writer\\(\\)\\.transact\\(request, visibility, ports\\.cancellation\\)\\.await\\?;\\s*confirm_transact_reply\\(receipt, \\|\\| self\\.check_still_attached\\(\\)\\)\\s*\\}\\s*fn admitted_write\\(&self, request: NativeWrite\\) -> Result<NativeWrite> \\{\\s*self\\.check_still_attached\\(\\)\\?;\\s*let authorization = self\\.authorize_write\\(&request\\);\\s*admission_step::authorized_request\\(request, authorization\\)\\s*\\}\\s*fn authorize_write\\(&self, request: &NativeWrite\\) -> Result<\\(RightSet, DatabaseAdmission\\)> \\{\\s*let ports = &self\\.ports;\\s*let needed = RightSet::of_write\\(WritePath::Native, WriteUse \\{\\s*erases: request\\.uses_erasure\\(\\), writes: request\\.uses_other_writes\\(\\), reads: request\\.reads_rows\\(\\),\\s*\\}\\);\\s*if let Some\\(database\\) = admission_step::erasure_target\\(needed\\.contains\\(Right::Erase\\), ports\\.database\\) \\{\\s*ports\\.principal\\.require_erasure\\(database\\.name\\(\\)\\)\\?;\\s*\\}\\s*Ok\\(\\(needed, authorize_principal\\(ports\\.principal, ports\\.database, needed, ports\\.node\\.now\\(\\)\\)\\?\\)\\)\\s*\\}"
       }
     },
     {
@@ -109,6 +109,13 @@
       "paths": ["rust/crates/cell/src/lifecycle/acts/birth.rs"],
       "require": {
         "a fork keeps the audience and the explicit ceilings of its source and widens neither": "pub\\(super\\) async fn inherited_tenant_access\\(&self, source: Db\\) -> Result<TenantAccess> \\{\\s+let access = self\\.records\\.binding\\(&self\\.cell, source\\)\\.await\\?\\.map\\(\\|binding\\| binding\\.access\\);\\s+let tag = match &access \\{\\s+Some\\(AttachmentAccess::Open\\) => birth_step::AttachmentAccessTag::Open,\\s+Some\\(AttachmentAccess::Restricted \\{ \\.\\. \\}\\) => birth_step::AttachmentAccessTag::Restricted,\\s+Some\\(AttachmentAccess::Closed\\) \\| None => birth_step::AttachmentAccessTag::ClosedOrAbsent,\\s+\\};\\s+Ok\\(match \\(birth_step::inherited_access_kind\\(tag\\), access\\) \\{\\s+\\(birth_step::TenantAccessTag::Open, _\\) => TenantAccess::Open,\\s*(?://[^\\n]*\\s*)*\\(birth_step::TenantAccessTag::Restricted, Some\\(AttachmentAccess::Restricted \\{ identities, ceilings, \\.\\. \\}\\)\\) => \\{\\s+TenantAccess::restricted\\(identities, ceilings\\)\\s+\\}\\s+_ => TenantAccess::Hidden,"
+      }
+    },
+    {
+      "paths": ["rust/crates/session/src/admission/admission_step.rs"],
+      "require": {
+        "native admission forwards the original request only on success": "fn authorized_request<T, A, E>\\(request: T, authorization: Result<A, E>\\) -> Result<T, E> \\{\\s*match authorization \\{\\s*Ok\\(_\\) => Ok\\(request\\),\\s*Err\\(refusal\\) => Err\\(refusal\\),\\s*\\}\\s*\\}",
+        "erasure selects the supplied database exactly for erase requests": "fn erasure_target<T>\\(erases: bool, database: T\\) -> Option<T> \\{\\s*if erases \\{ Some\\(database\\) \\} else \\{ None \\}\\s*\\}"
       }
     }
   ]
