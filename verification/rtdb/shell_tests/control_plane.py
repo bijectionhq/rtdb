@@ -4981,8 +4981,6 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, replacement in (
             ("waking a cold head passes its declared loss birth into seat acquisition",
              "&looked.way, continues).await", "&looked.way, None).await"),
-            ("the restore marker pairs the acknowledged frame with its own seal",
-             "log.acknowledged_frame(&segment, at, segment_end)", "log.acknowledged_frame(&segment, at, None)"),
             ("disposal never drops a forked genesis without a durable birth copy",
              "Ask::Birth => view.require_durable_birth(log, segment).await?,", "Ask::Birth => {}"),
             ("disposal never drops a forked genesis without a durable birth copy",

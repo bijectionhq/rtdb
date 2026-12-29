@@ -1709,9 +1709,6 @@ class ReclamationShellTests(ShellCase):
         for shell, law, original, replacement in (
             ("inherited-restore", 'a restore is answered only while the head of the log is in this pool and has not ended',
              "                Err(error) => return Err(log_error(error)),\n            }),\n            Ask::Timers", "                Err(_) => false,\n            }),\n            Ask::Timers"),
-            ("inherited-restore", "public restore retry returns the retained proof and marker",
-             'Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence")',
-             'Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_EPOCH, "The recorded restore has no cut evidence")'),
             ("predicate-erasure", "delivery judges the recorded deadline on a fresh keeper witness's upper bound and refuses without one",
              'Anomaly::from_code(rtdb_log::errors::UNWITNESSED, "no seat")',
              'Anomaly::from_code(rtdb_log::errors::LOG_UNKNOWN, "no seat")'),

@@ -194,6 +194,50 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_restore_retry_preserves_prior_uncertainty(self):
+        law = "a restore whose receipt is stored is never refused as not applied"
+        for original, mutant in (
+            ("if recorded.answers(to)", "if true"),
+            ("Err(invalid_restore().with_prior_use_unknown())", "Err(invalid_restore())"),
+            (".and_then(|recorded| recorded.ok_or_else(invalid_restore)).map_err(Anomaly::with_prior_use_unknown)",
+             ".and_then(|recorded| recorded.ok_or_else(invalid_restore))"),
+            (".map(Some).map_err(Anomaly::with_prior_use_unknown);", ".map(Some);"),
+            ("committed.retry == retry", "false"),
+        ):
+            self.check_rejected_replacements("hold-private-rewind", law, original, (mutant,))
+
+    def test_restore_receipt_authenticates_the_frame_at_the_marker(self):
+        law = "the saved restore receipt binds its marker digest to the authenticated frame"
+        for original, mutant in (
+            ("kept.verify(log, database)?;", ""),
+            ("StoredFrame::decode(&marker.body)?.opening.header.digest()", "[0; 32]"),
+            ("Self::of(recorded.restore.clone(), &kept)?.marker == recorded.marker", "true"),
+            ("Version(recorded.restore.position)", "Version(recorded.restore.at)"),
+        ):
+            self.check_rejected_replacements("hold-private-rewind", law, original, (mutant,))
+
+    def test_restore_marker_uses_the_retained_packet_and_opening(self):
+        law = "the restore marker pairs the acknowledged frame with its own seal"
+        for original, mutant in (
+            ("self.write_view().applied_packet(at)", "self.write_view().applied_packet(BIRTH)"),
+            ("open_restore_opening(at, packet.frame(at)", "open_restore_opening(at, packet.frame(BIRTH)"),
+            ("kept.packet.frame(kept.marker_position())", "kept.packet.frame(kept.packet.last())"),
+            ("sealed: packet_bytes(packet)?", "sealed: Vec::new()"),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (mutant,))
+
+    def test_restore_retry_returns_the_recorded_cut_and_proof(self):
+        law = "public restore retry returns the retained proof and marker"
+        for original, mutant in (
+            ("reader.recorded_restore(retry_digest)", "reader.recorded_restore([0; 32])"),
+            ('Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_SCOPE, "The recorded restore has no cut evidence")',
+             'Anomaly::from_code(rtdb_cell_registers::errors::RESTORE_EPOCH, "The recorded restore has no cut evidence")'),
+            ("cap: Version(restore.position)", "cap: Version(restore.at)"),
+            ("marker: recorded.marker,", "marker: other.marker,"),
+            ("sealed_restore: recorded.sealed_restore,", "sealed_restore: Vec::new(),"),
+        ):
+            self.check_rejected_replacements("inherited-restore", law, original, (mutant,))
+
     def test_receipt_opening_precedes_an_unappended_answer(self):
         prefix = "the acknowledged cut and ancestry come from one durable state after prefix admission"
         stored = "only a current stored receipt or an opened replay can supply an answer"
@@ -554,12 +598,6 @@ class WriterShellTests(ShellCase):
              'let holds = fence.settled()? == RestoreEnd::Recorded;', ('let holds = false;',)),
             ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
              'Err(log_anomaly(Cause::Busy).with_prior_use_unknown()),', ('Err(log_anomaly(Cause::Busy)),',)),
-            ('hold-private-rewind', 'a restore whose receipt is stored is never refused as not applied',
-             'saved.ok_or_else(invalid_restore)?).await\n                    .map_err(Anomaly::with_prior_use_unknown),',
-             ('saved.ok_or_else(invalid_restore)?).await,',)),
-            ('hold-private-rewind', 'a restore whose receipt is stored is never refused as not applied',
-             'return self.shown_restore(log, saved).await.map_err(Anomaly::with_prior_use_unknown);',
-             ('return self.shown_restore(log, saved).await;',)),
             ('hold-private-rewind', 'early restore refusals use the captured claim or the original empty fence',
              'port.answer(ask).await.unwrap_or_else(Told::Failed);', ('port.answer(ask).await.unwrap_or(Told::Done);',)),
             ('hold-private-rewind', 'only the owner that ends the attempt opens the work before the append and holds the private writer',
@@ -568,8 +606,6 @@ class WriterShellTests(ShellCase):
              'rewind_ticket(gate, at).await?.unsent();', ('drop(rewind_ticket(gate, at).await?);',)),
             ('hold-stream-takeover', 'G6 the settle is bounded by HOLD_ARM_WAIT plus one takeover, then TakeoverBlocked (\u00a72.10-H.19 G6, HC3\u2032)',
              '() = monotonic.sleep_until(give_up) => Err(takeover_blocked()),', ('() = std::future::pending::<()>() => Err(takeover_blocked()),',)),
-            ('hold-private-rewind', 'the saved restore receipt binds its marker digest to the authenticated frame',
-             '|| sealed_restore.frame.opening.header.digest() != recorded.marker.frame_digest', ('',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
              '&& bound.predecessor_epoch == scope.predecessor_epoch ', ('',)),
             ('hold-private-rewind', 'reopening a private receipt checks the original epochs before root publication',
