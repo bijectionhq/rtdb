@@ -27,6 +27,21 @@
     "proof::laws::accepted_body_has_one_size": "verification/verus/w50_a08_steps/laws.rs"
   },
   "controls": {
+    "w50-a08-skip-parent": {
+      "defect": "Skip the parent cut on a fresh fork.",
+      "mutate": [{"file": "verification/verus/w50_a08_steps/laws.rs", "find": "roots::needs_cut(false, true)", "replace": "!roots::needs_cut(false, true)"}],
+      "expect": [{"file": "verification/verus/w50_a08_steps/laws.rs", "function": "uncapped_fork_still_checks_parent", "category": "postcondition not satisfied"}]
+    },
+    "w50-a08-clear-valid-time": {
+      "defect": "Clear a valid-time ceiling at settlement.",
+      "mutate": [{"file": "verification/verus/w50_a08_steps/laws.rs", "find": "fork::capped(time, version, time, version, true)", "replace": "!fork::capped(time, version, time, version, true)"}],
+      "expect": [{"file": "verification/verus/w50_a08_steps/laws.rs", "function": "settled_fork_keeps_valid_time", "category": "postcondition not satisfied"}]
+    },
+    "w50-a08-diverge-sizes": {
+      "defect": "Assign different manifest sizes to the same accepted body.",
+      "mutate": [{"file": "verification/verus/w50_a08_steps/laws.rs", "find": "ensures first == second", "replace": "ensures first != second"}],
+      "expect": [{"file": "verification/verus/w50_a08_steps/laws.rs", "function": "accepted_body_has_one_size", "category": "postcondition not satisfied"}]
+    },
     "w50-a08-durable-roots-pending-parent": {
       "defect": "Checks the parent only after settlement.",
       "mutate": [

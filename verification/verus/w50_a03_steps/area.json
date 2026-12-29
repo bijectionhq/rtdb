@@ -29,6 +29,31 @@
     "proof::laws::published_is_never_unbound": "verification/verus/w50_a03_steps/laws.rs"
   },
   "controls": {
+    "w50-a03-accept-foreign": {
+      "defect": "Settle a foreign receipt with its recorded outcome.",
+      "mutate": [{"file": "verification/verus/w50_a03_steps/laws.rs", "find": "winner(false, recorded) == None", "replace": "winner(false, recorded) == recorded"}],
+      "expect": [{"file": "verification/verus/w50_a03_steps/laws.rs", "function": "foreign_receipt_cannot_settle", "category": "postcondition not satisfied"}]
+    },
+    "w50-a03-drop-replay": {
+      "defect": "Discard the outcome of a repeated order.",
+      "mutate": [{"file": "verification/verus/w50_a03_steps/laws.rs", "find": "winner(true, Some(outcome)) == Some(outcome)", "replace": "winner(true, Some(outcome)) == None"}],
+      "expect": [{"file": "verification/verus/w50_a03_steps/laws.rs", "function": "repeated_order_can_only_replay", "category": "postcondition not satisfied"}]
+    },
+    "w50-a03-exclude-limit": {
+      "defect": "Exclude a hold exactly at the retention limit.",
+      "mutate": [{"file": "verification/verus/w50_a03_steps/laws.rs", "find": "ensures same, duration <= limit", "replace": "ensures same, duration < limit"}],
+      "expect": [{"file": "verification/verus/w50_a03_steps/laws.rs", "function": "terminal_scope_is_bounded", "category": "postcondition not satisfied"}]
+    },
+    "w50-a03-lose-ended-head": {
+      "defect": "Classify an ended head as unpublished.",
+      "mutate": [{"file": "verification/verus/w50_a03_steps/laws.rs", "find": "classify(true, unbound) == HeadState::Ended", "replace": "classify(true, unbound) == HeadState::Unpublished"}],
+      "expect": [{"file": "verification/verus/w50_a03_steps/laws.rs", "function": "inspection_preserves_the_head", "category": "postcondition not satisfied"}]
+    },
+    "w50-a03-deny-publication": {
+      "defect": "Classify a published head as unpublished.",
+      "mutate": [{"file": "verification/verus/w50_a03_steps/laws.rs", "find": "classify(ended, false) != HeadState::Unpublished", "replace": "classify(ended, false) == HeadState::Unpublished"}],
+      "expect": [{"file": "verification/verus/w50_a03_steps/laws.rs", "function": "published_is_never_unbound", "category": "postcondition not satisfied"}]
+    },
     "cell_unbound_ignores_import": {
       "defect": "Allows this pool to judge an id reserved by an import.",
       "mutate": [

@@ -34,6 +34,21 @@
     "proof::judgment_step::incarnation_admitted": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs"
   },
   "controls": {
+    "w50-a04-skip-birth": {
+      "defect": "Start replay one version after birth.",
+      "mutate": [{"file": "verification/verus/w50_a04_steps/laws.rs", "find": "warm_start_spec(floor, None) == (Some(1u64), 1u64)", "replace": "warm_start_spec(floor, None) == (Some(1u64), 2u64)"}],
+      "expect": [{"file": "verification/verus/w50_a04_steps/laws.rs", "function": "unrooted_opening_starts_at_birth", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-leave-ordinal": {
+      "defect": "Leave an outstanding ordinal in complete correction evidence.",
+      "mutate": [{"file": "verification/verus/w50_a04_steps/laws.rs", "find": "remaining == 0,", "replace": "remaining == 1,"}],
+      "expect": [{"file": "verification/verus/w50_a04_steps/laws.rs", "function": "correction_requires_erase_and_complete_evidence", "category": "postcondition not satisfied"}]
+    },
+    "w50-a04-drop-row-scope": {
+      "defect": "Drop row scope when deciding whether to read images.",
+      "mutate": [{"file": "verification/verus/w50_a04_steps/laws.rs", "find": "reads_images_spec(selection, true)", "replace": "reads_images_spec(selection, false)"}],
+      "expect": [{"file": "verification/verus/w50_a04_steps/laws.rs", "function": "scoped_moving_totals_read_images", "category": "postcondition not satisfied"}]
+    },
     "w50-a04-warm-start": {
       "defect": "Skip the required anchor comparison when resuming a retained prefix.",
       "mutate": [

@@ -25,6 +25,26 @@
     "proof::laws::a_covered_replay_needs_no_range_rows": "verification/verus/w50_a06_steps/laws.rs"
   },
   "controls": {
+    "w50-a06-split-points": {
+      "defect": "Allow a named point filter to split into fragments.",
+      "mutate": [{"file": "verification/verus/w50_a06_steps/laws.rs", "find": "!fragment_eligible(true, text, 1, false, false)", "replace": "fragment_eligible(true, text, 1, false, false)"}],
+      "expect": [{"file": "verification/verus/w50_a06_steps/laws.rs", "function": "named_points_keep_their_filter", "category": "postcondition not satisfied"}]
+    },
+    "w50-a06-split-text": {
+      "defect": "Extend fragment eligibility to a text query.",
+      "mutate": [{"file": "verification/verus/w50_a06_steps/laws.rs", "find": "ensures fragment_eligible(points, false, 1, false, false)", "replace": "ensures fragment_eligible(points, true, 1, false, false)"}],
+      "expect": [{"file": "verification/verus/w50_a06_steps/laws.rs", "function": "unfiltered_claim_can_split_without_text", "category": "postcondition not satisfied"}]
+    },
+    "w50-a06-resume-point": {
+      "defect": "Resume a point witness before delivering its winner.",
+      "mutate": [{"file": "verification/verus/w50_a06_steps/laws.rs", "find": "point, !can_resume(point, streaming)", "replace": "point, can_resume(point, streaming)"}],
+      "expect": [{"file": "verification/verus/w50_a06_steps/laws.rs", "function": "an_undelivered_witness_needs_its_winner", "category": "postcondition not satisfied"}]
+    },
+    "w50-a06-fetch-covered-row": {
+      "defect": "Require a recorded range row for a covered replay.",
+      "mutate": [{"file": "verification/verus/w50_a06_steps/laws.rs", "find": "!needs_row(false, false, true)", "replace": "needs_row(false, false, true)"}],
+      "expect": [{"file": "verification/verus/w50_a06_steps/laws.rs", "function": "a_covered_replay_needs_no_range_rows", "category": "postcondition not satisfied"}]
+    },
     "w50-a06-series-support-probe": {
       "defect": "Includes the first instant outside the support.",
       "mutate": [

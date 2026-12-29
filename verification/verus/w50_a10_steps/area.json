@@ -28,6 +28,31 @@
     "proof::terminal_w50_step::inherited_prefix": "rust/crates/cell/src/lifecycle/seats/terminal/terminal_w50_step.rs"
   },
   "controls": {
+    "w50-a10-ignore-handoff": {
+      "defect": "Pin the located version despite a handoff.",
+      "mutate": [{"file": "verification/verus/w50_a10_steps/laws.rs", "find": "pinned(located, Some(handed)) == handed", "replace": "pinned(located, Some(handed)) == located"}],
+      "expect": [{"file": "verification/verus/w50_a10_steps/laws.rs", "function": "handoff_overrides_the_located_version", "category": "postcondition not satisfied"}]
+    },
+    "w50-a10-ignore-serving": {
+      "defect": "Require both counter checks even when the node has stopped serving.",
+      "mutate": [{"file": "verification/verus/w50_a10_steps/laws.rs", "find": "<==> waits && !relied_on && serving", "replace": "<==> waits && !relied_on"}],
+      "expect": [{"file": "verification/verus/w50_a10_steps/laws.rs", "function": "counter_checks_follow_the_last_delivery_opportunity", "category": "postcondition not satisfied"}]
+    },
+    "w50-a10-accept-birth": {
+      "defect": "Accept a distinct inherited birth as the published cut.",
+      "mutate": [{"file": "verification/verus/w50_a10_steps/laws.rs", "find": "ensures !same_cut(frontier(Some(root), Some(birth), true, 0, basis), time, birth, time)", "replace": "ensures same_cut(frontier(Some(root), Some(birth), true, 0, basis), time, birth, time)"}],
+      "expect": [{"file": "verification/verus/w50_a10_steps/laws.rs", "function": "an_inherited_birth_cannot_substitute_for_a_published_root", "category": "postcondition not satisfied"}]
+    },
+    "w50-a10-prefer-birth": {
+      "defect": "Prefer the inherited birth when a root is available.",
+      "mutate": [{"file": "verification/verus/w50_a10_steps/laws.rs", "find": "frontier(Some(root), Some(birth), true, 0, basis) == root", "replace": "frontier(Some(root), Some(birth), true, 0, basis) == birth"}],
+      "expect": [{"file": "verification/verus/w50_a10_steps/laws.rs", "function": "a_published_root_supersedes_an_inherited_birth", "category": "postcondition not satisfied"}]
+    },
+    "w50-a10-split-tag": {
+      "defect": "Decode a shared receipt byte as two distinct tags.",
+      "mutate": [{"file": "verification/verus/w50_a10_steps/laws.rs", "find": "ensures a == b,", "replace": "ensures a != b,"}],
+      "expect": [{"file": "verification/verus/w50_a10_steps/laws.rs", "function": "receipt_tags_are_injective", "category": "postcondition not satisfied"}]
+    },
     "w50-a10-seat-version": {
       "defect": "Ignores the handed version when a different head was located.",
       "mutate": [

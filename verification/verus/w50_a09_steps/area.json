@@ -27,6 +27,26 @@
     "proof::seats_step::applied_revision": "rust/crates/cell/src/lifecycle/seats/seats_step.rs"
   },
   "controls": {
+    "w50-a09-retain-suspended": {
+      "defect": "Keep a suspended writer in its seat.",
+      "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "ensures releases(Seal::Release)", "replace": "ensures !releases(Seal::Release)"}],
+      "expect": [{"file": "verification/verus/w50_a09_steps/laws.rs", "function": "a_suspension_releases_its_seat", "category": "postcondition not satisfied"}]
+    },
+    "w50-a09-release-adopted": {
+      "defect": "Release the destination seat during adoption.",
+      "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "!releases(Seal::Adopt)", "replace": "releases(Seal::Adopt)"}],
+      "expect": [{"file": "verification/verus/w50_a09_steps/laws.rs", "function": "adoption_keeps_the_destination_seat", "category": "postcondition not satisfied"}]
+    },
+    "w50-a09-overlap-images": {
+      "defect": "Include the next image's first position in its predecessor.",
+      "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "Some((next - 1) as u64)", "replace": "Some(next)"}],
+      "expect": [{"file": "verification/verus/w50_a09_steps/laws.rs", "function": "consecutive_images_partition_the_prefix", "category": "postcondition not satisfied"}]
+    },
+    "w50-a09-extend-prefix": {
+      "defect": "Give an image starting beyond the prefix a terminal position.",
+      "mutate": [{"file": "verification/verus/w50_a09_steps/laws.rs", "find": "interval_end(from, next, last) == None", "replace": "interval_end(from, next, last) == Some(last)"}],
+      "expect": [{"file": "verification/verus/w50_a09_steps/laws.rs", "function": "no_image_starts_after_the_erase_prefix", "category": "postcondition not satisfied"}]
+    },
     "refuse_the_first_eligible_writer": {
       "defect": "The seat refuses the first epoch above all retired writers.",
       "mutate": [{"file": "rust/crates/cell/src/tenure.rs", "find": "    floor <= opened\n}", "replace": "    floor < opened\n}"}],

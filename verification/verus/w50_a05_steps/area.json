@@ -18,6 +18,16 @@
     "proof::laws::only_genesis_omits_time": "verification/verus/w50_a05_steps/laws.rs"
   },
   "controls": {
+    "w50-a05-invent-place": {
+      "defect": "Report a placement even when publication fails.",
+      "mutate": [{"file": "verification/verus/w50_a05_steps/laws.rs", "find": "absent.1 == None", "replace": "absent.1 == Some(place)"}],
+      "expect": [{"file": "verification/verus/w50_a05_steps/laws.rs", "function": "publication_preserves_terminal", "category": "postcondition not satisfied"}]
+    },
+    "w50-a05-omit-first-time": {
+      "defect": "Omit the timestamp at the first positive position.",
+      "mutate": [{"file": "verification/verus/w50_a05_steps/laws.rs", "find": "time.is_none() <==> position == 0", "replace": "time.is_none() <==> position <= 1"}],
+      "expect": [{"file": "verification/verus/w50_a05_steps/laws.rs", "function": "only_genesis_omits_time", "category": "postcondition not satisfied"}]
+    },
     "w50-a05-terminal": {
       "defect": "A completed batch loses its publication position even on success.",
       "mutate": [

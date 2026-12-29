@@ -28,6 +28,21 @@
     "proof::receipt_reclamation_step::visit_claimed": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs"
   },
   "controls": {
+    "w50-a11-reopen-receipt": {
+      "defect": "Move an expired receipt above the published floor.",
+      "mutate": [{"file": "verification/verus/w50_a11_steps/laws.rs", "find": "issued <= expiry_floor_rule(Some(through))", "replace": "issued > expiry_floor_rule(Some(through))"}],
+      "expect": [{"file": "verification/verus/w50_a11_steps/laws.rs", "function": "publication_never_reopens_a_receipt", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-reuse-replaced": {
+      "defect": "Reuse the replaced writer's epoch for its successor.",
+      "mutate": [{"file": "verification/verus/w50_a11_steps/laws.rs", "find": "successor > prior, successor > replaced", "replace": "successor > prior, successor == replaced"}],
+      "expect": [{"file": "verification/verus/w50_a11_steps/laws.rs", "function": "a_restored_writer_is_retired", "category": "postcondition not satisfied"}]
+    },
+    "w50-a11-lift-quarantine": {
+      "defect": "Lift quarantine solely because the cut matches.",
+      "mutate": [{"file": "verification/verus/w50_a11_steps/laws.rs", "find": "verified == held, blocks_end_rule(true, true)", "replace": "verified == held, !blocks_end_rule(true, true)"}],
+      "expect": [{"file": "verification/verus/w50_a11_steps/laws.rs", "function": "matching_a_cut_does_not_lift_quarantine", "category": "postcondition not satisfied"}]
+    },
     "w50-a11-may-bind": {
       "defect": "Routes the actor to a different feed.",
       "mutate": [
