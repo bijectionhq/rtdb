@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the logins and order keys of an account, the window and the outages of a feed, the pages of an archive sweep, the objects beside a head and the stored values of a series.",
+  "summary": "Account logins and order keys, feed registration and outages, and stored series tags, extents and memory charges.",
   "caller_sources": [
     "rust/crates/client/src/admin.rs",
     "rust/crates/client/src/window.rs",
@@ -27,6 +27,8 @@
     "proof::numeric_w40_step::spacing_tag": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::tagged_spacing": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::stored_count": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
+    "proof::numeric_w40_step::payload_extent": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
+    "proof::numeric_w40_step::stored_end": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::field_charge": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::numbers_charge": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
     "proof::numeric_w40_step::column_charge": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
@@ -38,6 +40,86 @@
     "proof::laws::a_tag_names_one_spacing": "verification/verus/w39_c08_steps/laws.rs"
   },
   "controls": {
+    "require_distinct_millis": {
+      "defect": "Require strictly increasing milliseconds even within one millisecond.",
+      "mutate": [{"file": "verification/verus/w39_c08_steps/laws.rs", "find": "->Some_0 <= admin_step::millis_of(later)", "replace": "->Some_0 < admin_step::millis_of(later)"}],
+      "expect": [{"file": "verification/verus/w39_c08_steps/laws.rs", "function": "keys_keep_the_order_of_their_times", "category": "postcondition not satisfied"}]
+    },
+    "backdate_key": {
+      "defect": "Date the key one millisecond before issuance.",
+      "mutate": [{"file": "verification/verus/w39_c08_steps/laws.rs", "find": "after_1970(admin_step::millis_of(micros)->Some_0)", "replace": "after_1970(admin_step::millis_of(micros)->Some_0 - 1)"}],
+      "expect": [{"file": "verification/verus/w39_c08_steps/laws.rs", "function": "a_made_key_is_dated", "category": "postcondition not satisfied"}]
+    },
+    "take_across_gap": {
+      "defect": "Register awaited interests even across a cursor gap.",
+      "mutate": [{"file": "verification/verus/w39_c08_steps/laws.rs", "find": "is Take <==> at_cursor && awaited", "replace": "is Take <==> awaited"}],
+      "expect": [{"file": "verification/verus/w39_c08_steps/laws.rs", "function": "a_gap_takes_nothing_from_a_window", "category": "postcondition not satisfied"}]
+    },
+    "merge_numeric_tags": {
+      "defect": "Compare only the low bit of each stored value tag.",
+      "mutate": [{"file": "verification/verus/w39_c08_steps/laws.rs", "find": "numeric::tag_of(one) == numeric::tag_of(other)", "replace": "numeric::tag_of(one) % 2 == numeric::tag_of(other) % 2"}],
+      "expect": [{"file": "verification/verus/w39_c08_steps/laws.rs", "function": "a_tag_names_one_value", "category": "postcondition not satisfied"}]
+    },
+    "order_spacing_tags": {
+      "defect": "Treat ordered spacing tags as equal.",
+      "mutate": [{"file": "verification/verus/w39_c08_steps/laws.rs", "find": "numeric::spacing_of(one) == numeric::spacing_of(other)", "replace": "numeric::spacing_of(one) <= numeric::spacing_of(other)"}],
+      "expect": [{"file": "verification/verus/w39_c08_steps/laws.rs", "function": "a_tag_names_one_spacing", "category": "postcondition not satisfied"}]
+    },
+    "decimal_as_float": {
+      "defect": "Write a decimal with the floating point tag.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "Stored::Decimal => 3,", "replace": "Stored::Decimal => 2,"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "value_tag", "category": "postcondition not satisfied"}]
+    },
+    "null_as_integer": {
+      "defect": "Read a null tag as an integer.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "Some(Stored::Null)", "replace": "Some(Stored::Int64)"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "tagged_value", "category": "postcondition not satisfied"}]
+    },
+    "offsets_as_step": {
+      "defect": "Write an offset frame with a regular step tag.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "Spaced::Offsets => 1,", "replace": "Spaced::Offsets => 0,"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "spacing_tag", "category": "postcondition not satisfied"}]
+    },
+    "accept_unknown_spacing": {
+      "defect": "Read tag two as offsets.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "} else if tag == 1 {\n        Some(Spaced::Offsets)", "replace": "} else if tag <= 2 {\n        Some(Spaced::Offsets)"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "tagged_spacing", "category": "postcondition not satisfied"}]
+    },
+    "drop_max_count": {
+      "defect": "Reject the largest representable sample count.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "if count <= 0xffff", "replace": "if count < 0xffff"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "stored_count", "category": "postcondition not satisfied"}]
+    },
+    "reject_empty_payload": {
+      "defect": "Reject a frame ending exactly at its header.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "if len < header {", "replace": "if len <= header {"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "payload_extent", "category": "postcondition not satisfied"}]
+    },
+    "reject_exact_end": {
+      "defect": "Require an extra byte after the stored payload.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "if end as u64 <= stored", "replace": "if (end as u64) < stored"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "stored_end", "category": "postcondition not satisfied"}]
+    },
+    "discard_overflow": {
+      "defect": "Reset an overflowing charge to zero.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "more > u64::MAX - cost { u64::MAX }", "replace": "more > u64::MAX - cost { 0 }"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "plus", "category": "postcondition not satisfied"}]
+    },
+    "half_sample_cost": {
+      "defect": "Charge four bytes for an eight-byte sample.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "8 * (samples as u64)", "replace": "4 * (samples as u64)"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "numbers_charge", "category": "postcondition not satisfied"}]
+    },
+    "omit_name": {
+      "defect": "Skip the field name cost.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "plus(entry as u64, name as u64)", "replace": "entry as u64"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "field_charge", "category": "postcondition not satisfied"}]
+    },
+    "omit_samples": {
+      "defect": "Charge only the column metadata.",
+      "mutate": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "find": "plus(field_charge(entry, name), numbers_charge(samples))", "replace": "field_charge(entry, name)"}],
+      "expect": [{"file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs", "function": "column_charge", "category": "postcondition not satisfied"}]
+    },
     "w39_c08_admin_account_fits": {
       "defect": "Takes a name with a colon, which ends it early.",
       "mutate": [

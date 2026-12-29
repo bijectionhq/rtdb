@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for failover certificate IDs, join charges, successors of ended logs and terminal submission replies.",
+  "summary": "Failover certificate IDs and version uniqueness, successors of ended logs and terminal submission replies.",
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/failover.rs",
     "rust/crates/unit-store/src/lineage/settled_children.rs",
@@ -16,6 +16,7 @@
     "proof::settled_children_step::ChildShown::default": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::settled_children_step::standing": "rust/crates/unit-store/src/lineage/settled_children/settled_children_step.rs",
     "proof::failover_w40_step::is_named": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
+    "proof::failover_w40_step::unique_version": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs",
     "proof::submit_stream_w40_step::fields_fit": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::submit_stream_w40_step::applied_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
     "proof::submit_stream_w40_step::erased_fits": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs",
@@ -29,6 +30,56 @@
     "proof::laws::an_early_decision_is_not_late": "verification/verus/w39_c03_steps/laws.rs"
   },
   "controls": {
+    "reject_first_id": {
+      "defect": "Reject the first nonzero certificate ID.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "find": "id != 0", "replace": "id > 1"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "function": "is_named", "category": "postcondition not satisfied"}]
+    },
+    "accept_duplicate_version": {
+      "defect": "Keep the first version despite a duplicate database entry.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "find": "if another { None } else { first }", "replace": "first"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "function": "unique_version", "category": "postcondition not satisfied"}]
+    },
+    "lose_disposal": {
+      "defect": "Allow a disposed child to lose its disposal record.",
+      "mutate": [{"file": "verification/verus/w39_c03_steps/laws.rs", "find": "earlier.disposed ==> later.disposed", "replace": "later.disposed ==> earlier.disposed"}],
+      "expect": [{"file": "verification/verus/w39_c03_steps/laws.rs", "function": "a_settled_successor_stays_settled", "category": "postcondition not satisfied"}]
+    },
+    "allow_refusal_fields": {
+      "defect": "Accept refusal evidence on a successful reply.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "!has_fields || refused", "replace": "!has_fields || !refused"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "fields_fit", "category": "postcondition not satisfied"}]
+    },
+    "ignore_announcement": {
+      "defect": "Accept a head without a digest after announcing a decision.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "has_digest || !announced", "replace": "has_digest || announced"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "applied_fits", "category": "postcondition not satisfied"}]
+    },
+    "erase_without_time": {
+      "defect": "Accept a signed erase without its time.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "framed == sealed && framed == timed && (framed || !committed)", "replace": "framed == sealed && (framed || !committed)"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "erased_fits", "category": "postcondition not satisfied"}]
+    },
+    "untimed_decision": {
+      "defect": "Accept a positive decision position without a timestamp.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "!decided || (position > 0 && timed)", "replace": "!decided || position > 0"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "cut_fits", "category": "postcondition not satisfied"}]
+    },
+    "short_opening": {
+      "defect": "Accept a truncated refusal salt.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "sealed && framed && len == 32", "replace": "sealed && framed && len <= 32"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "proves_refusal", "category": "postcondition not satisfied"}]
+    },
+    "exclude_window_floor": {
+      "defect": "Treat an assignment at the inclusive floor as early.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "=> at < floor,\n", "replace": "=> at <= floor,\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "is_early", "category": "postcondition not satisfied"}]
+    },
+    "ignore_refusal_class": {
+      "defect": "Bind evidence for a refusal of the wrong class.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "find": "!appended_nothing && class_fits && proven", "replace": "!appended_nothing && proven"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_stream/submit_stream_w40_step.rs", "function": "is_bound", "category": "postcondition not satisfied"}]
+    },
     "empty_successor_claims_a_root": {
       "defect": "A successor without evidence releases the ended log by claiming a covered root at zero.",
       "mutate": [
