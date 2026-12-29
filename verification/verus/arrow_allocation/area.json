@@ -66,6 +66,49 @@
     "proof::laws::bits_behind_the_rows_say_nothing": "verification/verus/arrow_allocation/laws.rs"
   },
   "controls": {
+    "last_count_decides_patch": {
+      "defect": "A known count clears a previous request for a bitmap, making the result depend on node order.",
+      "mutate": [
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "count >= -1 && (unknown || count == -1)", "replace": "count == -1"},
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "count >= 0 && !unknown", "replace": "count >= 0"},
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "Some(unknown || needs_patch(count))", "replace": "Some(needs_patch(count))"}
+      ],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "count_order_does_not_hide_a_bad_node", "category": "assertion failed"}]
+    },
+    "inventory_includes_its_end": {
+      "defect": "The reader and its contract accept the byte immediately past the final count word.",
+      "mutate": [
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "out == (index < entries)", "replace": "out == (index <= entries)"},
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "{ index < entries }", "replace": "{ index <= entries }"}
+      ],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "a_node_holds_its_count", "category": "assertion failed"}]
+    },
+    "probe_stops_at_stated_size": {
+      "defect": "The probe and its contract stop at the stated length, so an oversized bitmap appears exact.",
+      "mutate": [
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "out is Some <==> expected < u64::MAX,\n    out matches Some(limit) ==> limit == expected + 1,", "replace": "out == Some(expected),"},
+        {"file": "rust/crates/ipc/src/validity.rs", "find": "expected.checked_add(1)", "replace": "Some(expected)"}
+      ],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "probing_preserves_exactness", "category": "assertion failed"}]
+    },
+    "page_drops_previous_allocations": {
+      "defect": "Each message replaces the earlier charge, so the final page loses its descriptors and dictionary.",
+      "mutate": [
+        {"file": "rust/crates/ipc/src/allocation.rs", "find": "out is Some <==> retained + metadata + body <= usize::MAX,", "replace": "out is Some <==> metadata + body <= usize::MAX,"},
+        {"file": "rust/crates/ipc/src/allocation.rs", "find": "total == retained + metadata + body,", "replace": "total == metadata + body,"},
+        {"file": "rust/crates/ipc/src/allocation.rs", "find": "addressed(retained as u128 + metadata as u128 + body as u128)", "replace": "addressed(metadata as u128 + body as u128)"}
+      ],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "copy_page_retains_both_messages", "category": "assertion failed"}]
+    },
+    "footer_replaces_base_reservation": {
+      "defect": "The footer charge and its contract discard the decoder's initial reservation.",
+      "mutate": [
+        {"file": "rust/crates/ipc/src/allocation.rs", "find": "(64 * length + base <= usize::MAX)", "replace": "(64 * length <= usize::MAX)"},
+        {"file": "rust/crates/ipc/src/allocation.rs", "find": "bytes == 64 * length + base,", "replace": "bytes == 64 * length,"},
+        {"file": "rust/crates/ipc/src/allocation.rs", "find": "addressed(64 * length as u128 + base as u128)", "replace": "addressed(64 * length as u128)"}
+      ],
+      "expect": [{"file": "verification/verus/arrow_allocation/laws.rs", "function": "footer_is_paid_once", "category": "assertion failed"}]
+    },
     "known_zero_null_count_patched": {
       "defect": "A known zero null count is overwritten from the bitmap.",
       "mutate": [{"file": "rust/crates/ipc/src/validity.rs", "find": "{ count == -1 }", "replace": "{ count <= 0 }"}],

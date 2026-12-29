@@ -782,7 +782,7 @@ The table says what is registered. A run record says what passed.
 | [`arc_signs`](../verus/arc_signs/area.json) | 24 | 22 | `rust/crates/geometry/src/arcs/point.rs`, `rust/crates/geometry/src/arcs/signs.rs` |
 | [`archive_spans`](../verus/archive_spans/area.json) | 17 | 19 | `rust/crates/maintenance/src/compact/archive_step.rs`, `rust/crates/maintenance/src/compact/cold_tier_step.rs` |
 | [`arm_row_support`](../verus/arm_row_support/area.json) | 3 | 2 | `rust/crates/submit/src/submit/row_support.rs` |
-| [`arrow_allocation`](../verus/arrow_allocation/area.json) | 51 | 41 | `rust/crates/ipc/src/allocation.rs`, `rust/crates/ipc/src/validity.rs` |
+| [`arrow_allocation`](../verus/arrow_allocation/area.json) | 51 | 46 | `rust/crates/ipc/src/allocation.rs`, `rust/crates/ipc/src/validity.rs` |
 | [`arrow_page_cut`](../verus/arrow_page_cut/area.json) | 6 | 8 | `rust/crates/format/src/ipc/page_cut.rs` |
 | [`arrow_slice_rules`](../verus/arrow_slice_rules/area.json) | 25 | 27 | `rust/crates/format/src/batch_ipc/slice_step.rs`, `rust/crates/ipc/src/slice_rules.rs` |
 | [`arrow_tail`](../verus/arrow_tail/area.json) | 3 | 3 | `rust/crates/ipc/src/arrow_tail.rs` |
