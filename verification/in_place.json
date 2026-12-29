@@ -6391,6 +6391,181 @@
         "rtdb_adapter_services::verbs::verbs_step::watch_event_valid": "rust/crates/adapter-services/src/verbs/verbs_step.rs"
       },
       "controls": {
+        "interval_self_ranks_lower": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::two",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "by.rank(a, a) == Ordering::Equal,",
+          "replace": "by.rank(a, a) == Ordering::Less,",
+          "defect": "Ranks a key below itself."
+        },
+        "interval_rank_chain_reverses": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::three",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "by.rank(a, c) != Ordering::Greater,",
+          "replace": "by.rank(a, c) == Ordering::Greater,",
+          "defect": "Puts the first key above the last in a nondecreasing chain."
+        },
+        "interval_starts_keep_direction": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::two_starts",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures starts(by, a, b) == flip(starts(by, b, a)),",
+          "replace": "ensures starts(by, a, b) == starts(by, b, a),",
+          "defect": "Keeps the comparison direction when exchanging two starts."
+        },
+        "interval_start_chain_excludes_ties": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::three_starts",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "starts(by, a, c) != Ordering::Greater,",
+          "replace": "starts(by, a, c) == Ordering::Less,",
+          "defect": "Requires strictly increasing endpoints even when three starts tie."
+        },
+        "interval_chain_runs_backwards": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::chained",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures precedes(by, a, c),",
+          "replace": "ensures precedes(by, c, a),",
+          "defect": "Orders the last entry before the first."
+        },
+        "interval_order_runs_both_ways": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::apart",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures !precedes(by, b, a), !level(by, a, b),",
+          "replace": "ensures precedes(by, b, a), !level(by, a, b),",
+          "defect": "Requires a strictly ordered pair to run in both directions."
+        },
+        "interval_level_changes_side": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::beside_level",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures precedes(by, e, x) ==> precedes(by, e, y),",
+          "replace": "ensures precedes(by, e, x) ==> precedes(by, y, e),",
+          "defect": "Moves an entry across its predecessor when substituting a level entry."
+        },
+        "interval_partition_swaps_subtrees": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::across",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures parted(by, low, second, high),",
+          "replace": "ensures parted(by, high, second, low),",
+          "defect": "Exchanges the low and high trees around the second pivot."
+        },
+        "interval_membership_omits_root": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::opened",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "== (tree->0.entry == e || has(tree->0.left, e) || has(tree->0.right, e)),",
+          "replace": "== (has(tree->0.left, e) || has(tree->0.right, e)),",
+          "defect": "Loses the root entry when opening a leaf."
+        },
+        "interval_bound_runs_backwards": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::within_all",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures within(by, end, further),",
+          "replace": "ensures within(by, further, end),",
+          "defect": "Bounds the outer endpoint by the inner one."
+        },
+        "interval_merge_ignores_later_subtree": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::the_further_end_covers_both",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "within(by, end, with_part(by, end, part)),",
+          "replace": "within(by, with_part(by, end, part), end),",
+          "defect": "Caps the merged endpoint at the original end even when the subtree reaches further."
+        },
+        "interval_member_exceeds_maximum": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::nothing_ends_later",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures tree is Some, within(by, e.through, tree->0.most),",
+          "replace": "ensures tree is Some, !within(by, e.through, tree->0.most),",
+          "defect": "Places a member beyond its tree’s maximum end."
+        },
+        "interval_accepts_past_maximum": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::a_later_key_is_held_by_none",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures !holds(by, e, key),",
+          "replace": "ensures holds(by, e, key),",
+          "defect": "Accepts a key past the upper bound."
+        },
+        "interval_later_start_accepts_early_key": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::a_key_is_held_by_none_behind",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures !holds(by, behind, key),",
+          "replace": "ensures holds(by, behind, key),",
+          "defect": "Matches a later interval before its open start."
+        },
+        "interval_push_loses_prior_ids": {
+          "function": "rtdb_adapter_services::protocol::interests::interval_tree::pushed",
+          "file": "rust/crates/adapter-services/src/protocol/interests/interval_tree.rs",
+          "find": "ensures forall|y: u64| #[trigger] s.push(x).contains(y) == (s.contains(y) || y == x),",
+          "replace": "ensures forall|y: u64| #[trigger] s.push(x).contains(y) == (y == x),",
+          "defect": "Drops earlier distinct ids when appending a match."
+        },
+        "posting_number_equality_disagrees": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::numbers_are_plain",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),",
+          "replace": "ensures obeys_cmp::<u64>(), !obeys_cmp_concrete_eq::<u64>(),",
+          "defect": "Denies that comparison equality agrees with equality of posting ids."
+        },
+        "posting_key_differs_from_itself": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::one_place",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "same(key, other) ==> other == held,",
+          "replace": "same(key, other) ==> other != held,",
+          "defect": "Requires even the held key to differ from the matching key."
+        },
+        "posting_equivalent_name_loses_id": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::named_alike",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures named(shelf, other, id),",
+          "replace": "ensures !named(shelf, other, id),",
+          "defect": "Loses the id under an equivalent shelf key."
+        },
+        "posting_equivalent_place_loses_shape": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::placed_alike",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures placed(map, other, shape, id),",
+          "replace": "ensures !placed(map, other, shape, id),",
+          "defect": "Drops the posted shape when looking up an equivalent key."
+        },
+        "posting_push_omits_new_value": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::pushed",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "ensures forall|y: A| #[trigger] s.push(x).contains(y) == (s.contains(y) || y == x),",
+          "replace": "ensures forall|y: A| #[trigger] s.push(x).contains(y) == s.contains(y),",
+          "defect": "Omits a newly appended value from membership."
+        },
+        "posting_swap_preserves_removed_item": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::swapped_out",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "old.contains(y) ==> y == old[at] || new.contains(y),",
+          "replace": "old.contains(y) ==> new.contains(y),",
+          "defect": "Requires the removed value to survive even when it occurred once."
+        },
+        "posting_removal_keeps_only_matches": {
+          "function": "rtdb_adapter_services::protocol::interests::posting_step::a_key_is_gone",
+          "file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs",
+          "find": "between@[k] == before@[k] && !same(key, k),",
+          "replace": "between@[k] == before@[k] && same(key, k),",
+          "defect": "Requires every surviving key to match the removed key."
+        },
+        "recheck_rejects_time_order": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::earlier_is_lawful",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "ensures lawful::<i64, Earlier>(Earlier),",
+          "replace": "ensures !lawful::<i64, Earlier>(Earlier),",
+          "defect": "Rejects the reversed time ordering used for rechecks."
+        },
+        "recheck_tree_excludes_own_root": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::parts",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "ensures timely(tree->0.left), timely(tree->0.right), has(tree, tree->0.entry),",
+          "replace": "ensures timely(tree->0.left), timely(tree->0.right), !has(tree, tree->0.entry),",
+          "defect": "Excludes the root from its own schedule."
+        },
+        "recheck_root_reports_latest": {
+          "function": "rtdb_adapter_services::protocol::interests::recheck_step::the_root_keeps_the_earliest",
+          "file": "rust/crates/adapter-services/src/protocol/interests/recheck_step.rs",
+          "find": "has(tree, e) ==> *tree->0.most->0 <= *e.through->0,",
+          "replace": "has(tree, e) ==> *tree->0.most->0 >= *e.through->0,",
+          "defect": "Selects the latest scheduled time in place of the earliest."
+        },
         "pool_watch_skips_genesis": {
           "function": "rtdb_adapter_services::cell::heads::route::pool_watch::subscription::opening::Reported::starting_at",
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
@@ -106387,6 +106562,83 @@
         "rtdb_query_operators::first_rows::settled": "rust/crates/query-operators/src/first_rows.rs"
       },
       "controls": {
+        "hash_doubling_adds_set_bits": {
+          "function": "rtdb_query_operators::hash_split::double_one_bit",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures add(n, n) & sub(add(n, n), 1) == 0u32,",
+          "replace": "ensures add(n, n) & sub(add(n, n), 1) != 0u32,",
+          "defect": "Claims doubling a power of two leaves multiple bits set."
+        },
+        "hash_equal_rows_count_as_mixed": {
+          "function": "rtdb_query_operators::hash_split::Hashes::mixed_rows_differ",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures self.mixed() == (exists|a: int, b: int|",
+          "replace": "ensures self.mixed() != (exists|a: int, b: int|",
+          "defect": "Classifies a uniform sequence as mixed and a varied one as uniform."
+        },
+        "hash_probe_skips_first_turn": {
+          "function": "rtdb_query_operators::hash_split::Nesting::every_probe_row_has_a_turn",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures exists|turn: nat| turn < self.turns_of()",
+          "replace": "ensures exists|turn: nat| 0 < turn < self.turns_of()",
+          "defect": "Excludes turn zero even for a single-turn probe."
+        },
+        "hash_probe_requires_different_turns": {
+          "function": "rtdb_query_operators::hash_split::Nesting::a_probe_part_is_read_once",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures part == other_part, turn == other_turn,\n    {",
+          "replace": "ensures part == other_part, turn != other_turn,\n    {",
+          "defect": "Assigns different turns to identical probe reads."
+        },
+        "hash_mask_undercounts_parts": {
+          "function": "rtdb_query_operators::hash_split::a_part_is_below",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures bits & sub(1u32 << width, 1) < 1u32 << width,",
+          "replace": "ensures bits & sub(1u32 << width, 1) < sub(1u32 << width, 1),",
+          "defect": "Excludes the highest partition selected by the mask."
+        },
+        "hash_split_excludes_final_turn": {
+          "function": "rtdb_query_operators::hash_split::a_part_splits",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "(bits & sub(1u32 << fine, 1)) >> coarse < 1u32 << sub(fine, coarse),",
+          "replace": "(bits & sub(1u32 << fine, 1)) >> coarse < sub(1u32 << sub(fine, coarse), 1),",
+          "defect": "Excludes the final turn extracted from the fine bits."
+        },
+        "hash_pair_bounded_by_coarse_count": {
+          "function": "rtdb_query_operators::hash_split::a_pair_is_a_part",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures turn << coarse | part < 1u32 << fine,",
+          "replace": "ensures turn << coarse | part < 1u32 << coarse,",
+          "defect": "Bounds the combined probe partition by the smaller build count."
+        },
+        "hash_pair_reads_turn_as_part": {
+          "function": "rtdb_query_operators::hash_split::a_pair_names_its_part",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures bits & sub(1u32 << coarse, 1) == part,",
+          "replace": "ensures bits & sub(1u32 << coarse, 1) == turn,",
+          "defect": "Reads the turn from the low bits reserved for the build partition."
+        },
+        "hash_pair_swaps_components": {
+          "function": "rtdb_query_operators::hash_split::a_pair_is_told_apart",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures part == other_part, turn == other_turn,\n{}",
+          "replace": "ensures part == other_turn, turn == other_part,\n{}",
+          "defect": "Exchanges partition and turn when decoding equal packed values."
+        },
+        "hash_split_requires_two_bits": {
+          "function": "rtdb_query_operators::hash_split::several_parts_read_a_bit",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures width > 0u32,",
+          "replace": "ensures width > 1u32,",
+          "defect": "Rules out the one-bit split into two partitions."
+        },
+        "hash_count_excludes_single_partition": {
+          "function": "rtdb_query_operators::hash_split::a_count_has_a_mask",
+          "file": "rust/crates/query-operators/src/hash_split.rs",
+          "find": "ensures 1u32 << width >= 1u32,",
+          "replace": "ensures 1u32 << width > 1u32,",
+          "defect": "Excludes the single partition at width zero."
+        },
         "group_spills_an_exact_fit": {
           "function": "rtdb_query_operators::group_admission::Admission::after",
           "file": "rust/crates/query-operators/src/group_admission.rs",
