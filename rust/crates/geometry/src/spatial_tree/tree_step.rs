@@ -16,6 +16,7 @@ pub open spec fn capped(amount: int) -> usize {
 }
 
 /// The nodes of a tree whose lowest level has `level` of them, sixteen below each parent.
+#[verifier::opaque]
 pub open spec fn nodes_over(level: nat) -> nat
     decreases level,
 {
@@ -63,6 +64,8 @@ pub(super) fn level_above(count: usize) -> usize {
 pub(super) fn all_nodes(leaves: usize) -> usize {
     let mut level = leaves;
     let mut total = leaves;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(nodes_over); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             nodes_over(level as nat) <= nodes_over(leaves as nat),
@@ -70,6 +73,8 @@ pub(super) fn all_nodes(leaves: usize) -> usize {
         decreases level,
     ))]
     while level > 1 {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(nodes_over); }
         level = level_above(level);
         total = plus(total, level);
     }

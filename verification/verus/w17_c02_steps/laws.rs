@@ -40,6 +40,7 @@ proof fn a_tree_has_at_most_two_nodes_for_each_leaf(leaves: nat)
     ensures leaves <= tree_step::nodes_over(leaves) <= 2 * leaves,
     decreases leaves,
 {
+    reveal(tree_step::nodes_over);
     if leaves > 1 {
         a_tree_has_at_most_two_nodes_for_each_leaf(((leaves + 15) / 16) as nat);
     }

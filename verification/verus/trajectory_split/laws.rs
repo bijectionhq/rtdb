@@ -48,6 +48,7 @@ proof fn source_slot(scores: Seq<f64>, tolerance: f64, n: nat, source: nat, slot
     }),
     decreases n,
 {
+    reveal(selection::kept_prefix);
     if n > 0 {
         let previous = (n - 1) as nat;
         source_slot(scores, tolerance, previous, source, slot);

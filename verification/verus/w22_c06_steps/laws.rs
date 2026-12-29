@@ -66,6 +66,7 @@ proof fn cutoff_bounds_the_prefix(scores: Seq<f64>, rank: nat, n: nat)
         trajectory::kept_prefix(scores, scores[rank as int], n).len() <= rank,
     decreases n,
 {
+    reveal(trajectory::kept_prefix);
     if n > 0 {
         cutoff_bounds_the_prefix(scores, rank, (n - 1) as nat);
         if rank < n {

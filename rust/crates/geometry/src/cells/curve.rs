@@ -81,6 +81,7 @@ pub open spec fn ancestor_count(id: CellId) -> int {
 }
 
 /// Every position of the cover contributes separately, even when two cells share ancestors.
+#[verifier::opaque]
 pub open spec fn ancestor_prefix(cover: Seq<CellId>, n: nat) -> int
     recommends n <= cover.len(),
     decreases n,
@@ -187,6 +188,8 @@ pub(super) fn in_square(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> bo
 pub(crate) fn ancestor_work(cover: &[CellId]) -> usize {
     let mut at = 0usize;
     let mut total = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(ancestor_prefix(cover@, 0) == 0) by { reveal(ancestor_prefix); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= cover@.len() <= 128, total <= 27 * at,
@@ -197,7 +200,7 @@ pub(crate) fn ancestor_work(cover: &[CellId]) -> usize {
     while at < cover.len() {
         let level = cover[at].level();
         #[cfg(verus_keep_ghost)]
-        proof! { assert(ancestor_prefix(cover@, (at + 1) as nat) == total + level); }
+        proof! { assert(ancestor_prefix(cover@, (at + 1) as nat) == total + level) by { reveal(ancestor_prefix); } }
         total += level as usize;
         at += 1;
     }

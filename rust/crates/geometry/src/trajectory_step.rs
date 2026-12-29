@@ -25,6 +25,7 @@ pub(crate) open spec fn half_turn_west(west: f64) -> bool { less(0.0f64, 180.0f6
 pub(crate) open spec fn on_step(fraction: f64) -> bool { 0.0f64.ieee_le(fraction) && fraction.ieee_le(1.0f64) }
 
 /// Original indices in source order. A tie with the cutoff takes no slot.
+#[verifier::opaque]
 pub(crate) open spec fn kept_prefix(values: Seq<f64>, tolerance: f64, n: nat) -> Seq<u32>
     recommends n <= values.len(),
     decreases n,
@@ -73,6 +74,8 @@ pub(crate) fn is_on_step(fraction: f64) -> bool {
 pub(crate) fn significant_count(scores: &[f64], tolerance: f64) -> usize {
     let mut at = 0usize;
     let mut count = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(kept_prefix(scores@, tolerance, 0).len() == 0) by { reveal(kept_prefix); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ieee(),
@@ -81,6 +84,8 @@ pub(crate) fn significant_count(scores: &[f64], tolerance: f64) -> usize {
         decreases scores@.len() - at,
     ))]
     while at < scores.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(kept_prefix); }
         if is_above(scores[at], tolerance) {
             count += 1;
         }
@@ -100,6 +105,8 @@ pub(crate) fn significant_count(scores: &[f64], tolerance: f64) -> usize {
 pub(crate) fn retained_indices(run: &[f64], tolerance: f64) -> Vec<u32> {
     let mut kept = Vec::new();
     let mut at = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(kept_prefix(run@, tolerance, 0) == Seq::empty()) by { reveal(kept_prefix); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             ieee(),
@@ -108,6 +115,8 @@ pub(crate) fn retained_indices(run: &[f64], tolerance: f64) -> Vec<u32> {
         decreases run@.len() - at,
     ))]
     while at < run.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(kept_prefix); }
         if is_above(run[at], tolerance) {
             kept.push(at as u32);
         }

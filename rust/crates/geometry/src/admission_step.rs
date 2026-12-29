@@ -165,6 +165,7 @@ pub open spec fn tolerance_rank_spec(above: usize, slots: usize) -> Option<usize
 }
 
 /// Exact point and mandatory endpoint counts over the first `n` runs.
+#[verifier::opaque]
 pub open spec fn run_prefix<T>(runs: Seq<Vec<T>>, n: nat) -> (nat, nat)
     recommends n <= runs.len(),
     decreases n,
@@ -223,6 +224,8 @@ pub(crate) fn trajectory_totals<T>(runs: &[Vec<T>]) -> (usize, usize) {
     let mut at = 0usize;
     let mut points = 0usize;
     let mut endpoints = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(run_prefix(runs@, 0) == (0nat, 0nat)) by { reveal(run_prefix); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= runs@.len(),
@@ -237,6 +240,7 @@ pub(crate) fn trajectory_totals<T>(runs: &[Vec<T>]) -> (usize, usize) {
         let mandatory = trajectory_endpoints(length);
         #[cfg(verus_keep_ghost)]
         proof! {
+            reveal(run_prefix);
             let prior = run_prefix(runs@, at as nat);
             let next = run_prefix(runs@, (at + 1) as nat);
             assert(next.0 == prior.0 + length);

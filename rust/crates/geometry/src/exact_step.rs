@@ -38,6 +38,7 @@ pub open spec fn coordinate_storage(bits: u64) -> usize {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn vector_prefix(raw: Seq<u64>, n: nat) -> int
     recommends n <= raw.len(),
     decreases n,
@@ -185,6 +186,8 @@ pub(super) fn binary_bytes(bits: u64) -> usize {
 pub(super) fn vector_bytes(raw: &[u64]) -> usize {
     let mut at = 0usize;
     let mut bytes = 0usize;
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(vector_prefix(raw@, 0) == 0) by { reveal(vector_prefix); } }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= raw@.len(),
@@ -193,6 +196,8 @@ pub(super) fn vector_bytes(raw: &[u64]) -> usize {
         decreases raw@.len() - at,
     ))]
     while at < raw.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(vector_prefix); }
         bytes = bytes.saturating_add(binary_bytes(raw[at]));
         at += 1;
     }
