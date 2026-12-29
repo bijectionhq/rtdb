@@ -10,10 +10,8 @@ use rtdb_value::error::{Anomaly, Result};
 use crate::chain_page::{ChainPage, ClaimedEnd, Refused, RestoreChainStart, VerifiedChainEnd};
 use crate::frame_header::RestoredControlFields as Fields;
 
-/// Both ends of the restore protocol bound the number of openings before decoding them.
-pub const PAGE_RESTORES: usize = 32;
-
-pub use crate::retained_step::{Anchor, Incarnation};
+use crate::retained_step::page_fits;
+pub use crate::retained_step::{Anchor, Incarnation, PAGE_RESTORES};
 
 /// The terminal evidence stays in the transport's original representation.
 pub enum PageEnd<B> {
@@ -43,16 +41,14 @@ fn verify_page<R, E: From<Anomaly>>(
     Ok(end)
 }
 
-fn terminal(floor: Option<u64>) -> ClaimedEnd { floor.map_or(ClaimedEnd::Birth, ClaimedEnd::Floor) }
-
 /// Replay the complete retained path against the same rule as the online walk.
 /// The first opening is the authenticated head marker. An absent floor claims birth.
 pub fn verify_retained<R>(
     database: DatabaseId, tip: &Fields, records: &[R], fields: impl Fn(&R) -> Fields, floor: Option<u64>,
 ) -> Result<()> {
-    if records.is_empty() { return Err(discontinuous()); }
+    let end = ClaimedEnd::replay_end(records.len(), floor).ok_or_else(discontinuous)?;
     verify_page::<_, Anomaly>(database, RestoreChainStart::FromHead(Some(tip)), records,
-        |entry| Ok(fields(entry)), terminal(floor))?;
+        |entry| Ok(fields(entry)), end)?;
     Ok(())
 }
 
@@ -78,16 +74,16 @@ where
             Ok(page) => page,
             Err(refusal) => return Ok(Err(refusal)),
         };
-        if page.entries.len() > PAGE_RESTORES { return Err(discontinuous().into()); }
+        if !page_fits(page.entries.len()) { return Err(discontinuous().into()); }
         let claim = match &page.end {
             PageEnd::NextMarker(marker) => ClaimedEnd::More(*marker),
-            PageEnd::Complete(end) => terminal(floor(end)?),
+            PageEnd::Complete(end) => ClaimedEnd::terminal(floor(end)?),
         };
         next = verify_page(database, RestoreChainStart::Continue(cursor), &page.entries, &open, claim)?;
         previous.extend(page.entries);
         if let PageEnd::Complete(end) = page.end { return Ok(Ok((previous, end))); }
     }
-    if floor(&birth)?.is_some() { return Err(discontinuous().into()); }
+    if !ClaimedEnd::ends_at_birth(floor(&birth)?) { return Err(discontinuous().into()); }
     Ok(Ok((previous, birth)))
 }
 
@@ -136,6 +132,20 @@ mod tests {
         assert!(!anchor.tip(&at, true, false, None, [2; 32]));
         assert!(!anchor.tip(&marker(11, 5, None), false, true, None, [2; 32]));
         assert!(anchor.tip(&marker(11, 5, None), true, false, Some([1; 32]), [2; 32]));
+    }
+
+    #[test]
+    fn replay_needs_its_head_even_when_a_page_can_stop_above_it() {
+        let head = marker(17, 8, Some(12));
+        let db = DatabaseId([1; 16]);
+        assert!(verify_retained::<Fields>(db, &head, &[], |f| *f, Some(18)).is_err());
+        assert!(matches!(ClaimedEnd::replay_end(1, None), Some(ClaimedEnd::Birth)));
+        assert!(matches!(ClaimedEnd::replay_end(1, Some(0)), Some(ClaimedEnd::Floor(0))));
+        assert!(ClaimedEnd::ends_at_birth(None));
+        assert!(!ClaimedEnd::ends_at_birth(Some(0)));
+        assert!(page_fits(0));
+        assert!(page_fits(PAGE_RESTORES));
+        assert!(!page_fits(PAGE_RESTORES + 1));
     }
 
     #[test]

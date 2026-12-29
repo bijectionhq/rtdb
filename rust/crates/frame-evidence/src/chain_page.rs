@@ -69,6 +69,33 @@ pub enum ClaimedEnd {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ClaimedEnd {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match floor { Some(at) => Self::Floor(at), None => Self::Birth },
+    ))]
+    pub(crate) fn terminal(floor: Option<u64>) -> Self {
+        match floor {
+            Some(at) => Self::Floor(at),
+            None => Self::Birth,
+        }
+    }
+
+    /// Full replay must open the head even when the floor would admit an empty page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if count == 0 { None } else {
+            Some(match floor { Some(at) => Self::Floor(at), None => Self::Birth })
+        },
+    ))]
+    pub(crate) fn replay_end(count: usize, floor: Option<u64>) -> Option<Self> {
+        if count == 0 { return None; }
+        Some(Self::terminal(floor))
+    }
+
+    /// A walk with no predecessor must carry birth evidence.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (floor is None)))]
+    pub(crate) fn ends_at_birth(floor: Option<u64>) -> bool {
+        matches!(Self::terminal(floor), Self::Birth)
+    }
+
     /// The authenticated head names the first page to fetch, or ends at birth.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match tip.named() { Some(marker) => Self::More(marker), None => Self::Birth },

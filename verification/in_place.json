@@ -70265,6 +70265,10 @@
         "rtdb_frame_evidence::chain_page::ChainPage::read": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::take": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::ChainPage::unanchored": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ClaimedEnd::terminal": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ClaimedEnd::replay_end": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::chain_page::ClaimedEnd::ends_at_birth": "rust/crates/frame-evidence/src/chain_page.rs",
+        "rtdb_frame_evidence::retained_step::page_fits": "rust/crates/frame-evidence/src/retained_step.rs",
         "rtdb_frame_evidence::chain_page::ClaimedEnd::after_head": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
         "rtdb_frame_evidence::commit_proof::commit_proof_step::admits_envelope": "rust/crates/frame-evidence/src/commit_proof_step.rs",
@@ -71076,6 +71080,34 @@
           "find": "matches!(kind, DecisionKind::Submit)",
           "replace": "matches!(kind, DecisionKind::Submit | DecisionKind::Register)",
           "defect": "A register, which changed no row, passes for evidence that its version was committed."
+        },
+        "restore_floor_claims_birth": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::terminal",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "            Some(at) => Self::Floor(at),",
+          "replace": "            Some(at) => Self::Birth,",
+          "defect": "A terminal floor becomes a claim of birth."
+        },
+        "restore_empty_replay": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::replay_end",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "if count == 0 { return None; }",
+          "replace": "if count == 1 { return None; }",
+          "defect": "Full replay accepts no records and refuses a single head."
+        },
+        "restore_floor_as_birth": {
+          "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::ends_at_birth",
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "matches!(Self::terminal(floor), Self::Birth)",
+          "replace": "matches!(Self::terminal(floor), Self::Floor(_))",
+          "defect": "A floor passes for the birth of a walk without a predecessor."
+        },
+        "restore_full_page": {
+          "function": "rtdb_frame_evidence::retained_step::page_fits",
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "    count <= PAGE_RESTORES\n",
+          "replace": "    count < PAGE_RESTORES\n",
+          "defect": "A page exactly at the restore limit is refused."
         },
         "restore_head_ends_before_predecessor": {
           "function": "rtdb_frame_evidence::chain_page::ClaimedEnd::after_head",

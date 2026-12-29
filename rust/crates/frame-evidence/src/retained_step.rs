@@ -8,6 +8,15 @@ use rtdb_storage_encoding::coord::{Lsn, Version};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Both ends of the restore protocol bound the number of openings before decoding them.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const PAGE_RESTORES: usize = 32;
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (count <= PAGE_RESTORES)))]
+pub(crate) fn page_fits(count: usize) -> bool {
+    count <= PAGE_RESTORES
+}
+
 /// Coordinates from the authenticated head and its immutable birth.
 pub struct Anchor {
     pub birth_position: Lsn,

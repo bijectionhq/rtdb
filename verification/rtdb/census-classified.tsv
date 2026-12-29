@@ -17733,10 +17733,9 @@ rust/crates/frame-evidence/src/historical_cut.rs	restore	shell	loss_restores dec
 rust/crates/frame-evidence/src/historical_cut.rs	restored_branch	shell	begins_past decides; takes the origin of a branch alone
 rust/crates/frame-evidence/src/historical_cut.rs	restored_record	shell	record_restores decides over the committed frame
 rust/crates/frame-evidence/src/retained.rs	discontinuous	shell	Returns the typed invalid-restore anomaly after a failed ChainPage operation.
-rust/crates/frame-evidence/src/retained.rs	terminal	shell	Names the claim carried by the authenticated end. ChainPage::finish admits it.
 rust/crates/frame-evidence/src/retained.rs	verify_page	shell	Forwards authentication and maps the error and end from ChainPage.
-rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	Supplies nonempty retained evidence to ChainPage under a verified tip.
-rust/crates/frame-evidence/src/retained.rs	walk	shell	Starts from ClaimedEnd::after_head, bounds each fetched page and submits it to ChainPage with the issued continuation.
+rust/crates/frame-evidence/src/retained.rs	verify_retained	shell	ClaimedEnd::replay_end checks for a head and projects the floor. Passes that claim and the verified tip to verify_page.
+rust/crates/frame-evidence/src/retained.rs	walk	shell	Fetches each continuation and propagates transport refusals. page_fits bounds the reply, ClaimedEnd projects the terminal evidence and checks birth, and verify_page checks the chain before any records are returned.
 rust/crates/frame-evidence/src/stored_frame.rs	decode	shell	Reads the record tag and big-endian length, delegates the partition to record_step::split_opening and decodes the opening.
 rust/crates/frame-evidence/src/stored_frame.rs	decode_frame_bytes	shell	Projects the prefix comparison and length to frame_header_fits before reading the fixed fields and returning the remaining Bytes.
 rust/crates/frame-evidence/src/stored_frame.rs	encode	shell	Projects the canonical readback and header facts to record_step for admission and byte assembly.

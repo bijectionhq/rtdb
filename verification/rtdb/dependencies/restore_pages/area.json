@@ -43,6 +43,10 @@
     "proof::walk::grows": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::walk::same_verdict": "verification/rtdb/dependencies/restore_pages/walk.rs",
     "proof::pages::directions": "verification/verus/restore_spans/pages.rs",
+    "proof::chain_page::ClaimedEnd::terminal": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ClaimedEnd::replay_end": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::chain_page::ClaimedEnd::ends_at_birth": "rust/crates/frame-evidence/src/chain_page.rs",
+    "proof::retained_step::page_fits": "rust/crates/frame-evidence/src/retained_step.rs",
     "proof::chain_page::ClaimedEnd::after_head": "rust/crates/frame-evidence/src/chain_page.rs",
     "proof::chain_page::RestoreContinuation::marker": "rust/crates/frame-evidence/src/chain_page.rs",
     "proof::chain_page::ChainPage::open": "rust/crates/frame-evidence/src/chain_page.rs",
@@ -67,6 +71,74 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "restore_floor_claims_birth": {
+      "defect": "A terminal floor becomes a claim of birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "            Some(at) => Self::Floor(at),",
+          "replace": "            Some(at) => Self::Birth,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "terminal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_empty_replay": {
+      "defect": "Full replay accepts no records and refuses a single head.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "if count == 0 { return None; }",
+          "replace": "if count == 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "replay_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_floor_as_birth": {
+      "defect": "A floor passes for the birth of a walk without a predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "find": "matches!(Self::terminal(floor), Self::Birth)",
+          "replace": "matches!(Self::terminal(floor), Self::Floor(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/chain_page.rs",
+          "function": "ends_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_full_page": {
+      "defect": "A page exactly at the restore limit is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "find": "    count <= PAGE_RESTORES\n",
+          "replace": "    count < PAGE_RESTORES\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/retained_step.rs",
+          "function": "page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "restore_head_ends_before_predecessor": {
       "defect": "The retained walk stops at birth despite a named predecessor.",
       "mutate": [
