@@ -617,7 +617,7 @@ fn abort_burst<'a>(
 async fn drain_failed_appends(
     database: &WriterCore, flight: &mut VecDeque<InFlight>, waiters: Vec<Work>, failed: AppendFailed,
     claimed: Option<(WriterEpoch, Lsn)>, time: &mut BurstTime, clock: &dyn bijection_effects::Monotonic,
-) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>, bool) {
+) -> (Vec<(Vec<Work>, AppendFailed)>, Vec<Ended>) {
     // Every later batch in flight fails behind it, in position order.
     let mut failures = vec![(waiters, failed)];
     while let Some(InFlight { waiters, sent, sent_at, .. }) = flight.pop_front() {
@@ -637,8 +637,7 @@ async fn drain_failed_appends(
     } else {
         FrontierEvent::Unknown.report(database, claimed);
     }
-    let rolled = failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)));
-    (failures, ends, rolled)
+    (failures, ends)
 }
 
 async fn reopen_after_refusal(
@@ -703,17 +702,16 @@ fn handle_append_failure<'a>(
     clock: &'a dyn bijection_effects::Monotonic,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = bool> + Send + 'a>> {
     Box::pin(async move {
-        let (failures, ends, rolled) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
+        let (failures, ends) = drain_failed_appends(database, flight, waiters, failed, claimed, time, clock).await;
+        let rolled = failures.iter().any(|(_, failed)| matches!(failed, AppendFailed::Rolled(_)));
         if let Some(next_resent) = retry_step(&ends, rolled, *resent, stage.is_stopped()) {
             if rolled && let Some(seat) = database.db_log.seat() { seat.adopt_generation(); }
             reopen_after_refusal(database, stage, unclaimed).await;
-            let again: Vec<_> = failures.into_iter().filter_map(|(waiters, failed)| match failed {
-                AppendFailed::Definite { batch, .. } | AppendFailed::Rolled(batch) => Some((waiters, *batch)),
-                AppendFailed::Unknown(_) => None,
-            }).collect();
             *resent = next_resent;
-            for batch in again.into_iter().rev() {
-                unclaimed.push_front(batch);
+            for (waiters, failed) in failures.into_iter().rev() {
+                if let AppendFailed::Definite { batch, .. } | AppendFailed::Rolled(batch) = failed {
+                    unclaimed.push_front((waiters, *batch));
+                }
             }
             return true;
         }

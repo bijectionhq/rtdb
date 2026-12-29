@@ -706,10 +706,9 @@ impl Replica {
             if rtdb_buggify::buggify!("database::delay_target_fetch") {
                 rtdb_effects::yield_now().await;
             }
-            match self.follower.catch_up_to(lsn).await.map(drop) {
-                Ok(()) => return Ok(Reached::Pushed),
-                Err(error) if self.follower.regressed().is_some() => return Err(error),
-                Err(_) => {}
+            let read = self.follower.catch_up_to(lsn).await.map(drop);
+            if replica_step::pushed_step(read, self.follower.regressed().is_some())? {
+                return Ok(Reached::Pushed);
             }
         }
         self.follower.catch_up_head().await.map(drop)?;

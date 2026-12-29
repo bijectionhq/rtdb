@@ -9265,7 +9265,7 @@ rust/crates/database/src/replica.rs	answer_at	shell	thin orchestration/IO shell 
 rust/crates/database/src/replica.rs	applied	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	applied_frontier	shell	takes the frontier of the head that head gives; open callees: head (this file)
 rust/crates/database/src/replica.rs	at	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
-rust/crates/database/src/replica.rs	catch_up	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
+rust/crates/database/src/replica.rs	catch_up	shell	Uses pushed_step to propagate regression and falls through to a fresh head read only after a recoverable push failure or no eligible push.
 rust/crates/database/src/replica.rs	claim_lapsed	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	coalesced_push_recv	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
 rust/crates/database/src/replica.rs	covers	shell	thin orchestration/IO shell delegating pure decisions to replica_step and verified kernels
@@ -38647,7 +38647,7 @@ rust/crates/writer/src/pipeline/writer/submission.rs	can_bypass	shell	Supplies p
 rust/crates/writer/src/pipeline/writer/submission.rs	classify_submission	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	collect_receipt_positions	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	decision_window	shell	Passes the unpublished limit, current usage and available slots to Flow::window.
-rust/crates/writer/src/pipeline/writer/submission.rs	drain_failed_appends	shell	Drains in send order, reports the frontier from holds_none and supplies the batch endings and presence of a roll to retry_step.
+rust/crates/writer/src/pipeline/writer/submission.rs	drain_failed_appends	shell	Drains in send order, reports the frontier from holds_none and supplies the batch endings to retry_step.
 rust/crates/writer/src/pipeline/writer/submission.rs	ended	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step
 rust/crates/writer/src/pipeline/writer/submission.rs	enqueue	shell	puts one admitted write in the queue of its group
 rust/crates/writer/src/pipeline/writer/submission.rs	estimated_cost	shell	thin submission wrapper delegating coalescing, intake, side-refresh, receipt-scan, and settlement decisions to submission_step

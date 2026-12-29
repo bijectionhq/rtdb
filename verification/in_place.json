@@ -36043,6 +36043,7 @@
         "rtdb_database::replica::last_seen::plaintext_hold_step::looks_at_end": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
         "rtdb_database::replica::last_seen::plaintext_hold_step::redates": "rust/crates/database/src/replica/last_seen/plaintext_hold_step.rs",
         "rtdb_database::replica::publication::publication": "rust/crates/database/src/replica/publication.rs",
+        "rtdb_database::replica::replica_step::pushed_step": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::applied_head_admits": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::claimed_covers_position": "rust/crates/database/src/replica/replica_step.rs",
         "rtdb_database::replica::replica_step::coalesce_replaces_latest": "rust/crates/database/src/replica/replica_step.rs",
@@ -36263,6 +36264,13 @@
           "file": "rust/crates/database/src/serving/serving_step.rs",
           "find": "    if at == 0 {\n        WitnessTimeSource::GenesisMin\n    } else if at == observed_version {",
           "replace": "    if at == observed_version {"
+        },
+        "database_pushed_step": {
+          "function": "rtdb_database::replica::replica_step::pushed_step",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "Err(error) if regressed => Err(error),",
+          "replace": "Err(error) if !regressed => Err(error),",
+          "defect": "Retries a regressed replica at the head instead of returning the push error."
         },
         "w12_rep_applied_admits_without_head": {
           "function": "rtdb_database::replica::replica_step::applied_head_admits",

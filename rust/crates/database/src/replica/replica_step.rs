@@ -126,3 +126,30 @@ pub fn hint_should_advance(position: u64, highest: u64) -> bool {
 pub fn prefix_answers(ended: bool, has_regressed: bool, has_committed: bool) -> bool {
     ended && !has_regressed && has_committed
 }
+
+/// Only a failed push without a regression may fall through to a fresh head read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match read {
+        Ok(()) => out == Ok(true),
+        Err(error) => out == if regressed { Err(error) } else { Ok(false) },
+    },
+))]
+pub(super) fn pushed_step<E>(read: Result<(), E>, regressed: bool) -> Result<bool, E> {
+    match read {
+        Ok(()) => Ok(true),
+        Err(error) if regressed => Err(error),
+        Err(_) => Ok(false),
+    }
+}
+
+#[cfg(test)]
+mod push_tests {
+    use super::pushed_step;
+
+    #[test]
+    fn only_a_recoverable_push_failure_asks_for_the_head() {
+        assert_eq!(pushed_step(Ok::<_, u8>(()), false), Ok(true));
+        assert_eq!(pushed_step(Err(7), false), Ok(false));
+        assert_eq!(pushed_step(Err(7), true), Err(7));
+    }
+}

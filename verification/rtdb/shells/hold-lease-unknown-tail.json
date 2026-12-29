@@ -22,7 +22,7 @@
         "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
-        "U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)": "gate\\.settle_recovered\\(rtdb_storage_encoding::coord::Lsn\\(writer\\.acknowledged\\.0\\)\\)\\.await[\\s\\S]*?for batch in again\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s*unclaimed\\.push_front\\(batch\\);\\s*\\}"
+        "U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)": "gate\\.settle_recovered\\(rtdb_storage_encoding::coord::Lsn\\(writer\\.acknowledged\\.0\\)\\)\\.await[\\s\\S]*?for \\(waiters, failed\\) in failures\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s*if let AppendFailed::Definite \\{ batch, \\.\\. \\} \\| AppendFailed::Rolled\\(batch\\) = failed \\{\\s*unclaimed\\.push_front\\(\\(waiters, \\*batch\\)\\);\\s*\\}\\s*\\}"
       }
     },
     {
