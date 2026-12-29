@@ -7948,3 +7948,168 @@ pub(super) fn pop_survivor(middle: Option<u32>, low: Option<u32>, high: Option<u
 pub(super) fn alias_union(size: usize, one: bool, other: bool, same: bool) -> bool {
     one && other != same && size == (if same { 1 } else { 2 })
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (held == Some(9u32) && resumed == Some((7u32, 5u32)) && filtered == resumed),
+))]
+pub(super) fn duplicate_resume(held: Option<u32>, resumed: SlotHit, filtered: SlotHit) -> bool {
+    held == Some(9) && resumed == Some((7, 5)) && filtered == resumed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        Some(k) => last == hit && k >= target,
+        None => last == exhausted && (last is Some ==> last->Some_0 < target),
+    }),
+))]
+pub(super) fn threshold_miss_tail(hit: Option<i32>, last: Option<i32>, exhausted: Option<i32>, target: i32) -> bool {
+    match hit {
+        Some(k) => last == hit && k >= target,
+        None => last == exhausted && match last { Some(k) => k < target, None => true },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (resumed == third && (second is None ==> third is None)),
+))]
+pub(super) fn deleted_page_tail(second: SlotHit, third: SlotHit, resumed: SlotHit) -> bool {
+    resumed == third && (second.is_some() || third.is_none())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (written == (if same { Some(0u32) } else { saved }) && taken == (if same { None } else { saved })),
+))]
+pub(super) fn fork_other_value(same: bool, written: Option<u32>, taken: Option<u32>, saved: Option<u32>) -> bool {
+    if same { written == Some(0) && taken.is_none() } else { written == saved && taken == saved }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local.0 == shared.0 && local.1 == shared.1 && (local.0 is None) == empty && (local.1 is None) == empty),
+))]
+pub(super) fn restored_set_edges(
+    local: (Option<u32>, Option<u32>), shared: (Option<u32>, Option<u32>), empty: bool,
+) -> bool {
+    local.0 == shared.0 && local.1 == shared.1 && local.0.is_none() == empty && local.1.is_none() == empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (standard == shared && standard == (value is Some && value->Some_0 % 2 == 1)
+        && actual == projected && actual == (if standard { value } else { None })),
+))]
+pub(super) fn index_key_state(
+    value: Option<u32>, standard: bool, shared: bool, actual: Option<u32>, projected: Option<u32>,
+) -> bool {
+    let indexed = match value { Some(v) => v % 2 == 1, None => false };
+    standard == indexed && shared == indexed && actual == projected && actual == (if indexed { value } else { None })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tree == Some((key, value)) && shared == tree),
+))]
+pub(super) fn endpoint_rank_row(key: u32, value: u32, tree: SlotHit, shared: SlotHit) -> bool {
+    tree == Some((key, value)) && shared == tree
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (restored == saved && (held is Some ==> saved == Some((key, held->Some_0)))),
+))]
+pub(super) fn restored_rank_row(saved: SlotHit, restored: SlotHit, key: u32, held: Option<u32>) -> bool {
+    restored == saved && match held { Some(v) => saved == Some((key, v)), None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (hits <= 3 && (hits == 3 ==> second == Some(0i64) && previous == second)
+        && (hits == 2 ==> second is Some && previous is Some && previous->Some_0 < second->Some_0)
+        && (hits < 2 ==> second is None && previous is None)),
+))]
+pub(super) fn instant_middle(
+    hits: usize, second: Option<i64>, previous: Option<i64>,
+) -> bool {
+    match (hits, previous, second) {
+        (3, Some(0), Some(0)) => true,
+        (2, Some(a), Some(b)) => a < b,
+        (n, None, None) => n < 2,
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == Some((key, step)) && extra is None),
+))]
+pub(super) fn write_singleton(key: u32, step: u32, first: SlotHit, extra: SlotHit) -> bool {
+    first == Some((key, step)) && extra.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == Some(2u32) && last == Some(3u32) && extra is None),
+))]
+pub(super) fn alias_sorted_values(first: Option<u32>, last: Option<u32>, extra: Option<u32>) -> bool {
+    first == Some(2) && last == Some(3) && extra.is_none()
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first_one && last_other && !extra),
+))]
+pub(super) fn borrowed_union_order(first_one: bool, last_other: bool, extra: bool) -> bool {
+    first_one && last_other && !extra
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (native == Some(item) && shared == native),
+))]
+pub(super) fn entered_rank_item(item: u32, native: Option<u32>, shared: Option<u32>) -> bool {
+    native == Some(item) && shared == native
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == Some(0u32) && last == (if same { Some(0u32) } else { Some(1u32) })),
+))]
+pub(super) fn singleton_union_order(same: bool, first: Option<u32>, last: Option<u32>) -> bool {
+    first == Some(0) && last == Some(if same { 0 } else { 1 })
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == Some(11u32) && lower == before && upper == Some(u32::MAX)),
+))]
+pub(super) fn split_middle(before: Option<u32>, lower: Option<u32>, upper: Option<u32>) -> bool {
+    before == Some(11) && lower == before && upper == Some(u32::MAX)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (skip <= size && (forward is None) == (skip == size) && (reverse is None) == (skip == size)
+        && (skip < size ==> forward == reverse)),
+))]
+pub(super) fn row_cut_mirror(forward: SlotHit, reverse: SlotHit, size: usize, skip: usize) -> bool {
+    skip <= size && if skip == size { forward.is_none() && reverse.is_none() }
+        else { forward.is_some() && forward == reverse }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower <= through && hit == (if lower == through { None } else { at }) && (lower < through ==> at is Some)),
+))]
+pub(super) fn singleton_payload_rank(hit: SlotHit, at: SlotHit, lower: usize, through: usize) -> bool {
+    if lower == through { hit.is_none() } else { lower < through && at.is_some() && hit == at }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (skip <= size && (front is Some) == (skip < size) && (back is Some) == (skip < size)),
+))]
+pub(super) fn set_cut_extents(size: usize, skip: usize, front: Option<u32>, back: Option<u32>) -> bool {
+    skip <= size && front.is_some() == (skip < size) && back.is_some() == (skip < size)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!alias && sibling && other_tag && !missing && !third.0 && !third.1),
+))]
+pub(super) fn tag_alias_sibling(
+    alias: bool, sibling: bool, other_tag: bool, missing: bool, third: (bool, bool),
+) -> bool {
+    !alias && sibling && other_tag && !missing && !third.0 && !third.1
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lo < key && key <= hi && target <= key),
+))]
+pub(super) fn threshold_candidate(lo: i32, hi: i32, target: i32, key: i32) -> bool {
+    key >= target && key > lo && key <= hi
+}

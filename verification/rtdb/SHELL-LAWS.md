@@ -198,7 +198,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`inherited-restore`](shells/inherited-restore.json) | 42 | 0 | - | `adapter-services`, `cell-registers`, `cell`, `fold-persisted`, `history`, `reclaim-ledger`, `tx`, `writer-retention`, `writer` |
 | [`interval-cut`](shells/interval-cut.json) | 4 | 0 | - | `lang` |
 | [`invisible-name`](shells/invisible-name.json) | 9 | 1 | - | `adapter-services`, `database`, `flight-sql`, `native-api`, `pgwire`, `session` |
-| [`iso-clocks`](shells/iso-clocks.json) | 4 | 0 | - | `storage-encoding` |
+| [`iso-clocks`](shells/iso-clocks.json) | 8 | 0 | - | `storage-encoding` |
 | [`judged-totals`](shells/judged-totals.json) | 4 | 0 | - | `query-operators` |
 | [`k12-refreeze-after-clear`](shells/k12-refreeze-after-clear.json) | 9 | 0 | - | `fold-core`, `writer` |
 | [`keeper-certified-zones`](shells/keeper-certified-zones.json) | 3 | 0 | - | `aws/terraform`, `deploy` |
