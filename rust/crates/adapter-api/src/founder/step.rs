@@ -3,11 +3,16 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out <==> (key@[0] < 128 && exists|j: int| 8 <= j < 32 && #[trigger] key@[j] != 0),
-))]
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(super) open spec fn stamped_nonce(key: &[u8; 32]) -> bool {
+        key@[0] < 128 && exists|j: int| 8 <= j < 32 && #[trigger] key@[j] != 0
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stamped_nonce(key)))]
 #[allow(clippy::indexing_slicing, reason = "The key has 32 bytes and the loop bounds every nonce index.")]
-pub(super) fn valid_key(key: &[u8; 32]) -> bool {
+fn valid_key(key: &[u8; 32]) -> bool {
     if key[0] >= 128 { return false; }
     let mut i = 8usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -44,11 +49,18 @@ pub(super) enum OrderFault {
 /// Only a raise carries a retry key. The founder must be named on either order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(OrderFault::MissingFounder) <==> !named,
-    out == Some(OrderFault::InvalidKey) <==> (named && raise_key == Some(false)),
-    out is None <==> (named && raise_key != Some(false)),
+    raise_key is None ==> (out is None <==> named),
+    raise_key matches Some(key) ==> (
+        (out == Some(OrderFault::InvalidKey) <==> (named && !stamped_nonce(key)))
+        && (out is None <==> (named && stamped_nonce(key)))
+    ),
 ))]
-pub(super) fn order_fault(named: bool, raise_key: Option<bool>) -> Option<OrderFault> {
-    match (named, raise_key) {
+pub(super) fn order_fault(named: bool, raise_key: Option<&[u8; 32]>) -> Option<OrderFault> {
+    let valid = match raise_key {
+        None => None,
+        Some(key) => Some(valid_key(key)),
+    };
+    match (named, valid) {
         (false, _) => Some(OrderFault::MissingFounder),
         (true, Some(false)) => Some(OrderFault::InvalidKey),
         (true, None | Some(true)) => None,

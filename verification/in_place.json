@@ -658,6 +658,20 @@
           "replace": "first",
           "defect": "Accepts the first of multiple source entries in the certified cut."
         },
+        "adapter_founder_raise_as_read": {
+          "function": "rtdb_adapter_api::founder::step::order_fault",
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "Some(key) => Some(valid_key(key)),",
+          "replace": "Some(_) => None,",
+          "defect": "Drops the raise key before validation, admitting a raise with an empty nonce as a read."
+        },
+        "adapter_reply_effect": {
+          "function": "rtdb_adapter_api::evidence::retired_wire_step::unread_effect_unknown",
+          "file": "rust/crates/adapter-api/src/evidence/retired_wire_step.rs",
+          "find": "Check::Reply | Check::Refusal => true,",
+          "replace": "Check::Reply => false, Check::Refusal => true,",
+          "defect": "Reports an unread reply as proof that the request did not execute."
+        },
         "adapter_order_fault": {
           "function": "rtdb_adapter_api::founder::step::order_fault",
           "file": "rust/crates/adapter-api/src/founder/step.rs",

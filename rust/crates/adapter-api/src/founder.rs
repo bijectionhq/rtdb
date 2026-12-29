@@ -40,7 +40,7 @@ impl FounderRequest {
     pub fn validate(&self) -> Result<(), Status> {
         let raise_key = match self {
             Self::ReadStaleWorkBound { .. } => None,
-            Self::RaiseStaleWorkBound { retry_key, .. } => Some(step::valid_key(retry_key)),
+            Self::RaiseStaleWorkBound { retry_key, .. } => Some(retry_key),
         };
         match step::order_fault(!self.founder().is_nil(), raise_key) {
             Some(step::OrderFault::MissingFounder) => Err(invalid_request_status("Missing founder identity")),

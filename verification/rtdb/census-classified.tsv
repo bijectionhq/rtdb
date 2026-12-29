@@ -14,7 +14,8 @@ rust/crates/adapter-api/src/causes.rs	witnessed	shell	Copies the evidence payloa
 rust/crates/adapter-api/src/client.rs	capabilities	shell	Waits for transport readiness and returns the checked unary capabilities response.
 rust/crates/adapter-api/src/client.rs	changes	shell	one call of the method after ready
 rust/crates/adapter-api/src/client.rs	fmt	shell	formats only the wrapped tonic client
-rust/crates/adapter-api/src/client.rs	founder_bound	shell	Validates the order, dispatches the corresponding operator RPC and decodes the reply against that order.
+rust/crates/adapter-api/src/client.rs	founder_bound	shell	Delegates the bound reply to the original order’s decoder.
+rust/crates/adapter-api/src/client.rs	founder_call	shell	Delegates admission to FounderRequest::validate and copies the validated read or raise fields into the corresponding operator request.
 rust/crates/adapter-api/src/client.rs	history_pin	shell	Wraps the order in a transaction and projects its history pin receipt, preserving response metadata and extensions or reporting a mismatched reply.
 rust/crates/adapter-api/src/client.rs	into_admin	shell	hands the same transport to the administrative client
 rust/crates/adapter-api/src/client.rs	lookup	shell	wraps the typed keys in the Read lookup that carries them
@@ -269,12 +270,8 @@ rust/crates/adapter-api/src/evidence/retired_wire.rs	decode_refusal	shell	checks
 rust/crates/adapter-api/src/evidence/retired_wire.rs	malformed_reply	shell	maps a Prost decoding error to invalid_argument
 rust/crates/adapter-api/src/evidence/retired_wire.rs	schema	shell	looks up the message descriptor and maps absence to a tonic status
 rust/crates/adapter-api/src/evidence/retired_wire.rs	unread	shell	encodes the request or uncertain response selected by unread_effect_unknown
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	decode	shell	copies one tonic frame and requires the Reply walk before Prost decoding
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	decoder	shell	packages the descriptor lookup with the reply type
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	default	shell	constructs the checked reply codec through new
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	encoder	shell	returns the underlying Prost encoder
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	new	shell	wraps a new Prost codec
-rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	within	shell	Pairs the reader’s allocation check with a new Prost codec
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	check	shell	Forwards the frame and descriptor to the shared field walk with Check::Reply.
+rust/crates/adapter-api/src/evidence/retired_wire/codec.rs	schema	shell	Delegates the reply type to the shared adapter descriptor lookup.
 rust/crates/adapter-api/src/evidence/routes.rs	below_retention	shell	projects pool and floor of an expired cursor; expiry_valid decides
 rust/crates/adapter-api/src/evidence/routes.rs	check_page	shell	projects pool, cursor and unread routes; resumes_listing and replaces decide
 rust/crates/adapter-api/src/evidence/routes.rs	claimed	shell	validates the first generation and reporting pool with claim_valid before decoding the id
@@ -294,7 +291,7 @@ rust/crates/adapter-api/src/evidence/routes.rs	route_event	shell	forwards each a
 rust/crates/adapter-api/src/evidence/routes.rs	unassigned_event	shell	decodes pool changes and preserves the refusal for each change without a route generation
 rust/crates/adapter-api/src/founder.rs	decode	shell	Checks the Control reply identity and delegates the returned level and revision to answers_raise.
 rust/crates/adapter-api/src/founder.rs	founder	shell	Reads the requested founder in either operation.
-rust/crates/adapter-api/src/founder.rs	validate	shell	Projects the founder identity and valid_key result for a raise and renders the fault selected by order_fault.
+rust/crates/adapter-api/src/founder.rs	validate	shell	Projects the founder identity and optional retry key and renders the fault selected by order_fault.
 rust/crates/adapter-api/src/lib.rs	counted	shell	states what `entries` answers
 rust/crates/adapter-api/src/lib.rs	entries	shell	folds the length of each list by `with_list`
 rust/crates/adapter-api/src/lib.rs	from	shell	one variant for each variant of its argument, by its own name
