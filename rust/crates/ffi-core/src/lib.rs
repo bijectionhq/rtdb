@@ -297,7 +297,7 @@ fn mul(left: usize, right: usize) -> Result<usize> {
 
 mod boundary {
     use std::panic::{AssertUnwindSafe, catch_unwind};
-    use super::{Arc, FFI_ArrowArray, FFI_ArrowSchema, MemoryBudget, arrow};
+    use super::{FFI_ArrowArray, FFI_ArrowSchema};
     use super::{Answer, Handles, Library, MaybeUninit, Result, RtdbSlice, errors, fault::Fault, invalid, keystore};
 
     /// The slot callback must work for any lifetime chosen by `call`.
@@ -360,16 +360,16 @@ mod boundary {
 
     // Only intact table signatures can supply a pair. In particular, cursor
     // outputs have the same pointer types as retained inputs but a fourth argument.
-    pub(super) struct Rows<'a>(Pair<'a>);
+    pub(super) struct Rows<'a, 's>(Pair<'a, 's>);
 
-    enum Pair<'a> {
-        Borrowed(Argument<'a, *const FFI_ArrowArray>, Argument<'a, *const FFI_ArrowSchema>),
+    enum Pair<'a, 's> {
+        Borrowed(Argument<'a, *const FFI_ArrowArray>, Argument<'s, *const FFI_ArrowSchema>),
         #[cfg(feature = "ephemeral")]
-        Retained(Argument<'a, *mut FFI_ArrowArray>, Argument<'a, *mut FFI_ArrowSchema>),
+        Retained(Argument<'a, *mut FFI_ArrowArray>, Argument<'s, *mut FFI_ArrowSchema>),
     }
 
     impl<'a> Argument<'a, (u64, RtdbSlice, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
-        pub(super) fn write_args(self) -> (u64, Argument<'a, RtdbSlice>, Rows<'a>) {
+        pub(super) fn write_args(self) -> (u64, Argument<'a, RtdbSlice>, Rows<'a, 'a>) {
             let (write, table, array, schema) = self.split();
             (write.value(), table, Rows(Pair::Borrowed(array, schema)))
         }
@@ -377,7 +377,7 @@ mod boundary {
 
     #[cfg(feature = "ephemeral")]
     impl<'a> Argument<'a, (u64, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
-        pub(super) fn bind_args(self) -> (u64, Rows<'a>) {
+        pub(super) fn bind_args(self) -> (u64, Rows<'a, 'a>) {
             let (statement, array, schema) = self.split();
             (statement.value(), Rows(Pair::Borrowed(array, schema)))
         }
@@ -385,29 +385,56 @@ mod boundary {
 
     #[cfg(feature = "ephemeral")]
     impl<'a> Argument<'a, (u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema)> {
-        pub(super) fn bind_args(self) -> (u64, Rows<'a>) {
+        pub(super) fn bind_args(self) -> (u64, Rows<'a, 'a>) {
             let (statement, array, schema) = self.split();
             (statement.value(), Rows(Pair::Retained(array, schema)))
         }
     }
 
-    impl<'a> Rows<'a> {
-        #[allow(unsafe_code)]
-        pub(super) fn import(self, memory: &Arc<MemoryBudget>) -> Result<arrow::ImportedRows<'a>> {
-            // SAFETY: the intact signature guarantees matching initialized inputs.
-            // Projection checks alignment and nulls. Only a retained bind lends
-            // both headers exclusively and transfers backing through final release.
-            unsafe {
-                let input = match self.0 {
-                    Pair::Borrowed(array, schema) => arrow::RowInput::Borrowed(array.input()?, schema.input()?),
-                    #[cfg(feature = "ephemeral")]
-                    Pair::Retained(array, schema) => arrow::RowInput::Retained(
-                        array.output()?.into_slot().assume_init_mut(),
-                        schema.output()?.into_slot().assume_init_mut(),
-                    ),
-                };
-                input.import(memory)
-            }
+    pub(super) enum Headers<'a, 's> {
+        Borrowed(&'a FFI_ArrowArray, &'s FFI_ArrowSchema),
+        #[cfg(feature = "ephemeral")]
+        Retained(&'a mut FFI_ArrowArray, &'s mut FFI_ArrowSchema),
+    }
+
+    impl<'a, 's> Rows<'a, 's> {
+        pub(super) fn into_headers(self) -> Result<Headers<'a, 's>> {
+            Ok(match self.0 {
+                Pair::Borrowed(array, schema) => Headers::Borrowed(array.input()?, schema.input()?),
+                #[cfg(feature = "ephemeral")]
+                Pair::Retained(array, schema) => {
+                    let array = array.output()?.into_slot();
+                    let schema = schema.output()?.into_slot();
+                    // SAFETY: Only a retained bind supplies this pair of exclusive,
+                    // initialized headers. Both addresses passed the output checks.
+                    #[allow(unsafe_code)]
+                    unsafe { Headers::Retained(array.assume_init_mut(), schema.assume_init_mut()) }
+                }
+            })
+        }
+    }
+
+    #[cfg(all(test, feature = "ephemeral"))]
+    #[allow(unsafe_code)]
+    impl<'a, 's> Rows<'a, 's> {
+        /// # Safety
+        /// Live headers must describe one C Data export with immutable buffers
+        /// for the array borrow and an immutable schema tree for the schema borrow.
+        pub(super) unsafe fn borrowed(array: &'a FFI_ArrowArray, schema: &'s FFI_ArrowSchema) -> Self {
+            Self(Pair::Borrowed(
+                Argument { value: array, _scope: CallScope(std::marker::PhantomData) },
+                Argument { value: schema, _scope: CallScope(std::marker::PhantomData) },
+            ))
+        }
+
+        /// # Safety
+        /// Live headers must describe one transferable C Data export whose
+        /// backing stays immutable and live until release on any thread.
+        pub(super) unsafe fn retained(array: &'a mut FFI_ArrowArray, schema: &'s mut FFI_ArrowSchema) -> Self {
+            Self(Pair::Retained(
+                Argument { value: array, _scope: CallScope(std::marker::PhantomData) },
+                Argument { value: schema, _scope: CallScope(std::marker::PhantomData) },
+            ))
         }
     }
 
@@ -497,9 +524,12 @@ mod boundary {
     /// Pass the entire ordered ABI argument list once, unchanged, with the diagnostic separate.
     /// A non-null aligned diagnostic must be exclusive and disjoint from all other arguments.
     /// In write_rows and either bind signature, the array and schema are a
-    /// matching initialized pair satisfying RowInput::import when both are live.
+    /// matching initialized pair. When both are live the schema describes the
+    /// array under the C Data Interface and the ForeignSchema invariant.
+    /// Borrowed buffers stay live and immutable through the call.
     /// The three-argument mutable pair is exclusively a retained bind, never
-    /// output storage. Its buffers remain immutable and live through release.
+    /// output storage. Its buffers remain immutable and live through release
+    /// on any thread.
     /// An aligned non-null keystore lends its size word and, only on a size match,
     /// the initialized table. The host offers one transfer of its context and
     /// keeps callbacks and context valid under rtdb_types.h through release.

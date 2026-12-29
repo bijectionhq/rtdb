@@ -616,7 +616,8 @@ unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
 mod foreign {
     use std::ffi::CStr;
     use super::{FFI_ArrowSchema, Result, schema_header};
-    use super::{Arc, DataType, FFI_ArrowArray, ImportedRows, MemoryBudget, Producer, RowInput};
+    use super::{Arc, DataType, FFI_ArrowArray, ImportedRows, MemoryBudget, Producer};
+    use crate::boundary::{Headers, Rows};
     use super::{arrow_error, borrowed_header, charge_schema, checked_rows, from_ffi_and_data_type, import_foreign_schema};
     use super::super::{add, invalid};
 
@@ -657,26 +658,19 @@ mod foreign {
         }
     }
 
-    impl<'a> RowInput<'a, '_> {
-        /// # Safety
-        /// Both headers must be initialized.
-        /// If either is released, only release fields are read.
-        /// For a live pair the schema must describe the array and both must satisfy the C Data Interface.
-        /// The producer keeps borrowed buffers live and immutable for `'a`, and transferred
-        /// buffers live and immutable until release, which may occur on another thread.
-        /// For a live pair the schema must satisfy the ForeignSchema invariant through conversion.
-        #[allow(unsafe_code)]
-        pub(crate) unsafe fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
-            let (array, schema) = match &self {
-                Self::Borrowed(array, schema) => (*array, *schema),
+    impl<'a> Rows<'a, '_> {
+        pub(crate) fn import(self, memory: &Arc<MemoryBudget>) -> Result<ImportedRows<'a>> {
+            let headers = self.into_headers()?;
+            let (array, schema) = match &headers {
+                Headers::Borrowed(array, schema) => (*array, *schema),
                 #[cfg(feature = "ephemeral")]
-                Self::Retained(array, schema) => (&**array, &**schema),
+                Headers::Retained(array, schema) => (&**array, &**schema),
             };
             if array.release().is_none() || schema.release().is_none() {
                 return Err(invalid("Arrow bind inputs have already been released"));
             }
-            // Both release checks precede the projection. The import contract
-            // lends the live producer tree only until we take the headers.
+            // Only Rows can enter import. Its intact call signature guarantees
+            // a matching immutable producer tree while both headers are live.
             let view = ForeignSchema(schema);
             let charge = charge_schema(view, memory)?;
             // Admission commits a retained pair even if conversion fails or unwinds.
@@ -685,16 +679,17 @@ mod foreign {
 
             #[cfg(feature = "ephemeral")]
             let _owned_schema;
-            let (array, producer) = match self {
-                Self::Borrowed(array, _) => {
+            let (array, producer) = match headers {
+                Headers::Borrowed(array, _) => {
                     let header = borrowed_header(array);
                     // SAFETY: the initialized repr(C) copy has no callback or private owner.
                     // Producer keeps the original borrowed through the last use of the views.
+                    #[allow(unsafe_code)]
                     let borrowed = unsafe { std::ptr::from_ref(&header).cast::<FFI_ArrowArray>().read() };
                     (borrowed, Producer::Borrowed { _array: array })
                 }
                 #[cfg(feature = "ephemeral")]
-                Self::Retained(array, schema) => {
+                Headers::Retained(array, schema) => {
                     let array = std::mem::replace(array, FFI_ArrowArray::empty());
                     _owned_schema = std::mem::replace(schema, FFI_ArrowSchema::empty());
                     (array, Producer::Retained)
@@ -703,6 +698,7 @@ mod foreign {
             let schema = Arc::new(converted.unwrap_or_else(|panic| std::panic::resume_unwind(panic))?);
             // SAFETY: the schema describes this array. Its buffers remain live through
             // the producer borrow or the release callback transferred to Arrow.
+            #[allow(unsafe_code)]
             let imported = unsafe { from_ffi_and_data_type(array, DataType::Struct(schema.fields().clone())) }.map_err(arrow_error)?;
             let rows = checked_rows(imported)?;
             Ok(ImportedRows { schema, rows, charge, producer })
@@ -871,12 +867,6 @@ impl ParameterInput<'_> {
         let types = schema.fields().iter().map(|field| rtdb_columnar::from_field(field)).collect::<Result<_>>()?;
         Ok(ParameterTypes { types, _reservation: reservation })
     }
-}
-
-pub(crate) enum RowInput<'a, 's> {
-    Borrowed(&'a FFI_ArrowArray, &'s FFI_ArrowSchema),
-    #[cfg(feature = "ephemeral")]
-    Retained(&'a mut FFI_ArrowArray, &'s mut FFI_ArrowSchema),
 }
 
 enum Producer<'a> {
@@ -1507,13 +1497,15 @@ fn c_data_import_funds_copied_and_retained_buffers_and_releases_on_drop() {
         let owned = FundedBatch::admit_raw(source.clone(), &export_memory).unwrap();
         let (mut c_array, mut c_schema) = export_batch(owned, &export_memory).unwrap();
 
-        let input = if retain {
-            RowInput::Retained(&mut c_array, &mut c_schema)
-        } else {
-            RowInput::Borrowed(&c_array, &c_schema)
-        };
         // SAFETY: the pair comes from one live export and owns its buffers through release.
-        let bound = unsafe { input.import(&import_memory) }.unwrap().into_arguments().unwrap();
+        let input = unsafe {
+            if retain {
+                crate::boundary::Rows::retained(&mut c_array, &mut c_schema)
+            } else {
+                crate::boundary::Rows::borrowed(&c_array, &c_schema)
+            }
+        };
+        let bound = input.import(&import_memory).unwrap().into_arguments().unwrap();
         assert_eq!((c_array.release().is_none(), c_schema.release().is_none()), (retain, retain));
         drop((c_array, c_schema));
         assert_eq!(bound.arguments.single_page().unwrap().as_record_batch().schema_ref(), &schema);

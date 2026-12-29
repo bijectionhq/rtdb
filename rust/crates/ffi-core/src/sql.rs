@@ -79,7 +79,7 @@ pub(super) fn statement_prepare(handles: &'static Handles, statement: u64, opera
     })
 }
 
-fn bind(handles: &'static Handles, (statement, inputs): (u64, Rows<'_>)) -> Answer<()> {
+fn bind(handles: &'static Handles, (statement, inputs): (u64, Rows<'_, '_>)) -> Answer<()> {
     let statement = handles.statement(statement)?;
     statement.session.region.reads(|| {
         let arguments = inputs.import(statement.session.region.memory())?.into_arguments()?;
