@@ -19,6 +19,16 @@
     "proof::laws::a_commit_that_the_judge_passes_changes_no_page": "verification/verus/page_note/laws.rs"
   },
   "controls": {
+    "note_freezes_unread_cell": {
+      "defect": "Requires agreement on cell zero even when it lies outside the recorded footprint.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note.rs", "find": "ensures page(recorded) == page(now),", "replace": "ensures recorded(Item::Cell(0)) == now(Item::Cell(0)),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note.rs", "function": "commits_beside_the_note_change_no_page", "category": "postcondition not satisfied"}]
+    },
+    "note_excludes_first_undelivered_item": {
+      "defect": "Excludes the first undelivered item from the page footprint.",
+      "mutate": [{"file": "rust/crates/query/src/sections/page_note.rs", "find": "ensures read.holds(note, item),", "replace": "ensures !read.holds(note, item),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/page_note.rs", "function": "the_first_left_is_noted", "category": "postcondition not satisfied"}]
+    },
     "an_aggregate_notes_only_what_lies_before_the_group": {
       "defect": "An aggregate page notes the keys below the group that it left, so nobody sees that the group is gone.",
       "mutate": [

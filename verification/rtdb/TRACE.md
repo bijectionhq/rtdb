@@ -1347,7 +1347,7 @@ The table says what is registered. A run record says what passed.
 | [`page_hits`](../verus/page_hits/area.json) | 9 | 12 | `rust/crates/query-operators/src/page_hits.rs` |
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 9 | `rust/crates/format/src/page_instants.rs` |
 | [`page_leaves`](../verus/page_leaves/area.json) | 9 | 8 | `rust/crates/format/src/run_index/page_leaves.rs`, `rust/crates/format/src/run_index/prefix.rs` |
-| [`page_note`](../verus/page_note/area.json) | 6 | 5 | `rust/crates/query/src/sections/page_note.rs` |
+| [`page_note`](../verus/page_note/area.json) | 6 | 7 | `rust/crates/query/src/sections/page_note.rs` |
 | [`page_range`](../verus/page_range/area.json) | 8 | 4 | `rust/crates/format/src/iid_native.rs`, `rust/crates/query-scan/src/page_range.rs` |
 | [`page_reach`](../verus/page_reach/area.json) | 184 | 165 | `rust/crates/blob/src/key/path.rs`, `rust/crates/blob/src/key/space.rs`, `rust/crates/blob/src/object/gathering.rs`, `rust/crates/blob/src/object/listing.rs`, `rust/crates/catalog/src/page_names/address.rs`, `rust/crates/catalog/src/page_names/readback.rs`, `rust/crates/fold-persisted/src/catalog/pages/walk.rs`, `rust/crates/gc/src/catalog_candidates.rs`, `rust/crates/scalar/src/comparison.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/storage-encoding/src/object/path.rs`, `rust/crates/unit-store/src/permanent.rs`, `rust/crates/unit-store/src/unit_name/family.rs` |
 | [`page_room`](../verus/page_room/area.json) | 14 | 15 | `rust/crates/query/src/sections/read/page_room.rs`, `rust/crates/query/src/sections/read/row_page.rs` |
@@ -2291,7 +2291,7 @@ The table says what is registered. A run record says what passed.
 | [`w9_we_steps`](../verus/w9_we_steps/area.json) | 103 | 99 | `rust/crates/effects/src/deterministic_step.rs`, `rust/crates/erasure/src/passes/erasure/erasure_step.rs`, `rust/crates/erasure/src/passes/erasure/plan/plan_step.rs`, `rust/crates/fold-persisted/src/catalog/successors/step.rs`, `rust/crates/guidance/src/guidance_step.rs`, `rust/crates/guidance/src/replay/replay_step.rs`, `rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decision_step.rs`, `rust/crates/writer/src/pipeline/writer/submission/submission_step.rs` |
 | [`wake_run`](../verus/wake_run/area.json) | 11 | 15 | `rust/crates/cell/src/lifecycle/acts/wake_run.rs` |
 | [`wake_step`](../verus/wake_step/area.json) | 8 | 4 | `rust/crates/cell/src/lifecycle/wake_step.rs` |
-| [`walk_ranges`](../verus/walk_ranges/area.json) | 7 | 8 | `rust/crates/query/src/sections/read/walk_ranges.rs` |
+| [`walk_ranges`](../verus/walk_ranges/area.json) | 7 | 11 | `rust/crates/query/src/sections/read/walk_ranges.rs` |
 | [`warm_prefix`](../verus/warm_prefix/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
 | [`watch_opening`](../verus/watch_opening/area.json) | 7 | 7 | `rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs` |
 | [`whole_answer`](../verus/whole_answer/area.json) | 13 | 9 | `rust/crates/read/src/query/group_limits.rs` |
@@ -2303,7 +2303,7 @@ The table says what is registered. A run record says what passed.
 | [`widening`](../verus/widening/area.json) | 1 | 2 | `rust/crates/storage-encoding/src/widening.rs` |
 | [`window_events`](../verus/window_events/area.json) | 1 | 2 | `rust/crates/adapter-feeds/src/feeds/window_events.rs` |
 | [`window_opening`](../verus/window_opening/area.json) | 7 | 5 | `rust/crates/tx/src/time_window/opening.rs` |
-| [`window_rows`](../verus/window_rows/area.json) | 5 | 4 | `rust/crates/query/src/sections/read/window_rows.rs` |
+| [`window_rows`](../verus/window_rows/area.json) | 5 | 7 | `rust/crates/query/src/sections/read/window_rows.rs` |
 | [`window_target`](../verus/window_target/area.json) | 9 | 11 | `rust/crates/scalar/src/window_target.rs` |
 | [`wire_rules`](../verus/wire_rules/area.json) | 57 | 60 | `rust/crates/wire/src/admission_rule.rs`, `rust/crates/wire/src/fields_rule.rs`, `rust/crates/wire/src/grpc/timeout_step.rs`, `rust/crates/wire/src/pool_rule.rs` |
 | [`witness_fence`](../verus/witness_fence/area.json) | 13 | 20 | `rust/crates/reclaim-ledger/src/held_answers/hold_run.rs`, `rust/crates/reclaim-ledger/src/held_answers/reserve_run.rs`, `rust/crates/unit-store/src/ephemeral/fence_step.rs` |

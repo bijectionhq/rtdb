@@ -18,6 +18,21 @@
     "proof::window_rows::a_window_cuts_once": "rust/crates/query/src/sections/read/window_rows.rs"
   },
   "controls": {
+    "window_reverses_the_outer_pair": {
+      "defect": "Reverses the order of the first and third coordinates in an ordered triple.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "find": "ensures precedes_in(reverse, a, c),", "replace": "ensures precedes_in(reverse, c, a),"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "function": "before_the_next", "category": "postcondition not satisfied"}]
+    },
+    "window_forbids_distinct_slices_of_one_key": {
+      "defect": "Requires distinct keys even when two rows name different slices of the same key.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "find": "ensures stand(rows[i]) != stand(rows[j]),", "replace": "ensures stand(rows[i]).0 != stand(rows[j]).0,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "function": "a_batch_tells_a_slice_once", "category": "postcondition not satisfied"}]
+    },
+    "window_ignores_inclusive_end": {
+      "defect": "Drops the boundary key even when the window includes it.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "find": "ensures taken(reverse, end, whole, low) != reverse,", "replace": "ensures taken(reverse, end, false, low) != reverse,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/window_rows.rs", "function": "a_window_cuts_once", "category": "postcondition not satisfied"}]
+    },
     "a_slice_may_stand_twice": {
       "defect": "A batch that holds one slice of a row twice is shown.",
       "mutate": [
