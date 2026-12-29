@@ -679,6 +679,10 @@ mod tests {
             assert!(oracle::split_count(
                 front.len(), skip, map.into_iter().take(skip).count(), map.into_iter().skip(skip).count(),
             ));
+            assert!(oracle::prefix_ends(
+                front.len(), skip, oracle::hit_key(map.into_iter().take(skip).next()),
+                oracle::hit_key(map.into_iter().take(skip).last()),
+            ));
             let mut forward = map.into_iter();
             let mut reverse = map.into_iter();
             let left = oracle::copy_hit(forward.nth(skip));
@@ -794,6 +798,11 @@ mod tests {
             let first_odd = map.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::accepts_value(*v, true));
             let first_even = map.first_where(after.as_ref(), through.as_ref(), |_, v| oracle::accepts_even(*v));
             let all = map.first_where(after.as_ref(), through.as_ref(), |_, _| true);
+            let cut = oracle::resume_key(after, oracle::copy_hit(all));
+            let following = map.first_where(cut.as_ref(), through.as_ref(), |_, _| true);
+            assert!(oracle::parity_separation(
+                oracle::hit_key(first_odd), oracle::hit_key(first_even), oracle::hit_key(following),
+            ), "{case}");
             assert!(oracle::parity_values(oracle::hit_value(first_odd), oracle::hit_value(first_even)), "{case}");
             assert!(oracle::parity_minimum(
                 oracle::copy_hit(all), oracle::copy_hit(first_odd), oracle::copy_hit(first_even),
@@ -882,6 +891,18 @@ mod tests {
         let outside = oracle::invalid_map_slot(&[(1, 2), (24, 4)]);
         assert!(!oracle::map_model(&[(1, 2), (1, 3)], 2));
         let rows = [(1, 2), (3, 4)];
+        assert!(!oracle::prefix_ends(2, 2, Some(1), Some(1)));
+        assert!(!oracle::parity_separation(Some(1), Some(3), Some(4)));
+        assert!(!oracle::threshold_exhaustion(4, 3, Some(4), 4));
+        assert!(!oracle::write_size(usize::MAX, 0, None));
+        assert!(!oracle::fork_extents(2, 1, Some(1), Some(1)));
+        assert!(!oracle::instant_rank(0, 1));
+        assert!(!oracle::split_at_rank(2, 1, 1, 1, Some(1), 3));
+        assert!(!oracle::alias_overwrite(Some(8), Some(9), Some(9), 1));
+        assert!(!oracle::tag_siblings(true, true, false, false, 1));
+        assert!(!oracle::group_last_fork(true, false, true, 0, 0));
+        assert!(!oracle::removal_size(0, usize::MAX, Some(0), 0));
+        assert!(!oracle::rejoined_extremes(Some(0), Some(u32::MAX), 2, 0));
         assert!(!oracle::split_count(2, 1, 1, 2));
         assert!(!oracle::reflected_cut(2, 1, Some(3), Some(1)));
         assert!(!oracle::odd_prefix(Some((1, 2)), Some((3, 5)), None));
@@ -1028,6 +1049,9 @@ mod tests {
                 });
                 assert!(oracle::threshold_payload(threshold, target), "{case} {target}");
                 assert!(oracle::threshold_stop(target, oracle::hit_key(threshold), lower_last.get()));
+                assert!(oracle::threshold_exhaustion(
+                    rejected.get(), lower_probes.get(), lower_last.get(), hi,
+                ), "{case} {target}");
                 assert!(oracle::threshold_observation(
                     lo, hi, target, oracle::hit_key(threshold), lower_probes.get(),
                 ), "{case} {target}");
@@ -1099,7 +1123,9 @@ mod tests {
         let mut tree = BTreeMap::<u32, u32>::new();
         let mut shared = imbl::OrdMap::<u32, u32>::new();
         for (key, value, probe) in [(0, 7, 0), (u32::MAX, 9, 0), (1, 8, u32::MAX), (0, 10, 1)] {
+            let prior_size = tree.len();
             let displaced = tree.insert(key, value);
+            assert!(oracle::write_size(prior_size, tree.len(), displaced));
             assert!(oracle::compare_write(&mut shared, key, value, displaced, probe, tree.get(&probe).copied()));
             assert!(oracle::same_lookup(&tree, &shared, key, tree.get(&key).copied()));
             for (low, high) in [(0, 1), (1, u32::MAX), (0, u32::MAX)] {
@@ -1139,6 +1165,10 @@ mod tests {
             ), "{step} {key}");
             let displaced = removed.and_then(|value| detached.insert(key, value));
             assert!(oracle::detached_restore(displaced, detached == map), "{step} {key}");
+            assert!(oracle::fork_extents(
+                map.len(), detached.len(), oracle::hit_key(detached.iter().next()),
+                oracle::hit_key(detached.iter().next_back()),
+            ), "{step} {key}");
             let saved = before.len();
             oracle::save_snapshot(&mut before, snapshot, || (map.clone(), plain.clone()));
             assert!(oracle::map_snapshot_check(
@@ -1283,6 +1313,7 @@ mod tests {
             assert!(oracle::time_tail(after, through, third, fourth), "{case} {third:?} {fourth:?}");
             let hits = oracle::time_count(time, next, third, fourth);
             let excluded = after.map_or(0, |cut| times.range(..=cut).count());
+            assert!(oracle::instant_rank(through, times.range(..=through).count()), "{case}");
             assert!(oracle::time_rank_distance(times.range(..=through).count(), excluded, hits), "{case}");
             assert!(oracle::time_middle(hits, next, previous), "{case}");
             assert!(oracle::time_split_count(hits, left, left_next, right), "{case}");
@@ -1336,7 +1367,9 @@ mod tests {
             if let Some((fork, _)) = before.get(saved) {
                 assert!(oracle::captured_map(fork, &map, key, fork.len(), map.len()), "{step}");
             }
+            let prior_size = map.len();
             let displaced = map_replace(&mut map, key, step);
+            assert!(oracle::write_size(prior_size, map.len(), displaced));
             assert!(oracle::replacement_bounds(
                 key, step, oracle::copy_hit(map.range(key..).next()),
                 oracle::copy_hit(map.range(..=key).next_back()),
@@ -1359,6 +1392,11 @@ mod tests {
         for key in oracle::map_probes() {
             assert!(oracle::final_standard_value(key, oracle::read_value(&map, key)), "{key}");
             let rank = map.range(..key).count();
+            let mut lower = map.clone();
+            let upper = lower.split_off(&key);
+            assert!(oracle::split_at_rank(
+                map.len(), rank, lower.len(), upper.len(), oracle::hit_key(upper.first_key_value()), key,
+            ), "{key}");
             assert!(oracle::rank_selection(
                 key, oracle::read_value(&map, key), oracle::copy_hit(map.iter().nth(rank)),
             ), "{key}");
@@ -1460,6 +1498,12 @@ mod tests {
         let first = Rows::take(&mut fork, &one);
         let second = Rows::take(&mut fork, &equal);
         assert!(oracle::reused_alias_take(first, second, fork.len()));
+        Edited::set(&mut fork, &one, 8);
+        let saved = fork.clone();
+        let previous = fork.insert(equal.clone(), 9);
+        assert!(oracle::alias_overwrite(
+            previous, fork.get(&one).copied(), saved.get(&equal).copied(), fork.len(),
+        ));
     }
 
     fn a_set_is_a_list<S: Members<u32> + Default + Clone>(
@@ -1476,6 +1520,10 @@ mod tests {
             assert!(oracle::sentinel_order(&front, &back));
             assert!(oracle::set_walk(plain, &front, &back), "{plain:?} {front:?} {back:?}");
             for skip in 0..=front.len() {
+                assert!(oracle::prefix_ends(
+                    front.len(), skip, set.into_iter().take(skip).next().copied(),
+                    set.into_iter().take(skip).last().copied(),
+                ));
                 assert!(oracle::split_count(
                     front.len(), skip, set.into_iter().rev().take(skip).count(), set.into_iter().rev().skip(skip).count(),
                 ));
@@ -1754,6 +1802,12 @@ mod tests {
         let removed = pairs.leave(&(u8::MAX, &one));
         let repeated = pairs.leave(&(u8::MAX, &equal));
         assert!(oracle::final_tag_take(removed, repeated, pair_holds(&pairs, u8::MAX, &one), pair_size(&pairs)));
+        assert!(pairs.enter((u8::MAX, &one)));
+        let added = pairs.enter((u8::MAX, &other));
+        let removed = pairs.leave(&(u8::MAX, &equal));
+        assert!(oracle::tag_siblings(
+            added, removed, pair_holds(&pairs, u8::MAX, &one), pair_holds(&pairs, u8::MAX, &other), pair_size(&pairs),
+        ));
     }
 
     #[test]
@@ -1842,6 +1896,11 @@ mod tests {
         assert!(oracle::group_reunion(single == saved, live_only, saved_only, common));
         let removed = Members::leave(&mut single, &&one);
         assert!(oracle::group_redetached(removed, single.len(), saved.len(), saved.contains(&one)));
+        let removed = Members::leave(&mut saved, &&one);
+        assert!(oracle::group_last_fork(
+            removed, EmptyGroup::<&String>::is_none(&saved), EmptyGroup::<&String>::is_none(&single),
+            saved.len(), single.len(),
+        ));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<&String, BTreeSet<String>>(&one)));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<&String, BTreeSet<&String>>(&one)));
         assert!(oracle::complete_cycle(oracle::fresh_group_cycle::<(u32, &String), BTreeSet<(u32, String)>>((7, &one))));
@@ -1854,7 +1913,9 @@ mod tests {
         let (mut shared, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
         assert!(oracle::vacant_group(empty, shared.len(), shared.iter().next().copied(), shared.iter().next_back().copied()));
         for item in [0, u32::MAX, 0, 1, u32::MAX] {
+            let prior_size = native.len();
             let displaced = native.insert(item);
+            assert!(oracle::write_size(prior_size, native.len(), displaced));
             assert!(oracle::compare_enter(&mut tree, item, displaced.is_none()));
             assert!(oracle::compare_displaced(&mut shared, item, displaced));
             assert!(oracle::same_members(&tree, item, 0, shared.contains(&item), shared.contains(&0)));
@@ -1869,6 +1930,7 @@ mod tests {
             let saved = shared.clone();
             let size = native.len();
             let removed = native.remove(&item);
+            assert!(oracle::removal_size(size, native.len(), removed, item));
             assert!(oracle::compare_leave(&mut tree, item, removed.is_some()));
             assert!(oracle::compare_removed(&mut shared, item, removed));
             assert!(oracle::same_members(&tree, item, 1, shared.contains(&item), shared.contains(&1)));
@@ -1901,6 +1963,9 @@ mod tests {
         let inserted = set.insert(0);
         let removed = set.remove(&1);
         assert!(oracle::shared_set_exchange(inserted, removed, set == saved, set.len()));
+        let size = set.len();
+        let removed = set.remove(&0);
+        assert!(oracle::removal_size(size, set.len(), removed, 0));
         assert!(!oracle::set_double_skip(&[0, 11], 1, Some(11), Some(0)));
         assert!(!oracle::set_meeting(3, 2, None, None));
         assert!(!oracle::cross_hints(4, 1, (0, None), (1, None)));
@@ -1917,6 +1982,9 @@ mod tests {
         assert!(oracle::extreme_rejoin(left == set, right.len(), left.first().copied(), left.last().copied()));
         let top = left.split_off(&u32::MAX);
         assert!(oracle::maximum_split(left.last().copied(), top.first().copied(), left.len(), top.len()));
+        let mut upper = top;
+        left.append(&mut upper);
+        assert!(oracle::rejoined_extremes(left.first().copied(), left.last().copied(), left.len(), upper.len()));
         let low = set.pop_first();
         let high = set.pop_last();
         assert!(oracle::standard_extremes(low, high, set.first().copied(), set.len()));

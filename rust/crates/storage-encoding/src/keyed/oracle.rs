@@ -5540,3 +5540,118 @@ pub(super) fn odd_prefix(
     if next % 2 == 1 { return odd == second; }
     match odd { Some((later, _)) => key < later, None => true }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (cut <= len && (first is Some) == (cut > 0) && (last is Some) == (cut > 0)
+        && (cut == 1 ==> first == last) && (cut > 1 ==> first->Some_0 < last->Some_0)),
+))]
+pub(super) fn prefix_ends(len: usize, cut: usize, first: Option<u32>, last: Option<u32>) -> bool {
+    if cut > len { return false; }
+    match (first, last) {
+        (None, None) => cut == 0,
+        (Some(a), Some(b)) => (cut == 1 && a == b) || (cut > 1 && a < b),
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((odd is Some && even is Some) ==> (second is Some
+        && (second->Some_0 <= odd->Some_0 || second->Some_0 <= even->Some_0)
+        && odd != even)),
+))]
+pub(super) fn parity_separation(odd: Option<u32>, even: Option<u32>, second: Option<u32>) -> bool {
+    match (odd, even, second) {
+        (Some(a), Some(b), Some(k)) => a != b && (k <= a || k <= b),
+        (Some(_), Some(_), None) => false,
+        _ => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (visited <= total && (last is Some) == (visited > 0)
+        && (last is Some ==> last->Some_0 <= high && (last->Some_0 == high ==> visited == total))),
+))]
+pub(super) fn threshold_exhaustion(total: usize, visited: usize, last: Option<i32>, high: i32) -> bool {
+    match last {
+        None => visited == 0,
+        Some(key) => visited > 0 && visited <= total && (key < high || (key == high && visited == total)),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (after == before + (if displaced is Some { 0int } else { 1int })
+        && (displaced is Some ==> before > 0)),
+))]
+pub(super) fn write_size(before: usize, after: usize, displaced: Option<u32>) -> bool {
+    match displaced {
+        Some(_) => before != 0 && after == before,
+        None => after > 0 && after - 1 == before,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live == restored && (first is Some) == (live > 0) && (last is Some) == (live > 0)
+        && (live == 1 ==> first == last) && (live > 1 ==> first->Some_0 < last->Some_0)),
+))]
+pub(super) fn fork_extents(live: usize, restored: usize, first: Option<u32>, last: Option<u32>) -> bool {
+    live == restored && prefix_ends(live, restored, first, last)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (count == (if through < 0 { 1int } else if through < i64::MAX { 2int } else { 3int })),
+))]
+pub(super) fn instant_rank(through: i64, count: usize) -> bool {
+    if through == i64::MAX { count == 3 } else if through >= 0 { count == 2 } else { count == 1 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower == rank && lower + upper == total && upper > 0 && first == Some(key)),
+))]
+pub(super) fn split_at_rank(
+    total: usize, rank: usize, lower: usize, upper: usize, first: Option<u32>, key: u32,
+) -> bool {
+    lower == rank && lower < total && upper == total - lower && first == Some(key)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (previous == Some(8u32) && current == Some(9u32) && saved == previous && count == 1),
+))]
+pub(super) fn alias_overwrite(
+    previous: Option<u32>, current: Option<u32>, saved: Option<u32>, count: usize,
+) -> bool {
+    count == 1 && saved == Some(8) && previous == saved && current == Some(9)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (added && removed && !original && sibling && count == 1),
+))]
+pub(super) fn tag_siblings(added: bool, removed: bool, original: bool, sibling: bool, count: usize) -> bool {
+    count == 1 && sibling && !original && added && removed
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (removed && saved_empty && live_empty && saved == 0 && live == 0),
+))]
+pub(super) fn group_last_fork(
+    removed: bool, saved_empty: bool, live_empty: bool, saved: usize, live: usize,
+) -> bool {
+    saved == 0 && live == 0 && removed && live_empty && saved_empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (before == after + (if removed is Some { 1int } else { 0int })
+        && (removed is Some ==> removed == Some(item))),
+))]
+pub(super) fn removal_size(before: usize, after: usize, removed: Option<u32>, item: u32) -> bool {
+    match removed {
+        Some(value) => value == item && before > 0 && before - 1 == after,
+        None => before == after,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (low == Some(0u32) && high == Some(u32::MAX) && size == 3 && remainder == 0),
+))]
+pub(super) fn rejoined_extremes(low: Option<u32>, high: Option<u32>, size: usize, remainder: usize) -> bool {
+    remainder == 0 && size == 3 && high == Some(u32::MAX) && low == Some(0)
+}
