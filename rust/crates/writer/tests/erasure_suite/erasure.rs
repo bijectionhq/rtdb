@@ -4453,7 +4453,10 @@ async fn a_descendant_reads_an_ancestors_new_erase_within_l_key_and_reads_its_ma
 
 /// A parent with rows 1 and 2, forked into `CHILD`, which flushes its own version of row 1, and the entity-history job
 /// the child's root then offers, built: no erase has been recorded yet.
-async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_logs::AppendBarrier>>) -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_catalog::PublishRecord) {
+async fn a_childs_history_built_before_an_erase(
+    barrier: Option<Arc<super::cell_logs::AppendBarrier>>,
+    inline_erasure: bool,
+) -> (Cell, WriterHandle, WriterHandle, rtdb_maintenance::jobs::JobRequest, rtdb_catalog::PublishRecord) {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind};
     let cell = Cell::new();
     cell.at(1_000);
@@ -4463,7 +4466,12 @@ async fn a_childs_history_built_before_an_erase(barrier: Option<Arc<super::cell_
     parent.transact(put(2, 2, "kept")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
     cell.child(DATABASE, at, root).await;
-    let child = cell.logs.before_append(barrier).writer(CHILD, 1).await.unwrap();
+    let child_logs = if inline_erasure {
+        cell.logs.with_storage(cell.storage.reattached(|ports| ports.due_reporter = None))
+    } else {
+        cell.logs.clone()
+    };
+    let child = child_logs.before_append(barrier).writer(CHILD, 1).await.unwrap();
     cell.at(2_000);
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.retained_root(None).await.unwrap();
@@ -4512,7 +4520,7 @@ async fn erased_and_patched(cell: &Cell, parent: &WriterHandle) -> u64 {
 #[tokio::test]
 async fn a_late_history_stays_hidden_and_is_punctured_when_its_publication_is_rooted() {
     let barrier = Arc::new(super::cell_logs::AppendBarrier::default());
-    let (cell, parent, child, request, built) = a_childs_history_built_before_an_erase(Some(Arc::clone(&barrier))).await;
+    let (cell, parent, child, request, built) = a_childs_history_built_before_an_erase(Some(Arc::clone(&barrier)), true).await;
     let artefacts: Vec<_> = built.derivations().iter()
         .flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name))
         .collect();
@@ -4536,15 +4544,19 @@ async fn a_late_history_stays_hidden_and_is_punctured_when_its_publication_is_ro
     assert_eq!(audit.get(&position), Some(&EraseAudit::default()));
 
     let second = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
-    assert!(second.reached.is_empty());
-    assert!(second.audit.is_none());
+    assert_eq!(second.patched, 0);
     assert_eq!(second.punctured, 0);
+    assert_eq!(second.audit, Some(EraseAudit::default()));
+    let third = Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    assert!(third.reached.is_empty());
+    assert!(third.audit.is_none());
+    assert_eq!(third.punctured, 0);
 }
 
 #[tokio::test]
 async fn a_history_planned_after_the_erase_is_left_in_the_view_and_open_by_its_next_pass() {
     use rtdb_maintenance::jobs::{JobBuilder, JobKind, JobReply};
-    let (cell, mut parent, mut child, _, _) = a_childs_history_built_before_an_erase(None).await;
+    let (cell, mut parent, mut child, _, _) = a_childs_history_built_before_an_erase(None, false).await;
     let position = erased_and_patched(&cell, &mut parent).await;
 
     child.retained_root(None).await.unwrap();
@@ -5778,7 +5790,7 @@ async fn c14_1_abandoned_live_epoch_upload_reclaims_and_unblocks_review_without_
 
 /// How an upload can stay unanswered: its writer died before the upload or after it, or the provider answered an upload that
 /// it stored with an error.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Unanswered { DiedBefore, DiedAfter, ReplyLost }
 
 impl Unanswered {
@@ -5805,7 +5817,8 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
     use rtdb_unit_store::publication::{UploadTag, claims::Claimant};
 
     for cause in Unanswered::ALL {
-        let cell = Cell::new();
+        let mut cell = Cell::new();
+        cell.logs = cell.logs.with_storage(cell.storage.clone().with_flush_max_age(std::time::Duration::from_secs(60)));
         cell.at(1_000);
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
@@ -5817,7 +5830,7 @@ async fn an_unanswered_upload_does_not_keep_a_later_erase_open() {
 
         let records = CollectionRecords::new(cell.store.as_ref());
         let epoch = WriterEpoch(records.registered_epoch(DATABASE).await.unwrap());
-        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, epoch, 50_000).projected_at(Version(position - 1));
+        let tag = UploadTag::writer_leased(Arc::clone(&cell.store), DATABASE, epoch, 50_000).projected_at(Version(position - 1)).fresh_tracked();
         let (keys, uploads) = cell.storage.units().clone()
             .confined_to(rtdb_keys::names::LineageId(*DATABASE.as_bytes())).publication(tag.clone());
         let (kept, lost) = (unit_named(DATABASE, "kept"), unit_named(DATABASE, "lost"));
@@ -6080,7 +6093,8 @@ async fn a_root_that_outlives_the_close_of_its_name_is_not_published_and_loses_n
 
     let (sending, sent) = tokio::sync::oneshot::channel();
     let (resume, resumed) = tokio::sync::oneshot::channel();
-    cell.before_next_create(directory.as_str(), async move {
+    let root_object_prefix = format!("{}/{}", rtdb_blob::FamilySpace::Immutable.prefix(), directory.as_str());
+    cell.before_next_create(&root_object_prefix, async move {
         sending.send(()).unwrap();
         resumed.await.unwrap();
     });
@@ -6089,6 +6103,8 @@ async fn a_root_that_outlives_the_close_of_its_name_is_not_published_and_loses_n
         let claimed: Vec<_> = records.claims(DATABASE).await.unwrap().into_keys().filter(|key| key.is_under(&directory)).collect();
         let [late] = claimed.as_slice() else { panic!("one root is being sent: {claimed:?}") };
         let later = cell.writer(DATABASE, 2).await;
+        later.transact(put(3, 1, "kept")).await.unwrap();
+        later.retained_root(None).await.unwrap();
         cell.advance_by(3_600_000_000);
         Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement)
             .collect_db(DATABASE).await.unwrap();
@@ -6099,7 +6115,7 @@ async fn a_root_that_outlives_the_close_of_its_name_is_not_published_and_loses_n
     let (published, (late, later)) = tokio::join!(slow.retained_root(None), taken_over);
     assert!(published.is_err());
     let root = durable_roots::root_key_identity(DATABASE, &late).unwrap();
-    assert!(!records.read_root_register(DATABASE).await.unwrap().is_some_and(|register| register.supplies(root)));
+    assert!(!records.read_root_register(DATABASE).await.unwrap().is_some_and(|register| register.holds(root)));
     assert!(durable_roots::root_images(cell.store.as_ref(), DATABASE).await.unwrap().iter().all(|(key, image)| key != &late || image.is_err()));
     drop(slow);
     drop(later);
@@ -6117,7 +6133,8 @@ async fn c14_2_live_epoch_census_and_late_retired_catalog_page_reclaim_without_d
     use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope, RetiredKeyLease};
     use rtdb_unit_store::publication::UploadTag;
 
-    let cell = Cell::new();
+    let mut cell = Cell::new();
+    cell.logs = cell.logs.with_storage(cell.storage.clone().with_flush_max_age(std::time::Duration::from_secs(60)));
     cell.at(1_000);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
