@@ -627,6 +627,142 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w21_c11_authority_named_region": {
+      "defect": "A region with a name of one byte counts as unnamed.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "    bytes != 0\n",
+          "replace": "    bytes > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "named_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_same_name": {
+      "defect": "Names of one length are equal although a byte differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if left[i] != right[i] { return false; }",
+          "replace": "if left[i] != right[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "same_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_same_generation": {
+      "defect": "Only the first half of a generation is compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "held.0 == asked.0 && held.1 == asked.1",
+          "replace": "held.0 == asked.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "same_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_regional_key": {
+      "defect": "The generation of a partner identifies a key of another region.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "same_generation(held, asked) && same_name(name, region)",
+          "replace": "same_generation(held, asked) || same_name(name, region)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "regional_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_settled": {
+      "defect": "A fence of another loss settles at the expected generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "held == expected && same_loss",
+          "replace": "held == expected || same_loss"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_fenced": {
+      "defect": "A grant for another loss supplies the reader deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "if settled(loss, generation, expected) =>",
+          "replace": "if settled(loss || generation == expected, generation, expected) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_same_head": {
+      "defect": "Heads at one position are the same whatever their bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "actual.0 == observed.0 && same_name(actual.1, observed.1)",
+          "replace": "actual.0 == observed.0 || same_name(actual.1, observed.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "same_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w21_c11_authority_still_current": {
+      "defect": "An observed head is current although the family has no tip.",
+      "mutate": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/dr-recovery/src/family_head/recovery/witness/authority_step.rs",
+          "function": "still_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

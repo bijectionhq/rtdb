@@ -571,6 +571,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w26_c13_staged_edit_issue": {
+      "defect": "An edit with a valid address outside the selection is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "if !(address && selected) {",
+          "replace": "if !(address || selected) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "edit_issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_replacement_fits": {
+      "defect": "A replacement may change either its place or its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "valid_span && same_id && same_place",
+          "replace": "valid_span && (same_id || same_place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "replacement_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_accepts_edit": {
+      "defect": "A key accepts a second retraction.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "!was_addition && adding",
+          "replace": "!was_addition || adding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "accepts_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_empty": {
+      "defect": "An edit with series but no rows is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "rows == 0 && series == 0",
+          "replace": "rows == 0 || series == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_edits_fit": {
+      "defect": "Edits that meet the limit exactly are refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "removed <= limit - added",
+          "replace": "removed < limit - added"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "edits_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_charge_bytes": {
+      "defect": "A field that fills the byte budget exactly is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "more <= cap - used",
+          "replace": "more < cap - used"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_valid_address": {
+      "defect": "An empty id is a valid address.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "place > 0 && id > 0 && place <= most",
+          "replace": "place > 0 && place <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "valid_address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_storage_fits": {
+      "defect": "Instant storage holds rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "if instant { rows == 0 && series <= limit }",
+          "replace": "if instant { rows == 0 || series <= limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "storage_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w26_c13_staged_sample_fits": {
+      "defect": "A sample without expiry carries one lifetime.",
+      "mutate": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "find": "(absolute || relative))",
+          "replace": "(absolute && relative))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/read/src/query/staged/admission.rs",
+          "function": "sample_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

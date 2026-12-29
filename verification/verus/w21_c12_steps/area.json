@@ -941,6 +941,210 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "top_k_first_room_unbounded": {
+      "defect": "A large limit reserves more than the first 1024 rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if limit <= 1024 { limit } else { 1024 }",
+          "replace": "if limit <= 1024 { limit } else { 2048 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "first_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_refuses_last_row_number": {
+      "defect": "A page of exactly u32::MAX rows falls back.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "    rows <= u32::MAX as usize\n",
+          "replace": "    rows < u32::MAX as usize\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "numbers_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_arrival_wraps": {
+      "defect": "Arrival positions wrap and restart below earlier occurrences.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "    base.checked_add(rows)\n",
+          "replace": "    Some(base.wrapping_add(rows))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "next_arrival",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_refuses_last_slot": {
+      "defect": "The last representable slot is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "None if allocated <= u32::MAX as usize",
+          "replace": "None if allocated < u32::MAX as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "incoming_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_serial_repeats_selection": {
+      "defect": "The serial path visits the page again after a worker selected from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if selected { 0 } else { rows }",
+          "replace": "if selected { rows } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "serial_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_overfull_heap_is_full": {
+      "defect": "A heap holding more than its limit counts as exactly full.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "    kept == limit\n",
+          "replace": "    kept >= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_recycles_new_slot": {
+      "defect": "A rejected batch returns a slot that was never allocated.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "else if slot < allocated {",
+          "replace": "else if slot <= allocated {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "batch_fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_released_reversed": {
+      "defect": "The rows held are subtracted from the rows removed.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "held.saturating_sub(removed)",
+          "replace": "removed.saturating_sub(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_source_room_skips_doubling": {
+      "defect": "A table at half of the limit grows to the limit plus one instead of doubling.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "capacity > limit / 2",
+          "replace": "capacity >= limit / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "source_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_compacts_one_source": {
+      "defect": "A heap with a single live source is compacted.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "kept != 0 && live >= 2",
+          "replace": "kept != 0 && live >= 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "may_compact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_skips_past_the_rows": {
+      "defect": "The offset skips the larger of itself and the row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "find": "if offset < rows { offset } else { rows }",
+          "replace": "if offset < rows { rows } else { offset }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/sort/top_k/top_k_step.rs",
+          "function": "skipped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "top_k_retains_a_page_without_rows": {
+      "defect": "A retained source adds none of its rows to the held count.",
+      "mutate": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "find": "top_k_step::retained(live, rows, bytes, length, charge)",
+          "replace": "top_k_step::retained(live, rows, bytes, 0, charge)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w21_c12_steps/laws.rs",
+          "function": "retention_stays_below_arrival",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
