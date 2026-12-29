@@ -39,8 +39,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/run_index/header.rs",
-          "find": "if magic == SECOND { Some(true) } else if magic == FIRST { Some(false) } else { None }\n}\n\n/// Whether a file",
-          "replace": "if magic == SECOND { Some(true) } else { None }\n}\n\n/// Whether a file"
+          "find": "fn form(magic: u64) -> Option<bool> {\n    if magic == SECOND { Some(true) } else if magic == FIRST { Some(false) } else { None }",
+          "replace": "fn form(magic: u64) -> Option<bool> {\n    if magic == SECOND { Some(true) } else { None }"
         }
       ],
       "expect": [
