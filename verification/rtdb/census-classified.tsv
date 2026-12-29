@@ -19908,6 +19908,7 @@ rust/crates/host/src/process.rs	fmt	shell	prints the names that are no secret
 rust/crates/host/src/process.rs	followed_attachment	shell	opens the reader of a database and hands it its access and scope; open callees: reader (this file)
 rust/crates/host/src/process.rs	follower_opener	shell	refuses media of another key role by their type and wires the opener
 rust/crates/host/src/process.rs	has_read_followers	shell	passes the question to the mover
+rust/crates/host/src/process.rs	lifecycle_logs	shell	pairs the pool custody with a shared cached resolver of parent roots
 rust/crates/host/src/process.rs	node_domain	shell	refuses media of another key role by their type and wires the parts of the domain
 rust/crates/host/src/process.rs	open_claims	shell	opens the claims with the readers of the pool, or in the journal of the node
 rust/crates/host/src/process.rs	open_domain	shell	opens the units with the caches and incidents that are configured

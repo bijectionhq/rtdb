@@ -101,6 +101,7 @@
     "proof::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::serves_clients": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::member_stands": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::membership_ready": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::wide_bytes": "rust/crates/host/src/process/process_step.rs",
     "proof::query_step::set_word": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
     "proof::query_step::set_precedence": "rust/crates/sql-syntax/src/parser/query/query_step.rs",
@@ -1521,6 +1522,23 @@
         {
           "file": "rust/crates/host/src/process/process_step.rs",
           "function": "member_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_membership_ready": {
+      "defect": "Treats the requirement for a summary as evidence that the summary was observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    standing && (!require_summary || summary_seen)\n}",
+          "replace": "    standing && (require_summary || summary_seen)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "membership_ready",
           "category": "postcondition not satisfied"
         }
       ]

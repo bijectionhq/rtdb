@@ -118,3 +118,20 @@ pub(super) fn wide_bytes(bytes: usize) -> u64 {
 pub(super) fn owns_domain(recorded: &str, opened: &str) -> bool {
     recorded == opened
 }
+
+/// A node in a classified pool also waits for the pool's membership summary.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (standing && (require_summary ==> summary_seen)),
+))]
+pub(super) fn membership_ready(standing: bool, require_summary: bool, summary_seen: bool) -> bool {
+    standing && (!require_summary || summary_seen)
+}
+
+#[test]
+fn a_summary_never_substitutes_for_a_standing_member() {
+    assert!(!membership_ready(false, true, true));
+    assert!(!membership_ready(false, false, false));
+    assert!(!membership_ready(true, true, false));
+    assert!(membership_ready(true, true, true));
+    assert!(membership_ready(true, false, false));
+}

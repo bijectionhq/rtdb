@@ -77292,6 +77292,7 @@
         "rtdb_host::process::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::may_start": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::member_stands": "rust/crates/host/src/process/process_step.rs",
+        "rtdb_host::process::process_step::membership_ready": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::open_limit": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::serves_clients": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::serves_policy": "rust/crates/host/src/process/process_step.rs",
@@ -77623,6 +77624,12 @@
           "file": "rust/crates/host/src/process/process_step.rs",
           "find": "    same_address && !draining\n}",
           "replace": "    same_address\n}"
+        },
+        "w14_c07_process_membership_ready": {
+          "function": "rtdb_host::process::process_step::membership_ready",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    standing && (!require_summary || summary_seen)\n}",
+          "replace": "    standing && (require_summary || summary_seen)\n}"
         },
         "w14_c07_process_open_limit": {
           "function": "rtdb_host::process::process_step::open_limit",

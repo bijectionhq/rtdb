@@ -1207,15 +1207,13 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             let peer = addr;
             loop {
                 let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
-                if record.is_some_and(|record| step::member_stands(record.addr() == peer, record.draining())) {
-                    if !require_summary
-                        || matches!(
-                            registers.control_records().read_membership_summary(&pool, None).await?,
-                            rtdb_store::register::RegisterRead::Changed(_)
-                        )
-                    {
-                        return Ok(addresses);
-                    }
+                let standing = record.is_some_and(|record| step::member_stands(record.addr() == peer, record.draining()));
+                let summary_seen = standing && require_summary && matches!(
+                    registers.control_records().read_membership_summary(&pool, None).await?,
+                    rtdb_store::register::RegisterRead::Changed(_)
+                );
+                if step::membership_ready(standing, require_summary, summary_seen) {
+                    return Ok(addresses);
                 }
                 monotonic.sleep(MEMBERSHIP_POLL).await;
             }
