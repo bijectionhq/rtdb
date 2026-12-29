@@ -100,6 +100,7 @@ pub open spec fn holds_bounds<M: Fn(&Iid) -> bool>(
 }
 
 /// The digits of `id` from `depth` on lead from `node` to `leaf`, through any dates.
+#[verifier::opaque]
 pub open spec fn leads(shape: TreeShape, node: usize, id: Seq<u8>, depth: int, leaf: usize, steps: nat) -> bool
     decreases steps,
 {
@@ -122,6 +123,7 @@ pub open spec fn reaches(shape: TreeShape, root: usize, id: Seq<u8>, leaf: usize
 }
 
 /// How many visits `node` costs, with all that lies below it.
+#[verifier::opaque]
 pub open spec fn visits(shape: TreeShape, node: usize) -> nat
     decreases node, 1int, 0int,
 {
@@ -129,6 +131,7 @@ pub open spec fn visits(shape: TreeShape, node: usize) -> nat
 }
 
 /// How many visits the children of `node` before `end` cost.
+#[verifier::opaque]
 pub open spec fn visits_below(shape: TreeShape, node: usize, end: nat) -> nat
     decreases node, 0int, end as int,
 {
@@ -142,6 +145,7 @@ pub open spec fn visits_below(shape: TreeShape, node: usize, end: nat) -> nat
 }
 
 /// How many visits are left.
+#[verifier::opaque]
 pub open spec fn visits_left(shape: TreeShape, pending: Seq<(usize, Vec<u8>)>) -> nat
     decreases pending.len(),
 {
@@ -204,6 +208,7 @@ proof fn a_visit_loses_no_leaf(
         let path = before.last().1@;
         let from = before.len() - 1;
         assert(before[p] == before.last());
+        reveal(leads);
         match (shape.kind_of)(node) {
             Kind::Nil => {},
             Kind::Leaf => {},
