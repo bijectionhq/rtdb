@@ -255,7 +255,8 @@ where S: Ord, T: Stored<S> {
     }
 }
 
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
+// Both erase scans mount the concrete key types and use the same order as the crate.
+#[cfg(all(verus_keep_ghost, any(feature = "verus", erase_key_order)))]
 verus! {
     impl Ordered for rtdb_value::timestamp::Timestamp {
         open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }

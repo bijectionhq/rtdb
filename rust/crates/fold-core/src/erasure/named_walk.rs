@@ -10,9 +10,7 @@
 use rtdb_storage_encoding::{id::Iid, keyed::Ascending};
 use rtdb_value::timestamp::Timestamp;
 #[cfg(verus_keep_ghost)]
-use {rtdb_storage_encoding::keyed::{Ordered, Shown, between}, rtdb_scalar::byte_order_keys::{byte_order, two_byte_strings}};
-#[cfg(verus_keep_ghost)]
-use std::cmp::Ordering;
+use {rtdb_storage_encoding::keyed::{Ordered, Shown, between}, rtdb_scalar::byte_order_keys::two_byte_strings};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -29,28 +27,11 @@ pub open spec fn precedes(a: EraseMark, b: EraseMark) -> bool {
     a.time.0 < b.time.0 || (a.time.0 == b.time.0 && (a.version < b.version || (a.version == b.version && a.ordinal < b.ordinal)))
 }
 
-}
-
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-verus! {
-impl Ordered for NamedKey {
-    open spec fn below(&self, other: &Self) -> bool {
-        byte_order(self.0.0@, other.0.0@) == Ordering::Less || (self.0 == other.0 && precedes(self.1, other.1))
-    }
-}
-}
-
-#[cfg(all(verus_keep_ghost, feature = "verus"))]
-verus! {
 impl Ordered for EraseMark {
     open spec fn below(&self, other: &Self) -> bool {
         precedes(*self, *other)
     }
 }
-}
-
-#[cfg(verus_keep_ghost)]
-verus! {
 
 /// The place comes after the one before which everything was seen. Without one, nothing was seen.
 pub(super) open spec fn beyond(after: Option<EraseMark>, place: EraseMark) -> bool { after matches Some(after) ==> precedes(after, place) }

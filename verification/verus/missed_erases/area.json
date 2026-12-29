@@ -3,6 +3,8 @@
   "flags": [
     "--edition",
     "2024",
+    "--cfg",
+    "erase_key_order",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"
@@ -24,6 +26,23 @@
     "proof::laws::masks_that_miss_nothing_stop_nothing": "verification/verus/missed_erases/laws.rs"
   },
   "controls": {
+    "the_timestamp_order_runs_backwards": {
+      "defect": "The scan can miss an erase strictly between the two ends of a span.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }",
+          "replace": "open spec fn below(&self, other: &Self) -> bool { self.0 > other.0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "span_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_later_deadline_is_kept": {
       "defect": "Of two missed erases the later deadline counts.",
       "mutate": [

@@ -30,15 +30,6 @@ pub(super) struct Unrecorded;
 /// The admission times of the erases that a row may miss: above the first, where there is one, and at or below the second.
 pub(super) type Span = (Option<Timestamp>, Timestamp);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-verus! {
-
-impl Ordered for Timestamp {
-    open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }
-}
-
-}
-
 #[cfg(verus_keep_ghost)]
 verus! {
 

@@ -3,6 +3,8 @@
   "flags": [
     "--edition",
     "2024",
+    "--cfg",
+    "erase_key_order",
     "--no-external-by-default",
     "--triggers-mode",
     "silent"
@@ -21,6 +23,23 @@
     "proof::laws::a_row_is_told_each_named_version_once": "verification/verus/named_versions/laws.rs"
   },
   "controls": {
+    "the_pair_order_ignores_the_version": {
+      "defect": "The scan cannot distinguish two places of the same row.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "self.0.below(&other.0) || (self.0 == other.0 && self.1.below(&other.1))",
+          "replace": "self.0.below(&other.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/named_walk.rs",
+          "function": "the_bounds_hold_one_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_lowest_place_is_passed_over": {
       "defect": "A version at the lowest place of all is not asked about.",
       "mutate": [
