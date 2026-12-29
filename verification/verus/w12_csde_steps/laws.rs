@@ -1,14 +1,14 @@
 //! Cross-step invariants over the pure state-machine decision modules carved from
 //! `rtdb-session` (`statement_read`, `connection/attached_connection`),
 //! `rtdb-unit-store` (`cache`), `rtdb-database` (`replica`, `read_progress`),
-//! `rtdb-cell` (`decide`, `head_access`, `lifecycle/acts/birth`), and
+//! `rtdb-cell` (`decide`, `head_access`, `observed_line`, `lifecycle/acts/birth`), and
 //! `rtdb-erasure` (`passes/erasure/swap`).
 
 use crate::attached_connection_step;
 use crate::birth_step;
 use crate::cache_step;
 use crate::decide_step;
-use crate::{feed_standing_step, head_access_step};
+use crate::{feed_standing_step, head_access_step, observed_line_step};
 use crate::read_progress_step;
 use crate::replica_step;
 use crate::statement_read_step;
