@@ -1002,7 +1002,14 @@ impl<'a> ErasePlan<'a> {
             let cut = collection::read_cut(store, database).await?;
             let image = collection::covered_image(store, database, &cut).await?;
             // The first publication lets the birth object go, so the two readings can miss both.
-            if image.is_some() || collection::read_cut(store, database).await?.published.is_empty() { return Ok(image); }
+            if image.is_some() || collection::read_cut(store, database).await?.published.is_empty() {
+                if matches!(image, None | Some(ColdRoot::Empty { .. }))
+                    && let Some(protected) = self.newest_protected_image(database).await?
+                {
+                    return Ok(Some(protected));
+                }
+                return Ok(image);
+            }
         }
     }
 
@@ -1032,25 +1039,33 @@ impl<'a> ErasePlan<'a> {
     }
 
     /// Disposal releases the issuer's private catalog even while its Cold receipt remains.
-    /// Erasure can still open the exact published root a register or fork edge protects.
+    /// Erasure can still open the exact published root a register, fork edge, or birth reference protects.
     async fn newest_protected_image(&self, database: Uuid) -> Result<Option<ColdRoot>> {
         let store = self.storage.store().as_ref();
         let published = RegisteredRetainedRoot::newest_published(store, database).await?;
         let manifest = lineage(store, database).await?;
-        let pinned = manifest.edges.values().flat_map(|edge| edge.pinned().copied()).max();
+        let edge_pin = manifest.edges.values().flat_map(|edge| edge.pinned().copied()).max();
+        let birth_pin = lineage::birth_root_references(store, database).await?.values().copied().max();
+        let pinned = edge_pin.max(birth_pin);
         // As for the durable point, at the same position the current
-        // publication wins over a catalog kept only by a fork edge.
-        let registered = match (published, pinned) {
+        // publication wins over a catalog kept only by a fork edge or birth reference.
+        match (published, pinned) {
             (Some(root), pin) if pin.is_none_or(|(at, _)| Lsn(at) <= root.identity().0) => {
-                root.recheck_published(store).await?
+                let (_, root) = root.recheck_published(store).await?.image(store).await?;
+                Ok(Some(ColdRoot::Root(root)))
             }
             (_, Some((at, digest))) => {
-                RegisteredRetainedRoot::require(store, database, rtdb_storage_encoding::coord::Lsn(at), digest).await?
+                match rtdb_fold_persisted::durable_roots::object_at(
+                    store, database, rtdb_storage_encoding::coord::Lsn(at),
+                    rtdb_fold_persisted::durable_roots::RootNamed::Catalog(digest),
+                ).await {
+                    Ok(image) => Ok(Some(image.decode()?)),
+                    Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => Ok(None),
+                    Err(error) => Err(error),
+                }
             }
-            _ => return Ok(None),
-        };
-        let (_, root) = registered.image(store).await?;
-        Ok(Some(ColdRoot::Root(root)))
+            _ => Ok(None),
+        }
     }
 
     async fn table_reads_condemned(
