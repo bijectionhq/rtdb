@@ -101,7 +101,7 @@ async fn a_loss_successor_keeps_its_inherited_floor_after_prefix_disposal() {
     let kept = parent.apply_transaction(&put(1, 1, "survived")).await.unwrap();
     parent.flush_writer().flush().await.unwrap().expect("live rows are due");
     let published = parent.flush_read().job_root().expect("flushed root");
-    let (at, root) = (published.through, published.root);
+    let (at, root) = (published.through, published.digest);
     drop(parent);
 
     let lost = cell.logs.declare_loss(DATABASE, CHILD).await.unwrap();

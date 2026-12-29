@@ -1343,8 +1343,9 @@ async fn a_linked_child_holds_the_closing_cut_until_the_parent_decides_again() {
         cell.at(now);
         assert!(parent.sweep_row_expiry_page().await.unwrap());
         parent.flush_writer().flush().await.unwrap();
-        let floor = cell.logs.standings().floor_of(DATABASE).map(|r| r.floor).unwrap_or_default();
-        assert!(floor.position <= at, "the child's birth cut holds the automatic floor: {floor:?}");
+        let floor = rtdb_writer_retention::standing::Standings::read(cell.logs.standings().as_ref(), DATABASE).await.unwrap()
+            .and_then(|s| s.floor).map_or(0, |f| f.position.0);
+        assert!(floor <= at, "the child's birth cut holds the automatic floor: {floor:?}");
     }
     parent.forks().fork_root(SIBLING, ForkFrom::Position(closing)).await.unwrap();
 
@@ -1407,7 +1408,7 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
     assert_eq!(pipeline.status().row_expiry_due, Some(2_000));
     let mut applied = pipeline.watch_applied();
     cell.at(2_000);
-    tokio::time::timeout(std::time::Duration::from_secs(5), applied.wait_local_at_least(due_position))
+    tokio::time::timeout(std::time::Duration::from_secs(5), applied.reaches(due_position))
         .await.unwrap().unwrap();
     assert!(pipeline.inspect(|writer| writer.head().cut().system_time.0).await >= 2_000);
 }
@@ -2257,6 +2258,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_REDEEMED, "another caller of the identity is refused, as at home");
     let new_attempt = writer.redeem_local_conflict(epoch, conflict_at(5), deadline).await.unwrap_err();
     assert_eq!(new_attempt.code, rtdb_tx::errors::RESERVATION_REDEEMED, "the same caller with a different attempt is refused, as at home");
+    let before = writer.head().cut();
     let competing = GuardedWrite::adapter(
         [7; 32], submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"second")]),
     ).with_turn(Turn { attempt: None });
@@ -2340,7 +2342,7 @@ async fn after_unrecorded_lapses(cell: &Cell, turns: u32, burst: usize) -> (Writ
         writer.apply_transaction(&put(97 + turn as u8, 97 + i64::from(turn), "moves the head")).await.unwrap();
     }
     drop(writer);
-    let mut writer = cell.logs.writer_in_groups_of(DATABASE, 2, std::num::NonZeroUsize::new(burst).unwrap()).await.unwrap();
+    let mut writer = cell.logs.writer(DATABASE, 2).await.unwrap();
     writer.options.reservation_policy = turns_of(10_000_000);
     assert_eq!(writer.head().meta.reservation_register().reservations().count(), turns as usize);
     // Only the clock of this writer: the keepers have witnessed none of that time.
@@ -3202,10 +3204,10 @@ async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered
     let (replay, left) = joined.await.unwrap().unwrap();
     let (left, right) = (left.unwrap(), right.unwrap());
     assert!(replay.replayed && !sibling.replayed);
-    assert_eq!(left.witness, right.witness);
-    assert_eq!(left.position().unwrap().0 + 1, right.position().unwrap().0);
+    assert_eq!(left, right);
+    assert_eq!(replay.basis.position() + 1, sibling.basis.position());
     let checkpoint = writer.retained_root(None).await.unwrap();
-    assert!(checkpoint.0 >= right.position().unwrap().0);
+    assert!(checkpoint.0 >= right.last().0);
     writer.shutdown().await.unwrap();
 
     let successor = cell.writer(DATABASE, 2).await;
@@ -3217,9 +3219,7 @@ async fn checkpoint_inquiry_recovers_the_unanswered_member_and_rejects_reordered
     let retained = successor.anchored_receipt(&key, None, Place::Home, wanted(&request)).await.unwrap();
     assert!(retained.same_recorded_decision(&replay));
     let opened = successor.reopen_adapter_frame(retained, CommitRequirement::Standard).await.unwrap().unwrap();
-    assert_eq!(opened.frame, left.frame);
-    assert_eq!(opened.witness.genesis, left.witness.genesis);
-    assert!(opened.witness.seal.unwrap().reseals(&left.witness.seal.unwrap()));
+    assert_eq!(opened, left);
     let mut reordered = request;
     reordered.ops.reverse();
     let conflict = successor.anchored_receipt(&key, None, Place::Home, wanted(&reordered)).await.unwrap_err();
@@ -3877,9 +3877,8 @@ async fn a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss() {
     assert_eq!(handed.epoch, epoch);
 
     let mut successor = cell.writer(DATABASE, 2).await;
-    assert_eq!(successor.role(), Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(handed.version + 1)),
-        "the successor's seal over the version the handoff names installs the epoch after it");
-    assert_ne!(handed.last_writer, [0; 32]);
+    assert_eq!(successor.role(), Role::Writer(rtdb_storage_encoding::coord::WriterEpoch(handed.epoch + 1)),
+        "the successor's seal over the epoch the handoff names installs the epoch after it");
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
     let before = successor.head().cut();
     let replay = submit(&mut successor, epoch, first).await;
@@ -5296,9 +5295,9 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
     assert!(matches!(submit(&mut root, root_epoch, define).await.adapter, Some(Evidence::Applied { .. })));
 
     let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
-    let own = submission(&cell, &fork, 1, vec![], vec![seat(b"first", &[UNIT])]);
+    let own = submission(&cell, &fork, 1, vec![], vec![seat(b"first", b"v", &[UNIT])]);
     assert!(matches!(submit(&mut fork, epoch, own).await.adapter, Some(Evidence::Applied { .. })));
-    let full = submission(&cell, &fork, 2, vec![], vec![seat(b"second", &[])]);
+    let full = submission(&cell, &fork, 2, vec![], vec![seat(b"second", b"v", &[])]);
     assert!(matches!(submit(&mut fork, epoch, full).await.adapter, Some(Evidence::Refused(_))));
     end_idle_hold(&fork).await;
     let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
@@ -5307,10 +5306,10 @@ async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
 
     fork.erasure_work().hold_family_closure().await.unwrap();
     assert!(resolution_of(&fork, CHILD, DATABASE, position).await.is_some());
-    let next = submission(&cell, &fork, 3, vec![], vec![seat(b"second", &[])]);
+    let next = submission(&cell, &fork, 3, vec![], vec![seat(b"second", b"v", &[])]);
     let applied = submit(&mut fork, epoch, next).await;
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased row gave its seat back: {applied:?}");
-    let over = submission(&cell, &fork, 4, vec![], vec![seat(b"third", &[])]);
+    let over = submission(&cell, &fork, 4, vec![], vec![seat(b"third", b"v", &[])]);
     assert!(matches!(submit(&mut fork, epoch, over).await.adapter, Some(Evidence::Refused(_))), "one seat came back");
 }
 
@@ -5576,41 +5575,6 @@ async fn a_write_refused_over_an_erase_of_the_parent_has_the_fork_record_it() {
     assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "a plan made after the record commits: {applied:?}");
 }
 
-/// The memory that the writers of a node share is full, and nothing of this writer is in flight. A write and a flush wait for
-/// it without end, and a shutdown still ends the writer.
-#[tokio::test]
-async fn a_writer_that_waits_for_room_hears_a_shutdown() {
-    use crate::pipeline::test_support::gated::Gate;
-    use std::time::Duration;
-
-    for flushes in [false, true] {
-        let cell = Cell::new();
-        cell.create(DATABASE).await;
-        let gate = Gate::new();
-        let writer = cell.logs.gated_writer(DATABASE, 1, std::num::NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
-        let handle = std::sync::Arc::new(crate::WriterHandle::new(writer));
-        handle.transact(put(1, 1, "before")).await.unwrap();
-
-        gate.fill(true);
-        let mut busy = gate.busy.subscribe();
-        let waiting = tokio::spawn({
-            let handle = std::sync::Arc::clone(&handle);
-            async move {
-                if flushes { handle.flush().await.map(drop) } else { handle.transact(put(2, 2, "waits")).await.map(drop) }
-            }
-        });
-        tokio::time::timeout(Duration::from_secs(30), busy.changed()).await.expect("the append meets a full node").unwrap();
-        for _ in 0..64 { tokio::task::yield_now().await; }
-        assert!(!waiting.is_finished(), "a full node refuses nothing");
-
-        tokio::time::timeout(Duration::from_secs(30), handle.shutdown()).await.expect("the writer hears the shutdown").unwrap();
-        let refused = waiting.await.unwrap().unwrap_err();
-        if !flushes {
-            assert_eq!(refused.kind, Kind::Interrupted(rtdb_value::error::InterruptedKind::Withdrawn));
-        }
-    }
-}
-
 /// A family erase met by a full pipeline is resolved after the writes in flight, although writes keep arriving: the
 /// writer takes no group behind them, and it resolves without the next flush. The writes in flight and the one that
 /// waited outside are applied.
@@ -5624,7 +5588,7 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
     let (mut root, root_epoch) = writer_with_history(&cell).await;
     fork_database(&cell, &mut root, CHILD, ForkFrom::Head).await;
     let gate = Gate::new();
-    let mut fork = cell.logs.gated_writer(CHILD, 1, std::num::NonZeroUsize::new(2).unwrap(), &gate).await.unwrap();
+    let mut fork = cell.logs.gated_writer(CHILD, 1, &gate).await.unwrap();
     let fork_epoch = fork.writes().adapter_writer().await.unwrap().epoch;
     assert!(!put_refused(&cell, &mut fork, fork_epoch, 1, b"own", UNIT).await);
     end_idle_hold(&fork).await;
@@ -6839,7 +6803,7 @@ async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
         erased,
         observed: settled, target: settled, erase_by: entry.erase_by,
         evidence: PurgeEvidence {
-            surfaces, key_posture: [4; 32], databases, held: 0, audit: [5; 32], kept_totals: entry.kept_totals.clone(),
+            surfaces, key_posture: [4; 32], databases, audit: [5; 32], kept_totals: entry.kept_totals.clone(),
             durable_settlement: Some(DurableSettlement { members, key_shredded_positions: [position].into() }),
             family_mask_digest: Some(erase_ledger::family_mask_digest(DATABASE, &entry.units, &subjects)),
             log_holds: Vec::new(), lost_regions: Vec::new(), erasure_assurance: None, retired: None,

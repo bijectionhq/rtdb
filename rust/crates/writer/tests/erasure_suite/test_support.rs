@@ -512,6 +512,7 @@ impl Cell {
             pool: rtdb_domain::placement::PoolId::new("test".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
         };
         let collection = Arc::new(TestCollection::new(rtdb_erasure::ByReachability::new(key_retirement()), rtdb_erasure::CollectionParts {
+            cell: rtdb_store::register::Cell::new("cell"),
             domain: domain.clone(),
             units: units.clone(),
             keys: keys.clone(),

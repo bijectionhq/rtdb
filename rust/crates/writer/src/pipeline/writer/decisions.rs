@@ -1782,7 +1782,7 @@ pub(super) mod tests {
         assert!(GroupTime::acquire(&mut group, &writer, &put(3, 3, "fenced"), WriterEpoch(epoch.0 + 1)).await.is_err());
         let next = GroupTime::acquire(&mut None, &writer, &put(4, 4, "next"), epoch).await.unwrap();
         assert!(next.0.upper() > first.0.upper());
-        assert!(next.0.lower().0 > first.0.lower().0);
+        assert!(next.0.lower().timestamp() > first.0.lower().timestamp());
         writer.db_log.seat().unwrap().close();
         assert!(GroupTime::acquire(&mut group, &writer, &put(5, 5, "revoked"), epoch).await.is_err());
     }
@@ -2164,8 +2164,8 @@ pub(super) mod tests {
         let reads = ReadRound::missing(&head, keys);
         let claims = VerifiedClaims::default();
         let context = rtdb_tx::decide::DecisionContext::for_write(
-            grant.frame().with_witnessed_lower(witnessed.lower()).with_census_moment(witnessed.upper()),
-            witnessed.lower(),
+            grant.frame().with_witnessed_lower(witnessed.lower().timestamp()).with_census_moment(witnessed.upper()),
+            witnessed.lower().timestamp(),
             rtdb_tx::decide::WriteContext::new(FEATURES, &claims, None),
         );
 

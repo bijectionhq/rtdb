@@ -5331,10 +5331,8 @@ async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
     };
     let generation = writer.db_log.seat().unwrap().generation();
     let captured = rtdb_tx::log_entry::capture_continuing(
-        writer.db_log.codec().clone(),
-        rtdb_tx::record_codec::FrameSlot { at, coordinates: writer.state().stream, segment: generation.segment(), witnessed: Vec::new() },
-        &entry,
-    );
+        &Arc::new(writer.db_log.codec().clone()), at, writer.state().stream, generation.segment(), &[], &entry,
+    ).unwrap();
     let frame = rtdb_tx::log_entry::encode_captured(captured, &mut entry).await.unwrap();
     let batch = rtdb_log::AppendBatch::new(at, &[frame.frame]).unwrap();
     let landing = writer.db_log.seat().unwrap().send(generation, batch).unwrap().landed().await;

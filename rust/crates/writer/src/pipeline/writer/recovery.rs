@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(retried_lsn, Lsn(seed_lsn.0 + 1));
         let frame = cell.logs.frame(DATABASE, retried_lsn).await.unwrap().expect("retried frame");
         let decoded = db.db_log.codec().decode(retried_lsn, &frame, rtdb_tx::record_codec::OpeningPurpose::OrderedReplay).await.unwrap().unwrap();
-        let confirmed: std::collections::BTreeSet<_> = decoded.entry.witnessed.iter().map(|w| w.through()).collect();
+        let confirmed: std::collections::BTreeSet<_> = decoded.entry.witnessed.iter().map(|w| w.through).collect();
         assert_eq!(confirmed, std::collections::BTreeSet::from([seed_lsn]));
     }
 

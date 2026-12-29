@@ -48,7 +48,7 @@ impl StoppedKeyService {
     async fn destroy(&self, generation: KeyName) -> Result<()> {
         if self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_err() {
             self.refused.fetch_add(1, Ordering::SeqCst);
-            return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/stopped", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Unavailable)), "stopped"));
+            return Err(Anomaly::from_code(rtdb_value::error::Code::new("rtdb.test/stopped", rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::Busy)), "stopped"));
         }
         self.keys.destroy_fixture_generation(generation).await
     }

@@ -103,6 +103,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         pool: rtdb_domain::placement::PoolId::new("test".to_owned().try_into().unwrap(), "pool".to_owned().try_into().unwrap()),
     };
     let collection = Arc::new(TestCollection::new(ByReachability::new(retirement), rtdb_erasure::CollectionParts {
+        cell: rtdb_store::register::Cell::new("cell"),
         domain: domain.clone(),
         units: units.clone(),
         keys: keys.clone(),

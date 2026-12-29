@@ -48,7 +48,7 @@ async fn an_open_write_takes_its_time_from_a_round_of_its_own() {
     let after_first = watched.times.load(Relaxed);
     assert!(after_first > rounds);
     assert!(first.system_time >= Timestamp(ELEVEN_MINUTES));
-    assert!(clock.latest_safe_lower() > before);
+    assert!(clock.latest_safe_lower().map(|b| b.as_micros()) > before.map(|b| b.as_micros()));
     let second = writer.transact(put(2, 2, "second")).await.unwrap();
     assert!(watched.times.load(Relaxed) > after_first);
     assert!(second.system_time > first.system_time);

@@ -160,7 +160,6 @@ impl World {
         let copies = MemoryBlobStore::new("copies");
         let keys = keyrings(&serving, &recovery, &kms, &lease).await;
         let cell = Cell::with_recovery_region(keys, lease.clone(), RegionCopies(copies.clone()));
-        cell.logs.keepers().keeper_set().keep_appended();
         cell.create(DATABASE).await;
         Self { cell, lease, kms, serving, recovery, copies, members: vec![DATABASE] }
     }
@@ -195,8 +194,6 @@ impl World {
             stored.push((format!("register {}", meta.key), bytes.to_vec()));
         }
         for &member in &self.members {
-            let head = self.cell.logs.keepers().head_bytes(&self.cell.logs.parent_ref(member)).await.expect("a member has a head");
-            stored.push((format!("head of {member}"), head.to_vec()));
             for (home, keys) in &homes { self.log_of(member, home, keys, &mut stored).await; }
         }
         stored
@@ -217,7 +214,7 @@ impl World {
             let header = &frame.opening.header;
             let commit = frame.opening.commitment().unwrap();
             let address = header.coordinates().unwrap().address(Lsn(position)).unwrap();
-            if let Some(payload) = keys.open(address, header, &commit, frame.ciphertext).await.unwrap() {
+            if let Some(payload) = keys.open(address, header, &commit, &frame.ciphertext).await.unwrap() {
                 stored.push((format!("{place} {UNDER} {home} keys"), payload.plaintext().to_vec()));
             }
             stored.push((place, record.body.to_vec()));

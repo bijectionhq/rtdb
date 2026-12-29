@@ -888,6 +888,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     cell.at(2_000);
     child.transact(put(3, 1, "the child's own, before the erase")).await.unwrap();
     child.park_cold().await.unwrap();
+    let parked_through = cell.committed(CHILD).await.0;
     drop(child);
     cell.at(3_000);
     cell.erase(&parent, erase(4, 1)).await.unwrap();
@@ -902,7 +903,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     cell.at(4_000);
     woken.transact(put(6, 7, "after waking")).await.unwrap();
     let (published, _) = woken.retained_root(None).await.unwrap();
-    assert!(published > parked_head.value.recorded().0);
+    assert!(published > parked_through);
     let meta = woken.applied_head().await.unwrap().catalog().table_catalog().metadata(&table()).cloned().expect("the child counts the table");
     assert!(meta.sketches_dropped.is_some(), "the first root after waking follows the drop");
     assert!(meta.hlls.is_empty(), "a tail that began before the drop adds no sketch");
@@ -1857,7 +1858,7 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await
         .expect_err("the swap lands in the serving region and not in the recovery region");
     assert_eq!(opening_pages(&cell, &data).await.iter().filter(|opens| !**opens).count(), 1, "the serving region holds the puncture");
-    assert_ne!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region still holds the keyring from before it");
+    assert_ne!(copy(primary.as_ref()).await, copy(secondary.inner.as_ref()).await, "the recovery region still holds the keyring from before it");
     let first = evidence().await;
     assert!(first.keyrings.contains(&data.seal.ring()), "the pass recorded the keyring before its swap");
     assert!(!first.recovery_settled(), "the erase is pending");
@@ -1868,12 +1869,12 @@ async fn an_erase_whose_puncture_reached_only_the_serving_region_stays_pending_u
     let covered = evidence().await;
     assert!(covered.covered.contains_key(&DATABASE), "the serving region's purge is done");
     assert!(!covered.recovery_settled(), "and the erase is still pending, never purged early");
-    assert_ne!(copy(primary.as_ref()).await, copy(&secondary.inner).await);
+    assert_ne!(copy(primary.as_ref()).await, copy(secondary.inner.as_ref()).await);
 
     *refused.lock().unwrap() = None;
     // Closing the old generation works even with time left on the upload lease.
     Collector::over(&cell.erasure(), cell.observer_log()).run_erasures(DATABASE).await.unwrap();
-    assert_eq!(copy(primary.as_ref()).await, copy(&secondary.inner).await, "the recovery region holds the puncture");
+    assert_eq!(copy(primary.as_ref()).await, copy(secondary.inner.as_ref()).await, "the recovery region holds the puncture");
     assert!(evidence().await.recovery_settled(), "and only now is the erase purged");
 }
 
@@ -4057,9 +4058,10 @@ impl LostRangeLog {
     fn attest_gone(&self) { self.mode.store(2, Ordering::SeqCst); }
 }
 
-#[async_trait::async_trait]
 impl rtdb_domain::time::TimeOracle for LostRangeLog {
-    async fn time_window(&self) -> rtdb_value::error::Result<rtdb_domain::time::TimeWindow> { self.inner.time_window().await }
+    fn time_window(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = rtdb_value::error::Result<rtdb_domain::time::TimeWindow>> + Send + '_>> {
+        self.inner.time_window()
+    }
 }
 
 #[async_trait::async_trait]
@@ -4069,7 +4071,7 @@ impl rtdb_log::RtdbLog for LostRangeLog {
     async fn open_writer(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> std::result::Result<rtdb_log::Writer, rtdb_log::MutationError> { self.inner.open_writer(db).await }
     async fn adopt(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> std::result::Result<rtdb_log::Writer, rtdb_log::MutationError> { self.inner.adopt(db).await }
     async fn state(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> std::result::Result<Option<rtdb_log::State>, rtdb_log::StorageRefusal> { self.inner.state(db).await }
-    async fn tip(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> std::result::Result<Lsn, rtdb_log::StorageRefusal> { self.inner.tip(db).await }
+    async fn tip(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> std::result::Result<rtdb_storage_encoding::coord::Lsn, rtdb_log::StorageRefusal> { self.inner.tip(db).await }
     async fn durable_root(&self, db: rtdb_storage_encoding::coord::DatabaseId) -> std::result::Result<Option<rtdb_log::DurableRoot>, rtdb_log::StorageRefusal> {
         if db == self.database && self.mode.load(Ordering::SeqCst) == 2 {
             return Ok(Some(self.retired_root.clone()));
@@ -4077,7 +4079,7 @@ impl rtdb_log::RtdbLog for LostRangeLog {
         self.inner.durable_root(db).await
     }
     async fn settle(&self, claim: &rtdb_log::Claim) -> std::result::Result<rtdb_log::Settlement, rtdb_log::StorageRefusal> { self.inner.settle(claim).await }
-    fn read(&self, db: rtdb_storage_encoding::coord::DatabaseId, first: Lsn, through: Lsn) -> std::result::Result<rtdb_log::Frames, rtdb_log::StorageRefusal> {
+    fn read(&self, db: rtdb_storage_encoding::coord::DatabaseId, first: rtdb_storage_encoding::coord::Lsn, through: rtdb_storage_encoding::coord::Lsn) -> std::result::Result<rtdb_log::Frames, rtdb_log::StorageRefusal> {
         if db == self.database {
             match self.mode.load(Ordering::SeqCst) {
                 1 => return Err(rtdb_log::StorageRefusal::Transient),
@@ -4882,9 +4884,8 @@ async fn an_erase_over_an_awake_database_with_every_root_object_damaged_ends_wit
     cell.advance_by(60_000_000);
     let collected = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(DATABASE).await.unwrap();
     assert!(collected.pending > 0, "the pass stays owed");
-    let head = log.head().await.unwrap();
     let needed = || async {
-        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &log, &head).await.unwrap()
+        ByReachability::without_retirement().history_writer_needed(&cell.erasure(), &cell.observer_log(), DATABASE).await.unwrap()
     };
     assert_eq!(needed().await, HistoryWriter::ReplaceRoot(Some(damaged)));
     writer.reclaim_keys().await.unwrap();
@@ -5007,15 +5008,15 @@ async fn an_erase_over_a_fork_with_a_damaged_birth_root_ends_parked_and_awake() 
         let reach = ByReachability::without_retirement();
         assert_eq!(reach.damaged_members(&cell.erasure(), DATABASE).await.unwrap(), vec![CHILD]);
 
-        let head = log.head().await.unwrap();
+        let before_state = cell.logs.state(CHILD).await.unwrap();
         let collected = Reclamation::over(&cell.erasure(), cell.observer_log()).with_retirement(&cell.key_retirement).collect_db(CHILD).await.unwrap();
         if let Some(child) = &child {
             assert!(collected.pending > 0, "the pass stays owed");
-            assert_eq!(reach.history_writer_needed(&cell.erasure(), &log, &head).await.unwrap(), HistoryWriter::ReplaceRoot(None));
+            assert_eq!(reach.history_writer_needed(&cell.erasure(), &cell.observer_log(), CHILD).await.unwrap(), HistoryWriter::ReplaceRoot(None));
             child.replace_damaged_root(None).await.unwrap();
             assert!(CollectionRecords::new(cell.store.as_ref()).has_published_root(CHILD).await.unwrap());
         } else {
-            assert_eq!(log.head().await.unwrap().version, head.version, "nothing wakes the fork");
+            assert_eq!(cell.logs.state(CHILD).await.unwrap(), before_state, "nothing wakes the fork");
             assert!(durable_roots::birth_object(cell.store.as_ref(), CHILD).await.unwrap().is_some());
         }
         assert!(reach.damaged_members(&cell.erasure(), DATABASE).await.unwrap().is_empty());
@@ -5338,7 +5339,7 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     }
     // Dropped log segments were retired early without waiting for Gone, settling frame and image reviews.
     let records = CollectionRecords::new(cell.store.as_ref());
-    let end = child_log.head().await.unwrap().value.recorded();
+    let end = cell.committed(CHILD).await;
     assert!(
         records.log_retirement(CHILD).await.unwrap().unreadable_from(end).is_some(),
         "dropped successor must retire its log segments during Sweep",
@@ -5347,9 +5348,8 @@ async fn a_dropped_loss_successor_retires_its_log_segments_early_and_blocks_read
     assert_eq!(Collector::over(&cell.erasure(), cell.observer_log()).review_frames(cell.observer_log().as_ref(), CHILD, CHILD, position).await.unwrap(), FrameStanding::Settled);
     assert_eq!(Collector::over(&cell.erasure(), cell.observer_log()).review_images(CHILD, CHILD, position).await.unwrap(), ImageStanding::Settled);
     // Read entry points into a disposal-admitted database fail closed with Gone.
-    let child_head = child_log.head().await.unwrap();
-    assert!(cell.storage.sealed_reader_at_head(child_log.clone(), child_head.clone()).await.is_err());
-    assert!(cell.storage.ended_member_reader(child_log.clone(), child_head).await.is_err());
+    assert!(cell.storage.sealed_reader(CHILD).await.is_err());
+    assert!(cell.storage.ended_member_reader(CHILD).await.is_err());
     assert_eq!(visible_docs(&cell.reader(SIBLING).await).await, before, "live fork keeps reading its patches");
 
     // Full completion history: once the older fork ends and settles, the dropped successor reaches Gone.

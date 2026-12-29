@@ -41,6 +41,9 @@ impl CellWriteFence for AppendBarrier {
             Ok(())
         })
     }
+
+    fn region(&self) -> Option<rtdb_domain::region_answer::RegionAnswer> { None }
+    fn coverage(&self, _: Uuid) -> Option<rtdb_domain::write_fence::RegionCoverage> { None }
 }
 
 /// The node that only reads: it opens no log.
