@@ -13795,3 +13795,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] docs(cell): describe the hosted cell over the scoped log (unverified, 2026-12-29)
   - [ ] Run `allium check spec/control-plane.allium`, `allium check spec/history.allium`, `allium check spec/read.allium`, `allium check spec/rtdb.allium` and `dev/lint-vocabulary.sh`.
+
+- [ ] fix(bindings): retire five Verus areas whose writer decisions left with the scoped log cutover (unverified)
+  The old segment birth copy (`birth_run`), frame search (`evidence_run`), vote chain (`shown_run`), failed roll (`roll_step`) and sealed fork boundary (`sealed_boundary`) have no remaining production targets.
+  Check which obligations the scoped log now discharges and bind any remaining writer decisions to proofs and mutation controls.
+  A clean `python3 -B verification/rtdb/check_verus_bindings.py` checks source bindings only.

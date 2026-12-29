@@ -4852,10 +4852,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/birth_run",
-      "status": "unproved"
-    },
-    {
       "id": "verus/birth_step",
       "status": "unproved"
     },
@@ -5793,10 +5789,6 @@
     },
     {
       "id": "verus/every_value_order",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/evidence_run",
       "status": "unproved"
     },
     {
@@ -7732,10 +7724,6 @@
       "status": "unproved"
     },
     {
-      "id": "verus/roll_step",
-      "status": "unproved"
-    },
-    {
       "id": "verus/root_basis",
       "status": "unproved"
     },
@@ -7917,10 +7905,6 @@
     },
     {
       "id": "verus/seal_index",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/sealed_boundary",
       "status": "unproved"
     },
     {
@@ -8145,10 +8129,6 @@
     },
     {
       "id": "verus/shown_rows",
-      "status": "unproved"
-    },
-    {
-      "id": "verus/shown_run",
       "status": "unproved"
     },
     {

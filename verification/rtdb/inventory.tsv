@@ -4984,7 +4984,6 @@ rust/crates/run-plan/src/contract.rs	answer_run	verus	retire	r-w1-core	Retired w
 rust/crates/run-plan/src/contract.rs	attempt_run	verus	keep	r-w1-core	How a restore attempt ends: the record is committed, the head is back at its base, or the mark stays for the next start (attempt_run)	design	active
 rust/crates/run-plan/src/contract.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
 rust/crates/run-plan/src/contract.rs	bind_run	verus	keep	r-w1-core	A birth is told only after its head was published, and the timer ends no published one (bind_run)	design	active
-rust/crates/run-plan/src/contract.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/run-plan/src/contract.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
 rust/crates/run-plan/src/contract.rs	bucket_run	verus	keep	r-w1-core	The keys of recovery images go only after their expiry, and a bucket is closed only once both regions have none (bucket_run)	design	active
 rust/crates/run-plan/src/contract.rs	child_edit_run	verus	keep	r-w1-core	A parent's index loses a child only after the child is spent, and a link or unlink is told only after the manifest's swap (child_edit_run)	design	active
@@ -5000,7 +4999,6 @@ rust/crates/run-plan/src/contract.rs	end_run	verus	retire	r-w1-core	Retired with
 rust/crates/run-plan/src/contract.rs	end_runs	verus	keep	r-w1-core	A generation is destroyed only in both regions (end_runs)	design	active
 rust/crates/run-plan/src/contract.rs	ended_node	verus	keep	r-w1-core	The served log of a node that ended is retired only when closed, settled or given up by an operator, an unborn one is made impossible, and its row goes last (ended_node)	design	active
 rust/crates/run-plan/src/contract.rs	erase_due	verus	keep	r-w1-core	An erase is recorded only under the due that finishes it, and that due goes only once no erase is left or can still land (erase_due)	design	active
-rust/crates/run-plan/src/contract.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/run-plan/src/contract.rs	expose_run	verus	keep	r-w1-core	In which order a restore's parked head is shown (expose_run)	design	active
 rust/crates/run-plan/src/contract.rs	family_key_run	verus	keep	r-w1-core	A family's key is made once and never again after its destruction (family_key_run)	design	active
 rust/crates/run-plan/src/contract.rs	give_up_run	verus	keep	r-w1-core	How a restore is given up (give_up_run)	design	active
@@ -5042,7 +5040,6 @@ rust/crates/run-plan/src/contract.rs	series_runs	verus	keep	r-w1-core	A series i
 rust/crates/run-plan/src/contract.rs	served_exit	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
 rust/crates/run-plan/src/contract.rs	settle_run	verus	retire	r-w1-core	Retired with the settle_run area	design	retired
 rust/crates/run-plan/src/contract.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
-rust/crates/run-plan/src/contract.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
 rust/crates/run-plan/src/contract.rs	stored_nowhere	verus	retire	r-w1-core	Retired with the stored_nowhere area	design	retired
 rust/crates/run-plan/src/contract.rs	suspend_run	verus	keep	r-w1-core	A Suspend tells a fence only after a read shows the head under its suspension, and a failure is told after the writer that it seated is let go (suspend_run)	design	active
 rust/crates/run-plan/src/contract.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
@@ -11808,9 +11805,7 @@ rust/crates/writer/src/pipeline/bound_seed.rs	w21_c17_steps	verus	keep	r-w1-core
 rust/crates/writer/src/pipeline/bound_seed.rs	w33_c02_steps	verus	keep	r-w1-core	W33-C02: Pure decisions for the positions, appends and barriers of the embedded log, for bound seed walks and replay bases, and for the judge of a witness. (w33_c02_steps)	inferred	active
 rust/crates/writer/src/pipeline/bound_seed_step.rs	w21_c17_steps	verus	keep	r-w1-core	W21-C17: Bound seeding, fence census replies, change image reservations, temporal joins, Arrow layouts and text erase evidence. (w21_c17_steps)	design	active
 rust/crates/writer/src/pipeline/bound_seed_w33_step.rs	w33_c02_steps	verus	keep	r-w1-core	W33-C02: Pure decisions for the positions, appends and barriers of the embedded log, for bound seed walks and replay bases, and for the judge of a witness. (w33_c02_steps)	design	active
-rust/crates/writer/src/pipeline/cut_evidence.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
-rust/crates/writer/src/pipeline/cut_evidence.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	fold	verus	keep	r-w2-fold	RTDB.Recovery.Cover cut evidence input	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	home_step	verus	keep	r-w1-core	What a page from the retained log may say (home_step)	design	active
@@ -11821,7 +11816,6 @@ rust/crates/writer/src/pipeline/cut_evidence.rs	reclaim_kernel	verus	retire	r-w3
 rust/crates/writer/src/pipeline/cut_evidence.rs	retained_watch_ack	verus	keep	r-w2-fold	Caller input for retained_watch_ack Verus contract: the evidence calls ask packs::archived with the first position the archive lacks, and the stand names the fenced segments	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	seal_index	verus	keep	r-w1-core	The writer checks every record of the segment prefix before skipping stored packs	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	segment_collection	verus	keep	r-w3-reclaim	Expiry of certified journal ranges and terminal tiles at the witnessed keeper floor	inferred	active
-rust/crates/writer/src/pipeline/cut_evidence.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	inferred	active
@@ -11830,9 +11824,7 @@ rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	prefix_run	verus	
 rust/crates/writer/src/pipeline/cut_evidence/archive_prefix.rs	seal_index	verus	keep	r-w1-core	The inclusive range from the segment base through the requested record	design	active
 rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/birth_place.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/birth_run.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/births_run.rs	births_run	verus	keep	r-w1-core	Which births prove an ancestry (births_run)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/evidence_run.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/evidence_step.rs	w9_we_steps	verus	keep	r-w1-core	W9-WE-1..7: pure verified decision steps and state machines for effects (guidance, deterministic), erasure (passes/erasure/plan, passes/erasure), and writer (pipeline/cut_evidence, pipeline/writer/decisions, pipeline/writer/submission) (w9_we_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs	holder_step	verus	keep	r-w1-core	Whom an inherited position is named after (holder_step)	design	active
@@ -11840,11 +11832,9 @@ rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	home_step	verus	kee
 rust/crates/writer/src/pipeline/cut_evidence/home_archive.rs	w22_c18_steps	verus	keep	r-w1-core	W22-C18: Pure decisions for purge settlement, Home archive search, JSON input, document writes, relayed orders and register bindings. (w22_c18_steps)	inferred	active
 rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs	w22_c18_steps	verus	keep	r-w1-core	W22-C18: Pure decisions for purge settlement, Home archive search, JSON input, document writes, relayed orders and register bindings. (w22_c18_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/home_step.rs	home_step	verus	keep	r-w1-core	A retained page preserves its full contents or the exact keeper refusal when no batch is available in RTDB.Reclaim.SegmentArchive. (home_step)	design	active
-rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	own_birth	verus	keep	r-w1-core	Where a database's own history begins, and what its birth record says of an older cut (own_birth)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/own_birth.rs	w30_c10_steps	verus	keep	r-w1-core	W30-C10: Pure decisions for the evidence of a cut. (w30_c10_steps)	design	active
 rust/crates/writer/src/pipeline/cut_evidence/packs.rs	retained_watch_ack	verus	keep	r-w2-fold	Admission under the evidence quota and reserve for effective erasure (evidence_has_room, takes_reserve, spent_past_limit).	design	active
-rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
 rust/crates/writer/src/pipeline/erasure.rs	coord_engine_steps	verus	keep	r-w1-core	COORD-ENGINE-STEPS-1..8: pure verified publish_record, registry, membership, writer-erasure and row-deadlines decision steps (coord_engine_steps)	inferred	active
 rust/crates/writer/src/pipeline/erasure.rs	cover_step	verus	keep	r-w1-core	who runs the erase job that a new root owes	design	active
 rust/crates/writer/src/pipeline/erasure.rs	erase_due	verus	keep	r-w1-core	An erase is recorded only under the due that finishes it, and that due goes only once no erase is left or can still land (erase_due)	design	active
@@ -11933,7 +11923,6 @@ rust/crates/writer/src/pipeline/fork.rs	retention_floor	verus	keep	r-w1-core	The
 rust/crates/writer/src/pipeline/fork.rs	segment_collection	verus	keep	r-w3-reclaim	Carry the admitted image constraint to the fork reader or check it against the pinned checkpoint	design	active
 rust/crates/writer/src/pipeline/fork.rs	w14_c03_steps	verus	keep	r-w1-core	W14-C03: clear Arrow columns, funded and projected Arrow messages, listing pages, fork cuts and writer recovery (w14_c03_steps)	inferred	active
 rust/crates/writer/src/pipeline/fork.rs	w29_c07_steps	verus	keep	r-w1-core	W29-C07: Pure decisions for historical cuts, birth evidence, filtered fork births, encounter covers and disposal records. (w29_c07_steps)	inferred	active
-rust/crates/writer/src/pipeline/fork/boundary.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	inferred	active
 rust/crates/writer/src/pipeline/fork/fork_step.rs	w14_c03_steps	verus	keep	r-w1-core	W14-C03: clear Arrow columns, funded and projected Arrow messages, listing pages, fork cuts and writer recovery (w14_c03_steps)	design	active
 rust/crates/writer/src/pipeline/fork/import.rs	codec	verus	keep	r-w2-fold	Caller applies each image suffix record with its decoded charge	design	active
 rust/crates/writer/src/pipeline/fork/import.rs	w25_c19_steps	verus	keep	r-w1-core	W25-C19: Lifecycle retries, retained bytes, ended logs, head replacement, import erases and writer handoffs. (w25_c19_steps)	inferred	active
@@ -11942,7 +11931,6 @@ rust/crates/writer/src/pipeline/fork/owed_step.rs	birth_debt	verus	keep	r-w1-cor
 rust/crates/writer/src/pipeline/fork/projection.rs	root_cover	verus	keep	r-w10-system	RTDB.System.Compose.CutCoverage and the root admission and claim window laws of area root_cover: the files a cut owes, what leaves the live index, when a root may claim the cut, and a publication only from an object put under a live claim	inferred	active
 rust/crates/writer/src/pipeline/fork/projection.rs	w27_c01_steps	verus	keep	r-w1-core	W27-C01: Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record. (w27_c01_steps)	inferred	active
 rust/crates/writer/src/pipeline/fork/projection_step.rs	w27_c01_steps	verus	keep	r-w1-core	W27-C01: Pure decisions of the process supervisor, the walk of a range proof, the expiry of a held answer, the tables of a projected birth and the fence of a decided record. (w27_c01_steps)	design	active
-rust/crates/writer/src/pipeline/fork/sealed_step.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
 rust/crates/writer/src/pipeline/fresh.rs	fresh_cut	verus	keep	r-w4-query	RTDB.Read.Fresh (fresh_read_covers): FRESH-CUT-1 and FRESH-CUT-2, a fresh read answers only from a prefix that holds the head its round returned or, with no round, under a held lease	inferred	active
 rust/crates/writer/src/pipeline/fresh.rs	w29_c16_steps	verus	keep	r-w1-core	W29-C16: Pure decisions of cached regions, spatial tests, fresh reads, outstanding erases and the feeds and births of an embedded database. (w29_c16_steps)	inferred	active
 rust/crates/writer/src/pipeline/fresh/confirm_step.rs	fresh_cut	verus	keep	r-w4-query	RTDB.Read.Fresh (fresh_read_covers): FRESH-CUT-1 and FRESH-CUT-2, a fresh read answers only from a prefix that holds the head its round returned or, with no round, under a held lease	design	active
@@ -12023,7 +12011,6 @@ rust/crates/writer/src/pipeline/seat.rs	codec	verus	keep	r-w2-fold	Caller suppli
 rust/crates/writer/src/pipeline/seat.rs	erase_mark	verus	keep	r-w10-system	RTDB.System.Compose.EraseMark (reachesTo, mayPass, mayTell, raised_covers, told_is_read, root_is_told, listed_is_read, read_is_erase, opened_enters, entered_units, skipped_erase, unmarked_report, unmarked_root, unread_mark, short_entry, honestMark, mayEnter, honest_run, put_back, reopened_mark, half_put_back): an erase is reported only once every descendant reads it, an entry past the mark is read by none, and a mark that was lost is refused until its writer puts one back that covers every erase [spec/erasure.allium]	inferred	active
 rust/crates/writer/src/pipeline/seat.rs	fold	verus	keep	r-w2-fold	RTDB.Log.FrameCommitment writer seat input	design	active
 rust/crates/writer/src/pipeline/seat.rs	opening_step	verus	keep	r-w1-core	What a writer that opens still has to read above its root, and when the erase ledgers read with the root stand (opening_step)	design	active
-rust/crates/writer/src/pipeline/seat.rs	roll_step	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	inferred	active
 rust/crates/writer/src/pipeline/seat.rs	scope_verdict	verus	keep	r-w1-core	RTDB.Writer.Suspension.scopeDecision and SuspensionKind.admits: a retired or stale epoch never passes, and a suspension blocks every call but an erasure and preserves its scope and optional fence in the refusal (scope_verdict)	inferred	active
 rust/crates/writer/src/pipeline/seat.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
 rust/crates/writer/src/pipeline/seat.rs	seat_tenure	verus	keep	r-w1-core	A writer occupies a seat only above all previously served epochs. Its credential, residency and release refer to the admitted epoch.	inferred	active
@@ -12044,7 +12031,6 @@ rust/crates/writer/src/pipeline/seat/phase.rs	seat_serving	verus	keep	r-w1-core	
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_tenure	verus	keep	r-w1-core	A writing phase carries the credential of the epoch the seat admitted.	design	active
 rust/crates/writer/src/pipeline/seat/phase.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
 rust/crates/writer/src/pipeline/seat/recovery_cause.rs	seat_recovery	verus	retire	r-w1-core	How a writer settles a failed write on its seat, and when it goes on from the head it read (seat_recovery)	design	retired
-rust/crates/writer/src/pipeline/seat/roll_step.rs	roll_step	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
 rust/crates/writer/src/pipeline/seat/seat_step.rs	w10_wte_steps	verus	keep	r-w1-core	W10C-WTE-1..8: pure verified decision steps and state machines for writer (pipeline, pipeline/writer/row_deadlines, pipeline/seat, pipeline/writer/ports), tx (transact/adapter_resolve/predecessor, transact/entry), erasure (progress), and cell-due (due_runner) (w10_wte_steps)	design	active
 rust/crates/writer/src/pipeline/seat/serving.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	design	active
 rust/crates/writer/src/pipeline/seat/view.rs	seat_serving	verus	keep	r-w1-core	Whether the writer on a seat decides, and why it recovers (seat_serving)	inferred	active
@@ -13994,12 +13980,6 @@ verification/verus/birth_release/area.json	-	verus	keep	r-w3-reclaim	RTDB.Erase.
 verification/verus/birth_release/area.json	birth_release	verus	keep	r-w3-reclaim	RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	design	active
 verification/verus/birth_release/proof.rs	-	verus	keep	r-w3-reclaim	RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	design	active
 verification/verus/birth_release/proof.rs	birth_release	verus	keep	r-w3-reclaim	RTDB.Erase.ReverseBirth.BirthReleaseCheck.ready: a certified leaf without holds or a pending registry may release its birth [spec/reclamation.allium; rtdb-reclaim]	design	active
-verification/verus/birth_run/area.json	-	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
-verification/verus/birth_run/area.json	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
-verification/verus/birth_run/laws.rs	-	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
-verification/verus/birth_run/laws.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
-verification/verus/birth_run/proof.rs	-	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
-verification/verus/birth_run/proof.rs	birth_run	verus	keep	r-w1-core	Whether the segment that can hold a birth may lose its keys (birth_run)	design	active
 verification/verus/birth_step/area.json	-	verus	keep	r-w2-fold	whose lineage manifest admits a birth and the version the child begins at	design	active
 verification/verus/birth_step/area.json	birth_step	verus	keep	r-w2-fold	whose lineage manifest admits a birth and the version the child begins at	design	active
 verification/verus/birth_step/laws.rs	-	verus	keep	r-w2-fold	whose lineage manifest admits a birth and the version the child begins at	design	active
@@ -15393,12 +15373,6 @@ verification/verus/every_value_order/laws.rs	-	verus	keep	r-w1-core	EVERY-VALUE-
 verification/verus/every_value_order/laws.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 verification/verus/every_value_order/proof.rs	-	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 verification/verus/every_value_order/proof.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
-verification/verus/evidence_run/area.json	-	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
-verification/verus/evidence_run/area.json	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
-verification/verus/evidence_run/laws.rs	-	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
-verification/verus/evidence_run/laws.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
-verification/verus/evidence_run/proof.rs	-	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
-verification/verus/evidence_run/proof.rs	evidence_run	verus	keep	r-w1-core	Where the evidence of a committed record is looked for, and what is said of it (evidence_run)	design	active
 verification/verus/exact_sum/area.json	-	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, sum_append, sum_perm (matched by reading): EXACT-SUM-1 to 7, a sum state depends only on the signed contributors that it took, and holds their total where it fits; a total and a mean are rounded once, to the nearest binary64 with ties to even	design	active
 verification/verus/exact_sum/area.json	exact_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, sum_append, sum_perm (matched by reading): EXACT-SUM-1 to 7, a sum state depends only on the signed contributors that it took, and holds their total where it fits; a total and a mean are rounded once, to the nearest binary64 with ties to even	design	active
 verification/verus/exact_sum/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, sum_append, sum_perm (matched by reading): EXACT-SUM-1 to 7, a sum state depends only on the signed contributors that it took, and holds their total where it fits; a total and a mean are rounded once, to the nearest binary64 with ties to even	design	active
@@ -18353,12 +18327,6 @@ verification/verus/roll_run/laws.rs	-	verus	retire	r-w1-core	Source removed from
 verification/verus/roll_run/laws.rs	roll_run	verus	retire	r-w1-core	Source removed from roll_run	design	retired
 verification/verus/roll_run/proof.rs	-	verus	retire	r-w1-core	Source removed from roll_run	design	retired
 verification/verus/roll_run/proof.rs	roll_run	verus	retire	r-w1-core	Source removed from roll_run	design	retired
-verification/verus/roll_step/area.json	-	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
-verification/verus/roll_step/area.json	roll_step	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
-verification/verus/roll_step/laws.rs	-	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
-verification/verus/roll_step/laws.rs	roll_step	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
-verification/verus/roll_step/proof.rs	-	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
-verification/verus/roll_step/proof.rs	roll_step	verus	keep	r-w1-core	What a failed roll leaves its writer to do (roll_step)	design	active
 verification/verus/root_basis/area.json	-	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 verification/verus/root_basis/area.json	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 verification/verus/root_basis/laws.rs	-	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
@@ -18617,12 +18585,6 @@ verification/verus/seal_index/laws.rs	-	verus	keep	r-w1-core	SEAL-INDEX-1..3: th
 verification/verus/seal_index/laws.rs	seal_index	verus	keep	r-w1-core	SEAL-INDEX-1..3: the archive of seals names each pack once and loses none	design	active
 verification/verus/seal_index/proof.rs	-	verus	keep	r-w1-core	SEAL-INDEX-1..3: the archive of seals names each pack once and loses none	design	active
 verification/verus/seal_index/proof.rs	seal_index	verus	keep	r-w1-core	SEAL-INDEX-1..3: the archive of seals names each pack once and loses none	design	active
-verification/verus/sealed_boundary/area.json	-	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
-verification/verus/sealed_boundary/area.json	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
-verification/verus/sealed_boundary/laws.rs	-	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
-verification/verus/sealed_boundary/laws.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
-verification/verus/sealed_boundary/proof.rs	-	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
-verification/verus/sealed_boundary/proof.rs	sealed_boundary	verus	keep	r-w1-core	What a boundary root without a writer rests on: scan start, published end and masks (sealed_boundary)	design	active
 verification/verus/sealed_place/area.json	-	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 verification/verus/sealed_place/area.json	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 verification/verus/sealed_place/laws.rs	-	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
@@ -18962,12 +18924,6 @@ verification/verus/shown_rows/laws.rs	-	verus	keep	r-w1-core	A stored row retain
 verification/verus/shown_rows/laws.rs	shown_rows	verus	keep	r-w1-core	A stored row retains its bytes and value. The comparison of two shown rows depends only on their bytes and gives a lawful order.	design	active
 verification/verus/shown_rows/proof.rs	-	verus	keep	r-w1-core	A stored row retains its bytes and value. The comparison of two shown rows depends only on their bytes and gives a lawful order.	design	active
 verification/verus/shown_rows/proof.rs	shown_rows	verus	keep	r-w1-core	A stored row retains its bytes and value. The comparison of two shown rows depends only on their bytes and gives a lawful order.	design	active
-verification/verus/shown_run/area.json	-	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
-verification/verus/shown_run/area.json	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
-verification/verus/shown_run/laws.rs	-	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
-verification/verus/shown_run/laws.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
-verification/verus/shown_run/proof.rs	-	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
-verification/verus/shown_run/proof.rs	shown_run	verus	keep	r-w1-core	Which evidence shows that a record committed (shown_run)	design	active
 verification/verus/shown_sum/area.json	-	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
 verification/verus/shown_sum/area.json	shown_sum	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
 verification/verus/shown_sum/laws.rs	-	verus	keep	r-w4-query	RTDB.Query.Aggregates measured, fits (matched by reading): a live query shows the sum or the mean that a fresh read shows, or refuses (shown_sum)	design	active
