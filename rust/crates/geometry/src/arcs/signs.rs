@@ -234,6 +234,7 @@ verus! {
 pub open spec fn after(i: int, count: int) -> int { if i + 1 == count { 0 } else { i + 1 } }
 
 /// How often the path from x to y crosses the first `upto` arcs of a closed chain: whether that is an odd number.
+#[verifier::opaque]
 pub open spec fn odd<P>(s: Space<P>, x: int, y: int, chain: Seq<int>, upto: int) -> bool
     decreases upto,
 {
@@ -782,6 +783,11 @@ pub(crate) fn crosses_oddly<
     let n = chain.count();
     let mut yes = false;
     let mut i: usize = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|s: Space<P>| #[trigger] orient_ops(*by, s) implies
+            !odd(s, (s.place)(*from), (s.place)(*to), places(s, chain.chain()), 0) by { reveal(odd); }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             orient_ops_callable(*by),
@@ -793,6 +799,8 @@ pub(crate) fn crosses_oddly<
     while i < n {
         let (a, b) = (chain.corner(i), chain.corner(if i + 1 == n { 0 } else { i + 1 }));
         let (next, crossed) = edge_or_vertex_crossing(from, to, &a, &b, state, by)?;
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(odd); }
         state = next;
         yes = yes != crossed;
         i += 1;

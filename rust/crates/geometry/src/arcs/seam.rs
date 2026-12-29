@@ -69,6 +69,7 @@ pub(crate) open spec fn from_start(ring: Seq<Pos>, start: int) -> Seq<Pos> {
 }
 
 /// The positions off the antimeridian and the poles, in their order.
+#[verifier::opaque]
 pub(crate) open spec fn off_seam(e: Ends, positions: Seq<Pos>) -> Seq<Pos>
     decreases positions.len(),
 {
@@ -103,6 +104,7 @@ proof fn one_more(e: Ends, positions: Seq<Pos>, p: Pos)
     ensures
         off_seam(e, positions.push(p)) == if on_seam_of(e, p) { off_seam(e, positions) } else { off_seam(e, positions).push(p) },
 {
+    reveal(off_seam);
     assert(positions.push(p).drop_last() =~= positions);
     assert(positions.push(p).last() == p);
 }

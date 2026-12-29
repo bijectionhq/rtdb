@@ -96,6 +96,7 @@ proof fn a_position_off_the_seam_stays(e: Ends, positions: Seq<Pos>, i: int)
     ensures off_seam(e, positions).contains(positions[i]),
     decreases positions.len(),
 {
+    reveal(off_seam);
     let before = off_seam(e, positions.drop_last());
     if i == positions.len() - 1 {
         assert(before.push(positions[i])[before.len() as int] == positions[i]);
@@ -114,6 +115,7 @@ proof fn what_is_off_the_seam_was_there(e: Ends, positions: Seq<Pos>, p: Pos)
     ensures positions.contains(p),
     decreases positions.len(),
 {
+    reveal(off_seam);
     if positions.len() > 0 {
         let before = off_seam(e, positions.drop_last());
         let k = choose|k: int| 0 <= k < off_seam(e, positions).len() && off_seam(e, positions)[k] == p;
