@@ -418,11 +418,11 @@ async fn a_raise_is_clamped_by_a_fork_childs_birth_cut() {
     let mut parent = cell.writer(DATABASE, 1).await;
     let receipts = four_rooted_writes(&cell, &mut parent).await;
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    cell.child(DATABASE, at, root).await;
     cell.at(5_000_000);
     parent.apply_transaction(&put(5, 5, "after the fork")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
 
-    cell.child(DATABASE, at, root).await;
     let linked = parent.raise_floor(parent.head().cut().basis.position()).await.unwrap();
     assert_eq!(linked.clamp, Some(FloorClamp { holder: FloorHolder::ForkBirth, at }), "a linked child's birth clamps it");
     assert!(linked.floor.position <= at, "the parent keeps every cut the child was born from");

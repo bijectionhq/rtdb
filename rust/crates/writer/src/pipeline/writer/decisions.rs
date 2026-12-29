@@ -1547,7 +1547,12 @@ impl WriterCore {
         request: &GuardedWrite,
         order: TransactionOrder<'_>, premises: rtdb_tx_contract::premises::FreshPremises<'_>,
     ) -> Result<SerialReceipt> {
-        self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;
+        if self.seat.phase.writer().is_some() {
+            self.refresh().await.map_err(Anomaly::with_prior_use_unknown)?;
+            if self.seat.phase.writer().is_none() {
+                return Err(no_writer().with_prior_use_unknown());
+            }
+        }
         if let Some(receipt) = self.retry_transaction(request, order, premises, None).await? {
             return Ok(self.finish_transaction_replay(receipt).await?);
         }

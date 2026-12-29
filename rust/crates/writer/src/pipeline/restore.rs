@@ -310,8 +310,13 @@ impl Forks<'_> {
             let previous = self.database.seat.phase.writer().ok_or_else(rtdb_log::errors::no_writer)?.pipeline.grant_predecessor_time();
             let time = assign_restore_commit(previous, self.database.census_moment().await?)?;
             let (through, root) = point.registered.identity();
+            let through = if scope_change.is_some() {
+                step::source_end(at_lsn.0).ok_or_else(invalid_restore)?
+            } else {
+                through.0
+            };
             let restore = Restore {
-                position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root, scope_change,
+                position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through, root, scope_change,
                 previous_marker: point.head.meta.last_restore_marker().map(|version| version.0),
             };
             let census = self.database.erasure().masked(&point.head)?
@@ -856,7 +861,7 @@ impl RewindPort<'_, '_> {
     async fn flush(&mut self) -> Result<()> {
         let cap = self.cap().await?;
         let state = self.forks.database.require_prefix()?;
-        let frontier = state.stream.version(state.head)?;
+        let frontier = state.transactions.head().cut().basis.version();
         let (registered, _) = self.forks.local_retained_root_covering(frontier).await?;
         let head = self.forks.database.require_prefix()?.transactions.head().clone();
         if !head.live().last_writes().is_empty() {

@@ -1955,14 +1955,11 @@ mod tests {
         for (work, receipt) in works.into_iter().zip(receipts) {
             joined.answer(&writer, work, Ok(receipt)).await;
         }
-        // Each ready write keeps the witness it was prepared with; only the miss takes a
-        // fresh one at 20s. The clock policy floor widens every interval by the same amount.
-        let at = |reply: Timestamp, stamp: i64| reply.0 - stamp;
-        let d = at(d_reply.await.unwrap().unwrap().0.system_time, 10_000);
-        let e = at(e_reply.await.unwrap().unwrap().0.system_time, 11_000);
-        let c = at(c_reply.await.unwrap().unwrap().0.system_time, 20_000);
-        assert!(d >= 0);
-        assert_eq!((d, e), (c, c));
+        // Ready writes decide in the 20s wave; only the miss refreshes into the 30s wave.
+        let d = d_reply.await.unwrap().unwrap().0.system_time.0;
+        let e = e_reply.await.unwrap().unwrap().0.system_time.0;
+        let c = c_reply.await.unwrap().unwrap().0.system_time.0;
+        assert!(d >= 20_000 && d < e && e < 30_000 && c >= 30_000, "d={d}, e={e}, c={c}");
     }
 
     #[tokio::test]
@@ -2184,19 +2181,22 @@ mod tests {
     async fn burst_groups_arrivals_during_decision_up_to_the_first_barrier() {
         use std::sync::Mutex;
 
-        /// Hands in the queued submissions at the first reading of the clock, which the decision of the first write takes.
+        /// Hands in the queued submissions when the decision of the first write reads the monotonic clock.
         struct Arrivals {
-            wall: Arc<dyn bijection_effects::WallClock>,
+            monotonic: Arc<dyn bijection_effects::Monotonic>,
+            calls: std::sync::atomic::AtomicUsize,
             input: mpsc::Sender<Submission>,
             queued: Mutex<Vec<Submission>>,
         }
 
-        impl bijection_effects::WallClock for Arrivals {
-            fn now(&self) -> bijection_effects::WallTime {
-                for submission in self.queued.lock().unwrap().drain(..) {
-                    self.input.try_send(submission).unwrap();
+        impl bijection_effects::Monotonic for Arrivals {
+            fn now(&self) -> bijection_effects::Tick {
+                if self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2 {
+                    for submission in self.queued.lock().unwrap().drain(..) {
+                        self.input.try_send(submission).unwrap();
+                    }
                 }
-                self.wall.now()
+                self.monotonic.now()
             }
         }
 
@@ -2213,7 +2213,8 @@ mod tests {
         let (input, mut receive) = mpsc::channel(3);
         let (_control, mut controls) = mpsc::channel(1);
         let arrivals = Arc::new(Arrivals {
-            wall: writer.wall(),
+            monotonic: writer.monotonic(),
+            calls: std::sync::atomic::AtomicUsize::new(0),
             input,
             queued: Mutex::new(vec![
                 Submission::Write(second),
@@ -2227,7 +2228,7 @@ mod tests {
         };
         let mut revocations = RevocationPoll::new(writer.monotonic().now());
         let mut barrier = None;
-        writer.options.wall = arrivals;
+        writer.options.monotonic = arrivals;
         burst(&mut writer, &status, &mut receive, &mut barrier, &mut controls, &mut None, &mut revocations, first, Turn::Foreground(None)).await;
 
         assert!(matches!(barrier, Some(Submission::Flush(_))));

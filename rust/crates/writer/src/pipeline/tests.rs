@@ -5116,7 +5116,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     let epoch = lost.authority().unwrap().epoch.0;
     let scope = RestoreScopeChange {
         database: DATABASE.into_bytes(), retry_digest: retry,
-        predecessor_epoch: epoch, successor_epoch: epoch + 1,
+        predecessor_epoch: epoch, successor_epoch: epoch,
         pool: lost.options.place.pool.name.as_str().into(), cell: lost.options.place.cell.as_str().into(),
         cut_time_micros: None, proof: None,
     };

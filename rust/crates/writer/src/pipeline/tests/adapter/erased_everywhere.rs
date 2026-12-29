@@ -523,7 +523,7 @@ async fn write(schedule: Schedule) -> Written {
         };
         let (mut writer, epoch) = forked_writer(&world.cell, &mut root, CHILD, from).await;
         world.members.push(CHILD);
-        applied(&world, &mut writer, epoch, 1, vec![put_unit(&markers.bytes("fork.key"), &markers.bytes("fork.value"), &unit)]).await;
+        applied(&world, &mut writer, epoch, 60, vec![put_unit(&markers.bytes("fork.key"), &markers.bytes("fork.value"), &unit)]).await;
         // In a file of the fork, which only a pass or a merge rewrites.
         writer.flush_writer().flush().await.unwrap().unwrap();
         writer.forks().retained_root(None).await.unwrap();
@@ -705,6 +705,7 @@ async fn a_fork_from_before_a_settled_erase_of_a_model_still_loads_its_models() 
     world.cell.at(10 * DAY);
     root.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     root.apply_transaction(&put(2, 2, "kept")).await.unwrap();
+    root.flush_writer().flush().await.unwrap();
     let epoch = root.writes().adapter_writer().await.unwrap().epoch;
     let stage = model_without_units(&root.head(), table(), Vec::new());
     root.writes().apply_router(epoch, &LedgerMark::empty(), rtdb_tx::request::Request::Router(stage), None).await.unwrap();

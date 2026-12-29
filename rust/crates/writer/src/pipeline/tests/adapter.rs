@@ -4740,6 +4740,7 @@ async fn an_erase_in_parts_lands_with_the_other_operations_of_its_batch_in_the_f
 
     let mut writer = cell.writer(DATABASE, 2).await;
     let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.pass_writes_of(&writer);
     assert!(put_refused(&cell, &mut writer, epoch, 23, b"late", UNIT).await);
     let rows = adapter_rows(&writer).await;
     let shown: std::collections::BTreeSet<_> = rows.iter().map(|(id, _)| id.clone()).collect();
@@ -5655,7 +5656,7 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
     assert_eq!(*sent.borrow(), depth, "nothing is sent behind the writes in flight");
     assert_eq!(resolution_of(&root, CHILD, DATABASE, position).await, None);
 
-    cell.at(1_000);
+    cell.pass_writes_of(&root);
     gate.open();
     let mut landed = Vec::with_capacity(depth);
     for pending in in_flight {

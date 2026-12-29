@@ -1008,8 +1008,13 @@ impl<'a> ErasePlan<'a> {
         let cache = crate::storage::page_cache(self.storage.options());
         let lost = image.as_ref().and_then(ColdRoot::lost);
         let published = matches!(image, Some(ColdRoot::Root(_)));
+        let empty = matches!(image, Some(ColdRoot::Empty { .. }));
         let owing = image.as_ref().is_some_and(|root| !root.owed().is_empty());
-        let Some((root, through, born_of)) = image.and_then(|image| opened_by(database, image)) else { return Ok(None) };
+        let pending = collection::pending_roots(store, database).await?;
+        let Some((root, through, born_of)) = image.and_then(|image| opened_by(database, image))
+            .or_else(|| empty.then(|| pending.iter().next_back().copied()).flatten()
+                .map(|(at, digest)| (root_ref(database, Lsn(at), digest), Lsn(0), None)))
+        else { return Ok(None) };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache, self.storage.head_codec()).await?;
         let meta = self.storage.open_head(&catalog)?;
         let recorded = meta.iter().flat_map(|meta| meta.ancestors()).map(|ancestor| Uuid::from_bytes(ancestor.database_id));
@@ -1024,7 +1029,6 @@ impl<'a> ErasePlan<'a> {
         let chain = lineage::chain_of(store.as_ref(), database, descent.clone()).await?.split_off(1);
         let successors = PrimarySuccessors::resolved(Arc::clone(store), self.storage.units().clone(), database, &chain);
         let catalog = catalog.with_successors(Arc::new(successors));
-        let pending = collection::pending_roots(store, database).await?;
         Ok(Some(Member { database, root, catalog: Arc::new(catalog), through, published, owing, pending, chain, descent }))
     }
 

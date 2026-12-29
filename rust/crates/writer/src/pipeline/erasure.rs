@@ -235,6 +235,9 @@ impl ErasureWork<'_> {
         let chain = self.database.chain_of(descent).await?;
         let (mut failed, mut settled) = (None, true);
         for issuer in chain {
+            if rtdb_unit_store::ending::is_closed(self.database.store.as_ref(), issuer, rtdb_unit_store::ending::EndMark::Erases).await? {
+                continue;
+            }
             let masked = mark.newest(*issuer.as_bytes());
             let entries = rtdb_erase_ledger::erase_ledger::listed(self.database.store.as_ref(), &self.database.options.domain, issuer).await;
             if let Ok(entries) = &entries && !rtdb_reclaim::needs_masking(entries.last().copied(), masked) { continue; }
