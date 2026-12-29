@@ -180,7 +180,7 @@ rust/crates/adapter-feeds/src/feeds/clear_history.rs	rust/crates/adapter-feeds	k
 rust/crates/adapter-feeds/src/feeds/definitions.rs	rust/crates/adapter-feeds	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/adapter-feeds/src/feeds/definitions_step.rs	rust/crates/adapter-feeds	kernel	9	8	0	0	0	0	0	0	0	1	8	0	w27_c20_steps
 rust/crates/adapter-feeds/src/feeds/feed.rs	rust/crates/adapter-feeds	kernel+test	38	0	0	2	0	0	1	29	4	2	0	0	-
-rust/crates/adapter-feeds/src/feeds/feed/change_step.rs	rust/crates/adapter-feeds	kernel+test	26	22	0	0	0	0	0	0	2	2	22	0	w19_c07_steps;w20_c09_steps;w21_c05_steps;w21_c17_steps
+rust/crates/adapter-feeds/src/feeds/feed/change_step.rs	rust/crates/adapter-feeds	kernel+test	26	22	0	0	0	0	0	0	2	2	22	0	feed_hold;w19_c07_steps;w20_c09_steps;w21_c05_steps;w21_c17_steps
 rust/crates/adapter-feeds/src/feeds/line_point.rs	rust/crates/adapter-feeds	kernel	5	1	4	0	0	0	0	0	0	0	5	0	feed_delivery;w20_c04_steps
 rust/crates/adapter-feeds/src/feeds/noted_erases.rs	rust/crates/adapter-feeds	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	page_chain
 rust/crates/adapter-feeds/src/feeds/opening.rs	rust/crates/adapter-feeds	kernel+test	9	4	1	0	0	0	0	0	3	1	5	0	page_chain

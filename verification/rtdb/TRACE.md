@@ -1072,7 +1072,7 @@ The table says what is registered. A run record says what passed.
 | [`feed_end`](../verus/feed_end/area.json) | 18 | 19 | `rust/crates/changes/src/changes/erase_marks.rs`, `rust/crates/changes/src/changes/feed_end.rs` |
 | [`feed_following`](../verus/feed_following/area.json) | 4 | 7 | `rust/crates/effects/src/actor/exclusive.rs`, `rust/crates/pool-feed/src/following.rs` |
 | [`feed_freshness`](../verus/feed_freshness/area.json) | 22 | 22 | `rust/crates/pool-feed/src/head_read.rs` |
-| [`feed_hold`](../verus/feed_hold/area.json) | 7 | 4 | `rust/crates/query/src/changes/feed_hold_step.rs` |
+| [`feed_hold`](../verus/feed_hold/area.json) | 13 | 9 | `rust/crates/adapter-feeds/src/feeds/feed/change_step.rs`, `rust/crates/changes/src/changes/delivery.rs`, `rust/crates/query/src/changes/feed_hold_step.rs` |
 | [`feed_page`](../verus/feed_page/area.json) | 2 | 6 | `rust/crates/changes/src/changes/feed_page.rs` |
 | [`feed_spans`](../verus/feed_spans/area.json) | 13 | 13 | `rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs` |
 | [`feed_wait`](../verus/feed_wait/area.json) | 11 | 11 | `rust/crates/adapter-feeds/src/read_progress/watched.rs`, `rust/crates/database/src/serving/feed_wait.rs` |

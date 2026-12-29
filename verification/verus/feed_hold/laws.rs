@@ -1,9 +1,32 @@
 // What a reader may rely on when its page is read under a named hold.
-use crate::delivery::expired;
+use crate::change_step::{starts_after, starts_empty};
+use crate::delivery::{expired, expired_by_version};
 use crate::feed_hold_step::{held, hold_judged_at, stands, within, Held};
 use vstd::prelude::*;
 
 verus! {
+
+/// At the start of a standing hold, the hold and the change page enforce the same retained floor.
+pub fn a_hold_starting_at_the_floor_agrees_with_change_page(cursor: Option<u64>, floor: u64) {
+    let after = starts_after(cursor, floor);
+    let gone = expired_by_version(after, floor);
+    let out = held(after, floor, Some(floor), true);
+    assert(gone == (cursor matches Some(at) && at < floor));
+    assert(out is Live == !gone);
+    assert(gone ==> out == (Held::Before { floor }));
+}
+
+/// Starting fresh and resuming at a positive floor scan the same suffix but differ on prior images.
+pub fn a_fresh_scan_keeps_no_prior_images(floor: u64)
+    requires floor > 0,
+{
+    let fresh = starts_after(None, floor);
+    let resumed = starts_after(Some(floor), floor);
+    let empty = starts_empty(None);
+    let resumed_empty = starts_empty(Some(floor));
+    assert(fresh == floor && resumed == fresh);
+    assert(empty && !resumed_empty);
+}
 
 /// A page is never answered below what the hold keeps, nor below what the database retains.
 pub fn no_page_below_the_hold(after: u64, floor: u64, from: u64, same: bool)

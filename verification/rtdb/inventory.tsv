@@ -230,9 +230,11 @@ rust/crates/adapter-feeds/src/feeds/definitions.rs	w27_c20_steps	verus	keep	r-w1
 rust/crates/adapter-feeds/src/feeds/definitions_step.rs	w27_c20_steps	verus	keep	r-w1-core	W27-C20: Read-only keeper bindings, cold erasure selection, feed definitions, native capabilities and sent rows. (w27_c20_steps)	design	active
 rust/crates/adapter-feeds/src/feeds/feed.rs	batch_order	verus	keep	r-w11-adapter	RTDB.Read.BatchOrder reports_give_the_state_after and withholding_preserves_the_close govern the selected write and its previous image (batch_order)	design	active
 rust/crates/adapter-feeds/src/feeds/feed.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	inferred	active
+rust/crates/adapter-feeds/src/feeds/feed.rs	feed_hold	verus	keep	r-w11-adapter	change_page selects the cursor and checks version expiry before reading batches.	design	active
 rust/crates/adapter-feeds/src/feeds/feed.rs	w19_c07_steps	verus	keep	r-w1-core	W19-C07: Pure decisions for session settings, due ranges, key selections, SQL expressions, open writes and feed pages. (w19_c07_steps)	inferred	active
 rust/crates/adapter-feeds/src/feeds/feed.rs	w20_c09_steps	verus	keep	r-w1-core	W20-C09: Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps. (w20_c09_steps)	inferred	active
 rust/crates/adapter-feeds/src/feeds/feed.rs	w21_c05_steps	verus	keep	r-w1-core	W21-C05: Pure decisions for change feed pages, Flight uploads, step meters, summary witnesses, unit sets and side-index registries. (w21_c05_steps)	inferred	active
+rust/crates/adapter-feeds/src/feeds/feed/change_step.rs	feed_hold	verus	keep	r-w11-adapter	A fresh scan starts at the retained floor without assuming prior images.	design	active
 rust/crates/adapter-feeds/src/feeds/feed/change_step.rs	w19_c07_steps	verus	keep	r-w11-adapter	Shared change page decisions for reader scope, continuation and the first stop.	design	active
 rust/crates/adapter-feeds/src/feeds/feed/change_step.rs	w20_c09_steps	verus	keep	r-w1-core	W20-C09: Pure decisions for feed pages, exact sums, believed rows, join traversals, encounter searches and Top-K heaps. (w20_c09_steps)	design	active
 rust/crates/adapter-feeds/src/feeds/feed/change_step.rs	w21_c05_steps	verus	keep	r-w1-core	W21-C05: Pure decisions for change feed pages, Flight uploads, step meters, summary witnesses, unit sets and side-index registries. (w21_c05_steps)	design	active
@@ -257,7 +259,6 @@ rust/crates/adapter-feeds/src/ordered_reads.rs	w15_c04_steps	verus	keep	r-w1-cor
 rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/adapter-feeds/src/ordered_reads/erase_line.rs	read_selection	verus	keep	r-w1-core	Whose log recorded an erase that a history reflects.	design	active
 rust/crates/adapter-feeds/src/ordered_reads/ordered_reads_step.rs	w15_c04_steps	verus	keep	r-w1-core	W15-C04: Pure decisions for read footprints, ordered reads, SQL index claims, receipt births, timer histograms and class balancing. (w15_c04_steps)	design	active
-rust/crates/adapter-feeds/src/read_capture.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-database]	design	active
 rust/crates/adapter-feeds/src/read_capture.rs	read_selection	verus	keep	r-w1-core	The basis that a statement requires of its head, where a handle takes its head from, and how many databases open at once.	inferred	active
 rust/crates/adapter-feeds/src/read_capture.rs	w10_admr_steps	verus	keep	r-w1-core	Pure state-machine steps carved from read-tiers/disk_cache, database/read_capture, adapter-services/{cell/heads/route,protocol/decode/cell,cell/heads/route/owner_feed}, and maintenance/jobs/domain (w10_admr_steps)	inferred	active
 rust/crates/adapter-feeds/src/read_capture_step.rs	w10_admr_steps	verus	keep	r-w1-core	Pure state-machine steps carved from read-tiers/disk_cache, database/read_capture, adapter-services/{cell/heads/route,protocol/decode/cell,cell/heads/route/owner_feed}, and maintenance/jobs/domain (w10_admr_steps)	design	active
@@ -2261,7 +2262,6 @@ rust/crates/database/src/replica/quorum_proof.rs	read_selection	verus	retire	r-w
 rust/crates/database/src/replica/replica_step.rs	w12_csde_steps	verus	keep	r-w1-core	W12-CSDE: pure Verus decision steps and state machines for session (statement_read, connection/attached_connection), unit-store (cache), database (replica, read_progress), cell (decide, head_access, lifecycle/acts/birth), and erasure (passes/erasure/swap) (w12_csde_steps)	design	active
 rust/crates/database/src/serving.rs	answer_delivery	verus	keep	r-w1-core	Caller of answer_delivery: the four facts are sampled after the last wait before a page leaves	design	active
 rust/crates/database/src/serving.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	inferred	active
-rust/crates/database/src/serving.rs	feed_hold	verus	keep	r-w1-core	Caller of feed_hold: a live feed hold is judged at the earlier end of a keeper witness	design	active
 rust/crates/database/src/serving.rs	feed_wait	verus	keep	r-w1-core	FEED-WAIT-1: an idle change feed looks at each version once from the earlier of its cursors, and ends its wait at a restore, a raised floor, its end or a history to judge again	inferred	active
 rust/crates/database/src/serving.rs	feed_watch	verus	keep	r-w1-core	A touched place wakes every feed that watches it [rtdb-database]	design	active
 rust/crates/database/src/serving.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
@@ -9180,7 +9180,7 @@ rust/crates/query/src/changes/coverage.rs	feed_delivery	verus	keep	r-w11-adapter
 rust/crates/query/src/changes/coverage.rs	w19_c07_steps	verus	keep	r-w11-adapter	Shared change page decisions for reader scope, continuation and the first stop.	design	active
 rust/crates/query/src/changes/coverage.rs	w20_c09_steps	verus	keep	r-w11-adapter	Shared change page decisions for reader scope, continuation and the first stop.	design	active
 rust/crates/query/src/changes/events.rs	w11_ttqel_steps	verus	keep	r-w1-core	Visibility of governed markers depends on reader scope	design	active
-rust/crates/query/src/changes/feed_hold_step.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-typed]	design	active
+rust/crates/query/src/changes/feed_hold_step.rs	feed_hold	verus	keep	r-w1-core	The named-hold model checks enrollment, start, retained floor and witness time.	design	active
 rust/crates/query/src/changes/past_restore.rs	erase_notice	verus	keep	r-w11-adapter	RTDB.Read.EraseNotice a_holder_is_told/a_stranger_learns_nothing over a restore: a reader at the cap who may hold a row that an erase of the undone interval removed gets no marker and rebuilds	design	active
 rust/crates/query/src/changes/past_restore.rs	feed_end	verus	keep	r-w1-core	Shared input of feed_end	design	active
 rust/crates/changes/src/changes/whole.rs	feed_delivery	verus	keep	r-w1-core	Shared coverage ends at the last retained group only when the first omission falls within the intersection.	inferred	active
@@ -9487,7 +9487,7 @@ rust/crates/changes/src/changes/delivery.rs	change_page_fit	verus	keep	r-w11-ada
 rust/crates/changes/src/changes/delivery.rs	embedded_feed	verus	keep	r-w1-core	The production shortens predicate intersects selection cuts, including quiet selections.	design	active
 rust/crates/changes/src/changes/delivery.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	design	active
 rust/crates/changes/src/changes/delivery.rs	feed_end	verus	keep	r-w1-core	Shared input of feed_end	design	active
-rust/crates/changes/src/changes/delivery.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-typed]	design	active
+rust/crates/changes/src/changes/delivery.rs	feed_hold	verus	keep	r-w1-core	Version-only expiry rejects exactly the cursors below the retained floor.	design	active
 rust/crates/changes/src/changes/delivery.rs	page_chain	verus	keep	r-w1-core	Which events a feed page holds, when it opens and which erases it notes (page_chain)	design	active
 rust/crates/changes/src/changes/delivery.rs	w19_c07_steps	verus	keep	r-w11-adapter	Shared change page decisions for reader scope, continuation and the first stop.	design	active
 rust/crates/changes/src/changes/delivery.rs	w27_c07_steps	verus	keep	r-w1-core	W27-C07: Pure decisions for windows of whole commits, the gauges of waiting erases and the pairing of members of one kind. (w27_c07_steps)	design	active
@@ -15599,12 +15599,12 @@ verification/verus/feed_freshness/laws.rs	-	verus	keep	r-w10-system	A database's
 verification/verus/feed_freshness/laws.rs	feed_freshness	verus	keep	r-w10-system	A database's advance seen by one head read is delivered by the next or the follower is told, whatever the keepers name [spec/control-plane.allium NoAdvanceStaysHidden]	design	active
 verification/verus/feed_freshness/proof.rs	-	verus	keep	r-w10-system	A database's advance seen by one head read is delivered by the next or the follower is told, whatever the keepers name [spec/control-plane.allium NoAdvanceStaysHidden]	design	active
 verification/verus/feed_freshness/proof.rs	feed_freshness	verus	keep	r-w10-system	A database's advance seen by one head read is delivered by the next or the follower is told, whatever the keepers name [spec/control-plane.allium NoAdvanceStaysHidden]	design	active
-verification/verus/feed_hold/area.json	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-query, rtdb-read]	design	active
-verification/verus/feed_hold/area.json	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-query, rtdb-read]	design	active
-verification/verus/feed_hold/laws.rs	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-query, rtdb-read]	design	active
-verification/verus/feed_hold/laws.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-query, rtdb-read]	design	active
-verification/verus/feed_hold/proof.rs	-	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-query, rtdb-read]	design	active
-verification/verus/feed_hold/proof.rs	feed_hold	verus	keep	r-w1-core	No page is read under a named hold below what the hold keeps, or after another enrollment took its name [rtdb-query, rtdb-read]	design	active
+verification/verus/feed_hold/area.json	-	verus	keep	r-w1-core	Compare change page cursor admission with the named-hold model at the retained floor.	design	active
+verification/verus/feed_hold/area.json	feed_hold	verus	keep	r-w1-core	Compare change page cursor admission with the named-hold model at the retained floor.	design	active
+verification/verus/feed_hold/laws.rs	-	verus	keep	r-w1-core	Compare change page cursor admission with the named-hold model at the retained floor.	design	active
+verification/verus/feed_hold/laws.rs	feed_hold	verus	keep	r-w1-core	Compare change page cursor admission with the named-hold model at the retained floor.	design	active
+verification/verus/feed_hold/proof.rs	-	verus	keep	r-w1-core	Compare change page cursor admission with the named-hold model at the retained floor.	design	active
+verification/verus/feed_hold/proof.rs	feed_hold	verus	keep	r-w1-core	Compare change page cursor admission with the named-hold model at the retained floor.	design	active
 verification/verus/feed_page/area.json	-	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
 verification/verus/feed_page/area.json	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
 verification/verus/feed_page/proof.rs	-	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
