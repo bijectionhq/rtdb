@@ -53921,6 +53921,195 @@
         "rtdb_fold_persisted::unread_cell::unread_cell_step::on_page_number": "rust/crates/fold-persisted/src/unread_cell_step.rs"
       },
       "controls": {
+        "fold_history_definition_reached": {
+          "function": "rtdb_fold_persisted::history::definitions::line::Asked::reached",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "Asked::Position(position) => line.reached_by(position)",
+          "replace": "Asked::Position(position) => !line.reached_by(position)",
+          "defect": "Invert the position test when resolving a definition."
+        },
+        "fold_history_definition_over": {
+          "function": "rtdb_fold_persisted::history::definitions::line::Line::over",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "Some(set) => set < floor, None => false",
+          "replace": "Some(set) => set <= floor, None => false",
+          "defect": "Expire a definition set exactly at the floor."
+        },
+        "fold_history_definition_reached_by": {
+          "function": "rtdb_fold_persisted::history::definitions::line::Line::reached_by",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "self.position <= position",
+          "replace": "self.position < position",
+          "defect": "Miss a definition at the requested position."
+        },
+        "fold_history_definition_rows_from": {
+          "function": "rtdb_fold_persisted::history::definitions::line::Line::rows_from",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "if self.dropped { u64::MAX }",
+          "replace": "if self.dropped { 0 }",
+          "defect": "Expose all row versions while the table is dropped."
+        },
+        "fold_history_definition_set_by": {
+          "function": "rtdb_fold_persisted::history::definitions::line::Line::set_by",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "Some(set) => set <= time, None => true",
+          "replace": "Some(set) => set < time, None => true",
+          "defect": "Hide a definition at its own timestamp."
+        },
+        "fold_history_definition_shows": {
+          "function": "rtdb_fold_persisted::history::definitions::line::Line::shows",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "        !self.dropped && self.generation <= version",
+          "replace": "        !self.dropped && self.generation < version",
+          "defect": "Hide rows written at the start of the active generation."
+        },
+        "fold_history_definition_dead_below": {
+          "function": "rtdb_fold_persisted::history::definitions::line::dead_below",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "if line.dropped && at + 1 == lines.len()",
+          "replace": "if line.dropped || at + 1 == lines.len()",
+          "defect": "Declare every row dead when the newest definition is live and precedes the horizon."
+        },
+        "fold_history_definition_newest": {
+          "function": "rtdb_fold_persisted::history::definitions::line::newest",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "return Some(candidate);",
+          "replace": "return None;",
+          "defect": "Discard the newest definition reached by the read."
+        },
+        "fold_history_definition_shown": {
+          "function": "rtdb_fold_persisted::history::definitions::line::shown",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "return Some(line);",
+          "replace": "return None;",
+          "defect": "Report no definition after finding one visible at the requested time."
+        },
+        "fold_history_definition_shown_from": {
+          "function": "rtdb_fold_persisted::history::definitions::line::shown_from",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "return 0;",
+          "replace": "return u64::MAX;",
+          "defect": "Hide every row when no definition has been reached."
+        },
+        "fold_history_definition_unread": {
+          "function": "rtdb_fold_persisted::history::definitions::line::unread",
+          "file": "rust/crates/fold-persisted/src/history/definitions/line.rs",
+          "find": "&& lines[kept + 1].over(floor)",
+          "replace": "&& lines[kept].over(floor)",
+          "defect": "Discard the current definition before its successor precedes the floor."
+        },
+        "fold_history_counter_closed": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::closed",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "-> bool { due <= floor }",
+          "replace": "-> bool { due < floor }",
+          "defect": "Keep a counter open at its exact due time."
+        },
+        "fold_history_counter_due": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::due",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if other_tenure && attempt == 0 { i64::MIN }",
+          "replace": "if other_tenure && attempt <= 1 { i64::MIN }",
+          "defect": "Make the first retry immediately due after a tenure change."
+        },
+        "fold_history_counter_earliest": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::earliest",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if first < due { first } else { due }",
+          "replace": "if first > due { first } else { due }",
+          "defect": "Keep the later of two pending deadlines."
+        },
+        "fold_history_counter_edit": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::edit",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(Some(a), false, None, None) => Some(Edit::Add(a, adds))",
+          "replace": "(Some(a), true, None, None) => Some(Edit::Add(a, adds))",
+          "defect": "Accept an empty add batch and reject nonempty batches."
+        },
+        "fold_history_counter_follows": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::follows",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "pending && revision > last",
+          "replace": "pending && revision >= last",
+          "defect": "Allow a pending revision to repeat."
+        },
+        "fold_history_counter_has_room": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::has_room",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "held <= most - opened",
+          "replace": "held < most - opened",
+          "defect": "Refuse an opening that exactly fills the counter quota."
+        },
+        "fold_history_counter_next_image": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::next_image",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Ask::Park => NextImage::Parked",
+          "replace": "Ask::Park => NextImage::Retired",
+          "defect": "Retire a counter when the settlement requests parking."
+        },
+        "fold_history_counter_pending_time": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::pending_time",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "(attempt != 0 || due_micros == close_at)",
+          "replace": "(attempt != 0 || due_micros >= close_at)",
+          "defect": "Accept an initial deadline later than the closing time."
+        },
+        "fold_history_counter_read_total": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::read_total",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if total == 0 { None } else { Some(total) }",
+          "replace": "if total <= 1 { None } else { Some(total) }",
+          "defect": "Reject the smallest positive counter total."
+        },
+        "fold_history_counter_retried": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::retried",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if delay > (i64::MAX - at) as u64",
+          "replace": "if delay >= (i64::MAX - at) as u64",
+          "defect": "Refuse a retry due exactly at the maximum timestamp."
+        },
+        "fold_history_counter_settles_from": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::settles_from",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if ends && other_tenure { i64::MIN }",
+          "replace": "if ends || other_tenure { i64::MIN }",
+          "defect": "Allow immediate terminal settlement in the current tenure."
+        },
+        "fold_history_counter_snapshot_address": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::snapshot_address",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if close <= end || !matches!(previous",
+          "replace": "if close < end || !matches!(previous",
+          "defect": "Allow a counter to close exactly at its window end."
+        },
+        "fold_history_counter_stand": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::stand",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "if due > through { Stand::Later }",
+          "replace": "if due >= through { Stand::Later }",
+          "defect": "Exclude counters due at the inclusive page limit."
+        },
+        "fold_history_counter_visit_pending": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::visit_pending",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Stand::Later => false",
+          "replace": "Stand::Later => true",
+          "defect": "Include a counter due beyond the requested page."
+        },
+        "fold_history_counter_write_image": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::write_image",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "Image::Retired => (Vec::new(), Stored::Retired(true))",
+          "replace": "Image::Retired => (Vec::new(), Stored::Retired(false))",
+          "defect": "Persist a false retirement marker for a retired counter."
+        },
+        "fold_history_counter_write_total": {
+          "function": "rtdb_fold_persisted::history::owner_counters::step::write_total",
+          "file": "rust/crates/fold-persisted/src/history/owner_counters/step.rs",
+          "find": "signed_bytes::encode(total as i128)",
+          "replace": "signed_bytes::encode((total as u64) as i128)",
+          "defect": "Truncate the counter total to its low 64 bits before encoding."
+        },
         "fold_restore_misses_last_pick": {
           "function": "rtdb_fold_persisted::history::restore::feed_page::last_picked",
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
