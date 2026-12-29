@@ -7856,6 +7856,7 @@ rust/crates/seal/src/frames.rs	small_crates_rules	verus	keep	r-w1-core	Pure deci
 rust/crates/seal/src/key_source.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/seal/src/place.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/seal/src/record.rs	small_crates_rules	verus	keep	r-w1-core	Pure decision steps carved from log release evidence, head-look, delivery, seal, crypto, and pool-feed (small_crates_rules)	inferred	active
+rust/crates/served/src/claims.rs	w14_c06_steps	verus	keep	r-w1-core	A claim needs a keeper above zero. Only a requested lease without a deadline has lapsed.	design	active
 rust/crates/served/src/served.rs	served_break	verus	keep	r-w1-core	Each settlement pass reports its last refusal across the walks and the final append.	inferred	active
 rust/crates/served/src/served.rs	w14_c06_steps	verus	keep	r-w1-core	The served log checks the writer before fenced replay and bounds the waits for silence.	inferred	active
 rust/crates/served/src/served.rs	w45_a15_steps	verus	keep	r-w1-core	W45-A15: Served incident identity on replay and the four-draw limit for process signing keys. (w45_a15_steps)	inferred	active

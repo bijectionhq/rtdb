@@ -125260,6 +125260,7 @@
         "rtdb_served::served::ledger::rows::State::phase": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::State::position": "rust/crates/served/src/served/ledger/rows.rs",
         "rtdb_served::served::ledger::rows::State::step": "rust/crates/served/src/served/ledger/rows.rs",
+        "rtdb_served::served::ledger::rows::rows_step::above_frontier": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::ledger::rows::rows_step::cell": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::ledger::rows::rows_step::each_once": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::ledger::rows::rows_step::first_base": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
@@ -125269,12 +125270,43 @@
         "rtdb_served::served::ledger::rows::rows_step::owes": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::ledger::rows::rows_step::span": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
         "rtdb_served::served::served_step::database_bytes": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::lapsed": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::requires_keeper": "rust/crates/served/src/served/served_step.rs",
+        "rtdb_served::served::served_step::within_tip": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::stands_on_birth": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::follows": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::reaches": "rust/crates/served/src/served/served_step.rs",
         "rtdb_served::served::served_step::needs": "rust/crates/served/src/served/served_step.rs"
       },
       "controls": {
+        "served_above_frontier_boundary": {
+          "function": "rtdb_served::served::ledger::rows::rows_step::above_frontier",
+          "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
+          "find": "{ position > frontier }",
+          "replace": "{ position >= frontier }",
+          "defect": "Revoke a position exactly at the surviving frontier."
+        },
+        "served_lapsed_boundary": {
+          "function": "rtdb_served::served::served_step::lapsed",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "Lease::Asked(deadline) => deadline.is_none(),",
+          "replace": "Lease::Asked(deadline) => deadline.is_some(),",
+          "defect": "Reverse the lease verdict for a requested deadline."
+        },
+        "served_requires_keeper_boundary": {
+          "function": "rtdb_served::served::served_step::requires_keeper",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ position != 0 }",
+          "replace": "{ position > 1 }",
+          "defect": "Leave the first committed record unprotected."
+        },
+        "served_within_tip_boundary": {
+          "function": "rtdb_served::served::served_step::within_tip",
+          "file": "rust/crates/served/src/served/served_step.rs",
+          "find": "{ position <= tip }",
+          "replace": "{ position < tip }",
+          "defect": "Refuse a read at the committed tip."
+        },
         "break_counter_wraps": {
           "function": "rtdb_served::served::breaks::Breaks::begin",
           "file": "rust/crates/served/src/served/breaks.rs",
