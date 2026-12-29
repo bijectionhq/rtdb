@@ -22,12 +22,14 @@ pub(crate) fn a_put_at_a_second_place_without_a_delete_is_refused(old: u64, new:
     assert(second is None);
 }
 
-/// A row that moved once moves no more.
-pub(crate) fn a_second_move_is_refused(held: PlacedRow<u64>, new: u64)
+/// A row that moved once moves no more, and a put at its current place keeps the original vacancy.
+pub(crate) fn a_second_move_is_refused(held: &PlacedRow<u64>, new: u64)
     requires held.vacated is Some, held.iid != new,
 {
-    let again = note(Some(held), false, new, PlacedWrite::Put);
+    let again = note(Some(*held), false, new, PlacedWrite::Put);
     assert(again is None);
+    let revived = note(Some(*held), true, held.iid, PlacedWrite::Put);
+    assert(revived matches Some(row) && row.iid == held.iid && !row.deleted && row.vacated == held.vacated);
 }
 
 }

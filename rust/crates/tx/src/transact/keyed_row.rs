@@ -24,7 +24,7 @@ pub(crate) enum PlacedWrite {
 
 /// Where a decision keyed one placed row, by its iid.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
+#[derive(Clone, Copy)]
 // lean-link: keyed_row
 pub(crate) struct PlacedRow<I> {
     /// The place the row lies at as the decision stands.
@@ -86,4 +86,13 @@ pub(crate) fn note<I>(row: Option<PlacedRow<I>>, same: bool, iid: I, write: Plac
     } else {
         None
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_refused_second_move_keeps_the_first_vacancy_on_revival() {
+    let held = PlacedRow { iid: 2u64, deleted: true, vacated: Some(1) };
+    assert!(note(Some(held), false, 3, PlacedWrite::Put).is_none());
+    let revived = note(Some(held), true, 2, PlacedWrite::Put).unwrap();
+    assert_eq!((revived.iid, revived.deleted, revived.vacated), (2, false, Some(1)));
 }

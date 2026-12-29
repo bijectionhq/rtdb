@@ -186,8 +186,25 @@
       "mutate": [
         {
           "file": "verification/verus/predecessor_step/laws.rs",
-          "find": "    edit_at(at, time, since, clock, latest)\n",
+          "find": "    *borrowed\n",
           "replace": "    EditAt::Before\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "function": "a_later_edit_is_told_or_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ahead_edit_is_reported_as_untold": {
+      "defect": "A known position past the judged version is reported as missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/predecessor_step/laws.rs",
+          "find": "    *borrowed\n",
+          "replace": "    match *borrowed { EditAt::Ahead => EditAt::Untold, other => other }\n"
         }
       ],
       "expect": [

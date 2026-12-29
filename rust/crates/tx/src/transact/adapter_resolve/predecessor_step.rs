@@ -88,7 +88,8 @@ pub fn ends_in(expires: i64, after: i64, through: Option<i64>) -> bool {
 }
 
 /// Where an edit of a row lies, for a guard that read the row at a basis.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: predecessor_step
 pub enum EditAt {
@@ -283,6 +284,14 @@ pub fn seek_of(governed: bool, unit: Option<[u8; 32]>, ends: Option<(Option<i64>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_at_the_basis_time_still_need_a_position_in_the_judged_history() {
+        let edits = [None, Some(6), Some(7), Some(8)].map(|at| edit_at(at, 30, 6, 30, 7));
+        let reported = edits;
+        assert_eq!(reported, [EditAt::Untold, EditAt::Before, EditAt::Told(7), EditAt::Ahead]);
+        assert_eq!(edits[2], edit_at(Some(7), 30, 6, 30, 8));
+    }
 
     #[test]
     fn a_seek_reads_every_end_in_the_window_and_few_after_it() {

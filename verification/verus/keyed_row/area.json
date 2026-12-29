@@ -13,6 +13,23 @@
     "proof::laws::a_second_move_is_refused": "verification/verus/keyed_row/laws.rs"
   },
   "controls": {
+    "revival_forgets_the_vacancy": {
+      "defect": "A put at the current place starts a fresh row and loses the place it moved from.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_row/laws.rs",
+          "find": "let revived = note(Some(*held), true, held.iid, PlacedWrite::Put);",
+          "replace": "let revived = note(None, true, held.iid, PlacedWrite::Put);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_row/laws.rs",
+          "function": "a_second_move_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_put_moves_a_live_row": {
       "defect": "A put at a second place is taken while the row still lies at the first, which leaves two live rows.",
       "mutate": [

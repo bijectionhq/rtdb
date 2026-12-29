@@ -21,7 +21,8 @@ pub struct RowErase {
 }
 
 /// A selected erase has no position through the version that is judged, so nobody can say whether the basis knew of it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Unplaced;
 
@@ -93,9 +94,13 @@ mod tests {
 
     #[test]
     fn a_selected_erase_without_a_position_that_is_judged_leaves_the_answer_open() {
-        for at in [None, Some(10)] {
-            assert_eq!(first_after(&[RowErase { at, selected: true }], 6, 9), Err(Unplaced));
-            assert_eq!(first_after(&[RowErase { at, selected: false }], 6, 9), Ok(None));
+        for position in [None, Some(10)] {
+            let selected = RowErase { at: position, selected: true };
+            let answer = first_after(&[selected], 6, 9);
+            let reported = answer;
+            assert_eq!(reported, Err(Unplaced));
+            assert_eq!(first_after(&[at(7), selected], 6, 9), answer);
+            assert_eq!(first_after(&[RowErase { selected: false, ..selected }], 6, 9), Ok(None));
         }
     }
 }

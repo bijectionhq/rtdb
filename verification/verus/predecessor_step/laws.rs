@@ -26,8 +26,12 @@ pub(crate) fn a_later_edit_is_told_or_refused(at: Option<u64>, actual: Ghost<u64
     ensures
         !(out is Before),
         out matches EditAt::Told(told) ==> told == actual@,
+        (out is Untold) == (at is None),
+        (out is Ahead) == (at is Some && actual@ > latest),
 {
-    edit_at(at, time, since, clock, latest)
+    let edit = edit_at(at, time, since, clock, latest);
+    let borrowed = &edit;
+    *borrowed
 }
 
 /// A marker closes its unit also where the ledgers cannot answer, and an unanswered question is never taken for an open unit.

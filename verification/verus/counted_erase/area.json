@@ -85,8 +85,8 @@
       "mutate": [
         {
           "file": "verification/verus/counted_erase/laws.rs",
-          "find": "    matches!(first_after(erases, since, latest), Ok(None))",
-          "replace": "    !matches!(first_after(erases, since, latest), Ok(None))"
+          "find": "    matches!(reported, Ok(None))",
+          "replace": "    !matches!(reported, Ok(None))"
         }
       ],
       "expect": [

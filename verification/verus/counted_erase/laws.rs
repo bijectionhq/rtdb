@@ -12,7 +12,10 @@ pub(crate) fn a_later_erase_is_never_unchanged(erases: &[RowErase], taken: Ghost
     ensures !unchanged,
 {
     proof { assert(counts(erases@[taken@], since)); }
-    matches!(first_after(erases, since, latest), Ok(None))
+    let answer = first_after(erases, since, latest);
+    let borrowed = &answer;
+    let reported = *borrowed;
+    matches!(reported, Ok(None))
 }
 
 /// An erase that the basis has seen fails no guard, so whoever reads again gets through.
