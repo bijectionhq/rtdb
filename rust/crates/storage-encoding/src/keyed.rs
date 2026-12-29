@@ -626,17 +626,15 @@ mod tests {
     struct Plain(Vec<(u32, u32)>);
 
     impl Plain {
-        fn get(&self, key: u32) -> Option<u32> { self.0.iter().find_map(|&entry| oracle::lookup(entry, key)) }
+        fn get(&self, key: u32) -> Option<u32> { oracle::get(&self.0, key) }
 
         fn put(&mut self, key: u32, value: Option<u32>) {
-            self.0.retain(|entry| entry.0 != key);
+            self.0.retain(|entry| oracle::retain_other(entry.0, key));
             self.0.extend(oracle::replacement(key, value));
         }
 
-        fn first(&self, after: Option<u32>, through: Option<u32>, test: impl Fn(u32) -> bool) -> Option<(u32, u32)> {
-            self.0.iter().copied().filter(|&(key, value)| {
-                oracle::in_range(key, after, through) && test(value)
-            }).min()
+        fn first(&self, after: Option<u32>, through: Option<u32>, odd: bool) -> Option<(u32, u32)> {
+            oracle::first(&self.0, after, through, odd)
         }
     }
 
@@ -650,12 +648,24 @@ mod tests {
         for &after in &edges {
             for &through in &edges {
                 for odd in [false, true] {
-                    let test = |value: u32| oracle::passes_filter(value, odd);
+                    let test = |value: u32| !odd || value % 2 == 1;
                     let found = map.first_where(after.as_ref(), through.as_ref(), |_, value| test(*value)).map(|(key, value)| (*key, *value));
-                    assert_eq!(found, plain.first(after, through, test), "{after:?} {through:?} {odd}");
+                    assert_eq!(found, plain.first(after, through, odd), "{after:?} {through:?} {odd}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn list_lookup_keeps_the_first_hit_and_range_search_takes_the_least_pair() {
+        let mut plain = Plain(vec![(7, 9), (3, 8), (7, 5), (1, 3)]);
+        assert_eq!(plain.get(7), Some(9));
+        assert_eq!(plain.first(Some(1), Some(7), false), Some((3, 8)));
+        assert_eq!(plain.first(Some(1), Some(7), true), Some((7, 5)));
+        plain.put(7, None);
+        assert_eq!(plain.get(7), None);
+        assert_eq!(plain.first(Some(1), Some(7), true), None);
+        assert_eq!(plain.first(None, None, true), Some((1, 3)));
     }
 
     #[test]
@@ -688,17 +698,18 @@ mod tests {
         for step in 0..168_u32 {
             if oracle::map_snapshot(step) { before.push((map.clone(), plain.clone())); }
             let key = oracle::map_key(step);
-            let held = plain.get(key);
+            let prior = plain.clone();
+            let held = prior.get(key);
             match oracle::map_operation(step) {
                 0 | 2 => { Edited::set(&mut map, key, step); plain.put(key, Some(step)); }
                 1 => {
                     let result = change_one(&mut map, key, |previous| previous.map_or(Ok(step), |value| Err(*value)));
                     assert_eq!(result, oracle::insert_result(held));
-                    if held.is_none() { plain.put(key, Some(step)); }
+                    if let Some(value) = oracle::insert_if_absent(held, step) { plain.put(key, Some(value)); }
                 }
                 3 => {
                     alter(&mut map, key, |previous| Some(previous.unwrap_or_default() + 1));
-                    plain.put(key, Some(held.unwrap_or_default() + 1));
+                    plain.put(key, Some(oracle::increment(held).unwrap()));
                 }
                 4 => {
                     alter(&mut map, key, |previous| previous.filter(|value| value % 2 == 0));
@@ -707,7 +718,13 @@ mod tests {
                 _ => { assert_eq!(Rows::take(&mut map, &key), held); plain.put(key, None); }
             }
             assert_eq!(map.len(), plain.0.len());
-            agrees_table(&map, &plain);
+            let written = plain.get(key);
+            assert!(oracle::size_agrees(prior.0.len(), map.len(), held.is_some(), written.is_some()));
+            for probe in 0..24 {
+                let expected = oracle::value_after(probe, key, prior.get(probe), written);
+                assert_eq!(plain.get(probe), expected, "{probe}");
+                assert_eq!(Tables::get(&map, &probe).copied(), expected, "{probe}");
+            }
         }
         Edited::set(&mut map, 3_u32, 10);
         Edited::set(&mut map, 8_u32, 20);
@@ -772,18 +789,26 @@ mod tests {
         for step in 0..60_u32 {
             if oracle::set_snapshot(step) { before.push((set.clone(), plain.clone())); }
             let item = oracle::set_item(step);
-            let there = plain.contains(&item);
-            if oracle::set_removal(step) {
-                assert_eq!(set.leave(&item), there);
-                plain.retain(|other| *other != item);
+            let prior = plain.clone();
+            let there = oracle::contains(&prior, item);
+            let removing = oracle::set_removal(step);
+            let changed = oracle::membership_changes(there, removing);
+            if removing {
+                assert_eq!(set.leave(&item), changed);
+                plain.retain(|other| oracle::retain_other(*other, item));
             } else {
-                assert_eq!(set.enter(item), !there);
-                if !there { plain.push(item); }
+                assert_eq!(set.enter(item), changed);
+                if changed { plain.push(item); }
             }
-            for item in 0..=11 { assert_eq!(holds(&set, item), plain.contains(&item), "{item}"); }
+            assert!(oracle::size_agrees(prior.len(), plain.len(), there, !removing));
+            for probe in 0..=11 {
+                let expected = oracle::member_after(probe, item, oracle::contains(&prior, probe), removing);
+                assert_eq!(oracle::contains(&plain, probe), expected, "{probe}");
+                assert_eq!(holds(&set, probe), expected, "{probe}");
+            }
         }
         for (set, plain) in before {
-            for item in 0..=11 { assert_eq!(holds(&set, item), plain.contains(&item), "{item}"); }
+            for item in 0..=11 { assert_eq!(holds(&set, item), oracle::contains(&plain, item), "{item}"); }
         }
     }
 
