@@ -3,7 +3,8 @@
   "caller_sources": [
     "rust/crates/writer-retention/src/retention.rs",
     "rust/crates/writer/src/pipeline/flush.rs",
-    "rust/crates/writer/src/pipeline/fork.rs"
+    "rust/crates/writer/src/pipeline/fork.rs",
+    "rust/crates/writer-retention/src/standing/memory.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -33,7 +34,14 @@
     "proof::floor_step::held_time": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::floor_step::holds_stand": "rust/crates/writer-retention/src/retention/floor_step.rs",
     "proof::laws::a_floor_is_dropped_when_any_hold_changed": "verification/verus/retention_floor/laws.rs",
-    "proof::laws::more_records_alone_drop_no_floor": "verification/verus/retention_floor/laws.rs"
+    "proof::laws::more_records_alone_drop_no_floor": "verification/verus/retention_floor/laws.rs",
+    "proof::memory_step::initial": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "proof::memory_step::next_revision": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "proof::memory_step::decide_edit": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "proof::memory_step::floor_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "proof::memory_step::collection_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "proof::memory_step::restore_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
+    "proof::memory_step::already_given_up": "rust/crates/writer-retention/src/standing/memory_step.rs"
   },
   "controls": {
     "an_undated_suspension_is_retired": {
@@ -365,6 +373,125 @@
         {
           "file": "rust/crates/writer-retention/src/retention/floor_step.rs",
           "function": "holds_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_initial": {
+      "defect": "Treats the first version as already collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "(1, 0)",
+          "replace": "(1, 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "initial",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_next_revision": {
+      "defect": "Reuses the revision after changing a standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "    current + 1\n",
+          "replace": "    current\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "next_revision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_decide_edit": {
+      "defect": "Refuses a replay after the revision advanced.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "if stated { Edit::AlreadyStated }",
+          "replace": "if stated && current == prior { Edit::AlreadyStated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "decide_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_floor_stands": {
+      "defect": "Reapplies an equal floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "version >= requested",
+          "replace": "version > requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "floor_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_collection_stands": {
+      "defect": "Reapplies an equal collection boundary.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "collected >= before",
+          "replace": "collected > before"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "collection_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_restore_stands": {
+      "defect": "Reapplies an already recorded restore frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "lsn >= requested",
+          "replace": "lsn > requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "restore_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_standing_already_given_up": {
+      "defect": "Treats an absent retry digest as a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "function": "already_given_up",
           "category": "postcondition not satisfied"
         }
       ]

@@ -37099,6 +37099,13 @@ rust/crates/writer-retention/src/retention.rs	recorded_time	shell	passes the cal
 rust/crates/writer-retention/src/retention.rs	standing	shell	reads the versions around the moment; the restore record says which of them survived
 rust/crates/writer-retention/src/retention.rs	standing_at	shell	queries the first instant after the opening for search_opening and selects the version by holds_opening
 rust/crates/writer-retention/src/retention.rs	still_applies	shell	Projects the history and holds into Frozen for same_log and holds_stand.
+rust/crates/writer-retention/src/standing/memory.rs	edit	shell	looks up the locked standing and dispatches decide_edit, advancing only an applied edit with next_revision
+rust/crates/writer-retention/src/standing/memory.rs	end	shell	updates the phase of a present record under the lock and advances it with next_revision
+rust/crates/writer-retention/src/standing/memory.rs	give_up_restore	shell	projects the retry digest for already_given_up and stores it on an applied edit
+rust/crates/writer-retention/src/standing/memory.rs	raise_floor	shell	projects the recorded position for floor_stands and stores the raise on an applied edit
+rust/crates/writer-retention/src/standing/memory.rs	read	shell	clones the optional record from the locked map for the requested database
+rust/crates/writer-retention/src/standing/memory.rs	record_collection	shell	passes the collection boundaries to collection_stands and stores the applied boundary
+rust/crates/writer-retention/src/standing/memory.rs	record_restore	shell	projects the recorded frame for restore_stands and stores the applied restore
 rust/crates/writer/src/applied_watch.rs	changed	shell	Polls the watch before the deadline sleep and maps channel closure to the database error.
 rust/crates/writer/src/applied_watch.rs	closed	shell	Maps a watch receive failure to the fixed database-closed anomaly.
 rust/crates/writer/src/applied_watch.rs	reaches	shell	Waits on the applied receiver with the inclusive reached predicate and maps channel closure.

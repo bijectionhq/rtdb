@@ -1,5 +1,10 @@
 //! The standing records of a cell in memory, for tests.
 
+#[path = "memory_step.rs"]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod memory_step;
+use memory_step::{self as step, Edit};
+
 use std::{collections::BTreeMap, sync::{Mutex, MutexGuard, PoisonError}};
 
 use rtdb_log::{MutationError, StorageRefusal};
@@ -16,11 +21,12 @@ impl MemoryStandings {
     fn held(&self) -> MutexGuard<'_, BTreeMap<Uuid, DatabaseStanding>> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
 
     pub fn found(&self, db: Uuid) {
+        let (revision, collected_before) = step::initial();
         self.held().insert(db, DatabaseStanding {
-            revision: StandingRevision(1),
+            revision: StandingRevision(revision),
             phase: Phase::Live { suspended_at: None, moving: None },
             floor: None,
-            collected_before: Version(0),
+            collected_before: Version(collected_before),
             restore: LastRestore::default(),
         });
     }
@@ -29,7 +35,8 @@ impl MemoryStandings {
         let mut standings = self.held();
         if let Some(standing) = standings.get_mut(&db) {
             standing.phase = Phase::Ended(end);
-            standing.revision.0 += 1;
+            assert!(standing.revision.0 < u64::MAX);
+            standing.revision = StandingRevision(step::next_revision(standing.revision.0));
         }
     }
 
@@ -39,10 +46,15 @@ impl MemoryStandings {
     ) -> Result<DatabaseStanding, MutationError> {
         let mut standings = self.held();
         let standing = standings.get_mut(&db).ok_or(MutationError::Refused(StorageRefusal::NotFound))?;
-        if stated(standing) { return Ok(standing.clone()); }
-        if standing.revision != prior { return Err(MutationError::Refused(StorageRefusal::Changed)); }
-        apply(standing);
-        standing.revision.0 += 1;
+        match step::decide_edit(standing.revision.0, prior.0, stated(standing)) {
+            Edit::AlreadyStated => {}
+            Edit::Stale => return Err(MutationError::Refused(StorageRefusal::Changed)),
+            Edit::Apply => {
+                apply(standing);
+                assert!(standing.revision.0 < u64::MAX);
+                standing.revision = StandingRevision(step::next_revision(standing.revision.0));
+            }
+        }
         Ok(standing.clone())
     }
 }
@@ -58,7 +70,7 @@ impl Standings for MemoryStandings {
     ) -> Result<DatabaseStanding, MutationError> {
         self.edit(
             database, prior,
-            |standing| standing.floor.is_some_and(|recorded| recorded.position >= floor.position),
+            |standing| step::floor_stands(standing.floor.map(|raised| raised.position.0), floor.position.0),
             |standing| standing.floor = Some(floor),
         )
     }
@@ -68,7 +80,7 @@ impl Standings for MemoryStandings {
     ) -> Result<DatabaseStanding, MutationError> {
         self.edit(
             database, prior,
-            |standing| standing.collected_before >= pass.before,
+            |standing| step::collection_stands(standing.collected_before.0, pass.before.0),
             |standing| standing.collected_before = pass.before,
         )
     }
@@ -78,7 +90,7 @@ impl Standings for MemoryStandings {
     ) -> Result<DatabaseStanding, MutationError> {
         self.edit(
             database, prior,
-            |standing| standing.restore.committed.is_some_and(|recorded| recorded.frame >= restore.frame),
+            |standing| step::restore_stands(standing.restore.committed.map(|record| record.frame.0), restore.frame.0),
             |standing| standing.restore.committed = Some(restore),
         )
     }
@@ -88,7 +100,7 @@ impl Standings for MemoryStandings {
     ) -> Result<DatabaseStanding, MutationError> {
         self.edit(
             database, prior,
-            |standing| standing.restore.given_up == Some(retry),
+            |standing| step::already_given_up(standing.restore.given_up.as_ref(), &retry),
             |standing| standing.restore.given_up = Some(retry),
         )
     }

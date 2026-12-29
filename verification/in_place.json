@@ -162626,7 +162626,8 @@
     },
     "rust/crates/writer-retention": {
       "features": [
-        "storage"
+        "storage",
+        "test-support"
       ],
       "required": {
         "rtdb_writer_retention::parked_floor::parked_floor_step::cold_image": "rust/crates/writer-retention/src/parked_floor_step.rs",
@@ -162648,7 +162649,14 @@
         "rtdb_writer_retention::floor_step::window_lane": "rust/crates/writer-retention/src/retention/floor_step.rs",
         "rtdb_writer_retention::retention::retention_w36_step::floor_time": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
         "rtdb_writer_retention::retention::retention_w36_step::held_from": "rust/crates/writer-retention/src/retention/retention_w36_step.rs",
-        "rtdb_writer_retention::retention::retention_w46_step::same_log": "rust/crates/writer-retention/src/retention_w46_step.rs"
+        "rtdb_writer_retention::retention::retention_w46_step::same_log": "rust/crates/writer-retention/src/retention_w46_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::initial": "rust/crates/writer-retention/src/standing/memory_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::next_revision": "rust/crates/writer-retention/src/standing/memory_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::decide_edit": "rust/crates/writer-retention/src/standing/memory_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::floor_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::collection_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::restore_stands": "rust/crates/writer-retention/src/standing/memory_step.rs",
+        "rtdb_writer_retention::standing::memory::memory_step::already_given_up": "rust/crates/writer-retention/src/standing/memory_step.rs"
       },
       "controls": {
         "retention_floor_step_holds_stand_ignores_same_log": {
@@ -162779,6 +162787,55 @@
           "find": "position > opening && position > birth",
           "replace": "position > opening || position > birth",
           "defect": "Takes a position before the birth for one of its own."
+        },
+        "memory_standing_initial": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::initial",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "(1, 0)",
+          "replace": "(1, 1)",
+          "defect": "Treats the first version as already collected."
+        },
+        "memory_standing_next_revision": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::next_revision",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "    current + 1\n",
+          "replace": "    current\n",
+          "defect": "Reuses the revision after changing a standing."
+        },
+        "memory_standing_decide_edit": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::decide_edit",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "if stated { Edit::AlreadyStated }",
+          "replace": "if stated && current == prior { Edit::AlreadyStated }",
+          "defect": "Refuses a replay after the revision advanced."
+        },
+        "memory_standing_floor_stands": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::floor_stands",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "version >= requested",
+          "replace": "version > requested",
+          "defect": "Reapplies an equal floor."
+        },
+        "memory_standing_collection_stands": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::collection_stands",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "collected >= before",
+          "replace": "collected > before",
+          "defect": "Reapplies an equal collection boundary."
+        },
+        "memory_standing_restore_stands": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::restore_stands",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "lsn >= requested",
+          "replace": "lsn > requested",
+          "defect": "Reapplies an already recorded restore frame."
+        },
+        "memory_standing_already_given_up": {
+          "function": "rtdb_writer_retention::standing::memory::memory_step::already_given_up",
+          "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,",
+          "defect": "Treats an absent retry digest as a match."
         }
       }
     },
