@@ -375,7 +375,7 @@ mod boundary {
     enum Pair<'a, 's> {
         Borrowed(Argument<'a, *const FFI_ArrowArray>, Argument<'s, *const FFI_ArrowSchema>),
         #[cfg(feature = "ephemeral")]
-        Retained(Argument<'a, *mut FFI_ArrowArray>, Argument<'s, *mut FFI_ArrowSchema>),
+        Retained(Exclusive<'a, FFI_ArrowArray>, Exclusive<'s, FFI_ArrowSchema>),
     }
 
     impl<'a> Argument<'a, (u64, RtdbSlice, *const FFI_ArrowArray, *const FFI_ArrowSchema)> {
@@ -397,6 +397,9 @@ mod boundary {
     impl<'a> Argument<'a, (u64, *mut FFI_ArrowArray, *mut FFI_ArrowSchema)> {
         pub(super) fn bind_args(self) -> (u64, Rows<'a, 'a>) {
             let (statement, array, schema) = self.split();
+            // Only this complete signature promises two initialized mutable headers.
+            let array = Exclusive { pointer: array.value, _scope: array._scope };
+            let schema = Exclusive { pointer: schema.value, _scope: schema._scope };
             (statement.value(), Rows(Pair::Retained(array, schema)))
         }
     }
@@ -407,19 +410,13 @@ mod boundary {
         Retained(&'a mut FFI_ArrowArray, &'s mut FFI_ArrowSchema),
     }
 
+    #[forbid(unsafe_code)]
     impl<'a, 's> Rows<'a, 's> {
         pub(super) fn into_headers(self) -> Result<Headers<'a, 's>> {
             Ok(match self.0 {
                 Pair::Borrowed(array, schema) => Headers::Borrowed(array.input()?, schema.input()?),
                 #[cfg(feature = "ephemeral")]
-                Pair::Retained(array, schema) => {
-                    let array = array.output()?.into_slot();
-                    let schema = schema.output()?.into_slot();
-                    // SAFETY: Only a retained bind supplies this pair of exclusive,
-                    // initialized headers. Both addresses passed the output checks.
-                    #[allow(unsafe_code)]
-                    unsafe { Headers::Retained(array.assume_init_mut(), schema.assume_init_mut()) }
-                }
+                Pair::Retained(array, schema) => Headers::Retained(array.borrow()?, schema.borrow()?),
             })
         }
     }
@@ -442,8 +439,8 @@ mod boundary {
         /// backing stays immutable and live until release on any thread.
         pub(super) unsafe fn retained(array: &'a mut FFI_ArrowArray, schema: &'s mut FFI_ArrowSchema) -> Self {
             Self(Pair::Retained(
-                Argument { value: array, _scope: CallScope(std::marker::PhantomData) },
-                Argument { value: schema, _scope: CallScope(std::marker::PhantomData) },
+                Exclusive { pointer: array, _scope: CallScope(std::marker::PhantomData) },
+                Exclusive { pointer: schema, _scope: CallScope(std::marker::PhantomData) },
             ))
         }
     }
@@ -461,33 +458,68 @@ mod boundary {
         pub(super) fn value(self) -> usize { self.value }
     }
 
-    impl<'call, T> Argument<'call, *mut T> {
-        pub(super) fn output(self) -> Result<Output<'call, T>> {
-            let pointer = self.value;
+    /// The call lends one exclusive T when the address checks pass.
+    /// Ordinary outputs can promise only MaybeUninit<T>, even for Arrow.
+    struct Exclusive<'call, T> {
+        pointer: *mut T,
+        _scope: CallScope<'call>,
+    }
+
+    impl<'call, T: 'call> Exclusive<'call, T> {
+        fn borrow(self) -> Result<&'call mut T> {
+            let pointer = self.pointer;
             if !pointer.is_aligned() { return Err(invalid("Output pointer is not aligned")); }
             check_extent(pointer.cast_const(), 1, "Output exceeds addressable memory")?;
-            // SAFETY: argument guarantees exclusive storage and any Arrow release field.
-            // Consuming the argument lends the slot once. MaybeUninit accepts unwritten bytes.
+            // SAFETY: consuming the exclusive loan projects it once. Only retained
+            // binds supply initialized headers. All other slots use MaybeUninit.
             #[allow(unsafe_code)]
-            let slot = unsafe { pointer.cast::<MaybeUninit<T>>().as_mut() };
-            slot.map(Output).ok_or_else(|| invalid("Output pointer is null"))
+            let slot = unsafe { pointer.as_mut() };
+            slot.ok_or_else(|| invalid("Output pointer is null"))
         }
     }
 
-    impl<'call, T> Argument<'call, *const T> {
+    #[forbid(unsafe_code)]
+    impl<'call, T: 'call> Argument<'call, *mut T> {
+        pub(super) fn output(self) -> Result<Output<'call, T>> {
+            let slot = Exclusive { pointer: self.value.cast::<MaybeUninit<T>>(), _scope: self._scope };
+            slot.borrow().map(Output)
+        }
+    }
+
+    /// An immutable range from one original argument, with its element count.
+    /// Only byte spans and whole Arrow inputs lend initialized elements.
+    struct Input<'call, T> {
+        pointer: *const T,
+        count: usize,
+        _scope: CallScope<'call>,
+    }
+
+    impl<'call, T: 'call> Input<'call, T> {
+        fn borrow(self, overflow: &'static str) -> Result<Option<&'call [T]>> {
+            if self.count == 0 { return Ok(Some(&[])); }
+            if self.pointer.is_null() { return Ok(None); }
+            if !self.pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
+            check_extent(self.pointer, self.count, overflow)?;
+            // SAFETY: the caller lends one immutable allocation for the original
+            // byte count or one initialized Arrow header through the call.
+            // The non-null aligned range fits isize and its end cannot wrap.
+            #[allow(unsafe_code)]
+            let elements = unsafe { std::slice::from_raw_parts(self.pointer, self.count) };
+            Ok(Some(elements))
+        }
+    }
+
+    #[forbid(unsafe_code)]
+    impl<'call, T: 'call> Argument<'call, *const T> {
         #[cfg(feature = "ephemeral")]
         pub(super) fn aliases(&self, out: &Argument<'call, *mut T>) -> bool {
             std::ptr::eq(self.value, out.value)
         }
 
         fn arrow_input(self) -> Result<&'call T> where T: ArrowHeader {
-            let pointer = self.value;
-            if !pointer.is_aligned() { return Err(invalid("Input pointer is not aligned")); }
-            check_extent(pointer, 1, "Arrow input exceeds addressable memory")?;
-            // SAFETY: argument guarantees an immutable initialized input when aligned and non-null.
-            #[allow(unsafe_code)]
-            let input = unsafe { pointer.as_ref() };
-            input.ok_or_else(|| invalid("Input pointer is null"))
+            let input = Input { pointer: self.value, count: 1, _scope: self._scope };
+            input.borrow("Arrow input exceeds addressable memory")?
+                .and_then(<[T]>::first).ok_or_else(|| invalid("Input pointer is null"))
         }
     }
 
@@ -510,6 +542,7 @@ mod boundary {
         }
     }
 
+    #[forbid(unsafe_code)]
     impl<'call> Argument<'call, RtdbSlice> {
         #[cfg(feature = "ephemeral")]
         pub(super) fn optional_bytes(self) -> Result<Option<&'call [u8]>> {
@@ -519,18 +552,9 @@ mod boundary {
         }
 
         pub(super) fn bytes(self) -> Result<&'call [u8]> {
-            let span = self.value;
-            if span.length == 0 {
-                return Ok(&[]);
-            }
-            if span.data.is_null() {
-                return Err(invalid("Input pointer or length is invalid"));
-            }
-            check_extent(span.data, span.length, "Input pointer or length is invalid")?;
-            // SAFETY: argument keeps the original allocation live and immutable. The span is non-null and bounded.
-            #[allow(unsafe_code)]
-            let bytes = unsafe { std::slice::from_raw_parts(span.data, span.length) };
-            Ok(bytes)
+            let input = Input { pointer: self.value.data, count: self.value.length, _scope: self._scope };
+            let message = "Input pointer or length is invalid";
+            input.borrow(message)?.ok_or_else(|| invalid(message))
         }
     }
 

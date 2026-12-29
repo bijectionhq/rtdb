@@ -514,6 +514,50 @@ fn handle_results_check_output_before_lookup_and_initialize_both_slots_on_refusa
 }
 
 #[test]
+fn call_spans_distinguish_omitted_empty_and_missing_bytes() {
+    let data = b"a\0b";
+    for (pointer, length, expected) in [
+        (std::ptr::null(), 0, Ok(None)),
+        (data.as_ptr(), 0, Ok(Some(&data[..0]))),
+        (data.as_ptr(), data.len(), Ok(Some(data.as_slice()))),
+        (std::ptr::null(), 1, Err(())),
+    ] {
+        let mut observed = None;
+        let args = (0_u64, RtdbSlice { data: pointer, length });
+        // SAFETY: the only non-null span borrows the live byte array within its bounds.
+        let status = unsafe {
+            call::<RtdbAbi, _>(args, std::ptr::null_mut(), |_, args| {
+                let (_, span) = args.handle_args();
+                observed = Some(span.optional_bytes().map_err(|_| ()) == expected);
+                Ok(())
+            })
+        };
+        assert_eq!(status, 0);
+        assert_eq!(observed, Some(true), "pointer={pointer:p}, length={length}");
+    }
+}
+
+#[test]
+fn retained_pair_checks_each_header_extent_before_borrowing_it() {
+    let mut array = FFI_ArrowArray::empty();
+    let mut schema = FFI_ArrowSchema::empty();
+    let bad_array = std::ptr::without_provenance_mut::<FFI_ArrowArray>(usize::MAX - (align_of::<FFI_ArrowArray>() - 1));
+    let bad_schema = std::ptr::without_provenance_mut::<FFI_ArrowSchema>(usize::MAX - (align_of::<FFI_ArrowSchema>() - 1));
+    for pair in [(bad_array, &raw mut schema), (&raw mut array, bad_schema)] {
+        let mut error = 0;
+        // SAFETY: one header wraps and the other is exclusively lent and initialized.
+        let status = unsafe {
+            call::<RtdbAbi, _>((0_u64, pair.0, pair.1), &mut error, |_, args| {
+                let (_, rows) = args.bind_args();
+                rows.into_headers()?;
+                Ok(())
+            })
+        };
+        assert_eq!(diagnostic(status, error).code, errors::INVALID_ARGUMENT);
+    }
+}
+
+#[test]
 fn wrapping_abi_ranges_are_refused_before_borrowing_caller_storage() {
     let mut error = 0;
     let mut out = u64::MAX;
