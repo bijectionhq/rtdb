@@ -1,0 +1,149 @@
+[
+  {
+    "name": "exclude_floor",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+    "find": "at <= position))",
+    "replace": "at < position))",
+    "theorem": "link_selector"
+  },
+  {
+    "name": "drop_recipe",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+    "find": "token == recipe && (token ==>",
+    "replace": "token == token && (token ==>",
+    "theorem": "link_record"
+  },
+  {
+    "name": "exclude_equal_end",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+    "find": "lower <= upper",
+    "replace": "lower < upper",
+    "theorem": "link_witnessed_time_spec"
+  },
+  {
+    "name": "allow_speculative_evidence",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "head == Some(position) && !evidence",
+    "replace": "head == Some(position)",
+    "theorem": "link_based"
+  },
+  {
+    "name": "record_unwitnessed",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "record ==> !unwitnessed",
+    "replace": "record ==> unwitnessed",
+    "theorem": "link_answers_each"
+  },
+  {
+    "name": "ignore_section_cut",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "same && told == stamp",
+    "replace": "told == stamp",
+    "theorem": "link_goes_on_at"
+  },
+  {
+    "name": "stop_membership",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "resumes && ordered && !membership",
+    "replace": "resumes && ordered",
+    "theorem": "link_may_stop"
+  },
+  {
+    "name": "ignore_rank_metadata",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "{ !resume && !meta }",
+    "replace": "{ !resume }",
+    "theorem": "link_unranked"
+  },
+  {
+    "name": "allow_fragment_cursor",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "section && !rows && unranked",
+    "replace": "section && unranked",
+    "theorem": "link_is_fragment"
+  },
+  {
+    "name": "exclude_cut",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": "position <= cut)\n}\n\n}",
+    "replace": "position < cut)\n}\n\n}",
+    "theorem": "link_stands"
+  },
+  {
+    "name": "allow_edited",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": "!(decided || edited)",
+    "replace": "!decided",
+    "theorem": "link_is_untouched"
+  },
+  {
+    "name": "missing_is_nonnull",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": "None => null, Some(equal)",
+    "replace": "None => !null, Some(equal)",
+    "theorem": "link_is_as_sent_spec"
+  },
+  {
+    "name": "order_hidden",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": "hidden { RowOrder::Unseen }",
+    "replace": "hidden { RowOrder::Keyed }",
+    "theorem": "link_row_order_spec"
+  },
+  {
+    "name": "ignore_start_tie",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": " && start != Some(false)",
+    "replace": "",
+    "theorem": "link_visible_ties"
+  },
+  {
+    "name": "place_before_id",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": "(cell, row, place)",
+    "replace": "(cell, place, row)",
+    "theorem": "link_region_prefix_spec"
+  },
+  {
+    "name": "ignore_region_end",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+    "find": " && beyond_end != Some(true)",
+    "replace": "",
+    "theorem": "link_region_position"
+  },
+  {
+    "name": "exclude_frame_ceiling",
+    "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "find": "out == (framed <= ceiling)",
+    "replace": "out == (framed < ceiling)",
+    "theorem": "link_fits"
+  },
+  {
+    "name": "allow_empty_page",
+    "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "find": "0 < bytes && bytes <= ceiling",
+    "replace": "0 <= bytes && bytes <= ceiling",
+    "theorem": "link_page_limit"
+  },
+  {
+    "name": "allow_staging",
+    "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "find": "out == (same && !staged && !continued)",
+    "replace": "out == (same && !continued)",
+    "theorem": "link_is_plain"
+  },
+  {
+    "name": "ignore_table",
+    "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "find": "position == at && same_table))",
+    "replace": "position == at))",
+    "theorem": "link_is_of_page"
+  },
+  {
+    "name": "time_at_genesis",
+    "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+    "find": "if at == 0 { None }",
+    "replace": "if at == 1 { None }",
+    "theorem": "link_time_of"
+  }
+]

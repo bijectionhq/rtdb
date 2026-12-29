@@ -12,16 +12,19 @@ use vstd::prelude::*;
 verus! {
 
 /// A speculative read is answered at the head that it names and never with evidence. Every other read names no such head.
+// lean-link: adapter_read_page = RTDB.Read.AdapterPage.based
 pub(super) open spec fn based(speculative: bool, head: Option<u64>, evidence: bool, position: u64) -> bool {
-    if speculative { head == Some(position) && !evidence } else { head is None }
+    if speculative { head == Some(position) && !evidence } else { head == None }
 }
 
 /// The time that a cut carries. Genesis has none.
+// lean-link: adapter_read_page
 pub(super) open spec fn stamp(position: u64, time: i64) -> Option<i64> {
     if position == 0 { None } else { Some(time) }
 }
 
 /// Rows in the order of their keys say nothing of ranks.
+// lean-link: adapter_read_page = RTDB.Read.AdapterPage.unranked
 pub(super) open spec fn unranked(resume: bool, meta: bool) -> bool { !resume && !meta }
 
 }
@@ -36,13 +39,15 @@ pub(super) fn is_based(speculative: bool, head: Option<u64>, evidence: bool, pos
 }
 
 /// Whether a page answers each of the `asked` queries. An answer without a witness is never recorded.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (asked == answered && (record ==> !unwitnessed))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (asked == answered && (record ==> !unwitnessed))))]
+// lean-link: adapter_read_page = RTDB.Read.AdapterPage.answersEach
 pub(super) fn answers_each(record: bool, unwitnessed: bool, asked: usize, answered: usize) -> bool {
     asked == answered && !(record && unwitnessed)
 }
 
 /// Whether a section goes on at the cut of its page. `same` says that both name one cut.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same && told == stamp(position, time))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same && told == stamp(position, time))))]
+// lean-link: adapter_read_page = RTDB.Read.AdapterPage.continuesAt
 pub(super) fn goes_on_at(same: bool, position: u64, time: i64, told: Option<i64>) -> bool {
     same && match told {
         Some(told) => position != 0 && told == time,
@@ -51,7 +56,8 @@ pub(super) fn goes_on_at(same: bool, position: u64, time: i64, told: Option<i64>
 }
 
 /// Whether an answer may leave out its record because it stopped early: its rows are in the order of the primary key and go on.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (resumes && ordered && !membership)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (resumes && ordered && !membership)))]
+// lean-link: adapter_read_page = RTDB.Read.AdapterPage.mayStop
 pub(super) fn may_stop(resumes: bool, membership: bool, ordered: bool) -> bool {
     resumes && !membership && ordered
 }
@@ -63,7 +69,8 @@ pub(super) fn is_unranked(resume: bool, meta: bool) -> bool {
 }
 
 /// Whether a fragment of rows goes on as its section does, and by no cursor of its own.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (section && !rows && unranked(ranked, meta))))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (section && !rows && unranked(ranked, meta))))]
+// lean-link: adapter_read_page = RTDB.Read.AdapterPage.fragment
 pub(super) fn is_fragment(section: bool, rows: bool, ranked: bool, meta: bool) -> bool {
     section && !rows && is_unranked(ranked, meta)
 }
