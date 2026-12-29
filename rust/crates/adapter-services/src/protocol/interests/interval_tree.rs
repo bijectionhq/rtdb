@@ -215,6 +215,7 @@ pub(super) proof fn opened<T>(tree: Tree<T>)
         tree is Some ==> forall|e: Entry<T>| #[trigger] has(tree, e)
             == (tree->0.entry == e || has(tree->0.left, e) || has(tree->0.right, e)),
 {
+    reveal(has);
 }
 
 proof fn within_all<T, O: Ranked<T>>(by: O, end: End<T>, most: End<T>, further: End<T>)
@@ -244,9 +245,12 @@ pub(super) proof fn nothing_ends_later<T, O: Ranked<T>>(by: O, tree: Tree<T>, e:
     ensures tree is Some, within(by, e.through, tree->0.most),
     decreases tree,
 {
+    opened(tree);
+    assert(tree is Some);
     let node = tree->0;
     let own = node.entry.through;
     let half = with_part(by, own, node.left);
+    assert(rooted(by, *node) && node.most == with_part(by, half, node.right)) by { reveal(sound); }
     the_further_end_covers_both(by, own, node.left);
     the_further_end_covers_both(by, half, node.right);
     if node.entry == e {

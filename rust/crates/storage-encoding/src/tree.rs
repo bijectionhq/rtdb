@@ -167,6 +167,7 @@ pub proof fn an_exchange_reverses<H>(rule: Rule<H>, among: Among<H>, a: Tree<H>,
     ensures order(rule, b, a) == reverse_order(order(rule, a, b)),
     decreases a, 0int,
 {
+    reveal(every);
     assert(exchanges(rule, a.head, b.head));
     if rule(a.head, b.head) is None { members_reverse(rule, among, a.members, b.members, 0); }
 }
@@ -203,6 +204,7 @@ pub proof fn the_order_is_transitive<H>(rule: Rule<H>, among: Among<H>, a: Tree<
         order(rule, a, c) == Order::Equal ==> order(rule, a, b) == Order::Equal && order(rule, b, c) == Order::Equal,
     decreases a, 0int,
 {
+    reveal(every);
     assert(chains(rule, a.head, b.head, c.head));
     if rule(a.head, b.head) is None && rule(b.head, c.head) is None && rule(a.head, c.head) is None {
         members_are_transitive(rule, among, a.members, b.members, c.members, 0);

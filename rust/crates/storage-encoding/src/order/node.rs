@@ -365,7 +365,9 @@ proof fn a_key_is_whole<'a>(among: Among<KeyHead<'a>>, key: OrderKey<'a>)
     ensures every(whole(among), key_tree(key)),
     decreases key,
 {
+    reveal(key_tree);
     let tree = key_tree(key);
+    assert(tree.head == KeyHead::Key(key));
     assert forall|i: int| 0 <= i < tree.members.len() implies every(whole(among), #[trigger] tree.members[i]) by {
         let member = tree.members[i];
         assert(every(among, member));

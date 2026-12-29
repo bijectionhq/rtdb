@@ -637,15 +637,21 @@ proof fn room_for_the_next(used: nat, value: Value, items: Vec<Value>, parts: Se
 {
     let said = choose|said: Said| #[trigger] means(said, value, one_nan) && formed(said) && within(said, nesting + 1)
         && used + code(said).len() <= u64::MAX;
+    reveal(means);
+    assert(said is List);
     let (all, at) = (said->List_0, parts.len());
+    assert(all.len() == items.len());
     assert forall|i: int| 0 <= i < at implies #[trigger] parts[i] == all[i] by {
-        assert(means(all[i], items[i], one_nan) && sound(items[i]));
+        assert(means(all[i], items[i], one_nan) && sound(items[i])) by { reveal(sound); }
         one_reading(parts[i], all[i], items[i], one_nan);
     }
     list_code_kept(parts, all, at);
     list_code_grows(all, at + 1, all.len());
     let next = all[at as int];
-    assert(means(next, items[at as int], one_nan) && formed(next) && within(next, nesting));
+    assert(means(next, items[at as int], one_nan) && formed(next) && within(next, nesting)) by {
+        reveal(formed);
+        reveal(within);
+    }
     assert(list_code(all, at + 1) == list_code(all, at) + code(next)) by { reveal(list_code); }
 }
 

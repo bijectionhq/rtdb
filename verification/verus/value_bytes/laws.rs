@@ -228,6 +228,7 @@ pub(crate) proof fn one_meaning(said: Said, a: Value, b: Value, one_nan: bool)
     ensures alike(a, b, one_nan),
     decreases said,
 {
+    reveal(alike);
     match (said, a, b) {
         (Said::Word { word, .. }, Value::Bool(p), Value::Bool(q)) => {
             let s1 = seq![if p { 1u8 } else { 0u8 }];
@@ -319,6 +320,7 @@ pub(crate) proof fn one_writing(s: Said, t: Said, a: Value, b: Value, one_nan: b
     ensures s == t,
     decreases s,
 {
+    reveal(alike);
     match (s, t, a, b) {
         (Said::Numbers(one), Said::Numbers(other), Value::Vector(p), Value::Vector(q)) => {
             assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {

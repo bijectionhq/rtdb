@@ -21,7 +21,9 @@ pub proof fn tens_rise(low: nat, high: nat)
     ensures 1 <= tens(low) <= tens(high),
     decreases high,
 {
+    reveal(tens);
     if high == 0 {
+        assert(tens(high) == 1);
     } else if low == high {
         tens_rise((low - 1) as nat, (high - 1) as nat);
     } else {
@@ -34,9 +36,11 @@ pub proof fn tens_add(a: nat, b: nat)
     ensures tens(a + b) == tens(a) * tens(b),
     decreases b,
 {
+    reveal(tens);
     if b > 0 {
         tens_add(a, (b - 1) as nat);
         assert((a + b - 1) as nat == a + (b - 1) as nat);
+        assert(tens(a + b) == 10 * tens(a + (b - 1) as nat));
         assert(tens(a) * (10 * tens((b - 1) as nat)) == 10 * (tens(a) * tens((b - 1) as nat))) by (nonlinear_arith);
     } else {
         assert(tens(a) * 1 == tens(a));
