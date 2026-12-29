@@ -13853,3 +13853,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
 
 - [ ] Pass 28B, COPY TO STDOUT refusal (unverified)
   - [ ] Run the native host test copy_out_requires_a_streaming_frontend and the streaming COPY wire tests, and check the transaction specification.
+
+- [ ] Pass 28B, history_directory inventory synchronization (unverified)
+  - [ ] Replay history_directory with the two storage-encoding identity modules mounted by 80bb454e2ae.
