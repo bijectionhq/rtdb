@@ -23,6 +23,36 @@
     "proof::flow_step::cut_due": "rust/crates/writer/src/pipeline/flow/flow_step.rs"
   },
   "controls": {
+    "a_full_window_ignores_the_budget": {
+      "defect": "Fill every slot even when the remaining budget cannot pay for the writes.",
+      "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "    window\n}", "replace": "    slots\n}"}],
+      "expect": [{"file": "verification/verus/flow_step/laws.rs", "function": "a_full_window_stays_in_the_budget", "category": "postcondition not satisfied"}]
+    },
+    "a_full_window_never_admits_a_write": {
+      "defect": "Return zero even when a write fits and a slot is free.",
+      "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "    window\n}", "replace": "    0\n}"}],
+      "expect": [{"file": "verification/verus/flow_step/laws.rs", "function": "a_full_window_stays_in_the_budget", "category": "postcondition not satisfied"}]
+    },
+    "bootstrap_loses_all_slots": {
+      "defect": "Pass no slots to the first group despite available capacity.",
+      "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "group_window(room, 0, slots)", "replace": "group_window(room, 0, 0)"}],
+      "expect": [{"file": "verification/verus/flow_step/laws.rs", "function": "an_unused_budget_opens", "category": "postcondition not satisfied"}]
+    },
+    "bootstrap_always_opens_one_slot": {
+      "defect": "Admit only one write even when the initial estimate and slots permit a larger group.",
+      "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "group_window(room, 0, slots)", "replace": "group_window(room, 0, 1)"}],
+      "expect": [{"file": "verification/verus/flow_step/laws.rs", "function": "an_unused_budget_opens", "category": "postcondition not satisfied"}]
+    },
+    "a_falling_estimate_stalls": {
+      "defect": "Sample the previous estimate again and make no progress toward the lower observation.",
+      "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "sampled(previous, observed)", "replace": "sampled(previous, previous)"}],
+      "expect": [{"file": "verification/verus/flow_step/laws.rs", "function": "a_steady_load_is_reached", "category": "postcondition not satisfied"}]
+    },
+    "a_fall_is_taken_at_once": {
+      "defect": "Take the whole fall even when a quarter step would leave the estimate above the observation.",
+      "mutate": [{"file": "verification/verus/flow_step/laws.rs", "find": "sampled(previous, observed)", "replace": "observed"}],
+      "expect": [{"file": "verification/verus/flow_step/laws.rs", "function": "a_steady_load_is_reached", "category": "postcondition not satisfied"}]
+    },
     "flow_guess_halves_the_block": {
       "defect": "Bootstrap groups expand on half blocks while still respecting the old cap.",
       "mutate": [
