@@ -157368,6 +157368,7 @@
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wait_for_copies": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_capacity": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
         "rtdb_writer::pipeline::writer::decisions::resolution_step::wave_masks": "rust/crates/writer/src/pipeline/writer/decisions/resolution_step.rs",
+        "rtdb_writer::pipeline::writer::decisions::uncovered::admits_uncovered": "rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs",
         "rtdb_writer::pipeline::writer::desk_step::anchors_alone": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::applied_plainly": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
         "rtdb_writer::pipeline::writer::desk_step::decision_visible": "rust/crates/writer/src/pipeline/writer/desk_step.rs",
@@ -157813,6 +157814,13 @@
           "find": "if owned.group.same(&self.group) {",
           "replace": "if true {",
           "defect": "Confirms publication with ownership of an unrelated group."
+        },
+        "exceed_the_region_loss_limit": {
+          "function": "rtdb_writer::pipeline::writer::decisions::uncovered::admits_uncovered",
+          "file": "rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs",
+          "find": "Some(newest) => newest < covered || newest - covered < limit,",
+          "replace": "Some(newest) => newest < covered || newest - covered <= limit,",
+          "defect": "Admits a write when the outstanding version distance already exhausts the loss limit."
         },
         "recover_short_of_a_landed_claim": {
           "function": "rtdb_writer::pipeline::writer::recovery::cursor::Tip::recovers",
