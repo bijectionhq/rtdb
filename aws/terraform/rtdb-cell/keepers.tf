@@ -1,7 +1,7 @@
 # The serving VPC supplies private IPv6 subnets and the cell's trusted member ranges.
 # Logkeeper owns keeper enrollment, placement and host permissions.
 module "keepers" {
-  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=f6fb1852ce03758749fef414a0309b30a9720ea0"
+  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=ac6197567c9de5764e136fda68137b54fcb0143b"
 
   name                  = var.name
   cluster               = var.cell

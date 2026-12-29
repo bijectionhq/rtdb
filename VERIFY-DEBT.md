@@ -13800,3 +13800,13 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The old segment birth copy (`birth_run`), frame search (`evidence_run`), vote chain (`shown_run`), failed roll (`roll_step`) and sealed fork boundary (`sealed_boundary`) have no remaining production targets.
   Check which obligations the scoped log now discharges and bind any remaining writer decisions to proofs and mutation controls.
   A clean `python3 -B verification/rtdb/check_verus_bindings.py` checks source bindings only.
+
+- [ ] build(pins): unify all Logkeeper pins on ac6197567c9d across Cargo, Lake and Terraform (unverified)
+  - [ ] Run `python3 dev/check-logkeeper-pin.py` and `cargo metadata --locked --format-version 1` from the repository root.
+  - [ ] In `verification/rtdb`, run `lake update logkeeper` and `lake build` and confirm the locked revision stays unchanged.
+  - [ ] In `aws/terraform/rtdb-cell`, run `terraform init -upgrade -backend=false` and `terraform validate`.
+  - [ ] Check that trimming after failover preserves the installed checkpoint when only a predecessor carries it.
+    The requested revision predates the `Admin::trim` fix that Cargo previously selected.
+  - [ ] Reconcile the release evidence in `rust/release/evidence.py` before qualification.
+    `verification/rtdb/dependencies/own_cut/area.json` lacks `contract_dependencies`.
+    The pinned upstream export omits `logkeeper-witness-passed`, `logkeeper-witness-before`, `logkeeper-judge-witness`, `logkeeper-arm-deadline`, `logkeeper-rate-max-elapsed-us`, `logkeeper-checked-key-lease-wait-us` and `logkeeper-settle-tagged-mutation`.
