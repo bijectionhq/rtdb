@@ -24,6 +24,7 @@ pub(super) open spec fn rises<V>(changes: Seq<(i64, V)>) -> bool {
 }
 
 /// What counts at `at`: the version of the last change up to `at`, or the current one before every change.
+#[verifier::opaque]
 pub(super) open spec fn counts<V>(current: V, changes: Seq<(i64, V)>, at: int) -> V
     decreases changes.len(),
 {
@@ -37,6 +38,7 @@ pub(super) open spec fn counts<V>(current: V, changes: Seq<(i64, V)>, at: int) -
 }
 
 /// [`counts`] with the version of each change restated for the start of the change.
+#[verifier::opaque]
 pub(super) open spec fn restates<V>(current: V, changes: Seq<(i64, V)>, to: Restating<V>, at: int) -> V
     decreases changes.len(),
 {
@@ -62,6 +64,8 @@ proof fn masks_every_instant<W>(
     ensures restates(left(current, erased), changes, to, at) == left(counts(current, changes, at), erased),
     decreases changes.len(),
 {
+    reveal(counts);
+    reveal(restates);
     if changes.len() > 0 {
         if changes.last().0 <= at {
             assert(to(changes[changes.len() - 1].0 as int, changes[changes.len() - 1].1) == left(changes.last().1, erased));
@@ -148,6 +152,13 @@ pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool
     let mut out: Vec<(i64, V)> = Vec::new();
     let mut previous = current;
     let mut next = 0;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@.take(0), to, at) by {
+            reveal(counts);
+            reveal(restates);
+        }
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= changes@.len(),
@@ -180,6 +191,8 @@ pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool
             if next > 0 { assert(changes@[next - 1].0 < changes@[next as int].0); }
             if kept { assert(out@.drop_last() =~= held); }
             assert forall|at: int| #[trigger] counts(current, out@, at) == restates(current, seen, to, at) by {
+                reveal(counts);
+                reveal(restates);
                 assert(counts(current, held, at) == restates(current, changes@.take(next as int), to, at));
             }
         }

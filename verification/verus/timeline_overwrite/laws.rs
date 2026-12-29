@@ -221,6 +221,8 @@ proof fn a_recount_measures_every_instant<V>(now: int, current: V, changes: Seq<
     ensures restates(to(now, current), changes, to, at) == to(at, counts(current, changes, at)),
     decreases changes.len(),
 {
+    reveal(counts);
+    reveal(restates);
     if changes.len() == 0 {
         assert(still(changes, now, at));
     } else if changes.last().0 <= at {
