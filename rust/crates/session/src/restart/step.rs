@@ -38,11 +38,19 @@ pub enum Snapshot {
 
 /// The restarts of one read so far.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Restarted {
     pub(super) missing: u32,
     pub(super) unreadable: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Restarted {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.missing == 0, !out.unreadable,))]
+    fn default() -> Self {
+        Self { missing: 0, unreadable: false }
+    }
 }
 
 /// What follows a failed attempt.

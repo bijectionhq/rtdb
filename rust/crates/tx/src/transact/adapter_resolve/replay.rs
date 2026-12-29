@@ -1058,6 +1058,7 @@ mod tests {
         ];
         let asked = Asked::by(&ops);
         let unasked = Asks::default();
+        assert_eq!(unasked, Asks { row: false, table: false, units: false });
         assert_eq!(asked.puts(&table, key(b"one")), Asks { row: true, ..unasked });
         assert_eq!(asked.puts(&table, key(b"two")), unasked);
         assert_eq!(asked.puts(&other, key(b"two")), Asks { table: true, ..unasked });

@@ -95,7 +95,7 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
 
 /// What the operations of an arm say about one row, in what they ask for by its key, its table and its units.
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Asks {
     /// An operation names the row by its key and asks for this change.
@@ -104,6 +104,14 @@ pub(super) struct Asks {
     pub(super) table: bool,
     /// An erase names the units under which the row is erased.
     pub(super) units: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Default for Asks {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out.row, !out.table, !out.units,))]
+    fn default() -> Self {
+        Self { row: false, table: false, units: false }
+    }
 }
 
 /// Whether an operation asks for `change` to a row of which the operations say `asks`.

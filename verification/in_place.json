@@ -137675,6 +137675,7 @@
         "rtdb_session::portable::floor_step::lets_go": "rust/crates/session/src/portable/floor_step.rs",
         "rtdb_session::portable::portable_w31_step::body_start": "rust/crates/session/src/portable/portable_w31_step.rs",
         "rtdb_session::portable::portable_w31_step::is_active": "rust/crates/session/src/portable/portable_w31_step.rs",
+        "rtdb_session::restart::step::Restarted::default": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::coded_loss": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::examines_file": "rust/crates/session/src/restart/step.rs",
         "rtdb_session::restart::step::needs_transaction": "rust/crates/session/src/restart/step.rs",
@@ -138285,6 +138286,20 @@
           "file": "rust/crates/session/src/txn/basis.rs",
           "find": "if token {\n        Rows::Token",
           "replace": "if token && !clock {\n        Rows::Token"
+        },
+        "read_restarts_default_missing": {
+          "function": "rtdb_session::restart::step::Restarted::default",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Self { missing: 0, unreadable: false }",
+          "replace": "Self { missing: 1, unreadable: false }",
+          "defect": "A fresh read has already spent a missing file retry."
+        },
+        "read_restarts_default_unreadable": {
+          "function": "rtdb_session::restart::step::Restarted::default",
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Self { missing: 0, unreadable: false }",
+          "replace": "Self { missing: 0, unreadable: true }",
+          "defect": "A fresh read has already spent its unreadable unit retry."
         },
         "session_collected_root_is_final": {
           "function": "rtdb_session::restart::step::coded_loss",
@@ -160706,6 +160721,7 @@
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::read_through": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::record_debt": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
         "rtdb_tx::transact::adapter_resolve::judgment::judgment_step::valid_epoch": "rust/crates/tx/src/transact/adapter_resolve/judgment_step.rs",
+        "rtdb_tx::transact::adapter_resolve::licence::Asks::default": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
         "rtdb_tx::transact::adapter_resolve::licence::licensed": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
         "rtdb_tx::transact::adapter_resolve::licence::names": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
         "rtdb_tx::transact::adapter_resolve::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
@@ -161874,6 +161890,27 @@
           "find": "if at > latest { return Err(Unplaced); }",
           "replace": "if at >= latest { return Err(Unplaced); }",
           "defect": "Treat an erase at the judged version as unplaced."
+        },
+        "write_licence_default_row": {
+          "function": "rtdb_tx::transact::adapter_resolve::licence::Asks::default",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Self { row: false, table: false, units: false }",
+          "replace": "Self { row: true, table: false, units: false }",
+          "defect": "An empty request names a row by key."
+        },
+        "write_licence_default_table": {
+          "function": "rtdb_tx::transact::adapter_resolve::licence::Asks::default",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Self { row: false, table: false, units: false }",
+          "replace": "Self { row: false, table: true, units: false }",
+          "defect": "An empty request names a table for removal."
+        },
+        "write_licence_default_units": {
+          "function": "rtdb_tx::transact::adapter_resolve::licence::Asks::default",
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Self { row: false, table: false, units: false }",
+          "replace": "Self { row: false, table: false, units: true }",
+          "defect": "An empty request names units for erasure."
         },
         "tx_licence_licensed": {
           "function": "rtdb_tx::transact::adapter_resolve::licence::licensed",

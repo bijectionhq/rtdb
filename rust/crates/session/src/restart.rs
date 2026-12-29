@@ -190,6 +190,17 @@ mod tests {
     }
 
     #[test]
+    fn a_fresh_read_can_spend_both_restart_allowances() {
+        let mut restarts = ReadRestarts::default();
+        for _ in 0..READ_RESTARTS {
+            restarts.retry(missing(), Snapshot::Renewed).unwrap();
+        }
+        restarts.retry(damaged(), Snapshot::Renewed).unwrap();
+        assert_eq!(restarts.retry(damaged(), Snapshot::Renewed).unwrap_err().code.detail.unwrap(), public::CORRUPT_OBJECT);
+        assert_eq!(restarts.retry(missing(), Snapshot::Renewed).unwrap_err().code, RESTARTS_EXHAUSTED);
+    }
+
+    #[test]
     fn a_read_that_keeps_losing_files_refuses_after_the_bound() {
         let mut restarts = ReadRestarts::default();
         for _ in 0..READ_RESTARTS {

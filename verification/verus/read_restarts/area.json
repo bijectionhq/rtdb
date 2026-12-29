@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::step::Restarted::default": "rust/crates/session/src/restart/step.rs",
     "proof::step::coded_loss": "rust/crates/session/src/restart/step.rs",
     "proof::step::examines_file": "rust/crates/session/src/restart/step.rs",
     "proof::step::next": "rust/crates/session/src/restart/step.rs",
@@ -19,6 +20,40 @@
     "proof::step::needs_transaction": "rust/crates/session/src/restart/step.rs"
   },
   "controls": {
+    "read_restarts_default_missing": {
+      "defect": "A fresh read has already spent a missing file retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Self { missing: 0, unreadable: false }",
+          "replace": "Self { missing: 1, unreadable: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_restarts_default_unreadable": {
+      "defect": "A fresh read has already spent its unreadable unit retry.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "find": "Self { missing: 0, unreadable: false }",
+          "replace": "Self { missing: 0, unreadable: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/restart/step.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stale_mask_is_told_as_a_lost_key": {
       "defect": "An erase that outran the read no longer requires a new transaction.",
       "mutate": [

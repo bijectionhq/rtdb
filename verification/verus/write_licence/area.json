@@ -10,6 +10,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::licence::Asks::default": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::licence::names": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::laws::a_row_that_no_operation_names_stands": "verification/verus/write_licence/laws.rs",
     "proof::laws::a_record_without_an_arm_only_ends_rows": "verification/verus/write_licence/laws.rs",
@@ -29,6 +30,57 @@
     "proof::laws::a_change_of_an_operation_is_appended": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
+    "write_licence_default_row": {
+      "defect": "An empty request names a row by key.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Self { row: false, table: false, units: false }",
+          "replace": "Self { row: true, table: false, units: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_licence_default_table": {
+      "defect": "An empty request names a table for removal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Self { row: false, table: false, units: false }",
+          "replace": "Self { row: false, table: true, units: false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "write_licence_default_units": {
+      "defect": "An empty request names units for erasure.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Self { row: false, table: false, units: false }",
+          "replace": "Self { row: false, table: false, units: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_erase_needs_no_unit": {
       "defect": "An erase of a row is taken for asked where an operation names the row and none names its units.",
       "mutate": [

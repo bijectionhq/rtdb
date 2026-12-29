@@ -9,7 +9,7 @@ verus! {
 fn a_read_restarts_four_times_at_most(losses: &[Loss]) -> (restarts: usize)
     ensures restarts <= 4,
 {
-    let mut held = Restarted { missing: 0, unreadable: false };
+    let mut held = Restarted::default();
     let mut restarts = 0usize;
     let mut at = 0usize;
     while at < losses.len()
