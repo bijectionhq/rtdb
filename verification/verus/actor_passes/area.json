@@ -18,6 +18,16 @@
     "proof::laws::no_run_has_two_passes": "verification/verus/actor_passes/laws.rs"
   },
   "controls": {
+    "stop_replayed_as_due": {
+      "defect": "A stop during a pass queues a follow-up when the running pass ends.",
+      "mutate": [{"file": "verification/verus/actor_passes/laws.rs", "find": "running.turn(PassNews::Stop)", "replace": "running.turn(PassNews::Due)"}],
+      "expect": [{"file": "verification/verus/actor_passes/laws.rs", "function": "stop_cancels_the_followup_pass", "category": "assertion failed"}]
+    },
+    "unconstrained_initial_effects": {
+      "defect": "The run can start with outstanding effects unrelated to the initial core.",
+      "mutate": [{"file": "rust/crates/effects/src/actor/contract.rs", "find": "requires runs(cores, lives, turns), cores[0].holds(lives[0]), count <= turns.len(),", "replace": "requires runs(cores, lives, turns), count <= turns.len(),"}],
+      "expect": [{"file": "rust/crates/effects/src/actor/contract.rs", "function": "every_run_keeps_the_invariant", "category": "postcondition not satisfied"}]
+    },
     "an_idle_stop_is_lost": {
       "defect": "A stop leaves an idle actor open to new passes.",
       "mutate": [{
