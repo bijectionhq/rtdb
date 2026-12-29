@@ -2,24 +2,34 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod versions_w51_step;
 
-use std::{collections::BTreeSet, ops::Range, sync::Arc};
+use std::collections::BTreeSet;
 
-use async_trait::async_trait;
-use bijection_object_store::{ObjectStore, VersionCursor, VersionDeletion, VersionedObjects};
-use bytes::Bytes;
-use rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion};
-use versions_w51_step::{Placement, after_deletion, deletion_order, fresh_cursor};
+use crate::{Error, Result};
+use versions_w51_step::Placement;
+#[cfg(any(test, feature = "s3", feature = "gcs", feature = "azure"))]
+use versions_w51_step::{after_deletion, deletion_order, fresh_cursor};
 
-use super::{Provider, failure};
-use crate::{
-    BlobMeta, BlobStore, DEFAULT_LIST_PAGE_LIMIT, EraseOutcome, Error, ObjectKey, ReadContext, Result, StorageRoot, VersionContinuation,
-    VersionEntry, VersionInventory, VersionPage,
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+use {
+    std::{ops::Range, sync::Arc},
+    async_trait::async_trait,
+    bijection_object_store::{ObjectStore, VersionCursor, VersionDeletion, VersionedObjects},
+    bytes::Bytes,
+    rtdb_storage_encoding::position::{ObjectNamespace, PhysicalObjectVersion},
+    super::{Provider, failure},
+    crate::{
+        BlobMeta, BlobStore, DEFAULT_LIST_PAGE_LIMIT, EraseOutcome, ObjectKey, ReadContext, StorageRoot,
+        VersionContinuation, VersionEntry, VersionInventory, VersionPage,
+    },
 };
 
 /// The same admitted bucket supplies byte operations and version selectors.
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 pub trait VersionedStore: ObjectStore + VersionedObjects {}
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 impl<T: ObjectStore + VersionedObjects> VersionedStore for T {}
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 #[derive(Clone)]
 pub enum History {
     Current,
@@ -29,6 +39,7 @@ pub enum History {
     Versions(ObjectNamespace),
 }
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 #[derive(Clone)]
 pub enum Source {
     #[cfg(feature = "s3")]
@@ -42,6 +53,7 @@ pub enum Source {
     Bearer(Arc<dyn Fn() -> futures::future::BoxFuture<'static, Result<Arc<dyn VersionedStore>>> + Send + Sync>),
 }
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 impl Source {
     pub(super) async fn current(&self) -> Result<Arc<dyn VersionedStore>> {
         match self {
@@ -62,6 +74,7 @@ impl Source {
     }
 }
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 pub(super) struct Inventory {
     pub(super) provider: Arc<Provider>,
     pub(super) source: Source,
@@ -69,6 +82,7 @@ pub(super) struct Inventory {
     pub(super) root: StorageRoot,
 }
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 #[async_trait]
 impl VersionInventory for Inventory {
     async fn observe_head(&self, key: &ObjectKey) -> Result<BlobMeta> {
@@ -143,6 +157,7 @@ impl RetirementTargets {
 }
 
 // Finish the traversal before deleting anything. Mutating a page can invalidate its continuation.
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 async fn targets(source: &Source, key: &str) -> Result<Vec<String>> {
     let mut cursors: Vec<VersionCursor> = Vec::new();
     let mut targets = RetirementTargets::default();
@@ -160,6 +175,7 @@ async fn targets(source: &Source, key: &str) -> Result<Vec<String>> {
     }
 }
 
+#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
 pub(super) async fn erase(source: &Source, key: &str) -> Result<EraseOutcome> {
     let versions = targets(source, key).await?;
     if versions.is_empty() { return Ok(EraseOutcome::Settled); }

@@ -88,15 +88,8 @@ const UPLOAD: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-upl
 
 const FORK: &[u8] = rtdb_storage_encoding::format_tag::named(b"rtdb/object-fork/v1\0");
 
-#[cfg(any(feature = "s3", feature = "gcs", feature = "azure"))]
+#[cfg(any(test, feature = "verus", feature = "s3", feature = "gcs", feature = "azure"))]
 pub mod versions;
-
-// In-place verification runs without a cloud backend. Mount the same pure step at its shipping path.
-#[cfg(all(verus_keep_ghost, feature = "verus", not(any(feature = "s3", feature = "gcs", feature = "azure"))))]
-mod versions {
-    #[verifier::verify]
-    mod versions_w51_step;
-}
 
 #[derive(Clone)]
 pub enum Storage {
