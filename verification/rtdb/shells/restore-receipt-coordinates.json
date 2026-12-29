@@ -5,7 +5,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "restore source admission propagates the interpreter refusal before matching the cut": "&& sealed\\.home_version\\(facts\\)\\? == version"
+        "restore source admission propagates log and frame refusals before comparing the opening": "fn committed\\(bytes: &\\[u8\\], database: \\[u8; 16\\], log: &dyn RtdbLog\\) -> Result<Option<CommittedPacket>> \\{\\s*let Ok\\(packet\\) = CommittedPacket::decode\\(Bytes::copy_from_slice\\(bytes\\)\\) else \\{ return Ok\\(None\\) \\};\\s*if packet\\.database\\(\\)\\.0 != database \\{ return Ok\\(None\\); \\}\\s*match packet\\.verify\\(log\\) \\{\\s*Ok\\(_\\) => Ok\\(Some\\(packet\\)\\),\\s*Err\\(StorageRefusal::IntegrityFault \\| StorageRefusal::Invalid\\) => Ok\\(None\\),\\s*Err\\(refusal\\) => Err\\(refusal\\.anomaly\\(\\)\\),\\s*\\}[\\s\\S]*?let Some\\(packet\\) = committed\\(&exact\\.seal\\.sealed, database, log\\)\\? else \\{ return Ok\\(false\\) \\};\\s*let Some\\(frame\\) = packet\\.frames\\(\\)\\.iter\\(\\)\\.find\\(\\|frame\\| frame\\.cut\\.version == version\\) else \\{ return Ok\\(false\\) \\};\\s*let opening = StoredFrame::decode\\(&frame\\.body\\)\\?\\.opening;\\s*let comparison = if opening\\.header\\.digest\\(\\) == exact\\.seal\\.frame_digest \\{\\s*Some\\(opening\\.encode\\(\\)\\? == exact\\.frame\\)"
       }
     },
     {

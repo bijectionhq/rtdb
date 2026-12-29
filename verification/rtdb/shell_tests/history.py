@@ -2627,9 +2627,9 @@ class HistoryShellTests(ShellCase):
             )
         for shell in ("restore-receipt-coordinates",):
             self.check_rejected_replacements(
-                shell, "restore source admission propagates the interpreter refusal before matching the cut",
-                "&& sealed.home_version(facts)? == version",
-                ("&& sealed.home_version(facts).is_ok_and(|found| found == version)",),
+                shell, "restore source admission propagates log and frame refusals before comparing the opening",
+                "Err(refusal) => Err(refusal.anomaly()),",
+                ("Err(_) => Ok(None),",),
             )
 
     def test_frame_reads_check_the_signed_opening_and_do_not_reseal(self):
@@ -4414,12 +4414,14 @@ class HistoryShellTests(ShellCase):
 
     def test_history_window_policy(self):
         for law, original, mutant in (
-            ("the newest root must replay before the bounded second comparison",
-             "compared_step::replay_start(newest.log_floor.0, self.through.0)", "newest.log_floor.0"),
-            ("the newest root must replay before the bounded second comparison",
-             "read(self.through, Some(first)).await", "read(begin, Some(first)).await"),
-            ("only a collected root excuses failure of the older comparison",
-             "refused.code == rtdb_fold_persisted::errors::ROOT_COLLECTED", "true"),
+            ("the installed root replays through the served position and propagates refusal",
+             "receipt_retention, self.through, None).await", "receipt_retention, Lsn(0), None).await"),
+            ("the installed root replays through the served position and propagates refusal",
+             ".map_err(super::ReplayError::into_anomaly)?", ".unwrap_or_default()"),
+            ("the comparison checks both heads and every table in either snapshot",
+             "self.head.snapshot().tables().union(&other.head.snapshot().tables())", "self.head.snapshot().tables().iter()"),
+            ("the comparison checks both heads and every table in either snapshot",
+             "row_difference(table, &own, &replay)", "row_difference(table, &own, &own)"),
             ("the two compared heads supply their own positions and erase sets",
              "erases(&self.head) == erases(&other.head)", "true"),
             ("replay compares the union of section families before expanding changed holds",

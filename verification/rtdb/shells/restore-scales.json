@@ -176,7 +176,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "an Exact restore cut uses the authenticated version of its signed frame": "&& sealed\\.digest\\(\\) == exact\\.seal\\.frame_digest\\s+&& sealed\\.home_version\\(facts\\)\\? == version"
+        "an Exact restore cut uses the authenticated version of its signed frame": "\\(RestoreCutProof::Exact\\(exact\\), Some\\(log\\)\\) => is_committed_cut\\(exact, database, version, log\\),[\\s\\S]*?fn is_committed_cut\\(exact: &ExactRestoreCut, database: \\[u8; 16\\], version: Version, log: &dyn RtdbLog\\) -> Result<bool> \\{\\s*if !authentic_step::may_have_frame\\(version\\.0\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(packet\\) = committed\\(&exact\\.seal\\.sealed, database, log\\)\\? else \\{ return Ok\\(false\\) \\};\\s*let Some\\(frame\\) = packet\\.frames\\(\\)\\.iter\\(\\)\\.find\\(\\|frame\\| frame\\.cut\\.version == version\\) else \\{ return Ok\\(false\\) \\};\\s*let opening = StoredFrame::decode\\(&frame\\.body\\)\\?\\.opening;\\s*let comparison = if opening\\.header\\.digest\\(\\) == exact\\.seal\\.frame_digest \\{\\s*Some\\(opening\\.encode\\(\\)\\? == exact\\.frame\\)\\s*\\} else \\{\\s*None\\s*\\};\\s*Ok\\(authentic_step::cut_frame_matches\\(comparison\\)\\)\\s*\\}"
       }
     },
     {

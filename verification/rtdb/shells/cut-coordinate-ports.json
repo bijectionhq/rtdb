@@ -5,7 +5,7 @@
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
-        "restore forwards its typed cut into birth evidence": "RestoreCutProof::ForkBirth\\(proof\\) => SealedBirth::authenticates_fork_birth\\(proof, database, version, time_micros, facts, replication\\)\\?"
+        "restore forwards its typed cut into birth evidence": "\\(RestoreCutProof::Exact\\(exact\\), Some\\(log\\)\\) => is_committed_cut\\(exact, database, version, log\\),\\s*\\(RestoreCutProof::ForkBirth\\(packet\\), Some\\(log\\)\\) => is_committed_birth\\(packet, database, version, time_micros, log\\),\\s*\\(RestoreCutProof::Exact\\(_\\) \\| RestoreCutProof::ForkBirth\\(_\\), None\\) => Ok\\(false\\),[\\s\\S]*?let Some\\(packet\\) = committed\\(packet, database, log\\)\\? else \\{ return Ok\\(false\\) \\};\\s*let Some\\(frame\\) = packet\\.frame\\(Lsn\\(1\\)\\) else \\{ return Ok\\(false\\) \\};\\s*let header = StoredFrame::decode\\(&frame\\.body\\)\\?\\.opening\\.header;\\s*//[^\\n]*\\s*header\\.coordinates\\(\\)\\?;\\s*let Some\\(fork\\) = header\\.birth\\(\\)\\.and_then\\(\\|birth\\| birth\\.forked\\(\\)\\) else \\{ return Ok\\(false\\) \\};\\s*let point = fork\\.point\\(\\)\\.map\\(\\|point\\| \\(point\\.cut\\.basis\\.version\\(\\)\\.0, point\\.time_micros\\(\\)\\)\\);\\s*Ok\\(authentic_step::birth_matches\\(fork\\.child\\(\\)\\.0 == database, point, version\\.0, time_micros\\)\\)"
       }
     },
     {

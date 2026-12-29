@@ -697,8 +697,8 @@ class LogShellTests(ShellCase):
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
         for law, original, mutant in (
             ("restore forwards its typed cut into birth evidence",
-             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros, facts, replication)",
-             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros, facts, replication)"),
+             "is_committed_birth(packet, database, version, time_micros, log)",
+             "is_committed_birth(packet, database, Version(0), time_micros, log)"),
             ("receipt and restore project a version through the writer's stream map",
              "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
              "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
