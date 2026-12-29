@@ -9,7 +9,9 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::super::root_identity::{owned_by, publication_checks, publication_order, trim_checkpoint};
+use super::super::root_identity::{
+    owned_by, publication_checks, publication_order, publication_query, registered_cut, trim_checkpoint,
+};
 use super::super::{RootCut, RootNamed, malformed, object_keys_at, own_cut, select_listed};
 
 /// The cut of a root its database published. Both constructors read the root register, so a root object that is
@@ -80,8 +82,7 @@ impl PublishedCut {
     /// The register names the catalog, while the cut hashes the
     /// entire encoded root containing it. Both came from the selected object.
     pub fn still_published(&self, register: &RootRegister) -> Option<RootCut> {
-        let root = (self.cut.through.0, self.catalog);
-        register.published_image(root, &self.cut.digest)?;
-        Some(self.cut)
+        let (root, image) = publication_query(self.cut.through.0, self.catalog, &self.cut.digest);
+        registered_cut(self.cut, register.published_image(root, image))
     }
 }

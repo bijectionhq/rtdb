@@ -3285,7 +3285,8 @@ pub(crate) mod tests {
             records.register_writer_roots(db, WriterEpoch(1), &WriterRoots::fixture(&history, Some(first), Some(later), &Default::default())).await.unwrap();
 
             assert_eq!(newest_cut(store.as_ref(), db).await.unwrap().map(|cut| cut.through), Some(Lsn(7)));
-            assert_eq!(of(&published.root_publish).await.map(|published| *published.cut()), Some(covering));
+            let retained = of(&published.root_publish).await.unwrap();
+            assert_eq!(retained.cut(), &covering);
             assert_eq!(of(&twin.root_publish).await.map(|published| *published.cut()), Some(beside),
                 "each publication finds its own object, where the catalog digest alone would answer both with one");
             assert_eq!(of(&overtaken.root_publish).await, None, "a pending root is not published");
@@ -3299,6 +3300,7 @@ pub(crate) mod tests {
             records.park_checkpoint(db, WriterEpoch(2), first, &sealed, admission, stored).await.unwrap();
             let register = records.read_root_register(db).await.unwrap().unwrap();
             assert_eq!(stale.still_published(&register), None);
+            assert_eq!(retained.still_published(&register), Some(covering));
             assert_eq!(of(&twin.root_publish).await, None);
             assert_eq!(of(&published.root_publish).await.unwrap().cut(), &covering);
             assert_eq!(newest().await.unwrap().cut(), &covering);

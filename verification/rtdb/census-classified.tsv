@@ -13943,6 +13943,7 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	put_unit_set	s
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	carried	shell	Applies publication_checks to the listed object, rechecks a displaced publication, and returns the carried checkpoint after owned_by.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	newest	shell	Reads the register in publication_order and returns the first object accepted by carried.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	of	shell	Reads the root register and passes the selected publication and requested name to carried.
+rust/crates/fold-persisted/src/durable_roots/publication/published.rs	still_published	shell	Passes publication_query to the register and delegates the lookup result to registered_cut.
 rust/crates/fold-persisted/src/durable_roots/publication/published.rs	trim_evidence	shell	Wraps the checkpoint selected by trim_checkpoint with its catalog.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	at_cut	shell	Passes database and position to ends_at before narrowing the selection to the object digest.
 rust/crates/fold-persisted/src/durable_roots/retained.rs	bind	shell	selects among cases and passes refusals on; nothing here is proved

@@ -51269,6 +51269,8 @@
         "rtdb_fold_persisted::durable_roots::root_identity::misfiled": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::newest_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::publication_query": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+        "rtdb_fold_persisted::durable_roots::root_identity::registered_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::parked_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::pins": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
         "rtdb_fold_persisted::durable_roots::root_identity::publication_checks": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -53183,6 +53185,18 @@
           "file": "rust/crates/fold-persisted/src/history/reservation/reservation_step.rs",
           "find": "pub(super) fn empty_book(through: u64, fenced: bool) -> bool {\n    through == 0 && !fenced\n}",
           "replace": "pub(super) fn empty_book(through: u64, fenced: bool) -> bool {\n    through == 0\n}"
+        },
+        "fold_persisted_publication_query": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::publication_query",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {\n    ((through, catalog), image)\n}",
+          "replace": "pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {\n    ((through, *image), image)\n}"
+        },
+        "fold_persisted_registered_cut": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::registered_cut",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn registered_cut<C, P>(cut: C, publication: Option<P>) -> Option<C> {\n    match publication { Some(_) => Some(cut), None => None }\n}",
+          "replace": "pub(super) fn registered_cut<C, P>(cut: C, publication: Option<P>) -> Option<C> {\n    match publication { Some(_) => Some(cut), None => Some(cut) }\n}"
         },
         "fold_persisted_trim_checkpoint": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::trim_checkpoint",

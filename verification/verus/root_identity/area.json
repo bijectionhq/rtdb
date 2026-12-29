@@ -22,6 +22,8 @@
     "proof::root_identity::basis_position": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::owned_by": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::publication_checks": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::publication_query": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+    "proof::root_identity::registered_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::parked_cut": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::ends_at": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
     "proof::root_identity::stands_as": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
@@ -70,6 +72,40 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
           "function": "publication_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_publication_query": {
+      "defect": "The register lookup uses the whole image digest as the catalog name.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {\n    ((through, catalog), image)\n}",
+          "replace": "pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {\n    ((through, *image), image)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "publication_query",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_registered_cut": {
+      "defect": "Retirement accepts a cut after the register stops admitting its image.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "pub(super) fn registered_cut<C, P>(cut: C, publication: Option<P>) -> Option<C> {\n    match publication { Some(_) => Some(cut), None => None }\n}",
+          "replace": "pub(super) fn registered_cut<C, P>(cut: C, publication: Option<P>) -> Option<C> {\n    match publication { Some(_) => Some(cut), None => Some(cut) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "function": "registered_cut",
           "category": "postcondition not satisfied"
         }
       ]

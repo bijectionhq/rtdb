@@ -50,6 +50,23 @@ pub(super) fn publication_checks<N>(published: N, seal: Option<N>) -> (N, Option
     }
 }
 
+/// The register indexes the catalog at the cut position and checks the seal against the whole image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == (through, catalog),
+    *out.1 == *image,
+))]
+pub(super) fn publication_query(through: u64, catalog: [u8; 32], image: &[u8; 32]) -> (Identity, &[u8; 32]) {
+    ((through, catalog), image)
+}
+
+/// Retirement may use the selected cut only while the register admits its image.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if publication is Some { Some(cut) } else { None },
+))]
+pub(super) fn registered_cut<C, P>(cut: C, publication: Option<P>) -> Option<C> {
+    match publication { Some(_) => Some(cut), None => None }
+}
+
 /// A parked image must decode as a Home root on a cut of its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if home_root { direct } else { None }))]
 pub(super) fn parked_cut<C>(direct: Option<C>, home_root: bool) -> Option<C> {
