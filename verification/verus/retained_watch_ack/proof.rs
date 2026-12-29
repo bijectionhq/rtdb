@@ -1279,4 +1279,7 @@ fn an_owed_resolution_gets_its_turn(start: u64, next: u64, writes: usize)
 
 }
 
+#[path = "../../../rust/crates/writer/src/applied_watch_step.rs"]
+mod applied_watch_step;
+
 fn main() {}

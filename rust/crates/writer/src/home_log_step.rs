@@ -1,5 +1,7 @@
 //! Append ordering and the obligations of a log seat.
 
+use rtdb_log::{MutationError, StorageRefusal};
+
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -49,5 +51,45 @@ pub(super) fn settled_end(landed: Option<u64>, withheld: Option<u64>) -> Option<
     match landed {
         Some(at) => Some(withheld_end(withheld, at)),
         None => withheld,
+    }
+}
+
+/// A roll may finish during the state read. Neither observation can authorize a closed seat.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> !closed && (reported == before || reported == after),
+))]
+pub(super) fn current_segment(closed: bool, reported: u128, before: u128, after: u128) -> bool {
+    !closed && (before == reported || after == reported)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> backend != sealing))]
+pub(super) fn rolled(backend: u128, sealing: u128) -> bool { backend != sealing }
+
+/// Refusing an individual batch or key leaves the tenure intact.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> refusal is Fenced || refusal is Gone || refusal is NotFound,
+))]
+pub(crate) fn ends_writer(refusal: StorageRefusal) -> bool {
+    matches!(refusal, StorageRefusal::Fenced | StorageRefusal::Gone | StorageRefusal::NotFound)
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Failure {
+    Pending,
+    Corrupted,
+    Never(StorageRefusal),
+}
+
+/// Only an unanswered question or transient refusal can be retried on this seat.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Pending <==> error is Unknown || error == MutationError::Refused(StorageRefusal::Transient),
+    out is Corrupted <==> error == MutationError::Refused(StorageRefusal::IntegrityFault),
+    out matches Failure::Never(why) ==> error == MutationError::Refused(why),
+))]
+pub(super) fn settlement_failure(error: MutationError) -> Failure {
+    match error {
+        MutationError::Unknown | MutationError::Refused(StorageRefusal::Transient) => Failure::Pending,
+        MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Corrupted,
+        MutationError::Refused(why) => Failure::Never(why),
     }
 }

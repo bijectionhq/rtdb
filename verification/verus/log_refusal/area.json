@@ -1,8 +1,9 @@
 {
-  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. Damaged bytes read as an integrity fault. An empty register, a missing writer, an exhausted log and a rewound one each have a code of their own. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates.",
+  "summary": "What a refusal of the log backend means for a log of RTDB, and the code, kind and detail that each raises. Damaged bytes read as an integrity fault. An empty register, a missing writer, an exhausted log and a rewound one each have a code of their own. A write without a confirmed outcome reads as no refusal. Cell standing reads and retention edits preserve the refusal, revision and floor coordinates. The writer distinguishes terminal refusals, corruption and pending settlement, and checks its tenure across a roll.",
   "caller_sources": [
     "rust/crates/log/src/refusal.rs",
-    "rust/crates/cell/src/standings.rs"
+    "rust/crates/cell/src/standings.rs",
+    "rust/crates/writer/src/home_log.rs"
   ],
   "flags": [
     "--edition",
@@ -42,7 +43,19 @@
     "proof::standings_step::floor": "rust/crates/cell/src/standings_step.rs",
     "proof::standings_step::raise_floor": "rust/crates/cell/src/standings_step.rs",
     "proof::standings_step::source": "rust/crates/cell/src/standings_step.rs",
-    "proof::standings_step::moved_on": "rust/crates/cell/src/standings_step.rs"
+    "proof::standings_step::moved_on": "rust/crates/cell/src/standings_step.rs",
+    "proof::home_log_step::owes_verdict": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::in_doubt": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::closed_after_send": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::owns_append": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::withheld_end": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::advances_last": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::settled_end": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::before_claim": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::rolled": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::current_segment": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::ends_writer": "rust/crates/writer/src/home_log_step.rs",
+    "proof::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
     "log_refusal_fence_read_as_conflict": {
@@ -568,6 +581,210 @@
         {
           "file": "rust/crates/log/src/refusal_step.rs",
           "function": "damaged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_owes_verdict": {
+      "defect": "Ignores a withheld answer without an outstanding claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ claims != 0 || withheld }",
+          "replace": "{ claims != 0 && withheld }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "owes_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_in_doubt": {
+      "defect": "Treats an unanswered send as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ sending > 0 || owes }",
+          "replace": "{ sending > 0 && owes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "in_doubt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_closed_after_send": {
+      "defect": "Keeps the seat open after a send loses its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ closed || !observed }",
+          "replace": "{ closed || observed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "closed_after_send",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_owns_append": {
+      "defect": "Accepts an append on a closed seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ !closed && same_database }",
+          "replace": "{ closed && same_database }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "owns_append",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_withheld_end": {
+      "defect": "Loses the later withheld position when an older answer arrives.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ match previous { Some(end) if end > through => end, _ => through } }",
+          "replace": "{ match previous { Some(end) if end < through => end, _ => through } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "withheld_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_advances_last": {
+      "defect": "Replaces the last committed append with an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ match last { None => true, Some(previous) => previous < at } }",
+          "replace": "{ match last { None => true, Some(previous) => previous > at } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "advances_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_settled_end": {
+      "defect": "Forgets a withheld commit beyond the last admitted claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "Some(at) => Some(withheld_end(withheld, at)),",
+          "replace": "Some(at) => Some(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "settled_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_before_claim": {
+      "defect": "Inserts a claim after claims at the same position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ earlier < incoming }",
+          "replace": "{ earlier <= incoming }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "before_claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_rolled": {
+      "defect": "Treats the current sealing segment as rolled.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ backend != sealing }",
+          "replace": "{ backend == sealing }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "rolled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_current_segment": {
+      "defect": "Rejects a roll that completes during the authority check.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "!closed && (before == reported || after == reported)",
+          "replace": "!closed && (before == reported && after == reported)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "current_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_ends_writer": {
+      "defect": "Ends the tenure on a renewable key refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "StorageRefusal::Gone | StorageRefusal::NotFound",
+          "replace": "StorageRefusal::Gone | StorageRefusal::Unauthorized"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "ends_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "home_log_step_settlement_failure": {
+      "defect": "Retries a corrupt settlement as a transient outage.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Corrupted",
+          "replace": "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Pending"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "function": "settlement_failure",
           "category": "postcondition not satisfied"
         }
       ]

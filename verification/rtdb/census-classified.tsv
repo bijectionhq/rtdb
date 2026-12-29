@@ -36844,10 +36844,13 @@ rust/crates/writer/src/exact_mirror.rs	projected	shell	initializes the reader pr
 rust/crates/writer/src/home_log.rs	admits_answer	shell	Rechecks the cell fence and records the withheld frontier with withheld_end on refusal, closing the seat on fencing.
 rust/crates/writer/src/home_log.rs	drop	shell	Updates the send count and applies closed_after_send under the seat lock before waking waiters.
 rust/crates/writer/src/home_log.rs	landed	shell	Awaits the append reply and reports a dropped sender as an unknown landing.
+rust/crates/writer/src/home_log.rs	led_now	shell	Uses the lease or rechecks the seat with require_current and maps ends_writer refusals to no_writer.
 rust/crates/writer/src/home_log.rs	observe	shell	Dispatches backend outcomes, records the latest commit via advances_last and inserts unresolved claims at the before_claim boundary.
 rust/crates/writer/src/home_log.rs	quiet	shell	Registers the wake before reading the outstanding send count and waits while sends remain.
+rust/crates/writer/src/home_log.rs	require_current	shell	Samples the segment around the log state read and passes both observations and seat closure to current_segment.
 rust/crates/writer/src/home_log.rs	settle	shell	Waits for outstanding sends and checks the seat and cell fence before passing outstanding claims to settle_claims.
 rust/crates/writer/src/home_log.rs	settle_claims	shell	Asks the writer about claims in order, removes each decided claim and returns settled_end after the last verdict.
+rust/crates/writer/src/home_log.rs	unsettled	shell	Renders the settlement_failure disposition with the corresponding typed log anomaly.
 rust/crates/writer/src/opener.rs	admit_pending	shell	passes the call on with its own arguments
 rust/crates/writer/src/opener.rs	aligned	shell	names the interpreters of this build
 rust/crates/writer/src/opener.rs	anchor	shell	places a given anchor under the lineage keys, or answers the home place
@@ -38847,6 +38850,7 @@ rust/crates/writer/src/token_keys.rs	write	shell	Names the object of a token key
 rust/crates/writer/src/witnessed_time.rs	committed	shell	Clears the pending witness under the lock when committed accepts its carrier in the acknowledged range.
 rust/crates/writer/src/witnessed_time.rs	discard_carried_above	shell	Applies after_withdrawal to the pending carrier under the state lock.
 rust/crates/writer/src/witnessed_time.rs	observe	shell	Samples a folded witness and installs it under the state lock only when advances accepts the reading.
+rust/crates/writer/src/witnessed_time.rs	raise	shell	Passes paired samples to SafeLowerBound::max_floor and carries a lone observation through unchanged.
 rust/crates/writer/src/witnessed_time.rs	resume	shell	Raises the state from replay and head facts and uses recorded_floor and still_pending to retain only a newer uncarried witness.
 rust/crates/writer/src/witnessed_time.rs	uncarry	shell	Applies after_reseal to the pending carrier under the state lock.
 rust/crates/writer/src/witnessed_time.rs	unfolded	shell	Uses can_fold under the state lock and binds the returned witness to the sealing position.

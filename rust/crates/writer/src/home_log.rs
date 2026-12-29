@@ -21,6 +21,7 @@ use crate::{cell_fence::{self, CellFence}, log_end::LedNow, witnessed_time::Witn
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod home_log_step;
 use home_log_step as step;
+pub(crate) use home_log_step::ends_writer;
 
 /// The authority of one tenure of a writer: the epoch of the generation that its takeover won. It stands until the writer
 /// leaves the seat. A roll moves the generation, whose epoch its records carry, and never the authority.
@@ -215,7 +216,9 @@ impl LogSeat {
 
     /// Whether the backend rolled past the generation that the writer seals under. A roll takes a new segment, and an edit
     /// beside the log can give the same hold another generation.
-    pub(crate) fn rolled(&self) -> bool { self.writer.generation().segment() != self.generation().segment() }
+    pub(crate) fn rolled(&self) -> bool {
+        step::rolled(self.writer.generation().segment().0, self.generation().segment().0)
+    }
 
     /// The word that this process has the log now, while the lease of its hold stands. `None` proves nothing.
     pub(crate) fn led(&self) -> Option<LedNow> {
@@ -375,8 +378,9 @@ impl LogSeat {
     pub(crate) async fn require_current(&self) -> std::result::Result<(), StorageRefusal> {
         let before = self.writer.generation().segment();
         match self.log.state(self.database()).await? {
-            Some(State::Writing(current)) if !self.closed()
-                && (current.segment() == before || current.segment() == self.writer.generation().segment()) => Ok(()),
+            Some(State::Writing(current)) if step::current_segment(
+                self.closed(), current.segment().0, before.0, self.writer.generation().segment().0,
+            ) => Ok(()),
             _ => Err(StorageRefusal::Fenced),
         }
     }
@@ -388,20 +392,11 @@ impl LogSeat {
 }
 
 fn unsettled(error: MutationError) -> Unsettled {
-    match error {
-        MutationError::Unknown => Unsettled::Pending(StorageRefusal::Transient.anomaly()),
-        MutationError::Refused(why) => match why {
-            StorageRefusal::Transient => Unsettled::Pending(why.anomaly()),
-            StorageRefusal::IntegrityFault => Unsettled::Corrupted(why.anomaly()),
-            _ => Unsettled::Never(why.anomaly()),
-        },
+    match step::settlement_failure(error) {
+        step::Failure::Pending => Unsettled::Pending(StorageRefusal::Transient.anomaly()),
+        step::Failure::Corrupted => Unsettled::Corrupted(StorageRefusal::IntegrityFault.anomaly()),
+        step::Failure::Never(why) => Unsettled::Never(why.anomaly()),
     }
-}
-
-/// Whether the refusal says that this writer may write no more: another one took its place, or its database ended. A refused
-/// key is not that, since the hold stands and the key can be renewed.
-pub(crate) fn ends_writer(refusal: StorageRefusal) -> bool {
-    matches!(refusal, StorageRefusal::Fenced | StorageRefusal::Gone | StorageRefusal::NotFound)
 }
 
 impl TimeOracle for HomeLog {
@@ -413,6 +408,17 @@ impl TimeOracle for HomeLog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_open_seat_may_span_a_roll() {
+        for segment in [7, 8] {
+            assert!(step::current_segment(false, segment, 7, 8));
+            assert!(!step::current_segment(true, segment, 7, 8));
+        }
+        assert!(!step::current_segment(false, 9, 7, 8));
+        assert!(step::rolled(8, 7));
+        assert!(!step::rolled(8, 8));
+    }
 
     #[test]
     fn only_a_transient_or_unanswered_settlement_is_asked_again() {

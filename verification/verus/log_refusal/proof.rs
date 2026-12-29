@@ -81,4 +81,7 @@ impl std::fmt::Debug for refusal_step::StorageRefusal {
 
 mod laws;
 
+#[path = "../../../rust/crates/writer/src/home_log_step.rs"]
+mod home_log_step;
+
 fn main() {}

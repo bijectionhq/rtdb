@@ -157043,7 +157043,11 @@
         "rtdb_writer::token_keys::token_keys_step::settled": "rust/crates/writer/src/token_keys_step.rs",
         "rtdb_writer::token_keys::token_keys_step::start": "rust/crates/writer/src/token_keys_step.rs",
         "rtdb_writer::token_keys::token_keys_step::walked": "rust/crates/writer/src/token_keys_step.rs",
-        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs"
+        "rtdb_writer::token_keys::token_keys_step::went_on": "rust/crates/writer/src/token_keys_step.rs",
+        "rtdb_writer::home_log::home_log_step::rolled": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::current_segment": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::ends_writer": "rust/crates/writer/src/home_log_step.rs",
+        "rtdb_writer::home_log::home_log_step::settlement_failure": "rust/crates/writer/src/home_log_step.rs"
       },
       "controls": {
         "leave_after_a_nonterminal_refusal": {
@@ -161459,6 +161463,34 @@
           "find": "{ quota / 4 } else { 1 }",
           "replace": "{ quota / 4 } else { 0 }",
           "defect": "Makes a root due with no byte to cover."
+        },
+        "home_log_step_rolled": {
+          "function": "rtdb_writer::home_log::home_log_step::rolled",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "{ backend != sealing }",
+          "replace": "{ backend == sealing }",
+          "defect": "Treats the current sealing segment as rolled."
+        },
+        "home_log_step_current_segment": {
+          "function": "rtdb_writer::home_log::home_log_step::current_segment",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "!closed && (before == reported || after == reported)",
+          "replace": "!closed && (before == reported && after == reported)",
+          "defect": "Rejects a roll that completes during the authority check."
+        },
+        "home_log_step_ends_writer": {
+          "function": "rtdb_writer::home_log::home_log_step::ends_writer",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "StorageRefusal::Gone | StorageRefusal::NotFound",
+          "replace": "StorageRefusal::Gone | StorageRefusal::Unauthorized",
+          "defect": "Ends the tenure on a renewable key refusal."
+        },
+        "home_log_step_settlement_failure": {
+          "function": "rtdb_writer::home_log::home_log_step::settlement_failure",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Corrupted",
+          "replace": "MutationError::Refused(StorageRefusal::IntegrityFault) => Failure::Pending",
+          "defect": "Retries a corrupt settlement as a transient outage."
         }
       }
     },
