@@ -73,6 +73,51 @@
     "proof::pass_step::may_delete_before_roots": "rust/crates/gc/src/pass_step.rs"
   },
   "controls": {
+    "w18_c03_positive_probe": {
+      "defect": "Exclude the zero offset even when probing a single slot.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "0 <= part_step::share(between, quarter) < between,", "replace": "0 < part_step::share(between, quarter) < between,"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "each_probe_narrows_the_search", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_swap_quarters": {
+      "defect": "Place the third quarter before the midpoint.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "part_step::share(between, 2) < part_step::share(between, 3) < between,", "replace": "part_step::share(between, 3) < part_step::share(between, 2) < between,"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "the_quarters_stand_in_order", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_quarter_as_middle": {
+      "defect": "Use the first quarter as an interior probe even across a two-slot gap.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "1 <= part_step::share(between, 2) < between,", "replace": "1 <= part_step::share(between, 1) < between,"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "a_gap_has_a_middle", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_different_origins": {
+      "defect": "Infer identical restart slots from offsets measured against different origins.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "part_step::within(one, from) == part_step::within(other, from),", "replace": "part_step::within(one, from) == part_step::within(other, other),"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "a_place_names_one_restart", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_reopen_ended": {
+      "defect": "Allow an ended attach to end again.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "standing is Ended || standing is Without ==> !attach_end_step::endable(standing),", "replace": "standing is Ended || standing is Without ==> attach_end_step::endable(standing),"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "what_runs_can_end", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_repeat_right": {
+      "defect": "Drop the left operand when reversing the call.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "== period_step::answered(right, left),", "replace": "== period_step::answered(right, right),"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "operands_answer_alike_in_either_order", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_refuse_null": {
+      "defect": "Return a refusal for a null first operand.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "period_step::answered(period_step::Held::Null, other) is Null,", "replace": "period_step::answered(period_step::Held::Null, other) is Refused,"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "a_null_hides_a_refusal", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_shared_open_sentinel": {
+      "defect": "Use the lower sentinel to recognize both open bounds.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "period_step::bounded(at, i64::MAX) is None", "replace": "period_step::bounded(at, i64::MIN) is None"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "no_instant_is_open_on_both_sides", "category": "postcondition not satisfied"}]
+    },
+    "w18_c03_different_sentinels": {
+      "defect": "Infer identical stored bounds when the second bound supplies its own open sentinel.",
+      "mutate": [{"file": "verification/verus/w18_c03_steps/laws.rs", "find": "period_step::bounded(one, open) == period_step::bounded(other, open),", "replace": "period_step::bounded(one, open) == period_step::bounded(other, other),"}],
+      "expect": [{"file": "verification/verus/w18_c03_steps/laws.rs", "function": "a_shown_bound_names_the_stored_one", "category": "postcondition not satisfied"}]
+    },
     "w18_c03_pass_runs_again": {
       "defect": "Lets a condemned object put the next pass off.",
       "mutate": [

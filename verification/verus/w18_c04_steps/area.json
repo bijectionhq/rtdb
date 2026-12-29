@@ -63,6 +63,36 @@
     "proof::page_step::entity_key": "rust/crates/file-rewrite/src/page_values/page_step.rs"
   },
   "controls": {
+    "w18_c04_intersect_self": {
+      "defect": "Intersect the second operand with itself on reversal.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "== overlay_step::result_holds(overlay_step::Overlay::Intersection, other, one),", "replace": "== overlay_step::result_holds(overlay_step::Overlay::Intersection, other, other),"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "an_intersection_ignores_the_order", "category": "postcondition not satisfied"}]
+    },
+    "w18_c04_union_full_identity": {
+      "defect": "Treat full membership as the identity of union.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "result_holds(Overlay::Union, a, false) == a,", "replace": "result_holds(Overlay::Union, a, true) == a,"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "union_ignores_order_and_repetition", "category": "postcondition not satisfied"}]
+    },
+    "w18_c04_keep_shared_members": {
+      "defect": "Keep shared members in the symmetric difference.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "(result_holds(Overlay::Union, a, b) && !result_holds(Overlay::Intersection, a, b)),", "replace": "(result_holds(Overlay::Union, a, b) && result_holds(Overlay::Intersection, a, b)),"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "symmetric_difference_is_the_exclusive_part_of_union", "category": "postcondition not satisfied"}]
+    },
+    "w18_c04_reverse_difference": {
+      "defect": "Use the second operand minus the first to reconstruct the first operand.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "|| overlay_step::result_holds(overlay_step::Overlay::Difference, one, other)),", "replace": "|| overlay_step::result_holds(overlay_step::Overlay::Difference, other, one)),"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "the_two_overlays_part_the_first_operand", "category": "postcondition not satisfied"}]
+    },
+    "w18_c04_ambiguous_text": {
+      "defect": "Require different keys for identical encoded text.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "a_text_spells_one_key", "category": "postcondition not satisfied"}]
+    },
+    "w18_c04_double_charge": {
+      "defect": "Charge the second item twice and omit the third when regrouping.",
+      "mutate": [{"file": "verification/verus/w18_c04_steps/laws.rs", "find": "== page_step::capped(one + page_step::capped(other + third)),", "replace": "== page_step::capped(one + page_step::capped(other + other)),"}],
+      "expect": [{"file": "verification/verus/w18_c04_steps/laws.rs", "function": "charges_ignore_their_order", "category": "postcondition not satisfied"}]
+    },
     "w18_c04_revocation_replay": {
       "defect": "The second observation still consults the snapshot from before the receipt.",
       "mutate": [

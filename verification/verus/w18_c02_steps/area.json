@@ -89,6 +89,46 @@
     "proof::laws::no_fence_holds_nothing": "verification/verus/w18_c02_steps/laws.rs"
   },
   "controls": {
+    "w18_c02_split_version": {
+      "defect": "Require two places matching the same held bytes to differ.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "cells_step::same_bytes(held, other),\n    ensures one == other,", "replace": "cells_step::same_bytes(held, other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "a_version_names_one_place", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_directional_bytes": {
+      "defect": "Reject the reverse comparison of equal byte strings.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "ensures cells_step::same_bytes(other, one),", "replace": "ensures !cells_step::same_bytes(other, one),"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "sameness_has_no_order", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_strict_open_end": {
+      "defect": "Require even the maximum timestamp to precede an open end strictly.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "cells_step::end_of(end) <= cells_step::end_of(None),", "replace": "cells_step::end_of(end) < cells_step::end_of(None),"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "an_open_end_is_the_last", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_word_collision": {
+      "defect": "Require identical certificate words to denote different answers.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "cose_step::word_of(other),\n    ensures one == other,", "replace": "cose_step::word_of(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "a_word_stands_for_one_answer", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_distinct_nil_ids": {
+      "defect": "Distinguish two all-zero identifiers of equal length.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "!cose_step::some_set(other),\n    ensures one == other,", "replace": "!cose_step::some_set(other),\n    ensures one != other,"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "ids_that_name_nothing_are_equal", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_reverse_memory_cost": {
+      "defect": "Require memory use to decrease or stay fixed as the KiB count grows.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "password_step::cost(one) <= password_step::cost(other),", "replace": "password_step::cost(one) >= password_step::cost(other),"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "memory_grows_with_the_cost", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_full_simulation_cost": {
+      "defect": "Charge a simulation the full memory cost of a real hash.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "password_step::cost(64) < password_step::cost(65536),", "replace": "password_step::cost(64) == password_step::cost(65536),"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "a_simulation_costs_less", "category": "postcondition not satisfied"}]
+    },
+    "w18_c02_missing_reader_dominates": {
+      "defect": "Place an absent reader at or above every explicit restore fence.",
+      "mutate": [{"file": "verification/verus/w18_c02_steps/laws.rs", "find": "restore_step::fenced_at(None) <= restore_step::fenced_at(Some(fence)),", "replace": "restore_step::fenced_at(None) >= restore_step::fenced_at(Some(fence)),"}],
+      "expect": [{"file": "verification/verus/w18_c02_steps/laws.rs", "function": "no_fence_holds_nothing", "category": "postcondition not satisfied"}]
+    },
     "auth_cache_failed_check": {
       "defect": "Cache the digest of a refused password.",
       "mutate": [

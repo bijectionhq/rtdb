@@ -58,6 +58,51 @@
     "proof::laws::an_index_ahead_of_a_snapshot_is_ahead_of_earlier_ones": "verification/verus/w18_c01_steps/laws.rs"
   },
   "controls": {
+    "w18_c01_sample_immediately": {
+      "defect": "Place the first sample in step zero.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "export_step::step_at(export_step::delayed(random)) == 1,", "replace": "export_step::step_at(export_step::delayed(random)) == 0,"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "the_first_sample_falls_in_the_second_step", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_strict_steps": {
+      "defect": "Require the step number to increase even within a single minute.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "export_step::step_at(one) <= export_step::step_at(other),", "replace": "export_step::step_at(one) < export_step::step_at(other),"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "steps_never_go_back", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_republish_rolled": {
+      "defect": "Require another export of an already published step.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "!export_step::owes(busy, Some(rolled), rolled),", "replace": "export_step::owes(busy, Some(rolled), rolled),"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "a_published_step_is_not_owed_again", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_skip_first_version": {
+      "defect": "Apply the second version twice when reversing the scan.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "== occupancy_step::with_version(occupancy_step::with_version(extent, other), one),", "replace": "== occupancy_step::with_version(occupancy_step::with_version(extent, other), other),"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "an_extent_ignores_the_order_of_versions", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_omit_validity": {
+      "defect": "Omit the eight validity bytes from a posting.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "occupancy_step::whole_units((8 + 32 * units) as int),", "replace": "occupancy_step::whole_units((32 * units) as int),"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "every_posting_that_is_written_is_read", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_empty_position": {
+      "defect": "Encode a stated time at the empty position.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "range_step::told(range_step::stated(position, time)) == time,", "replace": "range_step::told(range_step::stated(0, time)) == time,"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "a_stated_time_is_told_again", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_discard_finding": {
+      "defect": "Keep only the second finding in a reversed scan.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "== unit_purge_step::joined(other, one),", "replace": "== unit_purge_step::joined(other, other),"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "what_a_file_owes_ignores_the_order_of_findings", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_defer_erasure": {
+      "defect": "Require a joined erase deadline to be no earlier than the held deadline.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "unit_purge_step::joined(held, found).erase_by <= held.erase_by,", "replace": "unit_purge_step::joined(held, found).erase_by >= held.erase_by,"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "no_finding_relaxes_a_deadline", "category": "postcondition not satisfied"}]
+    },
+    "w18_c01_reverse_snapshot_order": {
+      "defect": "Infer a lead over the later snapshot from a lead over the earlier one.",
+      "mutate": [{"file": "verification/verus/w18_c01_steps/laws.rs", "find": "earlier <= snapshot, unit_purge_step::later(at, snapshot),", "replace": "snapshot <= earlier, unit_purge_step::later(at, snapshot),"}],
+      "expect": [{"file": "verification/verus/w18_c01_steps/laws.rs", "function": "an_index_ahead_of_a_snapshot_is_ahead_of_earlier_ones", "category": "postcondition not satisfied"}]
+    },
     "w18_c01_follow_starts_no_earlier": {
       "defect": "Lets the cut of a pin go back.",
       "mutate": [
