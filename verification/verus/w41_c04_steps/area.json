@@ -27,6 +27,36 @@
     "proof::laws::only_an_unread_conflict_is_resolved_again": "verification/verus/w41_c04_steps/laws.rs"
   },
   "controls": {
+    "forget_empty_receipt": {
+      "defect": "Treat a recorded choice of no database as a missing receipt.",
+      "mutate": [{"file": "verification/verus/w41_c04_steps/laws.rs", "find": "standing_plan(Some(None), Some(proposed))", "replace": "standing_plan(None, Some(proposed))"}],
+      "expect": [{"file": "verification/verus/w41_c04_steps/laws.rs", "function": "a_receipt_without_a_plan_blocks_a_new_choice", "category": "assertion failed"}]
+    },
+    "forget_first_plan": {
+      "defect": "Lose the first receipt before applying the second proposal.",
+      "mutate": [{"file": "verification/verus/w41_c04_steps/laws.rs", "find": "Some(admission_w41_step::standing(None, first)), second", "replace": "None, second"}],
+      "expect": [{"file": "verification/verus/w41_c04_steps/laws.rs", "function": "a_repeated_order_keeps_its_first_plan", "category": "postcondition not satisfied"}]
+    },
+    "miss_first_version": {
+      "defect": "Treat the first write as an unwritten table.",
+      "mutate": [{"file": "verification/verus/w41_c04_steps/laws.rs", "find": "in_effect(None) + 1", "replace": "in_effect(None)"}],
+      "expect": [{"file": "verification/verus/w41_c04_steps/laws.rs", "function": "a_first_write_moves_the_version", "category": "postcondition not satisfied"}]
+    },
+    "always_observe_zero": {
+      "defect": "Observe version zero even when an ancestor can change it.",
+      "mutate": [{"file": "verification/verus/w41_c04_steps/laws.rs", "find": "observed(complete, 0) is Some <==> complete", "replace": "observed(complete, 0) is Some"}],
+      "expect": [{"file": "verification/verus/w41_c04_steps/laws.rs", "function": "an_observed_erasure_version_is_in_effect", "category": "postcondition not satisfied"}]
+    },
+    "clear_doubt_before_probe": {
+      "defect": "Clear uncertainty before the first status probe.",
+      "mutate": [{"file": "verification/verus/w41_c04_steps/laws.rs", "find": "doubted(resumable, true)", "replace": "doubted(resumable, false)"}],
+      "expect": [{"file": "verification/verus/w41_c04_steps/laws.rs", "function": "a_key_is_doubted_unasked_once", "category": "postcondition not satisfied"}]
+    },
+    "retry_read_conflict": {
+      "defect": "Retry conflicts on rows already read by the client.",
+      "mutate": [{"file": "verification/verus/w41_c04_steps/laws.rs", "find": "is ResolvesAgain <==> conflicted && unread", "replace": "is ResolvesAgain <==> conflicted"}],
+      "expect": [{"file": "verification/verus/w41_c04_steps/laws.rs", "function": "only_an_unread_conflict_is_resolved_again", "category": "postcondition not satisfied"}]
+    },
     "w41-c04-admission-standing-plan": {
       "defect": "Follows the plan of the repeated order in place of the one on its receipt.",
       "mutate": [

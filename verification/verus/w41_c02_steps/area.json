@@ -40,6 +40,46 @@
     "proof::laws::a_leaf_over_ranges_binds_no_name": "verification/verus/w41_c02_steps/laws.rs"
   },
   "controls": {
+    "owe_closed_duty": {
+      "defect": "Schedule a duty even after it closes.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/obligations/derive_step.rs", "find": "if open { Some(due) } else { None }", "replace": "Some(due)"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/obligations/derive_step.rs", "function": "owed", "category": "postcondition not satisfied"}]
+    },
+    "delay_existing_duty": {
+      "defect": "Replace an earlier deadline with a later one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/obligations/derive_step.rs", "find": "Some(at) => if at <= due { at } else { due },\n        None => due,", "replace": "Some(at) => if at >= due { at } else { due },\n        None => due,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/obligations/derive_step.rs", "function": "sooner", "category": "postcondition not satisfied"}]
+    },
+    "defer_immediate_disposal": {
+      "defect": "Defer a disposal with no explicit deadline.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs", "find": "Some(at) => at,\n        None => 0,", "replace": "Some(at) => at,\n        None => i64::MAX,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/obligations/disposal_step.rs", "function": "disposal_time", "category": "postcondition not satisfied"}]
+    },
+    "accept_unsigned_birth": {
+      "defect": "Treat the unsigned response as proof of a signed birth.",
+      "mutate": [{"file": "verification/verus/w41_c02_steps/laws.rs", "find": "told_word(told) == \"signed\"@", "replace": "told_word(told) == \"unsigned\"@"}],
+      "expect": [{"file": "verification/verus/w41_c02_steps/laws.rs", "function": "only_a_signed_birth_answers_signed", "category": "postcondition not satisfied"}]
+    },
+    "omit_follower_slot": {
+      "defect": "Exclude the final member section from the cell root.",
+      "mutate": [{"file": "verification/verus/w41_c02_steps/laws.rs", "find": "0 <= iam_w41_step::place(section) < 7", "replace": "0 <= iam_w41_step::place(section) < 6"}],
+      "expect": [{"file": "verification/verus/w41_c02_steps/laws.rs", "function": "sections_have_slots_of_their_own", "category": "postcondition not satisfied"}]
+    },
+    "exclude_imported_birth": {
+      "defect": "Assume only a fork can inherit history.",
+      "mutate": [{"file": "verification/verus/w41_c02_steps/laws.rs", "find": "reads_another(content) ==> root_objects_w41_step::is_birth(content)", "replace": "reads_another(content) ==> content is Forked"}],
+      "expect": [{"file": "verification/verus/w41_c02_steps/laws.rs", "function": "an_inherited_birth_is_ranked_as_a_birth", "category": "postcondition not satisfied"}]
+    },
+    "require_growth_after_cap": {
+      "defect": "Require a longer maximum key to increase even a saturated page size.",
+      "mutate": [{"file": "verification/verus/w41_c02_steps/laws.rs", "find": "ensures keyed_page_w41_step::capped(own + min + max) <=", "replace": "ensures max < longer ==> keyed_page_w41_step::capped(own + min + max) <"}],
+      "expect": [{"file": "verification/verus/w41_c02_steps/laws.rs", "function": "a_longer_key_takes_no_less", "category": "postcondition not satisfied"}]
+    },
+    "bind_range_leaf": {
+      "defect": "Let a leaf covering only ranges bind a name.",
+      "mutate": [{"file": "verification/verus/w41_c02_steps/laws.rs", "find": "!name::may_bind(false, None)", "replace": "name::may_bind(false, None)"}],
+      "expect": [{"file": "verification/verus/w41_c02_steps/laws.rs", "function": "a_leaf_over_ranges_binds_no_name", "category": "postcondition not satisfied"}]
+    },
     "w41-c02-operator-word-of": {
       "defect": "Answers for an unsigned birth that it is signed.",
       "mutate": [

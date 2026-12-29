@@ -1,5 +1,5 @@
 {
-  "summary": "Pure decisions for the sameness of receipts, fork claims in fence evidence, admissions against observed roots, refusals on the wire, floors of an erase, stored table versions and cursor pins.",
+  "summary": "Receipt identity, fork claims, checkpoint and parked head evidence, wire refusals, erase cohort probes, stored table versions and cursor pins.",
   "caller_sources": [
     "rust/crates/tx-contract/src/receipt_status.rs",
     "rust/crates/frame-evidence/src/fence_evidence.rs",
@@ -25,10 +25,58 @@
     "proof::fence_evidence_w29_step::resolves": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::fence_evidence_w29_step::order_stands": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::fence_evidence_w29_step::claim_answers": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::checkpoint_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::point_bytes": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
+    "proof::fence_evidence_w29_step::head_matches": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs",
     "proof::laws::a_retired_basis_is_read_as_it_was_told": "verification/verus/w41_c01_steps/laws.rs",
     "proof::laws::the_first_cursor_holds_the_most": "verification/verus/w41_c01_steps/laws.rs"
   },
   "controls": {
+    "accept_self_fork": {
+      "defect": "Allow a database to be its own parent.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "    !same && !no_parent && !no_child", "replace": "    !no_parent && !no_child"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "names_fork", "category": "postcondition not satisfied"}]
+    },
+    "resolve_other_target": {
+      "defect": "Accept a resolution for another target.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "    exact && fork\n}", "replace": "    fork\n}"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "resolves", "category": "postcondition not satisfied"}]
+    },
+    "discard_foreign_digests": {
+      "defect": "Accept a discard order with unrelated digests.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "    !no_cell && !no_pool && fork && own_digests", "replace": "    !no_cell && !no_pool && fork"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "order_stands", "category": "postcondition not satisfied"}]
+    },
+    "accept_missing_feed": {
+      "defect": "Allow a claim that names no feed.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "Some(own_feed) => own_key && own_source && own_feed,\n        None => false", "replace": "Some(own_feed) => own_key && own_source && own_feed,\n        None => own_key && own_source"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "claim_answers", "category": "postcondition not satisfied"}]
+    },
+    "ignore_checkpoint_epoch": {
+      "defect": "Accept a checkpoint from another writer epoch.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "claimed.0 != 0 && claimed.0 == observed.0 && claimed.1", "replace": "claimed.0 != 0 && claimed.1"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "checkpoint_matches", "category": "postcondition not satisfied"}]
+    },
+    "lose_checkpoint_tag": {
+      "defect": "Encode a present checkpoint with the empty point tag.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "out.push(1);", "replace": "out.push(0);"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "point_bytes", "category": "postcondition not satisfied"}]
+    },
+    "ignore_head_proof": {
+      "defect": "Accept any proof bytes once the parked root digest matches.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "find": "    same\n}", "replace": "    true\n}"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/fence_evidence_w29_step.rs", "function": "head_matches", "category": "postcondition not satisfied"}]
+    },
+    "equate_incomplete_refusals": {
+      "defect": "Infer identical inputs from two undecodable refusals.",
+      "mutate": [{"file": "verification/verus/w41_c01_steps/laws.rs", "find": "retired(one.0, one.1) is Some", "replace": "retired(one.0, one.1) is None"}],
+      "expect": [{"file": "verification/verus/w41_c01_steps/laws.rs", "function": "a_retired_basis_is_read_as_it_was_told", "category": "postcondition not satisfied"}]
+    },
+    "exclude_minimum_cursor": {
+      "defect": "Require the first cursor to precede even a commit at the minimum time.",
+      "mutate": [{"file": "verification/verus/w41_c01_steps/laws.rs", "find": "standing_at(None) <= backup_w41_step::standing_at(time)", "replace": "standing_at(None) < backup_w41_step::standing_at(time)"}],
+      "expect": [{"file": "verification/verus/w41_c01_steps/laws.rs", "function": "the_first_cursor_holds_the_most", "category": "postcondition not satisfied"}]
+    },
     "w41_c01_receipt_status_same_decision": {
       "defect": "Different commitments count as one decision.",
       "mutate": [

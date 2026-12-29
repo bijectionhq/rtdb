@@ -24,10 +24,10 @@ proof fn only_a_signed_birth_answers_signed(told: operator_w41_step::Told)
     }
 }
 
-/// Every section of the cell root has a slot among the eight that are asked for, and no two share one.
+/// Every section of the cell root has a slot among the seven returned by cell_section, and no two share one.
 proof fn sections_have_slots_of_their_own(section: iam_w41_step::CellSection, other: iam_w41_step::CellSection)
     ensures
-        0 <= iam_w41_step::place(section) < 8,
+        0 <= iam_w41_step::place(section) < 7,
         iam_w41_step::place(section) == iam_w41_step::place(other) ==> section == other,
 {
 }
