@@ -156736,6 +156736,181 @@
           "replace": "        Some(false) => Some(Some(on)),\n        None => None,\n",
           "defect": "Set the read-only default where the text says off."
         },
+        "lost_buffer_masks_apply_error": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_after_apply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "(Err(reason), _) => Err(reason),",
+          "replace": "(Err(_), None) => Err(stopped()),\n        (Err(reason), Some(_)) => Err(reason),",
+          "defect": "Let a missing buffer hide the original application error."
+        },
+        "usable_idle_session_reports_busy": {
+          "function": "rtdb_session::session::state::transaction_step::idle_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "match super::session_state_step::begin_gate(usable, open) {\n        Ok(()) => Ok(()),",
+          "replace": "match super::session_state_step::begin_gate(usable, open) {\n        Ok(()) => Err(busy()),",
+          "defect": "Reject a usable idle session as busy."
+        },
+        "ready_lookup_interrupted": {
+          "function": "rtdb_session::admission::admission_step::lookup_access",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),",
+          "replace": "match lookup_gate(open, cancelled) {\n        Ok(()) => Err(interrupted()),",
+          "defect": "Interrupt a lookup that passed both opening and cancellation checks."
+        },
+        "absent_binding_denied": {
+          "function": "rtdb_session::admission::admission_step::authority_binding",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match binding {\n        None => Ok(None),",
+          "replace": "match binding {\n        None => Err(denied()),",
+          "defect": "Treat an absent binding as a permit missing its scope."
+        },
+        "valid_replica_selection_denied": {
+          "function": "rtdb_session::admission::admission_step::replica_access",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(selected) => Ok(selected),",
+          "replace": "Ok(_) => Err(denied()),",
+          "defect": "Deny a successful replica selection."
+        },
+        "configured_grants_bypass_permit": {
+          "function": "rtdb_session::admission::admission_step::request_source",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Some(permit) => check(permit),",
+          "replace": "Some(_) => configured(),",
+          "defect": "Use configured grants in place of checking a supplied capability."
+        },
+        "live_deadline_times_out": {
+          "function": "rtdb_session::statement_time::settlement::deadline_result",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "match check_deadline(lapsed) {\n        Ok(()) => Ok(()),",
+          "replace": "match check_deadline(lapsed) {\n        Ok(()) => Err(timeout()),",
+          "defect": "Report a timeout before the deadline lapses."
+        },
+        "finished_error_retold": {
+          "function": "rtdb_session::statement_time::settlement::translated_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Settlement::Keep(result) => result,",
+          "replace": "Settlement::Keep(Err(error)) => Err(retell(error)),\n        Settlement::Keep(Ok(value)) => Ok(value),",
+          "defect": "Translate a completed failure as though it followed cancellation."
+        },
+        "statement_timeout_flags_swapped": {
+          "function": "rtdb_session::statement_time::settlement::statement_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "report_timeout(unknown, cancelled)",
+          "replace": "report_timeout(cancelled, unknown)",
+          "defect": "Swap cancellation and uncertainty about prior use when deciding whether to report a timeout."
+        },
+        "completed_race_marked_late": {
+          "function": "rtdb_session::statement_time::settlement::race_outcome",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "match race_end(completed) {\n        Some(finished) => Ok(finished),",
+          "replace": "match completed {\n        Some(done) => Ok(StepEnd::AfterCancellation(done)),",
+          "defect": "Mark a completed step as late even though it won the race."
+        },
+        "subsecond_timeout_rejected": {
+          "function": "rtdb_session::settings::timeout_step::wire_timeout",
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "if seconds < 0 || nanos < 0",
+          "replace": "if seconds <= 0 || nanos < 0",
+          "defect": "Reject valid subsecond timeouts."
+        },
+        "exact_microsecond_rounded_up": {
+          "function": "rtdb_session::settings::timeout_step::shown_micros",
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "if nanos % 1_000 == 0 { whole }",
+          "replace": "if nanos % 1_000 == 0 { whole + 1 }",
+          "defect": "Round an exact microsecond up by one."
+        },
+        "timeout_overflow_disabled": {
+          "function": "rtdb_session::settings::timeout_step::scaled_micros",
+          "file": "rust/crates/session/src/settings/timeout_step.rs",
+          "find": "number.checked_mul(scale)",
+          "replace": "match number.checked_mul(scale) { None => Some(0), value => value }",
+          "defect": "Turn an overflowing timeout into a disabled timeout."
+        },
+        "held_floor_reports_shortfall": {
+          "function": "rtdb_session::session::state::transaction_step::snapshot_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "match floor_seen(verdict) {\n        Ok(()) => Ok(()),",
+          "replace": "match floor_seen(verdict) {\n        Ok(()) => Err(shortfall()),",
+          "defect": "Report a shortfall for a floor the snapshot holds."
+        },
+        "successful_refresh_cancelled": {
+          "function": "rtdb_session::session::state::transaction_step::refresh_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "match super::session_state_step::refresh_result(refresh) {\n        Ok(()) => Ok(()),",
+          "replace": "match super::session_state_step::refresh_result(refresh) {\n        Ok(()) => Err(cancelled()),",
+          "defect": "Report cancellation despite a successful refresh."
+        },
+        "sampled_time_discarded": {
+          "function": "rtdb_session::session::state::transaction_step::clock_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(times) => Ok(times),",
+          "replace": "Ok(_) => Err(cancelled()),",
+          "defect": "Report cancellation after a successful clock sample."
+        },
+        "authorized_request_concealed": {
+          "function": "rtdb_session::admission::admission_step::request_result",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "match request_verdict(answer, read_only) {\n        Ok(()) => Ok(()),",
+          "replace": "match request_verdict(answer, read_only) {\n        Ok(()) => Err(denied()),",
+          "defect": "Turn a successful request verdict into a denial."
+        },
+        "prepare_ignores_newest_clock": {
+          "function": "rtdb_session::session::state::session_state_step::pin_fetch_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "PinFetchAction::FreshPrepare {\n            default_sql_clock: is_newest,",
+          "replace": "PinFetchAction::FreshPrepare {\n            default_sql_clock: false,",
+          "defect": "Omit the default SQL clock when preparing the newest snapshot."
+        },
+        "successful_apply_retried": {
+          "function": "rtdb_session::session::state::session_state_step::should_retry_linearizable",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "!confirmed_first && apply_failed && !work_cancelled && confirm_reopen\n}",
+          "replace": "!confirmed_first && !work_cancelled && confirm_reopen\n}",
+          "defect": "Retry a successful application when reopening is confirmed."
+        },
+        "nonempty_buffer_reopens_write": {
+          "function": "rtdb_session::session::state::session_state_step::first_write",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some((_, false)) | None => None,",
+          "replace": "Some((options, false)) => Some(options),\n        None => None,",
+          "defect": "Return opening options even when the write buffer is nonempty."
+        },
+        "idle_commit_finishes_read": {
+          "function": "rtdb_session::session::state::session_state_step::commit_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "CommitPhase::Idle => CommitAction::ReturnNoTransaction,",
+          "replace": "CommitPhase::Idle => CommitAction::FinishRead,",
+          "defect": "Finish a read transaction when the session is idle."
+        },
+        "missing_key_reported_unread": {
+          "function": "rtdb_session::session::state::session_state_step::classify_key_lookup",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else {\n            KeyLookupClass::Nothing",
+          "replace": "} else {\n            KeyLookupClass::Unread",
+          "defect": "Treat a successful lookup with no result as unread."
+        },
+        "plain_write_requires_returning": {
+          "function": "rtdb_session::session::state::session_state_step::stage_apply_action",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "} else {\n            StageApplyAction::ApplyPlain",
+          "replace": "} else {\n            StageApplyAction::ApplyReturning",
+          "defect": "Apply an ordinary open write as a RETURNING statement."
+        },
+        "retry_failure_becomes_miss": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::retry_status",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "Err(error) => RetryStatus::Unknown(error),",
+          "replace": "Err(_) => RetryStatus::Missed,",
+          "defect": "Treat a failed retry lookup as proof the key is absent."
+        },
+        "found_receipt_reported_absent": {
+          "function": "rtdb_session::session_write::write_retry::write_retry_step::lookup_status",
+          "file": "rust/crates/session/src/session_write/write_retry_step.rs",
+          "find": "Ok(Some(_)) => Some(true),\n        Ok(None) => Some(false),",
+          "replace": "Ok(Some(_)) => Some(false),\n        Ok(None) => Some(false),",
+          "defect": "Report a miss for a lookup that found a receipt."
+        },
         "session_charged_settings_defect": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
           "file": "rust/crates/session/src/session/state.rs",
