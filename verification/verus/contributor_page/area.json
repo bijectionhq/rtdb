@@ -51,6 +51,91 @@
     "proof::liveness::judged_at": "rust/crates/domain/src/liveness.rs"
   },
   "controls": {
+    "an_encoding_at_the_limit_is_refused": {
+      "defect": "Claim that a row whose encoding fits exactly is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "Ok::<u64, E>((limit + 1) as u64),",
+          "replace": "Ok::<u64, E>(limit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "one_byte_short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_always_takes_a_row": {
+      "defect": "Claim that a page takes one more row although none is left.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "&&& i <= taken <= rows.len()",
+          "replace": "&&& i < taken <= rows.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "prefix_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_repeats_a_place": {
+      "defect": "Claim that a later row of a page stands at the place of an earlier one.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "project(page[i]) }) != project(page[j]),",
+          "replace": "project(page[i]) }) == project(page[j]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "strict_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_step_orders_three_places": {
+      "defect": "Order three places although only one neighbouring pair is ordered.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "requires before(a, b), before(b, c),",
+          "replace": "requires before(a, b) || before(b, c),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "transitive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_slice_that_begins_now_is_ahead": {
+      "defect": "Take a slice that begins at the instant of the read for a future one.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "        now < starts[0],",
+          "replace": "        now <= starts[0],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "future_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_is_charged_nothing": {
       "defect": "The charge of a page is told as 0.",
       "mutate": [

@@ -30,6 +30,40 @@
     "proof::laws::a_folded_page_skipped_by_its_stems_has_no_answer": "verification/verus/page_facts/laws.rs"
   },
   "controls": {
+    "slots_read_back_as_other_units": {
+      "defect": "Claim that a summary with slots reads back, whatever units are stored beside it.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "find": "requires page.slots is None,",
+          "replace": "requires true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "function": "a_summary_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_label_without_its_mark_is_missed": {
+      "defect": "Conclude from the marks of a page that a label is not asked for, although the page never marked it.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "find": "requires marked(held, label), held &",
+          "replace": "requires held &"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_facts/laws.rs",
+          "function": "marks_that_miss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_is_skipped_whatever_its_stems_say": {
       "defect": "a page is skipped although it may have an answer",
       "mutate": [

@@ -112,6 +112,91 @@
     "proof::laws::the_oldest_lost_row_is_told": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
+    "a_row_that_was_live_is_missed": {
+      "defect": "Claim that the tail misses a row that was live before the record.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "s.writes(names[i]), !h.tables[i].live.contains(s.at),",
+          "replace": "s.writes(names[i]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "a_tail_frozen_too_early_misses_a_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frozen_tail_needs_no_common_beginning": {
+      "defect": "Freeze a tail for a node that began with rows that the writer never had.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "covers(writer.heads[0], replay.heads[0]), 0 <= j <= k <= ats.len(),",
+          "replace": "0 <= j <= k <= ats.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "froze",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_cover_needs_no_beginning": {
+      "defect": "Claim that the writer has every live row of a node that began with rows of its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "covers(writer.heads[0], replay.heads[0]), 0 <= j <= ats.len(),",
+          "replace": "0 <= j <= ats.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "the_cover_lasts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_nodes_let_the_same_rows_go": {
+      "defect": "Claim that both nodes let the rows go at the same file record.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "absorbed(g.landing, k2, g.leaving, g.cut),\n    ensures covers(h2, k2),",
+          "replace": "absorbed(g.landing, k2, g.leaving, g.cut),\n    ensures covers(h2, k2), f.leaving == g.leaving,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "files_keep_the_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_writes_every_table": {
+      "defect": "Claim that a record writes every table.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "find": "== (p == s.at && s.writes(table)),",
+          "replace": "== (p == s.at && s.writes(table)),\n        s.writes(table),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/written.rs",
+          "function": "at_the_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_root_is_judged_at_the_start": {
       "defect": "The root is judged at the start of the log instead of its cut.",
       "mutate": [

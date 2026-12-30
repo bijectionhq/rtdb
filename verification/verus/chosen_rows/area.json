@@ -41,6 +41,57 @@
     "proof::laws::bytes_are_keys": "verification/verus/chosen_rows/laws.rs"
   },
   "controls": {
+    "every_row_of_a_list_stays": {
+      "defect": "Claim that no row of a list is dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "rows.len() as int) == rows.filter(stays),",
+          "replace": "rows.len() as int) == rows.filter(stays),\n        rows.filter(stays).len() == rows.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_list_gathered_is_the_list_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_of_a_beginning_stays": {
+      "defect": "Claim that no row of a beginning is dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "== rows.take(count).filter(stays),",
+          "replace": "== rows.take(count).filter(stays),\n        gathered(kept_of(rows, stays), count).len() == count,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_beginning_gathered_is_a_beginning_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_place_is_chosen": {
+      "defect": "Claim that the list tells every place, also one that the rule does not pick.",
+      "mutate": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "find": "<==> 0 <= at < count && picks(at),\n    decreases count,",
+          "replace": "<==> 0 <= at < count && picks(at),\n        gathered(chosen(picks), count).len() == count,\n    decreases count,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/chosen_rows/laws.rs",
+          "function": "a_choice_tells_each_place_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "join_search_discards_the_matching_half": {
       "defect": "The search for a join boundary discards the upper half when the probe passes.",
       "mutate": [{"file":"rust/crates/storage-encoding/src/algebra/cut.rs","find":"if test(place) { low = place + 1; } else { high = place; }","replace":"if test(place) { high = place; } else { low = place + 1; }"}],

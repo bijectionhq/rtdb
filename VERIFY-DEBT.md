@@ -14130,3 +14130,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran.
   Left open, since what they describe is gone and not moved: `native-decisions` and `standing` on the writer's own quarantine check, and `fixed-table-profile` on the WAL counters of the wire test.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(bindings): 19 laws of five areas are challenged (2026-12-30, by reading).** Each was required by its area and expected to fail by no control.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  Left open, since they only reveal a vstd definition: `numbers_are_keys` and `bytes_are_keys` of `chosen_rows`.
+  - [ ] Run the Verus areas `chosen_rows`, `contributor_page`, `lineage_body`, `page_facts` and `root_cover` with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`.

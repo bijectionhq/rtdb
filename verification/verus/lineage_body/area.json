@@ -30,6 +30,74 @@
     "proof::laws::an_edge_out_of_order_is_refused": "verification/verus/lineage_body/laws.rs"
   },
   "controls": {
+    "an_edge_is_behind_itself": {
+      "defect": "Take one edge for two that are out of order.",
+      "mutate": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "find": "0 <= i < j < body.edges@.len(),",
+          "replace": "0 <= i <= j < body.edges@.len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "function": "an_edge_out_of_order_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_manifest_with_a_write_is_refused": {
+      "defect": "Claim the refusal of a manifest that names its write.",
+      "mutate": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "find": "requires body.write == 0, body.fits(),",
+          "replace": "requires body.fits(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "function": "a_manifest_without_a_write_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "any_two_manifests_are_one": {
+      "defect": "Claim that two manifests are the same although their bytes differ.",
+      "mutate": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "find": "assert(first@ == second@ ==> one.same(other));",
+          "replace": "assert(one.same(other));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "function": "one_image_is_of_one_manifest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_manifest_reads_back_as_another": {
+      "defect": "Claim that a manifest is read with another field than was written.",
+      "mutate": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "find": "assert(written.same(&body));",
+          "replace": "assert(!written.same(&body));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lineage_body/laws.rs",
+          "function": "a_written_manifest_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_manifest_without_a_write_is_whole": {
       "defect": "Two writes of one lineage have the same bytes, and a stale read passes for the current one.",
       "mutate": [
