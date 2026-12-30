@@ -424,6 +424,46 @@ structure Config where
   parkDeadline : Int
   positive : 0 < ttl ∧ 0 < parkDeadline
 
+/- `MembershipAgent::withdraw_on_cancel` refines the live agent's BeginWithdraw / FinishWithdraw
+in IdentityAndMembershipConcurrency and also covers cancellation during entry.
+The monotonic timeout covers the whole future, including the mutex wait.
+Times here are nanoseconds, and the bound is on the requested wait, excluding executor delay.
+Ending the caller does not imply that the register removed the advertisement. -/
+inductive CancelEvent where
+  | beginWithdraw (budget : Nat)
+  | returned (elapsed : Nat)
+  | timedOut
+  | exited
+  deriving DecidableEq
+
+def cancelBudget (ttl : Nat) : Nat := min ttl 2000000000
+
+/-- A missing completion includes a lost reply.
+At the deadline either observation gives the same wait and terminal exit. -/
+def cancelTrace (ttl : Nat) (completion : Option Nat) : List CancelEvent :=
+  let budget := cancelBudget ttl
+  let outcome := match completion with
+    | none => CancelEvent.timedOut
+    | some elapsed => if elapsed ≤ budget then CancelEvent.returned elapsed else .timedOut
+  [.beginWithdraw budget, outcome, .exited]
+
+theorem cancellation_awaits_one_bounded_withdrawal_then_exits (ttl : Nat) (completion : Option Nat) :
+    ∃ budget outcome, cancelTrace ttl completion = [.beginWithdraw budget, outcome, .exited] ∧
+      budget ≤ ttl ∧ budget ≤ 2000000000 ∧
+      (outcome = .timedOut ∨ ∃ elapsed, completion = some elapsed ∧
+        outcome = .returned elapsed ∧ elapsed ≤ budget) := by
+  unfold cancelTrace
+  refine ⟨cancelBudget ttl, _, rfl, Nat.min_le_left _ _, Nat.min_le_right _ _, ?_⟩
+  cases completion with
+  | none => exact Or.inl rfl
+  | some elapsed =>
+    by_cases h : elapsed ≤ cancelBudget ttl
+    · exact Or.inr ⟨elapsed, rfl, if_pos h, h⟩
+    · exact Or.inl (if_neg h)
+
+theorem a_missing_withdrawal_reply_spends_only_the_cancel_budget (ttl : Nat) :
+    cancelTrace ttl none = [.beginWithdraw (min ttl 2000000000), .timedOut, .exited] := rfl
+
 /-- The displaced exit of `MembershipAgent::run`: the park-all drain runs under `timeout(parkDeadline, …)` and the
 agent then exits `Displaced`. Any other presence keeps running and drains nothing. -/
 def exitDrain {Tag : Type} (membershipConfig : Config) (drainTakes : Int) : Presence Tag → Option Int
@@ -673,6 +713,11 @@ private def drainWithoutTimeout (drainTakes : Int) : Presence Nat → Option Int
   | _ => none
 
 private def membershipConfig : Config := ⟨15000, 5000, by decide⟩
+
+theorem using_only_one_limit_can_admit_a_late_withdrawal :
+    cancelTrace 15000000000 (some 3000000000) = [.beginWithdraw 2000000000, .timedOut, .exited] ∧
+    cancelTrace 500000000 (some 600000000) = [.beginWithdraw 500000000, .timedOut, .exited] := by
+  decide
 
 theorem a_drain_without_its_timeout_outlasts_the_deadline :
     drainWithoutTimeout 9000 .displaced = some 9000 ∧ ¬ (9000 : Int) ≤ membershipConfig.parkDeadline ∧

@@ -465,6 +465,9 @@
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/cell-membership/src/membership/agent.rs::the_advertisement_owner_withdraws_and_the_pool_view_answers_three_states"
     },
+    "rust/crates/cell-membership/src/membership/agent.rs::withdraw_on_cancel": {
+      "model": "IdentityAndMembershipConcurrency"
+    },
     "rust/crates/cell-membership/src/membership/gossip.rs::follow": {
       "model": "IdentityAndMembershipConcurrency",
       "test": "rust/crates/cell-membership/src/membership/gossip.rs::a_follower_older_than_the_retained_log_is_sent_to_the_checkpoint"
