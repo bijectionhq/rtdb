@@ -19,6 +19,23 @@
     "proof::laws::a_sent_reservation_is_read_again": "verification/verus/name_bind_run/laws.rs"
   },
   "controls": {
+    "a_binding_leads_elsewhere": {
+      "defect": "Claim that a name is bound to a route which does not lead there.",
+      "mutate": [
+        {
+          "file": "verification/verus/name_bind_run/laws.rs",
+          "find": "leads_there(route)",
+          "replace": "!leads_there(route)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/name_bind_run/laws.rs",
+          "function": "a_binding_stands_on_its_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "name_bind_run_repeats_without_progress": {
       "defect": "The binder reads a taken name again without reporting the conflict.",
       "mutate": [

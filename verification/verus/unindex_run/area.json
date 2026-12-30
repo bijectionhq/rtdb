@@ -19,6 +19,40 @@
     "proof::laws::only_a_disposal_uninvites_first": "verification/verus/unindex_run/laws.rs"
   },
   "controls": {
+    "an_invitation_goes_before_the_index": {
+      "defect": "Claim that an invitation goes while its item is still indexed.",
+      "mutate": [
+        {
+          "file": "verification/verus/unindex_run/laws.rs",
+          "find": "ensures unindexed(item)",
+          "replace": "ensures !unindexed(item)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unindex_run/laws.rs",
+          "function": "an_invitation_goes_after_the_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_disposal_uninvites_first": {
+      "defect": "Claim that a run which uninvites first does not dispose.",
+      "mutate": [
+        {
+          "file": "verification/verus/unindex_run/laws.rs",
+          "find": "ensures run.disposing",
+          "replace": "ensures !run.disposing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unindex_run/laws.rs",
+          "function": "only_a_disposal_uninvites_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unindex_run_repeats_without_progress": {
       "defect": "The queue rereads the index without advancing removal.",
       "mutate": [

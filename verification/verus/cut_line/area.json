@@ -30,6 +30,23 @@
     "proof::laws::an_incarnation_reads_back": "verification/verus/cut_line/laws.rs"
   },
   "controls": {
+    "an_earlier_cut_is_the_same": {
+      "defect": "Claim that an earlier cut of one log is equal to a later one.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "find": "<==> left == right",
+          "replace": "<==> left <= right"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "function": "one_log_is_a_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_basis_is_written_at_version_zero": {
       "defect": "The basis is written with version zero.",
       "mutate": [

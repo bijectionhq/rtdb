@@ -40,6 +40,57 @@
     "proof::truth_rows::packed": "rust/crates/query-operators/src/truth_rows.rs"
   },
   "controls": {
+    "negation_keeps_the_connective": {
+      "defect": "Claim that a negated conjunction is a conjunction.",
+      "mutate": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "find": "joined_truth(false, negation(left)",
+          "replace": "joined_truth(true, negation(left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "function": "negation_exchanges_the_connectives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_known_row_is_kept": {
+      "defect": "Claim that a row whose test is known to be false is kept.",
+      "mutate": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "find": "passes(Definite::IsTrue, truth) == admitted(truth)",
+          "replace": "passes(Definite::IsTrue, truth) == admitted(truth), passes(Definite::IsKnown, truth) == admitted(truth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "function": "a_true_row_is_kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_comparison_is_the_mirrored_one": {
+      "defect": "Claim that any two comparisons mirror each other.",
+      "mutate": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "find": "    requires forall|order: Order| #[trigger] mirrored.takes(order) == admits.takes(reversed(order)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/truth_rows/laws.rs",
+          "function": "a_swapped_comparison_is_the_mirrored_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stage_keeps_no_row": {
       "defect": "a stage keeps none of its rows",
       "mutate": [

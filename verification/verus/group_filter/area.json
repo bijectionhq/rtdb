@@ -12,6 +12,23 @@
     "proof::laws::a_refused_filter_can_split_a_group": "verification/verus/group_filter/laws.rs"
   },
   "controls": {
+    "any_two_rows_are_kept_alike": {
+      "defect": "Claim that a filter answers alike for rows of two groups.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_filter/laws.rs",
+          "find": ", grouped(kinds, a, b)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_filter/laws.rs",
+          "function": "a_group_is_kept_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_order_splits_text_and_keywords": {
       "defect": "A filter `<` on a column of texts and keywords moves above the grouping and drops half of a group.",
       "mutate": [

@@ -27,6 +27,23 @@
     "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
   },
   "controls": {
+    "a_row_with_a_deadline_never_expires": {
+      "defect": "Claim that a row whose deadline is its own time never expires.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "find": "ending(version, None, cut)",
+          "replace": "ending(version, Some(version.0), cut)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_ending/laws.rs",
+          "function": "a_row_without_a_deadline_never_expires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "earlier_cut_keeps_the_expiry": {
       "defect": "Judge an expired row at a cut that need not follow the first.",
       "mutate": [{"file": "verification/verus/kept_ending/laws.rs", "find": "        ending(version, deadline, first) == Ending::Expiry,\n        precedes(first, later),\n", "replace": "        ending(version, deadline, first) == Ending::Expiry,\n"}],

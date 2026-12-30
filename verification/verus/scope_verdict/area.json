@@ -39,6 +39,23 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "a_suspension_answers_no_transaction": {
+      "defect": "Claim that a suspended scope admits a transaction that erases nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/scope_verdict/laws.rs",
+          "find": "judged(named, current, retired, true, true)",
+          "replace": "judged(named, current, retired, true, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/scope_verdict/laws.rs",
+          "function": "a_suspension_never_answers_an_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "serving_grant_commits_erasure_alone": {
       "defect": "Expect a serving grant to refuse all but erasures.",
       "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "requires grant is ErasureOnly,", "replace": "requires grant is Serving,"}],

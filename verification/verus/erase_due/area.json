@@ -22,6 +22,40 @@
     "proof::laws::a_due_that_may_go_left_no_erase": "verification/verus/erase_due/laws.rs"
   },
   "controls": {
+    "a_due_goes_before_its_erase_ends": {
+      "defect": "Claim that a due may go while its erase is unfinished.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_due/laws.rs",
+          "find": "finish_run::finished()",
+          "replace": "!finish_run::finished()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_due/laws.rs",
+          "function": "a_due_that_may_go_left_no_erase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_erase_lost_its_due": {
+      "defect": "Claim that an erase is recorded without a due.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_due/laws.rs",
+          "find": "commit_run::due_stands()",
+          "replace": "!commit_run::due_stands()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_due/laws.rs",
+          "function": "a_recorded_erase_has_its_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_settlement_waits_for_the_end": {
       "defect": "The run asks for the settlement and waits for the answer about the ended erases.",
       "mutate": [

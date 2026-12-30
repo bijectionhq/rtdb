@@ -30,6 +30,23 @@
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "the_end_makes_no_difference": {
+      "defect": "Claim that an inclusive series gives no more than an exclusive one.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_members/laws.rs",
+          "find": " || at == end",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_members/laws.rs",
+          "function": "the_end_is_the_only_difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "cursor_skips_first_member": {
       "defect": "A fresh cursor charges one slot before emitting a member.",
       "mutate": [{"file":"rust/crates/lang/src/series_members.rs","find":"emitted: 0, finished: false","replace":"emitted: 1, finished: false"}],

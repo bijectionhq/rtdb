@@ -24,6 +24,23 @@
     "proof::laws::a_written_kind_reads_back": "verification/verus/embedded_record/laws.rs"
   },
   "controls": {
+    "any_two_kinds_are_one": {
+      "defect": "Claim that two kinds are one without one byte for both.",
+      "mutate": [
+        {
+          "file": "verification/verus/embedded_record/laws.rs",
+          "find": "    requires kind_byte(one) == kind_byte(other),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/embedded_record/laws.rs",
+          "function": "a_byte_names_one_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "embedded_record_tag_shares_a_byte": {
       "defect": "A witness is written as a collection.",
       "mutate": [

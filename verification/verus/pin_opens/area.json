@@ -27,6 +27,23 @@
     "proof::laws::a_later_time_loses_the_version": "verification/verus/pin_opens/laws.rs"
   },
   "controls": {
+    "a_hold_is_never_the_lowest": {
+      "defect": "Claim that no hold is itself the lowest.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "find": "lowest(readable, holds, n) <= holds[j]",
+          "replace": "lowest(readable, holds, n) < holds[j]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "function": "the_lowest_is_at_most_a_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "catalog_starts_with_a_pending_raise": {
       "defect": "A fresh catalog excludes reads before the epoch.",
       "mutate": [

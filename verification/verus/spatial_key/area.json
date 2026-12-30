@@ -51,6 +51,23 @@
     "proof::cell_cover::children_are_last": "datum/geometry/src/cells/cover.rs"
   },
   "controls": {
+    "one_class_is_apart_from_itself": {
+      "defect": "Claim that two cells of one class are as far apart as two classes.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_key/laws.rs",
+          "find": "a < b",
+          "replace": "a <= b"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_key/laws.rs",
+          "function": "classes_are_apart",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "ancestors_are_recorded_twice": {
       "defect": "Each ancestor emits a second singleton beyond the depth budget.",
       "mutate": [{"file":"datum/geometry/src/spatial_key.rs","find":"ranges.push(KeyRange { start: place_key, end: place_key });","replace":"ranges.push(KeyRange { start: place_key, end: place_key }); ranges.push(KeyRange { start: place_key, end: place_key });"}],

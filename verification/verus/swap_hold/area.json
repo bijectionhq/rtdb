@@ -28,6 +28,57 @@
     "proof::open::an_upload_that_was_open_at_a_move_is_claimed_to_the_new_end": "verification/verus/swap_hold/open.rs"
   },
   "controls": {
+    "the_end_moves_less_often_than_work_is_reached": {
+      "defect": "Claim that some work never moves the end.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "find": "ensures moved(first, acts) <= work(acts)",
+          "replace": "ensures moved(first, acts) < work(acts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "function": "the_end_moves_no_more_often_than_work_is_reached",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_without_acts_has_work": {
+      "defect": "Claim that work remains uncounted where nothing was done.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "find": ".1 <= work(acts)",
+          "replace": ".1 < work(acts)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_moves_from_behind": {
+      "defect": "Claim that the end moves to one that was not ahead.",
+      "mutate": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "find": "&& former_ahead",
+          "replace": "&& !former_ahead"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/swap_hold/laws.rs",
+          "function": "a_passed_end_is_never_revived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_rewrite_that_hangs_moves_its_end": {
       "defect": "The end moves although no work was reached since the last time.",
       "mutate": [

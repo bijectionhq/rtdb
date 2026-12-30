@@ -128,6 +128,23 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "a_test_follows_any_instant": {
+      "defect": "Claim that a test answers for an instant which the row does not hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "find": "    requires tests(filter, op, at), ends(row, end),",
+          "replace": "    requires tests(filter, op, at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/expiry.rs",
+          "function": "a_test_follows_the_instants",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "some_term_always_has_the_wanted_truth": {
       "defect": "Among any terms one has the truth that is asked for.",
       "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "one_is(terms, row, n, want) == (one_is(terms, row, (n - 1) as nat, want) || truth(terms[n - 1], row) == Some(want)),", "replace": "one_is(terms, row, n, want) == (one_is(terms, row, (n - 1) as nat, want) || truth(terms[n - 1], row) == Some(want)), one_is(terms, row, n, want),"}],

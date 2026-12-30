@@ -27,6 +27,23 @@
     "proof::laws::an_index_overrides_archive_sizing": "verification/verus/archive_spans/laws.rs"
   },
   "controls": {
+    "a_run_of_level_zero_promotes": {
+      "defect": "Claim that a dated and aged run of level zero is promoted.",
+      "mutate": [
+        {
+          "file": "verification/verus/archive_spans/laws.rs",
+          "find": "(level > 0 && dated && aged)",
+          "replace": "(level >= 0 && dated && aged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/archive_spans/laws.rs",
+          "function": "only_aged_dated_runs_above_level_zero_promote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "unindexed_run_overrides_archive": {
       "defect": "Apply the index override to a run without an index.",
       "mutate": [{"file": "verification/verus/archive_spans/laws.rs", "find": "requires accelerated,", "replace": "requires !accelerated,"}],

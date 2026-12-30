@@ -19,6 +19,23 @@
     "proof::laws::mixing_a_log_position_with_a_version_refuses_the_own_record": "verification/verus/catalog_publish/laws.rs"
   },
   "controls": {
+    "the_forms_coincide_the_wrong_way_round": {
+      "defect": "Exchange the catalog and the applied position in the split form.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "find": "erase_position_matches_split(catalog, applying, erase)",
+          "replace": "erase_position_matches_split(applying, catalog, erase)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_publish/laws.rs",
+          "function": "the_forms_coincide_at_offset_zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "late_fold_moves_erase": {
       "defect": "Move the erase to the later record being applied.",
       "mutate": [

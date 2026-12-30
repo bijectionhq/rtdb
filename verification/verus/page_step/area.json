@@ -14,6 +14,23 @@
     "proof::laws::single_delete": "verification/verus/page_step/laws.rs"
   },
   "controls": {
+    "a_kept_row_is_refused_too": {
+      "defect": "Claim that a page without an end is refused where nothing was deleted.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_step/laws.rs",
+          "find": "sweeps_spec(true, None,",
+          "replace": "sweeps_spec(false, None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_step/laws.rs",
+          "function": "a_bare_delete_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_is_named_twice": {
       "defect": "Two deletes name one row of the page.",
       "mutate": [

@@ -21,6 +21,23 @@
     "proof::laws::an_unknown_swap_keeps_its_uploads": "verification/verus/upload_discard_run/laws.rs"
   },
   "controls": {
+    "a_key_goes_before_the_lease": {
+      "defect": "Claim that a key is retired without a lease.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_discard_run/laws.rs",
+          "find": "ensures reserved(), leased()",
+          "replace": "ensures reserved(), !leased()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_discard_run/laws.rs",
+          "function": "a_key_goes_after_the_reservation_and_the_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unanswered_removal_ends_the_run": {
       "defect": "The driver reads every answer as a finished removal.",
       "mutate": [

@@ -31,6 +31,23 @@
     "proof::laws::splitting_removes_exactly_the_winner": "verification/verus/trajectory_split/laws.rs"
   },
   "controls": {
+    "a_split_removes_two_candidates": {
+      "defect": "Claim that a split takes two candidates away.",
+      "mutate": [
+        {
+          "file": "verification/verus/trajectory_split/laws.rs",
+          "find": "last) + 1 ==",
+          "replace": "last) + 2 =="
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/trajectory_split/laws.rs",
+          "function": "splitting_removes_exactly_the_winner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_run_repeats_the_first": {
       "defect": "The selector takes every score from the first run.",
       "mutate": [{"file":"datum/geometry/src/trajectory_step.rs","find":"retained_indices(&runs[at], tolerance)","replace":"retained_indices(&runs[0], tolerance)"}],

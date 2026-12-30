@@ -20,6 +20,23 @@
     "proof::laws::an_applied_unlink_left_no_entry": "verification/verus/child_edit_run/laws.rs"
   },
   "controls": {
+    "an_applied_unlink_left_an_entry": {
+      "defect": "Claim that an unlink was applied while its entry was still listed.",
+      "mutate": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "find": "gone() && unlisted()",
+          "replace": "gone() && !unlisted()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/child_edit_run/laws.rs",
+          "function": "an_applied_unlink_left_no_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unanswered_swap_ends_the_edit": {
       "defect": "The driver reads every answer as a stored swap.",
       "mutate": [

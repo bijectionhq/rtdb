@@ -26,6 +26,23 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "no_hold_is_the_lowest": {
+      "defect": "Claim that the lowest hold lies below every hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/floor_raise_step/laws.rs",
+          "find": "->0 <= holds[j]",
+          "replace": "->0 < holds[j]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/floor_raise_step/laws.rs",
+          "function": "the_lowest_is_below_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "raise_ignores_the_held_pin": {
       "defect": "End the raise without the pin that is held.",
       "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "raise_end(requested, Some(held));\n    assert(report is Outside", "replace": "raise_end(requested, None);\n    assert(report is Outside"}],

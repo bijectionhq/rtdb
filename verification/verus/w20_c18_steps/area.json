@@ -108,6 +108,40 @@
     "proof::laws::cached_objects_have_a_bucket": "verification/verus/w20_c18_steps/laws.rs"
   },
   "controls": {
+    "one_object_more_has_a_bucket": {
+      "defect": "Claim a bucket for the first object beyond the cache.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "find": "object < 4096",
+          "replace": "object <= 4096"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "function": "cached_objects_have_a_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_third_child_has_a_sibling": {
+      "defect": "Take a child bit of two for one that its sibling gives back.",
+      "mutate": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "find": "bit <= 1",
+          "replace": "bit <= 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/w20_c18_steps/laws.rs",
+          "function": "puncturing_retains_the_other_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w20_c18_start_empty_chain": {
       "defect": "Start a self-linked row with the empty chain count.",
       "mutate": [{"file": "verification/verus/w20_c18_steps/laws.rs", "find": "link(Some(row), row) == vectorized_join_step::Link::Start(1)", "replace": "link(Some(row), row) == vectorized_join_step::Link::Start(0)"}],

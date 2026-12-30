@@ -43,6 +43,23 @@
     "proof::series_axis::listed_grid": "rust/crates/series/src/series_axis.rs"
   },
   "controls": {
+    "a_gap_lies_between_panes": {
+      "defect": "Claim that a pane ends before the next one begins.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_axis/laws.rs",
+          "find": "cut.at(a + 1) <= cut.at(b)",
+          "replace": "cut.at(a + 1) < cut.at(b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_axis/laws.rs",
+          "function": "panes_follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "grid_reaches_exclusive_end": {
       "defect": "Put the final planned reading on the excluded endpoint.",
       "mutate": [{"file": "verification/verus/series_axis/laws.rs", "find": "assert(times@[count - 1] < to);", "replace": "assert(times@[count - 1] == to);"}],

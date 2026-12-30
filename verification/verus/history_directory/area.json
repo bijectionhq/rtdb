@@ -29,6 +29,23 @@
     "proof::directory::Unsound::reason": "rust/crates/format/src/entity_history/directory.rs"
   },
   "controls": {
+    "a_range_never_reaches_the_limit": {
+      "defect": "Claim that the last range ends short of its object.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "find": ".length <= limit",
+          "replace": ".length < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "function": "a_range_ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_root_past_its_object_is_read": {
       "defect": "A root whose directory does not end the object is read.",
       "mutate": [

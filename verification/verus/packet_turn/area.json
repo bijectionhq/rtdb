@@ -14,6 +14,23 @@
     "proof::laws::admission_agrees_with_turn": "verification/verus/packet_turn/laws.rs"
   },
   "controls": {
+    "a_packet_that_goes_on_is_refused": {
+      "defect": "Claim that a packet which continues the last one is refused too.",
+      "mutate": [
+        {
+          "file": "verification/verus/packet_turn/laws.rs",
+          "find": "Some(false)",
+          "replace": "Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/packet_turn/laws.rs",
+          "function": "a_retreat_is_never_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "packet_behind_taken_as_due": {
       "defect": "Fold a packet that lies behind what already stood.",
       "mutate": [{"file": "verification/verus/packet_turn/laws.rs", "find": "== Turn::Due", "replace": "!= Turn::Later"}],

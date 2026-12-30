@@ -68,6 +68,40 @@
     "proof::laws::checked_add_bounds_disjoint_from_ok": "verification/verus/typed_fold_core_steps/laws.rs"
   },
   "controls": {
+    "one_more_term_leaves_room": {
+      "defect": "Claim that room remains after the last term.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "find": "current + 1 <= max_terms",
+          "replace": "current + 1 < max_terms"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "function": "term_budget_monotone_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_bounds_are_crossed": {
+      "defect": "Take bounds that are equal for bounds that are crossed.",
+      "mutate": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "find": "    requires\n        min > max,",
+          "replace": "    requires\n        min >= max,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/typed_fold_core_steps/laws.rs",
+          "function": "checked_add_bounds_disjoint_from_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fill_forgets_the_selected_filter": {
       "defect": "The fill removes other tables from the left-out ledger when a subset was requested.",
       "mutate": [
