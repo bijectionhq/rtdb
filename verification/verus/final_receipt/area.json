@@ -28,6 +28,21 @@
     "proof::laws::a_file_that_a_claim_clears_is_clean": "verification/verus/final_receipt/laws.rs"
   },
   "controls": {
+    "unreflected_roots_clear_claim": {
+      "defect": "Clear a file when the kept roots supply no reflection.",
+      "mutate": [{"file": "verification/verus/final_receipt/laws.rs", "find": "let Some(kept) = Retained::of(roots) else { return false };", "replace": "let Some(kept) = Retained::of(roots) else { return true };"}],
+      "expect": [{"file": "verification/verus/final_receipt/laws.rs", "function": "a_file_that_a_claim_clears_is_clean", "category": "postcondition not satisfied"}]
+    },
+    "review_ignores_open_uploads": {
+      "defect": "Pass the review without checking for an open upload.",
+      "mutate": [{"file": "verification/verus/final_receipt/laws.rs", "find": "NoOlderUploads::of(writing, judged, open)", "replace": "NoOlderUploads::of(writing, judged, false)"}],
+      "expect": [{"file": "verification/verus/final_receipt/laws.rs", "function": "a_review_that_passes_leaves_no_row", "category": "assertion failed"}]
+    },
+    "stale_plan_leaves_file_open": {
+      "defect": "Allow a root to name a file planned before the erase.",
+      "mutate": [{"file": "verification/verus/final_receipt/laws.rs", "find": "EraseStanding::FollowsPlan => false,", "replace": "EraseStanding::FollowsPlan => true,"}],
+      "expect": [{"file": "verification/verus/final_receipt/laws.rs", "function": "a_file_planned_before_the_erase_is_in_no_root", "category": "postcondition not satisfied"}]
+    },
     "compact_from_unrooted_files": {
       "defect": "A compaction can take erased rows from files outside the reviewed roots.",
       "mutate": [

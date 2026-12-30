@@ -26,6 +26,21 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "collect_past_binding_hold": {
+      "defect": "Apply the hold only when it does not limit the requested raise.",
+      "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "let end = raise_end(requested, if limits { Some(held) } else { None });", "replace": "let end = raise_end(requested, if !limits { Some(held) } else { None });"}],
+      "expect": [{"file": "verification/verus/floor_raise_step/laws.rs", "function": "collection_respects_the_reported_clamp", "category": "assertion failed"}]
+    },
+    "retry_forgets_folded_goal": {
+      "defect": "Forget the folded goal when deciding whether to append again.",
+      "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "needs_record(goal, effective, Some(goal))", "replace": "needs_record(goal, effective, None)"}],
+      "expect": [{"file": "verification/verus/floor_raise_step/laws.rs", "function": "retry_finishes_without_appending", "category": "assertion failed"}]
+    },
+    "finished_floor_requires_newer_root": {
+      "defect": "Reject a finished raise published exactly at its target.",
+      "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "assert(end <= in_force && root is Some && end <= root->0);", "replace": "assert(end <= in_force && root is Some && end < root->0);"}],
+      "expect": [{"file": "verification/verus/floor_raise_step/laws.rs", "function": "a_finished_raise_is_in_both_places", "category": "assertion failed"}]
+    },
     "ignore_lowest_hold": {
       "defect": "Raise the floor without applying the lowest hold.",
       "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "let end = raise_end(requested, clamp);", "replace": "let end = raise_end(requested, None);"}],

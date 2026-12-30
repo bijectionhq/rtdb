@@ -22,6 +22,16 @@
     "proof::laws::the_last_covering_write_reports": "verification/verus/batch_order/laws.rs"
   },
   "controls": {
+    "covered_write_reports_anyway": {
+      "defect": "Report the earlier write even though a later span covers the instant.",
+      "mutate": [{"file": "verification/verus/batch_order/laws.rs", "find": "assert(answer);", "replace": "assert(!answer);"}],
+      "expect": [{"file": "verification/verus/batch_order/laws.rs", "function": "a_covered_write_does_not_report", "category": "assertion failed"}]
+    },
+    "uncovered_write_suppressed": {
+      "defect": "Suppress the last covering write despite the absence of a later cover.",
+      "mutate": [{"file": "verification/verus/batch_order/laws.rs", "find": "assert(!answer);", "replace": "assert(answer);"}],
+      "expect": [{"file": "verification/verus/batch_order/laws.rs", "function": "the_last_covering_write_reports", "category": "assertion failed"}]
+    },
     "withheld_image_requested": {
       "defect": "Request disclosure of a withheld predecessor.",
       "mutate": [

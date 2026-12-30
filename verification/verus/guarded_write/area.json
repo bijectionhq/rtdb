@@ -45,6 +45,16 @@
     "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx-derive/src/model/submission.rs"
   },
   "controls": {
+    "erase_reports_another_table": {
+      "defect": "Attribute the erase to a different table.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "let told = erase.table();\n    assert(*told == table);", "replace": "let told = erase.table();\n    assert(*told != table);"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "an_erase_tells_the_table_that_it_names", "category": "assertion failed"}]
+    },
+    "declaration_reports_another_table": {
+      "defect": "Attribute the declaration to a different table.",
+      "mutate": [{"file": "verification/verus/guarded_write/laws.rs", "find": "let told = declare.table();\n    assert(*told == table);", "replace": "let told = declare.table();\n    assert(*told != table);"}],
+      "expect": [{"file": "verification/verus/guarded_write/laws.rs", "function": "a_declaration_tells_the_table_that_it_names", "category": "assertion failed"}]
+    },
     "publication_admits_an_ordinary_submission": {
       "defect": "A submission without a manifest takes staged premises.",
       "mutate": [{"file": "rust/crates/tx-derive/src/publication/admission/admission_step.rs", "find": "submission.publication_manifest.is_some()", "replace": "true"}],

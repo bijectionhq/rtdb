@@ -1318,6 +1318,21 @@
     "proof::keyed::oracle::pair_searches": "rust/crates/storage-encoding/src/keyed/oracle.rs"
   },
   "controls": {
+    "lent_bytes_gain_terminator": {
+      "defect": "Append a zero byte to the borrowed key's promised name.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "ensures name@ == key@,", "replace": "ensures name@ == key@.push(0u8),"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "lent_bytes_are_the_bytes", "category": "postcondition not satisfied"}]
+    },
+    "lent_pair_changes_prefix": {
+      "defect": "Require the stored pair to carry a different prefix.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "        name.0 == prefix,", "replace": "        name.0 != prefix,"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "a_lent_pair_keeps_its_prefix_and_bytes", "category": "postcondition not satisfied"}]
+    },
+    "faithful_clone_changes_standalone_key": {
+      "defect": "Require a faithful standalone clone to differ from the stored key.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "alone == <&T as Stored<T>>::stored(key),", "replace": "alone != <&T as Stored<T>>::stored(key),"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "a_faithful_clone_lends_the_stored_key", "category": "postcondition not satisfied"}]
+    },
     "the_witness_is_no_member_of_its_group": {
       "defect": "Name an item that the list of the group does not hold.",
       "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "    choose|one: T| list.has(one)\n", "replace": "    choose|one: T| !list.has(one)\n"}],

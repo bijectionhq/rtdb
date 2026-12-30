@@ -23,6 +23,21 @@
     "proof::counted::newest_image": "rust/crates/fold-persisted/src/census/counted.rs"
   },
   "controls": {
+    "post_cut_write_counted": {
+      "defect": "Include an ordinary write committed after the cut.",
+      "mutate": [{"file": "verification/verus/cut_census/laws.rs", "find": "assert(!answer);", "replace": "assert(answer);"}],
+      "expect": [{"file": "verification/verus/cut_census/laws.rs", "function": "a_later_commit_is_not_counted", "category": "assertion failed"}]
+    },
+    "defining_commit_predates_itself": {
+      "defect": "Classify a row of the defining commit as older than its generation.",
+      "mutate": [{"file": "verification/verus/cut_census/laws.rs", "find": "assert(!earlier);", "replace": "assert(earlier);"}],
+      "expect": [{"file": "verification/verus/cut_census/laws.rs", "function": "a_row_of_the_defining_commit_stands", "category": "assertion failed"}]
+    },
+    "erase_obeys_cut": {
+      "defect": "Exclude an erase committed after the cut.",
+      "mutate": [{"file": "verification/verus/cut_census/laws.rs", "find": "assert(answer);", "replace": "assert(answer == !after_cut);"}],
+      "expect": [{"file": "verification/verus/cut_census/laws.rs", "function": "an_erase_is_always_counted", "category": "assertion failed"}]
+    },
     "a_later_erase_returns_to_the_fork": {
       "defect": "The caller supplies an erase from the cut instead of the later one.",
       "mutate": [{"file": "verification/verus/cut_census/laws.rs", "find": "let at_birth = returned(erase, generation,", "replace": "let at_birth = returned(CensusEvent { erase: true, put: false, after_cut: false, written: None }, generation,"}],

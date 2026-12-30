@@ -163,6 +163,11 @@
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
   "controls": {
+    "batch_requires_strict_clock_advance": {
+      "defect": "Exclude successive transactions with equal system times.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "line.push(key)[i].system_time.0 <= line.push(key)[j].system_time.0", "replace": "line.push(key)[i].system_time.0 < line.push(key)[j].system_time.0"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "a_batch_joins_the_line", "category": "assertion failed"}]
+    },
     "earlier_cursor_excludes_delivery": {
       "defect": "Exclude a delivery at an earlier cursor even though it remains due at the later cursor.",
       "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "    ensures lies_after(d, cursors[i]),", "replace": "    ensures lies_after(d, cursors[i]),\n        !lies_after(d, cursors[i]),"}],

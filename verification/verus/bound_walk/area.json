@@ -29,6 +29,21 @@
     "proof::laws::a_walk_of_several_pages_ends": "verification/verus/bound_walk/laws.rs"
   },
   "controls": {
+    "completed_walk_skips_page_start": {
+      "defect": "Exclude the first key of the final page from the completed walk.",
+      "mutate": [{"file": "verification/verus/bound_walk/laws.rs", "find": "(first && key < from) || #[trigger] read(key, from, through, full)", "replace": "(first && key < from) || (key > from && #[trigger] read(key, from, through, full))"}],
+      "expect": [{"file": "verification/verus/bound_walk/laws.rs", "function": "a_walk_that_is_over_read_every_key", "category": "assertion failed"}]
+    },
+    "middle_page_loses_prefix": {
+      "defect": "Forget that the walk began at the first key after its middle page.",
+      "mutate": [{"file": "verification/verus/bound_walk/laws.rs", "find": "let last = reads_on(false, middle);", "replace": "let last = reads_on(false, false);"}],
+      "expect": [{"file": "verification/verus/bound_walk/laws.rs", "function": "a_walk_of_several_pages_ends", "category": "assertion failed"}]
+    },
+    "partial_walk_claims_completion": {
+      "defect": "Treat a short page reached from the middle as a complete walk.",
+      "mutate": [{"file": "verification/verus/bound_walk/laws.rs", "find": "assert(end is Again && whole is Over);", "replace": "assert(end is Over && whole is Over);"}],
+      "expect": [{"file": "verification/verus/bound_walk/laws.rs", "function": "a_walk_from_the_middle_starts_over", "category": "assertion failed"}]
+    },
     "a_page_of_tombstones_ends_the_walk": {
       "defect": "A page with only tombstones is settled as the last one.",
       "mutate": [

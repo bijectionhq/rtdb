@@ -39,6 +39,21 @@
     "proof::answer_step::erased_evidence": "rust/crates/adapter-services/src/verbs/answer_step.rs"
   },
   "controls": {
+    "repeat_advances_within_commit": {
+      "defect": "Treat a repeated event as an advance within its commit.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "assert(repeated is Stays);", "replace": "assert(repeated is Advances);"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "events_decide_progress_at_one_commit", "category": "assertion failed"}]
+    },
+    "equal_commit_advances_whole_page": {
+      "defect": "Count an unchanged whole-commit cursor as progress.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "assert((moved is Advances) == (through > after));", "replace": "assert((moved is Advances) == (through >= after));"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "whole_pages_follow_commit_order", "category": "assertion failed"}]
+    },
+    "drain_reads_past_requested_end": {
+      "defect": "Continue draining after finishing the requested commit.",
+      "mutate": [{"file": "verification/verus/answer_fit/laws.rs", "find": "assert((next is ReadOn) == (end != Some(position) && draining));", "replace": "assert((next is ReadOn) == draining);"}],
+      "expect": [{"file": "verification/verus/answer_fit/laws.rs", "function": "finishing_a_commit_settles_the_page", "category": "assertion failed"}]
+    },
     "an_earlier_cursor_covers": {
       "defect": "Let a cursor cover every later one.",
       "mutate": [{"file": "rust/crates/adapter-services/src/verbs/acknowledge_step.rs", "find": "return through > after;", "replace": "return through < after;"}],

@@ -22,6 +22,16 @@
     "proof::laws::one_source_has_one_database": "verification/verus/exposure_slot/laws.rs"
   },
   "controls": {
+    "reuse_relinquished_name": {
+      "defect": "Ignore the replacement's prior relinquishment when naming it.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "let out = naming(named, given_up);", "replace": "let out = naming(named, false);"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "a_name_is_taken_only_from_nobody", "category": "postcondition not satisfied"}]
+    },
+    "release_without_fence": {
+      "defect": "Return permission to give up a name even when its slot lacks a fence.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "if out { assert(forall|m: int| !world.born.contains(m)); }\n    }\n    out", "replace": "if out { assert(forall|m: int| !world.born.contains(m)); }\n    }\n    out || !fenced"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "a_name_is_given_up_only_unborn", "category": "postcondition not satisfied"}]
+    },
     "late_attempt_reopens_slot": {
       "defect": "Retry a surrendered name as though it were still available.",
       "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "naming(named, true)", "replace": "naming(named, false)"}],

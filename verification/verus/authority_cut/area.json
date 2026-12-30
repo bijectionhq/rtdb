@@ -18,6 +18,16 @@
     "proof::laws::only_a_begun_plan_becomes_active": "verification/verus/authority_cut/laws.rs"
   },
   "controls": {
+    "begin_forgets_held_plan": {
+      "defect": "Begin as if no plan were held.",
+      "mutate": [{"file": "verification/verus/authority_cut/laws.rs", "find": "beginning(Some(held), ())", "replace": "beginning(None, ())"}],
+      "expect": [{"file": "verification/verus/authority_cut/laws.rs", "function": "the_first_plan_stands", "category": "assertion failed"}]
+    },
+    "reactivate_as_closing": {
+      "defect": "Present an active cut as a plan still awaiting activation.",
+      "mutate": [{"file": "verification/verus/authority_cut/laws.rs", "find": "activating(Some(HeldCut::Active { same_plan, same_closure }), ())", "replace": "activating(Some(HeldCut::Closing { same_plan }), ())"}],
+      "expect": [{"file": "verification/verus/authority_cut/laws.rs", "function": "an_active_cut_is_final", "category": "assertion failed"}]
+    },
     "a_foreign_plan_is_treated_as_ours": {
       "defect": "Activation treats a different closing plan as the one that began this cut.",
       "mutate": [

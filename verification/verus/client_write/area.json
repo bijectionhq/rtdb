@@ -28,6 +28,21 @@
     "proof::laws::an_untyped_write_reaches_no_posted_unit": "verification/verus/client_write/laws.rs"
   },
   "controls": {
+    "engine_accepts_client_write": {
+      "defect": "Require the engine to accept a client write.",
+      "mutate": [{"file": "verification/verus/client_write/laws.rs", "find": "let may = may_touch(caller, Owner::Engine, act);\n    assert(!may);", "replace": "let may = may_touch(caller, Owner::Engine, act);\n    assert(may);"}],
+      "expect": [{"file": "verification/verus/client_write/laws.rs", "function": "no_client_writes_the_engine_s_tables", "category": "assertion failed"}]
+    },
+    "typed_write_targets_untyped_owner": {
+      "defect": "Require an admitted typed submission to target untyped storage.",
+      "mutate": [{"file": "verification/verus/client_write/laws.rs", "find": "assert(may ==> owner is Typed);", "replace": "assert(may ==> owner is Untyped);"}],
+      "expect": [{"file": "verification/verus/client_write/laws.rs", "function": "a_typed_write_reaches_only_typed_storage", "category": "assertion failed"}]
+    },
+    "typed_row_omits_unit_index": {
+      "defect": "Omit unit postings for admitted typed puts and removals.",
+      "mutate": [{"file": "verification/verus/client_write/laws.rs", "find": "assert(may ==> posted);", "replace": "assert(may ==> !posted);"}],
+      "expect": [{"file": "verification/verus/client_write/laws.rs", "function": "a_typed_row_has_its_units_posted", "category": "assertion failed"}]
+    },
     "reserved_name_ignored": {
       "defect": "An untyped write treats a reserved name as an ordinary table.",
       "mutate": [
