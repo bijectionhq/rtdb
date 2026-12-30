@@ -17,6 +17,7 @@
     "proof::big_endian::value_bytes": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::bytes_value": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::encode": "rust/crates/scalar/src/big_endian.rs",
+    "proof::big_endian::ends": "rust/crates/scalar/src/big_endian.rs",
     "proof::big_endian::split": "rust/crates/scalar/src/big_endian.rs",
     "proof::root_layout::join": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
     "proof::root_layout::one_mark": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs",
@@ -223,6 +224,16 @@
       "defect": "Claim the decoded word always has a zero low byte.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) as u8 == 0,"}],
       "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "equal_inputs_open_with_different_words": {
+      "defect": "Claim that equal inputs open with two different words.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "requires bytes(a) + x == bytes(b) + y,\n    ensures a == b, x == y,", "replace": "requires bytes(a) + x == bytes(b) + y,\n    ensures a != b, x == y,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "ends", "category": "postcondition not satisfied"}]
+    },
+    "nothing_follows_a_word": {
+      "defect": "Claim that nothing follows a word, whatever the input holds behind it.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "requires bytes(a) + x == bytes(b) + y,\n    ensures a == b, x == y,", "replace": "requires bytes(a) + x == bytes(b) + y,\n    ensures a == b, x == y, x.len() == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "ends", "category": "postcondition not satisfied"}]
     },
     "word_includes_payload": {
       "defect": "Reconstruct the payload along with the first word from just eight bytes.",

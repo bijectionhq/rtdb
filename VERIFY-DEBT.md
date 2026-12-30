@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require the end of a word and the halves of a cell number (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `root_frame` and `placement_intervals`.
+  Confirm solver evidence for `big_endian::ends` and `number::halves`, which no area asked for although several mount them.
+  Confirm that `equal_inputs_open_with_different_words` and `nothing_follows_a_word` fail only `ends`, and that `the_halves_of_a_cell_change_places` fails only `halves`.
+  The control of `halves` adds a false claim beside the true one, because `joined` rests on the true one and would fail with it.
+
 - [ ] **fix(bindings): bind the detached receipt control to `release_receipt` and require three admission rechecks (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
   Confirm that `release_detached_receipt` matches once and still fails only `release_receipt`.
   Confirm solver evidence for `grant_check`, `authority_binding` and `replica_access`, and the named postcondition failures for their five new controls.

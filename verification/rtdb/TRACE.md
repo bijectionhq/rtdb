@@ -1387,7 +1387,7 @@ The table says what is registered. A run record says what passed.
 | [`place_authority`](../verus/place_authority/area.json) | 32 | 33 | `rust/crates/adapter-services/src/data/adapter/authority_step.rs`, `rust/crates/adapter-services/src/protocol/lapse_step.rs`, `rust/crates/adapter-services/src/protocol/renewal_step.rs` |
 | [`placed_address`](../verus/placed_address/area.json) | 5 | 6 | `rust/crates/storage-encoding/src/id/placed.rs` |
 | [`placed_caller`](../verus/placed_caller/area.json) | 9 | 12 | `rust/crates/cell/src/lifecycle/placed_step.rs` |
-| [`placement_intervals`](../verus/placement_intervals/area.json) | 30 | 30 | `rust/crates/domain/src/cell/hash_range.rs`, `rust/crates/domain/src/cell/interval.rs`, `rust/crates/domain/src/cell/number.rs`, `rust/crates/domain/src/cell/routing.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/storage-encoding/src/id/row_address.rs` |
+| [`placement_intervals`](../verus/placement_intervals/area.json) | 31 | 31 | `rust/crates/domain/src/cell/hash_range.rs`, `rust/crates/domain/src/cell/interval.rs`, `rust/crates/domain/src/cell/number.rs`, `rust/crates/domain/src/cell/routing.rs`, `rust/crates/scalar/src/big_endian.rs`, `rust/crates/storage-encoding/src/id/row_address.rs` |
 | [`places`](../verus/places/area.json) | 6 | 7 | `rust/crates/lang/src/places.rs` |
 | [`plaintext_hold`](../verus/plaintext_hold/area.json) | 7 | 9 | `rust/crates/domain/src/plaintext_hold.rs` |
 | [`plan_access`](../verus/plan_access/area.json) | 32 | 33 | `rust/crates/plan/src/access_step.rs`, `rust/crates/plan/src/side_index/spatial_step.rs` |
@@ -1540,7 +1540,7 @@ The table says what is registered. A run record says what passed.
 | [`root_choice`](../verus/root_choice/area.json) | 16 | 18 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
 | [`root_cover`](../verus/root_cover/area.json) | 81 | 88 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
 | [`root_evidence`](../verus/root_evidence/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/durable_roots/root_evidence.rs` |
-| [`root_frame`](../verus/root_frame/area.json) | 17 | 20 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/scalar/src/big_endian.rs` |
+| [`root_frame`](../verus/root_frame/area.json) | 18 | 22 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/scalar/src/big_endian.rs` |
 | [`root_identity`](../verus/root_identity/area.json) | 24 | 26 | `rust/crates/fold-persisted/src/durable_roots/root_identity.rs` |
 | [`root_name`](../verus/root_name/area.json) | 24 | 33 | `rust/crates/scalar/src/decimal20.rs`, `rust/crates/scalar/src/ordered_hex/fixed.rs`, `rust/crates/unit-store/src/passthrough/root_name.rs` |
 | [`root_place`](../verus/root_place/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_place.rs` |

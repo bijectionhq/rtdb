@@ -4,6 +4,7 @@
   "caller_sources": ["rust/crates/domain/src/cell.rs", "rust/crates/storage-encoding/src/id.rs"],
   "required_functions": {
     "proof::big_endian::word32": "rust/crates/scalar/src/big_endian.rs",
+    "proof::number::halves": "rust/crates/domain/src/cell/number.rs",
     "proof::number::joined": "rust/crates/domain/src/cell/number.rs",
     "proof::number::place": "rust/crates/domain/src/cell/number.rs",
     "proof::number::coordinate": "rust/crates/domain/src/cell/number.rs",
@@ -205,6 +206,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_halves_of_a_cell_change_places": {
+      "defect": "Claim that a cell also spells its coordinate before its place.",
+      "mutate": [{"file": "rust/crates/domain/src/cell/number.rs", "find": "ensures bytes(cell) == bytes32(high) + bytes32(low),", "replace": "ensures bytes(cell) == bytes32(high) + bytes32(low), bytes(cell) == bytes32(low) + bytes32(high),"}],
+      "expect": [{"file": "rust/crates/domain/src/cell/number.rs", "function": "halves", "category": "postcondition not satisfied"}]
     },
     "a_joined_cell_loses_its_last_bit": {
       "defect": "The number of a cell drops the last bit of its coordinate.",
