@@ -514,9 +514,10 @@ impl WriterCore {
                 let installed = self.log().durable_root(self.db_log.database_id()).await.map_err(StorageRefusal::anomaly)?
                     .ok_or_else(|| Anomaly::gone("The database has no log"))?;
                 let end = self.db_log.tip().await?;
-                if let Ok(Some(newer)) = rtdb_fold_persisted::durable_roots::newest_replay_base(
+                let candidate = rtdb_fold_persisted::durable_roots::newest_replay_base(
                     self.store.as_ref(), self.options.database, Some(end),
-                ).await?.undamaged()
+                ).await?;
+                if let Ok(Some(newer)) = candidate.undamaged()
                     && newer.through > installed.cursor().through()
                 {
                     return Ok((installed, newer, None));
@@ -578,9 +579,10 @@ impl SeatLifecycle<'_> {
         let image = match database.installed_root().await {
             Ok((_, image)) => database.newer_published_root(image, end).await?,
             Err(damaged) if damaged.code == crate::errors::ROOT_DAMAGED => {
-                if let Ok(Some(newer)) = rtdb_fold_persisted::durable_roots::newest_replay_base(
+                let candidate = rtdb_fold_persisted::durable_roots::newest_replay_base(
                     database.store.as_ref(), database.options.database, Some(end),
-                ).await?.undamaged() {
+                ).await?;
+                if let Ok(Some(newer)) = candidate.undamaged() {
                     newer
                 } else {
                     return Err(damaged);

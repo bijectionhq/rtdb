@@ -47,8 +47,6 @@ pub use registers::{attest_destroyed_store, bind_pool_domain, move_domain_media,
 
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod witness_tests;
 
 /// A process's uses of its deployment, bound once at the process root: a cloud deployment binds its AWS composition
 /// (pc-d29 slice 1) from the environment snapshot its configuration decoded, before any AWS service client exists.

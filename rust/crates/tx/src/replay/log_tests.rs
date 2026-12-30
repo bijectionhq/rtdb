@@ -116,7 +116,8 @@ async fn a_follower_reads_from_the_birth_and_goes_on_from_its_own_head() {
     let (append, frames) = born.append(2).await;
 
     // A writer that applied its own records stands on its packets once they are acknowledged.
-    let mut state = Committed::read_through(born.log.as_ref(), &born.codec, &born.catalogs, WINDOW, Lsn(5), None).await.ok().unwrap();
+    let mut state = Committed::read_through(born.log.as_ref(), &born.codec, &born.catalogs, WINDOW, Lsn(5), None)
+        .await.map_err(|error| error.into_anomaly()).unwrap();
     assert!(state.consumed().is_none());
     state.stand_on_acknowledged(std::slice::from_ref(&append)).unwrap();
     assert_eq!(state.consumed().as_ref(), Some(append.cursor()));

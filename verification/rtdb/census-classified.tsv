@@ -10437,6 +10437,7 @@ rust/crates/embedded/src/local.rs	fmt	shell	Formats each submission refusal, for
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and measures the engine at the validated replay tip.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
+rust/crates/embedded/src/local.rs	initial_bound	shell	Caches only a successful measurement of the installed engine, leaving exact successor admission mandatory on capture failure.
 rust/crates/embedded/src/local.rs	install_after_barrier	shell	Installs the fold and its size bound together only on a matching publication barrier.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	last_erase	shell	Folds the positions of resident erase stamps with fold_step::latest_erase.

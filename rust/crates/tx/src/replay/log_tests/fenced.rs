@@ -70,7 +70,7 @@ async fn fenced_scan_yields_once_per_retry_until_trim_or_exhaustion() {
     let mut born = Born::new().await;
     let (append, _) = born.append(1).await;
     let mut state = Committed::read_through(born.log.as_ref(), &born.codec, &born.catalogs, WINDOW, Lsn(1), None)
-        .await.ok().unwrap();
+        .await.map_err(|error| error.into_anomaly()).unwrap();
     let root = born.trim(&state, append.cursor()).await;
     for installed in [None, Some(root)] {
         let log = Fenced { reads: 0.into(), checks: 0.into(), root: installed };

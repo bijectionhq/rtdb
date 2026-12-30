@@ -198,8 +198,17 @@ impl Local {
         if replayed.tip() != tip { return Err(corrupt()); }
         // The root predates the tail and installation can rebuild missing sections.
         // Recovery itself has no admission limit, even when reopened with a smaller budget.
-        let bound = ImageBound::measure(&db, tip).ok().flatten();
+        let bound = Self::initial_bound(&db, tip);
         Ok(Self::new(db, bound, ports.clone(), replayed.activate()?, limit))
+    }
+
+    /// An installed image needs no admission.
+    /// If capture fails, leave the cache empty so the next append must measure its successor exactly.
+    fn initial_bound(db: &Engine, tip: Tip) -> Option<ImageBound> {
+        match ImageBound::measure(db, tip) {
+            Ok(bound) => bound,
+            Err(_) => None,
+        }
     }
 
     pub fn stopped(&self) -> bool { self.stopped }
@@ -254,7 +263,7 @@ impl Local {
         }
         self.db = next;
         // Installation may have rebuilt indexes or changed the retained masks.
-        self.image = ImageBound::measure(&self.db, tip).ok().flatten();
+        self.image = Self::initial_bound(&self.db, tip);
         Ok(())
     }
 
