@@ -36,6 +36,38 @@ mod session_access;
 pub(crate) use session_access::open_session_rights;
 pub(crate) use authority::DatabaseAdmission;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod release_step {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match check {
+            Ok(()) => out == Ok(admission),
+            Err(reason) => out == Err(reason),
+        },
+    ))]
+    pub(super) fn attached_admission<A, E>(admission: A, check: Result<(), E>) -> Result<A, E> {
+        match check {
+            Ok(()) => Ok(admission),
+            Err(reason) => Err(reason),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match grant {
+            Ok(authority) => out == Some(authority),
+            Err(_) => out == None,
+        },
+    ))]
+    pub(super) fn replica_grant<A, E>(grant: Result<A, E>) -> Option<A> {
+        match grant {
+            Ok(authority) => Some(authority),
+            Err(_) => None,
+        }
+    }
+}
+
 impl DatabaseAdmission {
     /// Check that the attachment and the caller's authority are still current.
     pub(crate) fn release_page(self, principal: &Principal, database: &Arc<Database>, node: &Node) -> Result<()> {
@@ -117,8 +149,8 @@ impl ServiceAdmission {
         let authority = authorize_principal(principal, database, right, node.now())?;
         let receipt_namespace = principal.receipt_owner().into_bytes();
         let admitted = Admitted { ports: Ports { database, node, principal, cancellation }, authority, receipt_namespace };
-        admitted.check_still_attached()?;
-        Ok(admitted)
+        let check = admitted.check_still_attached();
+        release_step::attached_admission(admitted, check)
     }
 
     pub fn admit_exact_replica<'a>(
@@ -129,15 +161,15 @@ impl ServiceAdmission {
         admission_step::replica_tenant(target.access.admits(principal.tenant_member()))
             .map_err(|()| catalog_not_admitted())?;
         let scoped = principal.role_session().map(|capability| (capability, capability.cell() == &target.cell));
-        let authority = if let Some(capability) = admission_step::replica_access(scoped, catalog_not_admitted)? {
+        let grant = if let Some(capability) = admission_step::replica_access(scoped, catalog_not_admitted)? {
             capability.authorize_database(
                 target.pool.as_str(), target.id, &target.birth_key, target.access.explicit_ceilings(), RightSet::only(Right::Read),
                 WallTime::from_micros(self.node.now().0),
-            ).map(DatabaseAdmission::Capability).map_err(|_| catalog_not_admitted())?
+            ).map(DatabaseAdmission::Capability)
         } else {
             principal.authorize_scoped(&target.database, Right::Read).map(DatabaseAdmission::Configured)
-                .map_err(|_| catalog_not_admitted())?
         };
+        let authority = release_step::replica_grant(grant).ok_or_else(catalog_not_admitted)?;
         Ok(ReplicaAdmission { principal, database: &target.database, node: &self.node, authority })
     }
 

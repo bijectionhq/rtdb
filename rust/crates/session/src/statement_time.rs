@@ -8,6 +8,25 @@ mod settlement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeout;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod poll_step {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match completed {
+            Some(end) => out == Ok(end),
+            None => out == Err(pending),
+        },
+    ))]
+    pub(super) fn after_cancel<T, F>(completed: Option<T>, pending: F) -> Result<T, F> {
+        match completed {
+            Some(end) => Ok(end),
+            None => Err(pending),
+        }
+    }
+}
+
 use limit::Limit;
 use settlement::StepEnd;
 use bijection_effects::{Monotonic, Tick};
@@ -63,9 +82,10 @@ impl StatementTime {
                 done = &mut step => Some(done),
             },
         };
-        match settlement::cancel_pending(completed, &self.work, CancellationToken::cancel) {
-            Some(end) => end,
-            None => settlement::cancelled_end(step.await),
+        let settled = settlement::cancel_pending(completed, &self.work, CancellationToken::cancel);
+        match poll_step::after_cancel(settled, step) {
+            Ok(end) => end,
+            Err(pending) => settlement::cancelled_end(pending.await),
         }
     }
 

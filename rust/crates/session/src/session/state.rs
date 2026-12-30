@@ -35,6 +35,95 @@ mod session_state_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod transaction_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod install_step {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match charge {
+            Ok(settings) => out == Ok((settings, placement)),
+            Err(reason) => out == Err(reason),
+        },
+    ))]
+    pub(super) fn charged_settings<S, P, E>(charge: Result<S, E>, placement: Option<P>) -> Result<(S, Option<P>), E> {
+        match charge {
+            Ok(settings) => Ok((settings, placement)),
+            Err(reason) => Err(reason),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match charge {
+            None => out == Ok(None),
+            Some(Ok(floor)) => out == Ok(Some(floor)),
+            Some(Err(reason)) => out == Err(reason),
+        },
+    ))]
+    pub(super) fn charged_floor<F, E>(charge: Option<Result<F, E>>) -> Result<Option<F>, E> {
+        match charge {
+            None => Ok(None),
+            Some(Ok(floor)) => Ok(Some(floor)),
+            Some(Err(reason)) => Err(reason),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match staged {
+            Ok(rows) => out == Ok(rows),
+            Err(reason) => out == Err((session, reason)),
+        },
+    ))]
+    pub(super) fn staged_result<R, E, S>(staged: Result<Option<R>, E>, session: S) -> Result<Option<R>, (S, E)> {
+        match staged {
+            Ok(rows) => Ok(rows),
+            Err(reason) => Err((session, reason)),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out.1 == 1,
+            match current {
+                Some(floor) => out.0 == floor,
+                None => out.0 == empty,
+            },
+    ))]
+    pub(super) fn submission_floor<F>(current: Option<F>, empty: F) -> (F, usize) {
+        let floor = match current {
+            Some(floor) => floor,
+            None => empty,
+        };
+        (floor, 1)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match reply {
+            Ok(submitted) => out == Ok(submitted),
+            Err(reason) => out == Err((reason, observer)),
+        },
+    ))]
+    pub(super) fn submission_report<T, E, O>(reply: Result<T, E>, observer: Option<O>) -> Result<T, (E, Option<O>)> {
+        match reply {
+            Ok(submitted) => Ok(submitted),
+            Err(reason) => Err((reason, observer)),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures match declared {
+            Some(options) => out == options,
+            None => out == defaults,
+        },
+    ))]
+    pub(super) fn read_options<T>(declared: Option<T>, defaults: T) -> T {
+        match declared {
+            Some(options) => options,
+            None => defaults,
+        }
+    }
+}
+
 use phase::ReadPin;
 use transaction_step::{Opening, PinInstall, ReadSource, Retention};
 use session_state_step::{
@@ -304,7 +393,8 @@ impl SessionState {
             SettingsPlan::Replace => None,
             SettingsPlan::Rebind => Some(self.service.rebind(next.database())?),
         };
-        let settings = HeldSettings::charge(next, self.service.memory())?;
+        let charge = HeldSettings::charge(next, self.service.memory());
+        let (settings, placement) = install_step::charged_settings(charge, placement)?;
         if let Some(placement) = placement { self.service = placement; }
         self.settings = settings;
         Ok(())
@@ -484,7 +574,8 @@ impl SessionState {
     pub fn set_read_floor(&mut self, floor: Option<ReadFloor>) -> Result<()> {
         self.ensure_open()?;
         let floor = session_state_step::floor_update(floor.map(|floor| (floor, self.service.require_progress_authority())))?;
-        self.read_floor = floor.map(|floor| HeldReadFloor::charge(floor, self.service.memory())).transpose()?;
+        let charge = floor.map(|floor| HeldReadFloor::charge(floor, self.service.memory()));
+        self.read_floor = install_step::charged_floor(charge)?;
         Ok(())
     }
     pub fn set_session_characteristics(&mut self, access: Option<AccessMode>) -> Result<()> {
@@ -701,7 +792,8 @@ impl SessionState {
         Ok(scope)
     }
     fn build_read_only_txn(&self, settings: &crate::session::ReadOnlySettings, scope: Scope, memory: &Arc<MemoryBudget>) -> Result<TxnState> {
-        let old = transaction_step::declared_options(self.txn.read_source()).cloned().unwrap_or_default();
+        let declared = transaction_step::declared_options(self.txn.read_source());
+        let old = install_step::read_options(declared.cloned(), ReadOptions::default());
         let floor = transaction_step::retention(&settings.await_token, old.await_floor);
         let await_floor = transaction_step::retain_with(floor, |token| {
             HeldReadFloor::charge(self.service.decode_await_token(token)?, memory)
@@ -918,7 +1010,8 @@ impl SessionState {
                 self.at_pinned(&retained.basis, self.effective_timezone().to_owned())
             }
             ReadBasisDispatch::PinFresh => {
-                let options = transaction_step::declared_options(self.txn.read_source()).cloned().unwrap_or_default();
+                let declared = transaction_step::declared_options(self.txn.read_source());
+                let options = install_step::read_options(declared.cloned(), ReadOptions::default());
                 let judgement = HeldJudgement::new(self.service.monotonic());
                 let basis = self.pin(&options).await?;
                 self.retain_fixed_pin(&basis, judgement, options, fixed)?;
@@ -935,7 +1028,7 @@ impl SessionState {
         self.require_usable_transaction()?;
         use transaction_step::Preparation;
         match transaction_step::preparation(self.txn.read_source()) {
-            Preparation::Fetch(options) => self.pin_mode(&options.cloned().unwrap_or_default(), true).await,
+            Preparation::Fetch(options) => self.pin_mode(&install_step::read_options(options.cloned(), ReadOptions::default()), true).await,
             Preparation::PrepareStaged(open) => require_seen(open.prepare_basis(self.effective_timezone().to_owned(), self.settings().search_path().to_vec(), self.effective_read_floor())?),
             Preparation::Reuse(basis) => self.at_pinned(&basis.basis, self.effective_timezone().to_owned()),
         }
@@ -1083,9 +1176,9 @@ impl SessionState {
         }
         let mut staging = Staging { state: self, under_way: true };
         let staged = staging.state.stage_whole(operation, returning).await;
-        let told = match staged {
+        let told = match install_step::staged_result(staged, &mut *staging.state) {
             Ok(rows) => Ok(rows),
-            Err(error) => Err(staging.state.failed_by(error).await),
+            Err((session, error)) => Err(session.failed_by(error).await),
         };
         staging.under_way = false;
         told
@@ -1216,8 +1309,9 @@ impl SessionState {
         self.ensure_open()?;
         self.require_live_clock()?;
         self.service.check_submission_basis(database, self.effective_read_floor())?;
-        let current = self.read_floor.as_ref().map_or_else(ReadFloor::default, |floor| floor.value.clone());
-        HeldReadFloor::reserve(current, 1, self.service.memory())
+        let current = self.read_floor.as_ref().map(|floor| floor.value.clone());
+        let (floor, additional) = install_step::submission_floor(current, ReadFloor::default());
+        HeldReadFloor::reserve(floor, additional, self.service.memory())
     }
     /// Submits `operations` to `database`'s writer.
     async fn submit_to(&mut self, database: String, operations: SessionWrites<Vec<TxOp>>, mut options: SubmitOptions, mode: CommitMode, open: Option<OpenWrite>, commit: CommitKey) -> std::result::Result<CommitResult, WriteEnd> {
@@ -1233,7 +1327,10 @@ impl SessionState {
         let earlier = self.last_submitted.take();
         let submitted = self.send_submission(&database, operations, options, open, commit).await;
         self.last_submitted = record_submit_decision(earlier, &submitted);
-        let submitted = submitted.inspect_err(|_| record_tx_error(&observer))?;
+        let submitted = install_step::submission_report(submitted, observer.as_ref()).map_err(|(error, observer)| {
+            record_tx_error(observer);
+            error
+        })?;
         Ok(self.finish_submission(submitted, mode, observer, next_floor)?)
     }
     async fn send_submission(&self, database: &str, operations: SessionWrites<Vec<TxOp>>, options: SubmitOptions, open: Option<OpenWrite>, commit: CommitKey) -> std::result::Result<SubmittedTx, WriteEnd> {
@@ -1387,7 +1484,7 @@ fn statement_clock_instant(explicit_clock: Option<Instant>, current_time: Instan
     }
 }
 
-fn record_tx_error(observer: &Option<Arc<dyn rtdb_observe::ExecutionObserver>>) {
+fn record_tx_error(observer: Option<&Arc<dyn rtdb_observe::ExecutionObserver>>) {
     if let Some(observer) = observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
 }
 

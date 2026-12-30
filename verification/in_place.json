@@ -154203,9 +154203,21 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "in_part": [
+        "rust/crates/session/src/admission.rs",
+        "rust/crates/session/src/session/state.rs",
+        "rust/crates/session/src/statement_time.rs",
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::install_step::charged_settings": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::session::state::install_step::charged_floor": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::session::state::install_step::staged_result": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::session::state::install_step::submission_floor": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::session::state::install_step::submission_report": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::session::state::install_step::read_options": "rust/crates/session/src/session/state.rs",
+        "rtdb_session::admission::release_step::attached_admission": "rust/crates/session/src/admission.rs",
+        "rtdb_session::admission::release_step::replica_grant": "rust/crates/session/src/admission.rs",
+        "rtdb_session::statement_time::poll_step::after_cancel": "rust/crates/session/src/statement_time.rs",
         "rtdb_session::session::state::transaction_step::begin_result": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::interrupted_stage": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::writer_key": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -154764,6 +154776,69 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_charged_settings_defect": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Ok(settings) => Ok((settings, placement)),",
+          "replace": "Ok(settings) => Ok((settings, None)),",
+          "defect": "Install settings for another database without its placement."
+        },
+        "session_charged_floor_defect": {
+          "function": "rtdb_session::session::state::install_step::charged_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(Err(reason)) => Err(reason),",
+          "replace": "Some(Err(_reason)) => Ok(None),",
+          "defect": "Clear the prior read floor when the replacement exceeds the budget."
+        },
+        "session_staged_result_defect": {
+          "function": "rtdb_session::session::state::install_step::staged_result",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Err(reason) => Err((session, reason)),",
+          "replace": "Err(_reason) => Ok(None),",
+          "defect": "Disarm the staging guard without failing the transaction after a write error."
+        },
+        "session_submission_floor_defect": {
+          "function": "rtdb_session::session::state::install_step::submission_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "(floor, 1)",
+          "replace": "(floor, 0)",
+          "defect": "Omit the reservation for the new database position on submission."
+        },
+        "session_submission_report_defect": {
+          "function": "rtdb_session::session::state::install_step::submission_report",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Err(reason) => Err((reason, observer)),",
+          "replace": "Err(reason) => Err((reason, None)),",
+          "defect": "Drop the execution observer on a refused submission."
+        },
+        "session_read_options_defect": {
+          "function": "rtdb_session::session::state::install_step::read_options",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(options) => options,",
+          "replace": "Some(_options) => defaults,",
+          "defect": "Discard a declared snapshot and its floor on a fresh read."
+        },
+        "session_attached_admission_defect": {
+          "function": "rtdb_session::admission::release_step::attached_admission",
+          "file": "rust/crates/session/src/admission.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(_reason) => Ok(admission),",
+          "defect": "Release an admission after its attachment has moved."
+        },
+        "session_replica_grant_defect": {
+          "function": "rtdb_session::admission::release_step::replica_grant",
+          "file": "rust/crates/session/src/admission.rs",
+          "find": "Ok(authority) => Some(authority),",
+          "replace": "Ok(_authority) => None,",
+          "defect": "Refuse even a successful replica grant."
+        },
+        "session_after_cancel_defect": {
+          "function": "rtdb_session::statement_time::poll_step::after_cancel",
+          "file": "rust/crates/session/src/statement_time.rs",
+          "find": "Some(end) => Ok(end),",
+          "replace": "Some(_end) => Err(pending),",
+          "defect": "Poll a completed future again instead of returning its settled result."
+        },
         "an_idle_session_counts_as_interrupted": {
           "function": "rtdb_session::session::state::transaction_step::interrupted_stage",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
