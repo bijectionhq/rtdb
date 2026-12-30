@@ -432,22 +432,17 @@ fn open_domain(
             memory.scope(),
         ),
     };
-    let (units, spaces) = UnitStore::open_provider(&configuration.scratch_parent, opened, Arc::clone(&keyrings), plaintext_tier)?;
-    let units = match configuration.nvme_cache.as_ref().and_then(node_nvme) {
-        Some(nvme) => units.with_nvme_cache(nvme, rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?),
-        None => units,
-    };
-    let units = match cache {
-        Some(cache) => {
-            let namespace = rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()))?;
-            units.with_disk_cache(Arc::clone(cache), namespace)
-        }
-        None => units,
-    };
-    let units = match incidents {
-        Some(incidents) => units.with_damage_told_to(Arc::clone(incidents)),
-        None => units,
-    };
+    let (mut units, spaces) = UnitStore::open_provider(&configuration.scratch_parent, opened, Arc::clone(&keyrings), plaintext_tier)?;
+    let namespace = || rtdb_blob::key::ObjectKey::new(format!("domain/{}", domain.as_str()));
+    if let Some(nvme) = configuration.nvme_cache.as_ref().and_then(node_nvme) {
+        units = units.with_nvme_cache(nvme, namespace()?);
+    }
+    if let Some(cache) = cache {
+        units = units.with_disk_cache(Arc::clone(cache), namespace()?);
+    }
+    if let Some(incidents) = incidents {
+        units = units.with_damage_told_to(Arc::clone(incidents));
+    }
     let registers = rtdb_store::register::RegisterStore::new(spaces.registers);
     let families = rtdb_unit_store::birth_records::StorageKeys::new(Arc::new(units.clone()), Arc::clone(keyrings.lineages()?));
     let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(families.clone());
