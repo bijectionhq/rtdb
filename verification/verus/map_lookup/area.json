@@ -1,7 +1,8 @@
 {
   "summary": "What a map holds at a key (rtdb_scalar::lookup::at): the entry whose key compares equal, and nothing where no key does. It is claimed for a key type whose order is lawful, over a map that was built under it. The law a_number_finds_its_own_entry proves both for u64 and is the example for other key types.",
   "caller_sources": [
-    "rust/crates/domain/src/table_versions.rs"
+    "rust/crates/domain/src/table_versions.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
   ],
   "flags": [
     "--no-external-by-default"

@@ -1,5 +1,8 @@
 {
   "summary": "The orders of the key types of rtdb-value and rtdb-storage-encoding: a table by its schema and then its name, a database, an erasure unit and a UUID by their bytes. Each comparison is the shipped one, its order is proved lawful from the two trusted sentences on the order of texts and of byte strings, and a map keyed by one of the types answers under its key alone.",
+  "caller_sources": [
+    "rust/crates/domain/src/table_versions.rs"
+  ],
   "flags": [
     "--no-external-by-default"
   ],
@@ -31,6 +34,28 @@
     "proof::laws::one_uuid_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs"
   },
   "controls": {
+    "lookup_can_miss_a_single_key": {
+      "defect": "The lookup contract excludes false misses only when a map holds multiple keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "None => forall|held: K| #[trigger] map@.contains_key(held) ==> !same(*key, held),",
+          "replace": "None => forall|held: K| #[trigger] map@.contains_key(held) && map@.len() > 1 ==> !same(*key, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_key_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "projection_is_injective": {
       "defect": "Assumes a comparison projection uniquely identifies the original key.",
       "mutate": [{"file": "rust/crates/scalar/src/lawful_keys.rs", "find": "ensures obeys_cmp::<K>(),", "replace": "ensures obeys_cmp::<K>(), forall|x: K, y: K| (#[trigger] x.cmp_spec(&y) == core::cmp::Ordering::Equal) ==> x == y,"}],

@@ -1,6 +1,7 @@
 {
   "summary": "The orders of the keys by which the commit judge asks: a table by its schema and then its name, a bound by its table, its index and its scope, and an instant of a timeline by its number. Each comparison is the shipped one and its order is proved lawful, so the contracts of told, seen, sweep_page, charges, rows, shifts and fit::index, which ask for a lawful order, hold for the keys that the judge gives them. On an ordered expiry page, the runs cover every entry once and entries for one row belong to one run. The same key laws hold for a time stamp, so `tighter_limit` speaks of the caps of a read, and for the id of a node, which a pool's view compares as text (`lookup_by_node`).",
   "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
     "rust/crates/query/src/judge.rs",
     "rust/crates/query/src/judge/bounds.rs",
     "rust/crates/cell-membership/src/membership.rs",
@@ -10,6 +11,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::lookup::at": "rust/crates/scalar/src/lookup.rs",
     "proof::snapshot_step::lookup_by_node": "rust/crates/cell-membership/src/membership/snapshot_step.rs",
     "proof::tighter_limit::tighter_limit": "rust/crates/storage-encoding/src/tighter_limit.rs",
     "proof::timestamp_order::time_cmp_is_order": "rust/crates/scalar/src/timestamp_order.rs",
@@ -54,6 +56,55 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "lookup_drops_hit": {
+      "defect": "Return a miss even when the map found a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "    found\n}",
+          "replace": "    None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lookup_can_miss_a_single_key": {
+      "defect": "The lookup contract excludes false misses only when a map holds multiple keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/lookup.rs",
+          "find": "None => forall|held: K| #[trigger] map@.contains_key(held) ==> !same(*key, held),",
+          "replace": "None => forall|held: K| #[trigger] map@.contains_key(held) && map@.len() > 1 ==> !same(*key, held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_bound_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_instant_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/named_keys/laws.rs",
+          "function": "one_time_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_new_set_has_met_every_key": {
       "defect": "Say that a set without keys has met every key.",
       "mutate": [{"file": "rust/crates/schema/src/seen.rs", "find": "forall|key: K| !#[trigger] out.has(key)", "replace": "forall|key: K| #[trigger] out.has(key)"}],
