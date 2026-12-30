@@ -139,6 +139,66 @@
     "proof::an_admitted_key_is_inside_both_limits": "verification/verus/retry_identity/proof.rs"
   },
   "controls": {
+    "elapsed_call_cost_ignored": {
+      "defect": "Leave elapsed call time out of the retry budget.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "budget.charge(elapsed_ns);", "replace": "budget.charge(0);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "call_at_key", "category": "assertion failed"}]
+    },
+    "long_budget_charged_as_short": {
+      "defect": "Charge both budgets down to the shorter remainder.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "b.charge((span - longer) as u128 * 1000);", "replace": "b.charge((span - shorter) as u128 * 1000);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "remaining_is_necessary", "category": "assertion failed"}]
+    },
+    "prefix_sends_after_expiry": {
+      "defect": "Send unconditionally after the final preparation charge.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "b.allows(sent_at, 0)", "replace": "true"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "retry_prefix", "category": "postcondition not satisfied"}]
+    },
+    "earliest_send_waits_one_tick": {
+      "defect": "Require an extra microsecond before the earliest possible send.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "    b.allows(now, 0)\n}", "replace": "    b.allows(now, 1000)\n}"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "earliest_retry", "category": "postcondition not satisfied"}]
+    },
+    "bounded_key_uses_observation_time": {
+      "defect": "Mint the key at the observation time instead of the supplied horizon.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let result = bounded(h, nonce);", "replace": "let result = bounded(at, nonce);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "bounded_round_trip", "category": "assertion failed"}]
+    },
+    "second_file_uses_first_deadline": {
+      "defect": "Test both files against the first summary.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let second = expired(b, witness);", "replace": "let second = expired(a, witness);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "file_summary_quotient", "category": "assertion failed"}]
+    },
+    "split_discards_first_summary": {
+      "defect": "Restart the summary when streaming the right half.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let streamed = summarize(a, right);", "replace": "let streamed = summarize(None, right);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "split_file", "category": "assertion failed"}]
+    },
+    "singleton_uses_epoch": {
+      "defect": "Replace the singleton receipt threshold with the Unix epoch.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let opened = bounded(h, &nonce);", "replace": "let opened = bounded(Timestamp(0), &nonce);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "singleton_threshold", "category": "assertion failed"}]
+    },
+    "genesis_skips_first_wake": {
+      "defect": "Plan from the first expiry as if it had already been witnessed.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let work = catalog(files, genesis.0);", "replace": "let work = catalog(files, summarize(genesis.0, files));"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "catalog_wake", "category": "assertion failed"}]
+    },
+    "right_catalog_ignores_floor": {
+      "defect": "Plan the right catalog without the shared witness floor.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let b = catalog(right, floor);", "replace": "let b = catalog(right, None);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "catalog_quotient", "category": "assertion failed"}]
+    },
+    "mixed_catalog_drops_future_file": {
+      "defect": "Scan only the due file when the catalog also contains a later wake.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "let c = catalog(&both, Some(now));", "replace": "let c = catalog(&due, Some(now));"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "pending_does_not_hide_the_next_wake", "category": "assertion failed"}]
+    },
+    "rollback_uses_compaction_floor": {
+      "defect": "Apply the compaction horizon to the history that still has the restored floor.",
+      "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "ledger::retain_unexpired(&mut uninterrupted, restored, read);", "replace": "ledger::retain_unexpired(&mut uninterrupted, Some(h), read);"}],
+      "expect": [{"file": "verification/verus/retry_identity/proof.rs", "function": "rollback_loses_a_live_receipt", "category": "assertion failed"}]
+    },
     "the_first_wait_costs_more_than_its_delay": {
       "defect": "A retry series costs strictly more than ten milliseconds for each wait, even its first.",
       "mutate": [{"file": "verification/verus/retry_identity/proof.rs", "find": "        10000 * n <= cost(n),", "replace": "        10000 * n < cost(n),"}],

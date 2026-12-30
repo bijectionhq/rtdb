@@ -79,6 +79,46 @@
     "proof::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs"
   },
   "controls": {
+    "ordinary_limit_uses_diagnostic_tag": {
+      "defect": "Encode an ordinary refusal with the diagnostic limit table.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let number = refused_limit_number(value);", "replace": "let number = crate::table::limit_number(value);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "ordinary_limit_crosses", "category": "assertion failed"}]
+    },
+    "unsaid_effect_guarantees_no_write": {
+      "defect": "Supply the not-applied tag for a missing or unknown effect.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let read = effect_told(effect);", "replace": "let read = effect_told(Some(1));"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "an_unsaid_effect_is_unknown", "category": "assertion failed"}]
+    },
+    "remedy_omits_restore_bytes": {
+      "defect": "Discard the restore identifier before crossing the byte field.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let wire = restore_field(form.restore_id);", "replace": "let wire = restore_field(None);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "remedy_bytes_cross", "category": "assertion failed"}]
+    },
+    "restore_reencodes_as_absent": {
+      "defect": "Re-encode a valid 32-byte identifier as an absent field.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let encoded = restore_field(id);", "replace": "let encoded = restore_field(None);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "restore_field_reencodes", "category": "assertion failed"}]
+    },
+    "diagnostic_reencoded_as_refusal": {
+      "defect": "Return a refusal tag for a decoded diagnostic limit.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let encoded = crate::table::limit_number(value);", "replace": "let encoded = refused_limit_number(value);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "limit_reencodes_exactly", "category": "assertion failed"}]
+    },
+    "refusal_reencoded_as_diagnostic": {
+      "defect": "Return a diagnostic tag for a decoded refusal limit.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let encoded = crate::table::refused_limit_number(value);", "replace": "let encoded = crate::table::limit_number(value);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "refused_limit_reencodes_exactly", "category": "assertion failed"}]
+    },
+    "overload_loses_dimension": {
+      "defect": "Re-encode every overload as awake-state pressure.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let encoded = crate::table::overload_number(value);", "replace": "let encoded = crate::table::overload_number(crate::error::Overload::AwakeState);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "overload_reencodes_exactly", "category": "assertion failed"}]
+    },
+    "unknown_completion_becomes_cancellation": {
+      "defect": "Report unknown completion with the cancellation code.",
+      "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "let unknown = grpc_code_number(&Kind::Interrupted(InterruptedKind::CompletionUnknown), None);", "replace": "let unknown = grpc_code_number(&Kind::Interrupted(InterruptedKind::Cancelled), None);"}],
+      "expect": [{"file": "verification/verus/error_table/laws.rs", "function": "interrupted_has_three_grpc_codes", "category": "assertion failed"}]
+    },
     "effect_field_omitted": {
       "defect": "Lose a definite nonapplication by dropping the effect field.",
       "mutate": [{"file": "verification/verus/error_table/laws.rs", "find": "effect_told(Some(effect_number(effect)))", "replace": "effect_told(None)"}],

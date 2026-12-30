@@ -148,6 +148,51 @@
     "proof::evidence_step::tip_at_prefix": "rust/crates/writer/src/pipeline/replay/evidence_step.rs"
   },
   "controls": {
+    "reply_forgets_earlier_uncertainty": {
+      "defect": "Start each send with a clean history even when an earlier attempt is unresolved.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let mut live = before;", "replace": "let mut live = Standing::Clean;"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "send_reply", "category": "assertion failed"}]
+    },
+    "returned_pending_is_transient": {
+      "defect": "Treat a pending return as transient and lose its same-key recourse.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let fate = if pending { Fate::Unknown { recourse: Recourse::SameKey } } else { Fate::Transient };", "replace": "let fate = Fate::Transient;"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "pending_history", "category": "assertion failed"}]
+    },
+    "settlement_ignores_observations": {
+      "defect": "Settle the error as clean even after an occupied or dropped observation.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let state = pending_history(events);", "replace": "let state = Standing::Clean;"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "pending_settlement", "category": "assertion failed"}]
+    },
+    "transaction_borrows_pending_time": {
+      "defect": "Use the pending transaction's timestamp when reconstructing the requested key.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let key = TransactionKey::from_version(version, time);", "replace": "let key = TransactionKey::from_version(version, pending.system_time);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "transaction_key", "category": "assertion failed"}]
+    },
+    "extension_checks_initial_head": {
+      "defect": "Test the extra transaction against the initial head after filling the remaining positions.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let extension = stage(Some(latest), extra);", "replace": "let extension = stage(Some(first), extra);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "tight_capacity", "category": "assertion failed"}]
+    },
+    "own_cut_ignores_pending": {
+      "defect": "Freeze a matching head even while it is pending.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let result = own(latest, recorded, pending);", "replace": "let result = own(latest, recorded, false);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "own_evidence", "category": "assertion failed"}]
+    },
+    "continuation_omits_root": {
+      "defect": "Replay the cut without the root that covers its frame.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let action = replay(&cut, at, frame, root, before);", "replace": "let action = replay(&cut, at, frame, None, before);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "continuation", "category": "assertion failed"}]
+    },
+    "empty_succession_loses_prefix": {
+      "defect": "Drop the captured prefix when no successor is installed.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "return Some(prefix_head);", "replace": "return None;"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "durable_after_succession", "category": "postcondition not satisfied"}]
+    },
+    "resume_uses_logical_position": {
+      "defect": "Resume above the logical version instead of the physical log head.",
+      "mutate": [{"file": "verification/verus/segment_boundary/laws.rs", "find": "let resumed = crate::pipeline::after(head, current, row);", "replace": "let resumed = crate::pipeline::after(current, current, row);"}],
+      "expect": [{"file": "verification/verus/segment_boundary/laws.rs", "function": "a_captured_head_resumes_right_above_itself", "category": "assertion failed"}]
+    },
     "all_diagnostics_are_blank": {
       "defect": "Take diagnostics that hold a field for blank ones.",
       "mutate": [{"file": "rust/crates/value/src/error/diagnostics.rs", "find": "(self.retry_after is None && !self.prior_use_unknown && self.busy_code is None),", "replace": "(self.retry_after is None && !self.prior_use_unknown && self.busy_code is None), self.blank(),"}],
