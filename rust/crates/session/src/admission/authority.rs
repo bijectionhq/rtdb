@@ -17,6 +17,27 @@ pub(crate) enum DatabaseAdmission {
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl DatabaseAdmission {
+    /// A page must pass the check for its original authority, even when that check refuses.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+        requires
+            self matches Self::Capability(permit) ==> call_requires(check, (permit,)),
+            self is Configured ==> call_requires(configured, ()),
+        ensures match self {
+            Self::Capability(permit) => call_ensures(check, (permit,), out),
+            Self::Configured(_) => call_ensures(configured, (), out),
+        },
+    ))]
+    pub(super) fn check_with<E, F, G>(self, check: F, configured: G) -> Result<(), E>
+    where
+        F: FnOnce(Authorized<DatabaseTarget>) -> Result<(), E>,
+        G: FnOnce() -> Result<(), E>,
+    {
+        match self {
+            Self::Capability(permit) => check(permit),
+            Self::Configured(_) => configured(),
+        }
+    }
+
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             *self matches Self::Configured(scope) ==> *out == scope,

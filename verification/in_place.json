@@ -161806,6 +161806,7 @@
         "rtdb_session::session::state::transaction_step::requested_zone": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::write_settings": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::settings_delta": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::admission_step::check_page_permit": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::admission::admission_step::page_capability": "rust/crates/session/src/admission/admission_step.rs",
         "rtdb_session::statement_time::settlement::start_action": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::scope_key": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -162323,12 +162324,12 @@
           "replace": "| Stands::Failed => UncheckedRead::ReadOnly,",
           "defect": "Treat a read outside any stand as read only."
         },
-        "stopped_writer_buffers": {
+        "missing_writer_buffers_plain": {
           "function": "rtdb_session::session::state::transaction_step::application",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
-          "find": "StageApplyAction::ApplyReturning, None) => Application::Stopped,",
-          "replace": "StageApplyAction::ApplyReturning, None) => Application::Buffered,",
-          "defect": "Buffer a write after the transaction stopped writing."
+          "find": "(StageApplyAction::ApplyPlain | StageApplyAction::ApplyReturning, None) => Application::Stopped,",
+          "replace": "(StageApplyAction::ApplyReturning, None) => Application::Stopped,\n        (StageApplyAction::ApplyPlain, None) => Application::Buffered,",
+          "defect": "Buffer a plain write when the expected staged writer is missing."
         },
         "changed_transaction_empty": {
           "function": "rtdb_session::session::state::transaction_step::commit_target",
@@ -163372,6 +163373,34 @@
           "find": "None => out == defaults,",
           "replace": "None => out != defaults,",
           "defect": "Forbid the default read options when no snapshot was declared."
+        },
+        "session_page_without_current_capability": {
+          "function": "rtdb_session::admission::admission_step::check_page_permit",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(missing) => Err(missing),",
+          "replace": "Err(_) => Ok(()),",
+          "defect": "Release a page after the principal lost its capability."
+        },
+        "session_page_without_permit_check": {
+          "function": "rtdb_session::admission::admission_step::check_page_permit",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(capability) => check(permit, capability),",
+          "replace": "Ok(_) => Ok(()),",
+          "defect": "Accept a current capability without checking the original page permit."
+        },
+        "session_ignore_unsettled_outcome": {
+          "function": "rtdb_session::statement_time::settlement::statement_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "let unknown = prior_unknown(&error);",
+          "replace": "let unknown = false;",
+          "defect": "Ignore an unsettled write when classifying a cancelled statement."
+        },
+        "session_treat_every_error_as_cancelled": {
+          "function": "rtdb_session::statement_time::settlement::statement_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "let cancelled = is_cancelled(&error);",
+          "replace": "let cancelled = true;",
+          "defect": "Translate an unrelated error as a statement cancellation."
         },
         "session_attached_admission_defect": {
           "function": "rtdb_session::admission::release_step::attached_admission",

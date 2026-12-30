@@ -26154,7 +26154,7 @@ rust/crates/session/src/admission.rs	authorize_principal	shell	Uses authority_bi
 rust/crates/session/src/admission.rs	authorize_write	shell	Passes native_rights to erasure_target and checks the resulting rights against the attachment.
 rust/crates/session/src/admission.rs	catalog_not_admitted	shell	constructs the error
 rust/crates/session/src/admission.rs	changes	shell	Passes the cancellable wait to context_result and the final authority check to release_delivery.
-rust/crates/session/src/admission.rs	check_access	shell	Checks the permit with page_capability or passes the configured read to grant_check.
+rust/crates/session/src/admission.rs	check_access	shell	Uses check_with to select check_page_permit for the original permit or grant_check for the current configured read.
 rust/crates/session/src/admission.rs	check_attachment	shell	Supplies attachment_check with the capability check when present and delegates placement and cancellation to serving.
 rust/crates/session/src/admission.rs	check_delivery_after_read	shell	revalidates the principal and the attachment after a read
 rust/crates/session/src/admission.rs	check_page	shell	Hands a replica page to check_access or advances the attachment authority before release_page.
@@ -26976,7 +26976,7 @@ rust/crates/session/src/statement_settings.rs	setting_value	shell	reads a litera
 rust/crates/session/src/statement_settings.rs	stated	shell	is_stated decides; names the literal that is null
 rust/crates/session/src/statement_time.rs	check	shell	Supplies the sampled deadline and timeout constructor to deadline_result.
 rust/crates/session/src/statement_time.rs	lapsed	shell	samples the monotonic clock for Limit::lapsed
-rust/crates/session/src/statement_time.rs	retold	shell	Projects prior use and cancellation into statement_error to preserve unsettled writes.
+rust/crates/session/src/statement_time.rs	retold	shell	Supplies statement_error with the prior-use and cancellation predicates and the timeout constructor.
 rust/crates/session/src/statement_time.rs	run	shell	Returns reported_end for the step settled by run_step.
 rust/crates/session/src/statement_time.rs	run_step	shell	Races the deadline from start_action and awaits only the pending future returned by after_cancel.
 rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with

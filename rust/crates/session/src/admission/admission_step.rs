@@ -268,6 +268,27 @@ pub(super) fn page_capability<C, E, F: FnOnce() -> E>(current: Option<C>, denied
     }
 }
 
+/// Check the admitted permit against the current capability, preserving either refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        current is None ==> call_requires(denied, ()),
+        current matches Some(capability) ==> call_requires(check, (permit, capability)),
+    ensures match current {
+        None => out matches Err(missing) && call_ensures(denied, (), missing),
+        Some(capability) => call_ensures(check, (permit, capability), out),
+    },
+))]
+pub(super) fn check_page_permit<P, C, E, F, G>(permit: P, current: Option<C>, denied: F, check: G) -> Result<(), E>
+where
+    F: FnOnce() -> E,
+    G: FnOnce(P, C) -> Result<(), E>,
+{
+    match page_capability(current, denied) {
+        Ok(capability) => check(permit, capability),
+        Err(missing) => Err(missing),
+    }
+}
+
 /// Conceal all but a read-only grant refusal, including a missing reason.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires answer is Err && (!read_only || answer == Err(None)) ==> call_requires(denied, ()),

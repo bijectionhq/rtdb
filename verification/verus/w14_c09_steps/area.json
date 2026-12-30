@@ -65,6 +65,7 @@
     "proof::admission_step::attachment_check": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::lookup_access": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::catalog_result": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::check_page_permit": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::page_capability": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::request_result": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::context_result": "rust/crates/session/src/admission/admission_step.rs",
@@ -113,6 +114,16 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "session_page_without_current_capability": {
+      "defect": "Release a page after the principal lost its capability.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(missing) => Err(missing),", "replace": "Err(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "check_page_permit", "category": "postcondition not satisfied"}]
+    },
+    "session_page_without_permit_check": {
+      "defect": "Accept a current capability without checking the original page permit.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Ok(capability) => check(permit, capability),", "replace": "Ok(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "check_page_permit", "category": "postcondition not satisfied"}]
+    },
     "attachment_check_ignores_a_refusal": {
       "defect": "Admit an attachment whose capability was refused.",
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some(result) => result,", "replace": "Some(_) => Ok(()),"}],

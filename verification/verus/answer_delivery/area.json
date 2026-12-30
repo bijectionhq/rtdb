@@ -11,6 +11,7 @@
     "proof::carried::ScopeFilter::clone": "verification/verus/answer_delivery/proof.rs",
     "proof::carried::Authorized::reader_scope": "verification/verus/answer_delivery/proof.rs",
     "proof::delivery_step::may_leave": "rust/crates/database/src/serving/delivery_step.rs",
+    "proof::authority::DatabaseAdmission::check_with": "rust/crates/session/src/admission/authority.rs",
     "proof::authority::DatabaseAdmission::reader_scope": "rust/crates/session/src/admission/authority.rs",
     "proof::authority::DatabaseAdmission::advanced_by": "rust/crates/session/src/admission/authority.rs",
     "proof::laws::a_withdrawn_right_ends_the_answer": "verification/verus/answer_delivery/laws.rs",
@@ -20,6 +21,16 @@
     "proof::laws::a_refused_chain_admits_nothing_more": "verification/verus/answer_delivery/laws.rs"
   },
   "controls": {
+    "session_bypass_configured_page_check": {
+      "defect": "Release a configured page without checking the current grant.",
+      "mutate": [{"file": "rust/crates/session/src/admission/authority.rs", "find": "Self::Configured(_) => configured(),", "replace": "Self::Configured(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/authority.rs", "function": "check_with", "category": "postcondition not satisfied"}]
+    },
+    "session_bypass_capability_page_check": {
+      "defect": "Release a capability page without checking its permit.",
+      "mutate": [{"file": "rust/crates/session/src/admission/authority.rs", "find": "Self::Capability(permit) => check(permit),", "replace": "Self::Capability(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/authority.rs", "function": "check_with", "category": "postcondition not satisfied"}]
+    },
     "every_permit_has_the_empty_scope": {
       "defect": "Claim that every permit names the labels of value zero.",
       "mutate": [{"file": "verification/verus/answer_delivery/proof.rs", "find": "ensures *out == self.scope()", "replace": "ensures *out == self.scope(), out.0 == 0"}],

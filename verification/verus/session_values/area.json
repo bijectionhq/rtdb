@@ -101,6 +101,16 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "session_ignore_unsettled_outcome": {
+      "defect": "Ignore an unsettled write when classifying a cancelled statement.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "let unknown = prior_unknown(&error);", "replace": "let unknown = false;"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"}]
+    },
+    "session_treat_every_error_as_cancelled": {
+      "defect": "Translate an unrelated error as a statement cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "let cancelled = is_cancelled(&error);", "replace": "let cancelled = true;"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"}]
+    },
     "release_detached_admission": {
       "defect": "Release an admission after its attachment check failed.",
       "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Err(reason) => Err(reason),", "replace": "Err(_) => Ok(admission),"}],
@@ -120,6 +130,76 @@
       "defect": "Translate early errors and bypass the translator for errors after deadline cancellation.",
       "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "settle(result, elapsed)", "replace": "settle(result, !elapsed)"}],
       "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "settle_step", "category": "postcondition not satisfied"}]
+    },
+    "retell_early_failure": {
+      "defect": "The protocol translates early errors and skips expired ones.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Err(error) if elapsed =>", "replace": "Err(error) if !elapsed =>"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "settle", "category": "postcondition not satisfied"}]
+    },
+    "reverse_deadline_check": {
+      "defect": "Accept an expired statement and reject one still within its deadline.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "if lapsed { Err(()) } else { Ok(()) }", "replace": "if lapsed { Ok(()) } else { Err(()) }"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "check_deadline", "category": "postcondition not satisfied"}]
+    },
+    "skip_live_deadline_race": {
+      "defect": "Run a step without the deadline that it still has.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Some((end, false)) => DeadlineAction::Race(end),", "replace": "Some((_, false)) => DeadlineAction::Unbounded,"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "deadline_action", "category": "postcondition not satisfied"}]
+    },
+    "hide_deadline_cancellation": {
+      "defect": "Hide a deadline cancellation from the protocol translator.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "        StepEnd::AfterCancellation(value) => (value, true),", "replace": "        StepEnd::AfterCancellation(value) => (value, false),"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "reported_end", "category": "postcondition not satisfied"}]
+    },
+    "discard_original_error": {
+      "defect": "An error that the deadline does not own is lost.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "if timeout { None } else { Some(error) }", "replace": "if timeout { None } else { None }"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "original_error", "category": "postcondition not satisfied"}]
+    },
+    "skip_protocol_translation": {
+      "defect": "Bypass the protocol translator after deadline cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Settlement::Retell(error) => Err(retell(error)),", "replace": "Settlement::Retell(error) => Err(error),"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "translated_end", "category": "postcondition not satisfied"}]
+    },
+    "ignore_expired_deadline": {
+      "defect": "Let a statement go on after its deadline.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Err(()) => Err(timeout()),", "replace": "Err(()) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "deadline_result", "category": "postcondition not satisfied"}]
+    },
+    "keep_expired_cancellation": {
+      "defect": "Keep the original cancellation even when the timeout owns it.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "match original_error(error, elapsed) {", "replace": "match original_error(error, false) {"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "retold_error", "category": "postcondition not satisfied"}]
+    },
+    "race_expired_deadline": {
+      "defect": "Race an already expired statement instead of cancelling immediately.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Some(at) => Some((at, lapsed())),", "replace": "Some(at) => Some((at, false)),"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "start_action", "category": "postcondition not satisfied"}]
+    },
+    "lose_completed_step": {
+      "defect": "Send a completed step on to cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Some(done) => Some(StepEnd::Finished(done)),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "race_end", "category": "postcondition not satisfied"}]
+    },
+    "mark_settled_step_on_time": {
+      "defect": "Report a step settled after cancellation as an ordinary completion.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "StepEnd::AfterCancellation(value)\n}", "replace": "StepEnd::Finished(value)\n}"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "cancelled_end", "category": "postcondition not satisfied"}]
+    },
+    "suppress_statement_timeout": {
+      "defect": "Preserve a settled cancellation even when the deadline owns it.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "retold_error(error, elapsed, timeout)", "replace": "retold_error(error, false, timeout)"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"}]
+    },
+    "cancel_finished_work": {
+      "defect": "Cancel work even though the step completed first.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "Some(finished) => Ok(finished),", "replace": "Some(_finished) => Err(work),"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "race_outcome", "category": "postcondition not satisfied"}]
+    },
+    "skip_work_cancellation": {
+      "defect": "Leave a step without a result running.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "        Err(pending) => {\n            cancel(pending);\n            None", "replace": "        Err(_) => {\n            None"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "cancel_pending", "category": "postcondition not satisfied"}]
     },
     "a_submitted_abort_counts_as_success": {
       "defect": "Report a submitted abort as a commit.",

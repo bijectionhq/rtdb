@@ -86,9 +86,11 @@ impl StatementTime {
     /// What the client reads for `error`, with which a step ended after the time had run out. An error that leaves a
     /// write unsettled, or that has another reason than the cancelled work, is told as it is.
     pub fn retold(error: Anomaly) -> Anomaly {
-        let unknown = error.prior_use_unknown();
-        let cancelled = error.is(&Kind::Interrupted(InterruptedKind::Cancelled));
-        settlement::statement_error(error, unknown, cancelled, timed_out)
+        settlement::statement_error(
+            error, Anomaly::prior_use_unknown,
+            |reason| reason.is(&Kind::Interrupted(InterruptedKind::Cancelled)),
+            timed_out,
+        )
     }
 
     fn lapsed(&self) -> bool {

@@ -46,13 +46,13 @@ impl DatabaseAdmission {
 
     /// Check the exact capability or the configured account's current grant.
     fn check_access(self, principal: &Principal, database: &str, node: &Node) -> Result<()> {
-        match self {
-            Self::Capability(permit) => {
-                let capability = admission_step::page_capability(principal.role_session(), catalog_not_admitted)?;
-                permit.check_page(capability, node.monotonic().now(), WallTime::from_micros(node.now().0))
-            }
-            Self::Configured(_) => admission_step::grant_check(principal.configured_read(database)),
-        }
+        self.check_with(
+            |permit| admission_step::check_page_permit(
+                permit, principal.role_session(), catalog_not_admitted,
+                |permit, capability| permit.check_page(capability, node.monotonic().now(), WallTime::from_micros(node.now().0)),
+            ),
+            || admission_step::grant_check(principal.configured_read(database)),
+        )
     }
 }
 

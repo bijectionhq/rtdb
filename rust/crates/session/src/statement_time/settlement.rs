@@ -185,12 +185,24 @@ pub(super) fn cancelled_end<T>(value: T) -> StepEnd<T> {
 
 /// Never replace a cancellation that leaves the outcome of an earlier write unknown.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires cancelled && !unknown ==> call_requires(timeout, ()),
+    requires
+        call_requires(prior_unknown, (&error,)),
+        call_requires(is_cancelled, (&error,)),
+        call_ensures(prior_unknown, (&error,), false) && call_ensures(is_cancelled, (&error,), true)
+            ==> call_requires(timeout, ()),
     ensures
-        unknown || !cancelled ==> out == error,
-        cancelled && !unknown ==> call_ensures(timeout, (), out),
+        (out == error && (call_ensures(prior_unknown, (&error,), true) || call_ensures(is_cancelled, (&error,), false)))
+        || (call_ensures(prior_unknown, (&error,), false) && call_ensures(is_cancelled, (&error,), true)
+            && call_ensures(timeout, (), out)),
 ))]
-pub(super) fn statement_error<E, F: FnOnce() -> E>(error: E, unknown: bool, cancelled: bool, timeout: F) -> E {
+pub(super) fn statement_error<E, U, C, F>(error: E, prior_unknown: U, is_cancelled: C, timeout: F) -> E
+where
+    U: FnOnce(&E) -> bool,
+    C: FnOnce(&E) -> bool,
+    F: FnOnce() -> E,
+{
+    let unknown = prior_unknown(&error);
+    let cancelled = is_cancelled(&error);
     let elapsed = super::timeout::report_timeout(unknown, cancelled);
     retold_error(error, elapsed, timeout)
 }
