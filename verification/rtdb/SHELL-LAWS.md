@@ -4279,6 +4279,8 @@ Each keeps its meaning, and no law is deleted.
 | `window-pending` · the session binds the supplied statement timeout | REBOUND to the contracted `statement_budget_ns`. |
 | `window-pending` · each monotonic interval is consumed once | REBOUND to the contracted `wait_completed`. A cancelled wait returns before the elapsed time is sampled and charged. |
 | `window-pending` · the statement timeout, the planned wait and the charge of a completed wait | SPLIT at the contracted `submission_budget`, `plan_retry` and `charge_wait` of `session/src/txn/key_step.rs`. The caller laws hold what is passed to each step, and three new laws hold what each step does with it. |
+| `window-pending` · the session binds the supplied statement timeout | REBOUND to the contracted `SubmissionKey::initial_budget`. The law holds the timeout that the constructor passes, and the key horizon and timeout that `initial_budget` passes on. |
+| `authz-receipt-birth` · a client's key leaves its call only as a digest under its own horizon, of its own kind | REBOUND to the contracted `SubmissionKey::ledger_parts`. The law holds the pair of identity and kind, and that `ledger_key` digests that pair. |
 | `suspension` · the append guard checks the exact recorded effect kind | REBOUND to the public `kind` and `commits_beyond_erasure`. |
 | `temporal-adapters` · the default interval spans all representable times | MOVED to `value/src/time/interval.rs`. |
 

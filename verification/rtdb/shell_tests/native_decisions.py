@@ -14,8 +14,9 @@ class NativeDecisions(ShellCase):
         sample = "each monotonic interval is consumed once and a completed wait charges its full request"
         for law, original, changed in (
             (bound, "let timeout_ns = statement_timeout.map(|duration| duration.as_nanos());", "let timeout_ns = None;"),
-            (bound, "key_step::submission_budget(now, key.not_after(), timeout_ns)",
-             "key_step::submission_budget(now, Timestamp::MAX, timeout_ns)"),
+            (bound, "key_step::submission_budget(now, self.not_after(), timeout)",
+             "key_step::submission_budget(now, Timestamp::MAX, timeout)"),
+            (bound, "key.initial_budget(now, timeout_ns)", "key.initial_budget(now, None)"),
             (started, "client_step::statement_budget_ns(timeout)", "0"),
             (started, "budget::start(now, horizon, client_step", "budget::start(now, Timestamp::MAX, client_step"),
             (bound, "self.budget.send_gate(now, cancelled)", "self.budget.send_gate(now, false)"),
