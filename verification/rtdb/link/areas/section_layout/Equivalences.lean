@@ -24,9 +24,9 @@ theorem link_word_tail (data : List UInt8) (offset : Int) :
     word_tail data offset = wordTail data offset := by
   unfold word_tail wordTail
   by_cases fits : 0 ≤ offset ∧ offset + 8 ≤ (data.length : Int)
-  · rw [if_pos fits, if_pos fits, seqDrop, seqSubrange, if_pos (by omega),
+  · rw [ite_eq_left fits, ite_eq_left fits, seqDrop, seqSubrange, ite_eq_left (by omega),
       List.take_of_length_le (by rw [List.length_drop]; omega)]
-  · rw [if_neg fits, if_neg fits]
+  · rw [ite_eq_right fits, ite_eq_right fits]
 
 theorem link_field_offset (index : Int) : field_offset index = fieldOffset index := by
   unfold field_offset fieldOffset
@@ -47,22 +47,22 @@ theorem link_has_version_slice (size : Int) : has_version_slice size ↔ hasVers
 private theorem take_prefix (data : List UInt8) (n : Nat) (fits : n ≤ data.length) :
     seqTake data ((data.length : Int) - n) = data.take (data.length - n) := by
   have size : (data.length : Int) - n = ((data.length - n : Nat) : Int) := by omega
-  rw [size, seqTake, seqSubrange, if_pos (by omega)]
+  rw [size, seqTake, seqSubrange, ite_eq_left (by omega)]
   simp
 
 theorem link_valid_prefix (data : List UInt8) : valid_prefix data = validKey data := by
   unfold valid_prefix validKey has_slice
   by_cases fits : 16 ≤ data.length
-  · rw [if_pos (by omega), if_pos fits]
+  · rw [ite_eq_left (by omega), ite_eq_left fits]
     exact take_prefix data 16 fits
-  · rw [if_neg (by omega), if_neg fits]
+  · rw [ite_eq_right (by omega), ite_eq_right fits]
 
 theorem link_entry_prefix (data : List UInt8) : entry_prefix data = entryKey data := by
   unfold entry_prefix entryKey has_version_slice
   by_cases fits : 56 ≤ data.length
-  · rw [if_pos (by omega), if_pos fits]
+  · rw [ite_eq_left (by omega), ite_eq_left fits]
     exact congrArg some (take_prefix data 56 fits)
-  · rw [if_neg (by omega), if_neg fits]
+  · rw [ite_eq_right (by omega), ite_eq_right fits]
 
 theorem link_interval_width (lo hi : Int) : interval_width lo hi = width lo hi := by
   simp only [interval_width, width, Int.max_def]

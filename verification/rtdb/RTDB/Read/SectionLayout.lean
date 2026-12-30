@@ -65,7 +65,7 @@ theorem fields_in_order (iid system tx event : Bytes) (i : iid.length = 16)
   have b : fieldOffset 1 = 24 := by decide
   have c : fieldOffset 2 = 32 := by decide
   simp only [wordTail, size, a, b, c]
-  rw [if_pos (by decide), if_pos (by decide), if_pos (by decide)]
+  rw [ite_eq_left (by decide), ite_eq_left (by decide), ite_eq_left (by decide)]
   constructor
   · rw [record, show (16 : Int).toNat = iid.length by omega, List.drop_left, List.append_assoc]
   constructor
@@ -78,14 +78,14 @@ theorem strip_slice (key start stop : Bytes) (a : start.length = 8) (b : stop.le
     validKey (appendSlice key start stop) = key := by
   have size : (appendSlice key start stop).length = key.length + 16 := by
     simp [appendSlice, a, b]
-  rw [validKey, size, if_pos (by omega), Nat.add_sub_cancel, appendSlice, List.take_left]
+  rw [validKey, size, ite_eq_left (by omega), Nat.add_sub_cancel, appendSlice, List.take_left]
 
 theorem strip_entry (key version start stop : Bytes) (v : version.length = 40)
     (a : start.length = 8) (b : stop.length = 8) :
     entryKey (appendSlice (appendVersion key version) start stop) = some key := by
   have size : (appendSlice (appendVersion key version) start stop).length = key.length + 56 := by
     simp [appendSlice, appendVersion, v, a, b, Nat.add_assoc]
-  rw [entryKey, size, if_pos (by omega), Nat.add_sub_cancel, appendSlice, appendVersion,
+  rw [entryKey, size, ite_eq_left (by omega), Nat.add_sub_cancel, appendSlice, appendVersion,
     List.append_assoc, List.take_left]
 
 theorem counts_exactly (lo hi left right now expiry : Int) :
