@@ -718,8 +718,10 @@ mod tests {
                         Some(&cut), Some(&end), |_, value| oracle::passes_filter(*value, odd),
                     ));
                     let mut cut = start;
+                    let mut previous = None;
                     let mut eligible = all.clone();
                     for rank in 0..=size {
+                        assert!(oracle::prefix_cut(start, rank, previous, cut));
                         let found = scan(cut, end);
                         let mut reverse = all.clone();
                         let back = oracle::copy_prefix_hit(reverse.nth_back(oracle::prefix_back_skip(size, rank)));
@@ -748,9 +750,14 @@ mod tests {
                         assert!(oracle::prefix_tail_counts(size, split, rank, tail(0), tail(1)));
                         let ceiling = oracle::prefix_ceiling(through, found);
                         assert!(oracle::prefix_clipped(found, ceiling, scan(cut, ceiling)));
+                        let gap = oracle::prefix_gap_end(found, end);
+                        assert!(oracle::prefix_gap(cut, gap, scan(cut, gap)));
+                        assert!(oracle::prefix_singleton(ceiling, found, scan(gap, ceiling)));
+                        assert!(oracle::prefix_restart(found, next, scan(ceiling, end)));
                         let (valid, resume) = oracle::prefix_advance(size, rank, found, remaining);
                         assert!(valid);
                         let Some(key) = resume else { break };
+                        previous = found;
                         cut = key;
                     }
                 }
@@ -765,6 +772,12 @@ mod tests {
         let hit = Some(((1, 0), 7));
         assert!(!oracle::prefix_step((1, 0), hit, hit, hit));
         assert!(!oracle::prefix_step((0, u32::MAX), hit, hit, None));
+        assert_eq!(oracle::prefix_predecessor((0, 0)), (0, 0));
+        assert_eq!(oracle::prefix_gap_end(hit, (1, 7)), (0, u32::MAX));
+        assert!(!oracle::prefix_gap((0, 0), (0, 1), hit));
+        assert!(!oracle::prefix_singleton((1, 0), hit, None));
+        assert!(!oracle::prefix_cut((0, 0), 1, hit, (0, 0)));
+        assert!(!oracle::prefix_restart(None, hit, hit));
         assert!(!oracle::prefix_exhausted(None, 1));
         assert!(!oracle::prefix_exhausted(hit, 0));
         assert!(!oracle::prefix_complete(2, 1, None, 0));
@@ -798,9 +811,9 @@ mod tests {
                     }
                 }
                 for key in keys {
-                    let borrowed = (key.0, &key.1);
+                    let borrowed = oracle::prefix_borrow(&key);
                     let peer = oracle::prefix_peer(key);
-                    let sibling = (peer.0, &peer.1);
+                    let sibling = oracle::prefix_borrow(&peer);
                     let original = oracle::prefix_value(rows, key);
                     for made in oracle::prefix_edits(original) {
                         let before = rows;
@@ -845,7 +858,7 @@ mod tests {
                             EmptyGroup::<Key>::is_none(&members), EmptyGroup::<Key>::is_none(&group),
                         )));
                         for probe in keys {
-                            let alias = (probe.0, &probe.1);
+                            let alias = oracle::prefix_borrow(&probe);
                             let previous = oracle::prefix_value(before, probe);
                             let expected = oracle::prefix_value(rows, probe);
                             assert!(oracle::prefix_fork_lookup(&saved, &shared, alias, previous, expected));

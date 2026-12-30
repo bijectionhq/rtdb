@@ -11134,3 +11134,65 @@ pub(super) fn prefix_sibling_matches(kept: Option<u32>, held: bool, retained: Op
 pub(super) fn prefix_suffix_bound(key: PairKey) -> PairKey {
     (1, key.1)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == key.0, *out.1 == key.1,
+))]
+pub(super) fn prefix_borrow(key: &PairKey) -> (u32, &u32) {
+    (key.0, &key.1)
+}
+
+// The predecessor of the minimum saturates. An exclusive cut can never return that key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key.1 > 0 { (key.0, (key.1 - 1) as u32) }
+        else if key.0 > 0 { ((key.0 - 1) as u32, u32::MAX) }
+        else { (0u32, 0u32) }),
+))]
+pub(super) fn prefix_predecessor(key: PairKey) -> PairKey {
+    if key.1 != 0 { (key.0, key.1 - 1) }
+    else if key.0 != 0 { (key.0 - 1, u32::MAX) }
+    else { key }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match hit {
+        None => end,
+        Some((key, _)) => if key.1 > 0 { (key.0, (key.1 - 1) as u32) }
+            else if key.0 > 0 { ((key.0 - 1) as u32, u32::MAX) }
+            else { (0u32, 0u32) },
+    }),
+))]
+pub(super) fn prefix_gap_end(hit: PrefixHit, end: PairKey) -> PairKey {
+    match hit { Some((key, _)) => prefix_predecessor(key), None => end }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed is None && (cut.0 < limit.0 || (cut.0 == limit.0 && cut.1 <= limit.1))),
+))]
+pub(super) fn prefix_gap(cut: PairKey, limit: PairKey, observed: PrefixHit) -> bool {
+    observed.is_none() && !prefix_above(cut, limit)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (expected == observed && (expected is Some ==> expected->Some_0.0 == limit)),
+))]
+pub(super) fn prefix_singleton(limit: PairKey, expected: PrefixHit, observed: PrefixHit) -> bool {
+    observed == expected && prefix_resume(limit, expected) == limit
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match previous {
+        Some((key, _)) => rank > 0 && cut == key,
+        None => rank == 0 && cut == start,
+    }),
+))]
+pub(super) fn prefix_cut(start: PairKey, rank: usize, previous: PrefixHit, cut: PairKey) -> bool {
+    previous.is_some() == (rank != 0) && cut == prefix_resume(start, previous)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed == next && (current is None ==> next is None)),
+))]
+pub(super) fn prefix_restart(current: PrefixHit, next: PrefixHit, observed: PrefixHit) -> bool {
+    observed == next && (current.is_some() || next.is_none())
+}

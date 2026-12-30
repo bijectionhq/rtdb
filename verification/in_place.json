@@ -155459,6 +155459,19 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::id::oracle::include_keyword": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::uuid_word": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::reserved_partition": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::key_placement": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::derived_byte": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::placed_byte": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_borrow": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_predecessor": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_gap_end": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_gap": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_singleton": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_cut": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_restart": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::id::oracle::next_word": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::draw_kind": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::short_length": "rust/crates/storage-encoding/src/id/oracle.rs",
@@ -163923,6 +163936,97 @@
           "find": "Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },",
           "replace": "Some(v) => Some(((1, suffix), v)),",
           "defect": "Returns an even right-hand fallback in an odd-only search."
+        },
+        "id_oracle_include_keyword_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::include_keyword",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    width != 0",
+          "replace": "    width > 1",
+          "defect": "Drops single-byte keyword boundaries."
+        },
+        "id_oracle_uuid_word_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::uuid_word",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    (high as u128) * 18446744073709551616 + low as u128",
+          "replace": "    (low as u128) * 18446744073709551616 + high as u128",
+          "defect": "Swaps the two UUID words."
+        },
+        "id_oracle_reserved_partition_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::reserved_partition",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    column.len() == 3 && column[0] == b'_' && column[1] == b'i' && column[2] == b'd'",
+          "replace": "    column.len() == 3 && column[0] == b'_' && column[1] == b'i' && column[2] == b'i'",
+          "defect": "Accepts the wrong reserved partition name."
+        },
+        "id_oracle_key_placement_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::key_placement",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    by_key && !by_id",
+          "replace": "    by_key || !by_id",
+          "defect": "Allows overlapping key and ID placement."
+        },
+        "id_oracle_derived_byte_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::derived_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    if index < 8 { base[index] } else { digest[index - 8] }",
+          "replace": "    if index < 8 { base[index] } else { digest[index - 7] }",
+          "defect": "Shifts the derived digest by one byte."
+        },
+        "id_oracle_placed_byte_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::placed_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    if index < 4 { place[index] } else { home[index - 4] }",
+          "replace": "    if index < 4 { place[index] } else { home[index - 3] }",
+          "defect": "Drops the first byte of the home address."
+        },
+        "keyed_oracle_prefix_borrow_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_borrow",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    (key.0, &key.1)",
+          "replace": "    (key.0, &key.0)",
+          "defect": "Borrows the prefix in place of its suffix."
+        },
+        "keyed_oracle_prefix_predecessor_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_predecessor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    else if key.0 != 0 { (key.0 - 1, u32::MAX) }",
+          "replace": "    else if key.0 != 0 { (key.0 - 1, 0) }",
+          "defect": "Wraps to the first suffix of the preceding prefix."
+        },
+        "keyed_oracle_prefix_gap_end_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_gap_end",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    match hit { Some((key, _)) => prefix_predecessor(key), None => end }",
+          "replace": "    match hit { Some((key, _)) => key, None => end }",
+          "defect": "Includes the hit in the empty gap."
+        },
+        "keyed_oracle_prefix_gap_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_gap",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    observed.is_none() && !prefix_above(cut, limit)",
+          "replace": "    observed.is_none() && !prefix_above(limit, cut)",
+          "defect": "Reverses the gap bounds."
+        },
+        "keyed_oracle_prefix_singleton_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_singleton",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    observed == expected && prefix_resume(limit, expected) == limit",
+          "replace": "    observed == expected || prefix_resume(limit, expected) == limit",
+          "defect": "Accepts a missing singleton at the expected ceiling."
+        },
+        "keyed_oracle_prefix_cut_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_cut",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    previous.is_some() == (rank != 0) && cut == prefix_resume(start, previous)",
+          "replace": "    previous.is_some() == (rank == 0) && cut == prefix_resume(start, previous)",
+          "defect": "Requires a previous hit at the initial cut."
+        },
+        "keyed_oracle_prefix_restart_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_restart",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    observed == next && (current.is_some() || next.is_none())",
+          "replace": "    observed == next && (current.is_some() || next.is_some())",
+          "defect": "Permits a successor after exhaustion."
         },
         "id_oracle_next_word_fault": {
           "function": "rtdb_storage_encoding::id::oracle::next_word",

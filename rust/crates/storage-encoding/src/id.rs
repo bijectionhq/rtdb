@@ -293,10 +293,11 @@ mod derived_tests {
     #[test]
     fn a_derived_iid_takes_its_base_row_s_cell_and_eight_bytes_of_its_own_digest() {
         let base = Iid([1, 2, 3, 4, 5, 6, 7, 8, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee, 0xee]);
-        let derived = Iid::derived(&base, &[9; 12]);
+        let digest = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+        let derived = Iid::derived(&base, &digest);
         assert_eq!(derived.cell(), base.cell());
         assert_eq!(derived.cell(), 0x0102_0304_0506_0708);
-        assert_eq!(derived.0[8..], [9; 8]);
+        assert_eq!(derived.0, std::array::from_fn(|i| super::oracle::derived_byte(&base.0, &digest, i)));
     }
 }
 
@@ -307,7 +308,9 @@ mod placement_tests {
     #[test]
     fn a_placed_iid_is_its_place_then_twelve_bytes_of_its_entity_digest() {
         let home = Iid(std::array::from_fn(|byte| byte as u8));
-        let iid = Iid::placed([0xaa, 0xbb, 0xcc, 0xdd], &home);
+        let place = [0xaa, 0xbb, 0xcc, 0xdd];
+        let iid = Iid::placed(place, &home);
+        assert_eq!(iid.0, std::array::from_fn(|i| oracle::placed_byte(&place, &home.0, i)));
         assert_eq!(iid.to_string(), "aabbccdd000102030405060708090a0b");
     }
 
@@ -346,7 +349,7 @@ mod placement_tests {
             assert!(reserved_column(column), "{column}");
             assert!(!reserved_column(&format!("{column}_app")), "{column}");
             let class = PlacementClass::PartitionBy { column: column.into() };
-            assert_eq!(class.validate().is_ok(), column == "_id");
+            assert_eq!(class.validate().is_ok(), oracle::reserved_partition(column.as_bytes()));
         }
         for column in ["_rtdb_", "_rtdb_π", "_rtdb_written_basis", "_rtdb_range_event_position"] {
             assert!(reserved_column(column));
@@ -376,7 +379,7 @@ mod placement_tests {
         assert_eq!(class.validate().unwrap_err().code, rtdb_value::errors::PLACEMENT_INVALID, "no client names the key's place");
         assert_eq!(class.validate_catalog(), Ok(()));
         assert!(PlacementClass::Group { name: "family".into(), column: KEY_PREFIX_COLUMN.into() }.validate_catalog().is_err());
-        assert!(class.placed_by_key_place() && !class.placed_by_id());
+        assert!(oracle::key_placement(class.placed_by_key_place(), class.placed_by_id()));
         assert!(!PlacementClass::PartitionBy { column: "customer".into() }.placed_by_key_place());
         assert!(!PlacementClass::Home.placed_by_key_place());
     }
@@ -486,6 +489,7 @@ impl fmt::Display for TableRef {
 
 #[cfg_attr(not(test), expect(dead_code, reason = "Only the identity tests call the verified corpus oracle."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "The oracle contracts bound the address and column offsets.")]
 mod oracle;
 
 #[cfg(test)]
@@ -506,7 +510,7 @@ mod typed_range_tests {
         }
         for text in texts {
             ids.push(EntityId::String(text.to_owned()));
-            if !text.is_empty() { ids.push(EntityId::Keyword(Keyword::from_name(text))); }
+            if oracle::include_keyword(text.len()) { ids.push(EntityId::Keyword(Keyword::from_name(text))); }
         }
         for bytes in [[0; 16], { let mut low = [0; 16]; low[15] = 1; low }, { let mut high = [0; 16]; high[0] = 0x80; high }, [0xff; 16]] {
             ids.push(EntityId::Uuid(bytes));
@@ -531,7 +535,7 @@ mod typed_range_tests {
                 Kind::Text => EntityId::String(short(next()).into_iter().map(|byte| char::from(oracle::ascii_byte(byte))).collect()),
                 Kind::Keyword => EntityId::Keyword(Keyword::from_name(format!("k{}", oracle::keyword_suffix(next())))),
                 Kind::Integer => EntityId::Integer(oracle::draw_integer(next(), next())),
-                Kind::Uuid => EntityId::Uuid([next().to_be_bytes(), next().to_be_bytes()].concat().try_into().unwrap()),
+                Kind::Uuid => EntityId::Uuid(oracle::uuid_word(next(), next()).to_be_bytes()),
                 Kind::Binary => EntityId::Binary(short(next())),
             }
         }).collect()

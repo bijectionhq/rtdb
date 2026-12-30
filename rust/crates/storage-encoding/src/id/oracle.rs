@@ -95,3 +95,47 @@ pub(super) fn in_range(at_or_above: bool, below_end: Option<bool>) -> bool {
         None => at_or_above,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (width > 0),
+))]
+pub(super) fn include_keyword(width: usize) -> bool {
+    width != 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == high as int * 18446744073709551616 + low as int,
+))]
+pub(super) fn uuid_word(high: u64, low: u64) -> u128 {
+    (high as u128) * 18446744073709551616 + low as u128
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (column@.len() == 3 && column@[0] == 95 && column@[1] == 105 && column@[2] == 100),
+))]
+pub(super) fn reserved_partition(column: &[u8]) -> bool {
+    column.len() == 3 && column[0] == b'_' && column[1] == b'i' && column[2] == b'd'
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (by_key && !by_id),
+))]
+pub(super) fn key_placement(by_key: bool, by_id: bool) -> bool {
+    by_key && !by_id
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 16,
+    ensures out == (if index < 8 { base@[index as int] } else { digest@[index - 8] }),
+))]
+pub(super) fn derived_byte(base: &[u8; 16], digest: &[u8; 12], index: usize) -> u8 {
+    if index < 8 { base[index] } else { digest[index - 8] }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires index < 16,
+    ensures out == (if index < 4 { place@[index as int] } else { home@[index - 4] }),
+))]
+pub(super) fn placed_byte(place: &[u8; 4], home: &[u8; 16], index: usize) -> u8 {
+    if index < 4 { place[index] } else { home[index - 4] }
+}
