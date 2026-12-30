@@ -11,7 +11,8 @@
     "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "find": "Answered::Full => false,",
     "replace": "Answered::Full => true,",
-    "theorem": "link_was_applied"
+    "theorem": "link_was_applied",
+    "also_fails": ["link_sole_spec"]
   },
   {
     "name": "a_guarded_application_reads_as_whole",
