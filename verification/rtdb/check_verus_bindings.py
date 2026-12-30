@@ -2,7 +2,8 @@
 
 For each `verification/verus/*/area.json`: the area names at least one `required_functions` entry (the solver
 evidence `run.py` gates on) and at least one mutation control, and carries no retired `min_verified_functions`
-count; every source file the harness includes through `#[path]` or `mod` exists; every `required_functions` entry
+count; every `#[path]` is relative so it follows the staged copy; every source file the harness includes
+through `#[path]` or `mod` exists; every `required_functions` entry
 and every control's `expect` entry names a staged file that still defines that function; and every control's
 `find` string occurs exactly once both in its staged file and after earlier edits in that control.
 Expected diagnostics use the runner's file, bare function name and category.
@@ -57,7 +58,13 @@ def harness_sources(root, area):
         except FileNotFoundError:
             problems.append(f"{area.name}: harness includes missing {relative}")
             continue
+        except (IsADirectoryError, NotADirectoryError):
+            problems.append(f"{area.name}: harness source {relative} is not a file")
+            continue
         for included in PATH_ATTRIBUTE.findall(text):
+            if Path(included).is_absolute():
+                problems.append(f"{area.name}: {relative} includes absolute path {included} that bypasses staging")
+                continue
             target = (source.parent / included).resolve()
             if not target.is_relative_to(root):
                 problems.append(f"{area.name}: {relative} includes {included} outside the repository")
@@ -429,6 +436,32 @@ class BindingTests(unittest.TestCase):
             self.assertEqual(check(root), ["sample: caller source ../outside.rs must be relative to the repository"])
             (area / "proof.rs").write_text('#[path = "../../../../outside.rs"]\nmod step;\n')
             self.assertTrue(any("outside the repository" in p for p in check(root)))
+
+    def test_absolute_path_into_checkout_bypasses_the_staged_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            (area / "proof.rs").write_text(f'#[path = "{source}"]\nmod step;\n')
+            sources, problems = harness_sources(root, area)
+            self.assertEqual(problems, [
+                f"sample: verification/verus/sample/proof.rs includes absolute path {source} that bypasses staging",
+            ])
+            self.assertNotIn(self.SOURCE, sources)
+
+    def test_non_file_includes_do_not_stop_the_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, source = self.fixture(directory)
+            harness = area / "proof.rs"
+            harness.write_text(harness.read_text() + (
+                '#[path = "laws.rs/child.rs"]\nmod child;\n'
+                '#[path = "nested"]\nmod nested;\n'
+            ))
+            (area / "nested").mkdir()
+            source.rename(source.with_name("moved.rs"))
+            self.assertCountEqual(harness_problems(root, area), [
+                "sample: harness source verification/verus/sample/laws.rs/child.rs is not a file",
+                "sample: harness source verification/verus/sample/nested is not a file",
+                f"sample: harness includes missing {self.SOURCE}",
+            ])
 
     def test_transitive_path_with_verifier_attribute_is_staged(self):
         with tempfile.TemporaryDirectory() as directory:
