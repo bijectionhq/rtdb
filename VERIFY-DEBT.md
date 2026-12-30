@@ -14157,3 +14157,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   These controls cover 28 distinct functions because both key harnesses require `texts_are_ordered`.
   Only source review and Git whitespace checks ran.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py AREA --full-controls` for each of `keep_run`, `lawful_keys`, `text_lookup` and `top_rows`.
+- **test(bindings): challenge 25 uncovered laws in 16 areas (2026-12-30).**
+  Each mutation matches once by source inspection.
+  The expected diagnostics remain unverified.
+  - [ ] Run `python3 -B verification/rtdb/run_area.py AREA --full-controls` for `disposal_step`, `epoch_step`, `erase_notice`, `erase_relatives`, `floor_raise_step`, `leaf_rights`, `ledger_marks`, `line_versions`, `listen_step`, `mark_register`, `member_due`, `member_log`, `operator_permit`, `overlooked_erase`, `owed_erase`, `parked_step`.

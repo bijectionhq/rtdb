@@ -24,6 +24,11 @@
     "proof::laws::a_late_erase_is_pressed": "verification/verus/member_due/laws.rs"
   },
   "controls": {
+    "defer_late_erase": {
+      "defect": "Stop pressing an erase once it is late.",
+      "mutate": [{"file": "verification/verus/member_due/laws.rs", "find": "assert(now.late ==> now.drive is Pressing);", "replace": "assert(now.late ==> !(now.drive is Pressing));"}],
+      "expect": [{"file": "verification/verus/member_due/laws.rs", "function": "a_late_erase_is_pressed", "category": "assertion failed"}]
+    },
     "the_wake_of_the_work_is_ignored": {
       "defect": "The review does not know when the work starts.",
       "mutate": [

@@ -17,6 +17,16 @@
     "proof::operator_step::operator_admitted": "rust/crates/trust/src/operator_step.rs"
   },
   "controls": {
+    "swap_expiry_and_check_time": {
+      "defect": "Reverse the expiry comparison when checking a certificate after its cutoff.",
+      "mutate": [{"file": "verification/verus/operator_permit/laws.rs", "find": "is_live(later, cutoff)", "replace": "is_live(cutoff, later)"}],
+      "expect": [{"file": "verification/verus/operator_permit/laws.rs", "function": "an_ended_certificate_permits_nothing", "category": "assertion failed"}]
+    },
+    "ignore_operator_revocation": {
+      "defect": "Check a revoked operator as though no revocation named it.",
+      "mutate": [{"file": "verification/verus/operator_permit/laws.rs", "find": "permit_use(now, cutoff, observed, certified, revoked)", "replace": "permit_use(now, cutoff, observed, certified, false)"}],
+      "expect": [{"file": "verification/verus/operator_permit/laws.rs", "function": "what_stands_is_live", "category": "assertion failed"}]
+    },
     "a_certificate_is_live_at_its_end": {
       "defect": "A certificate is taken at the very time from which it counts as ended.",
       "mutate": [

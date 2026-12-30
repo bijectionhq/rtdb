@@ -20,6 +20,16 @@
     "proof::laws::the_next_erase_names_the_one_before": "verification/verus/owed_erase/laws.rs"
   },
   "controls": {
+    "replay_only_the_suffix": {
+      "defect": "Restart the suffix from the original state and discard the prefix.",
+      "mutate": [{"file": "verification/verus/owed_erase/laws.rs", "find": "ensures run(held, first + rest) == run(run(held, first), rest),", "replace": "ensures run(held, first + rest) == run(held, rest),"}],
+      "expect": [{"file": "verification/verus/owed_erase/laws.rs", "function": "two_parts_are_the_whole", "category": "postcondition not satisfied"}]
+    },
+    "accept_repeated_position": {
+      "defect": "Accept a second erase at the same position.",
+      "mutate": [{"file": "verification/verus/owed_erase/laws.rs", "find": "assert(!taken);", "replace": "assert(taken);"}],
+      "expect": [{"file": "verification/verus/owed_erase/laws.rs", "function": "a_record_is_folded_once", "category": "assertion failed"}]
+    },
     "the_second_erase_names_the_head_of_the_first": {
       "defect": "The second record carries the name that stood before the first.",
       "mutate": [

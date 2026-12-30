@@ -19,6 +19,16 @@
     "proof::laws::a_delayed_raise_stays_behind_the_close": "verification/verus/mark_register/laws.rs"
   },
   "controls": {
+    "close_from_scratch": {
+      "defect": "Close a fresh register and overwrite the held mark.",
+      "mutate": [{"file": "verification/verus/mark_register/laws.rs", "find": "= closing(held) { assert(follows(shown(held), next)); }", "replace": "= closing(None) { assert(follows(shown(held), next)); }"}],
+      "expect": [{"file": "verification/verus/mark_register/laws.rs", "function": "a_mark_never_falls", "category": "assertion failed"}]
+    },
+    "retry_against_old_mark": {
+      "defect": "Retry against the mark from before the successful raise.",
+      "mutate": [{"file": "verification/verus/mark_register/laws.rs", "find": "let retry = advancing(Some(&raised), to, after, number);", "replace": "let retry = advancing(Some(held), to, after, number);"}],
+      "expect": [{"file": "verification/verus/mark_register/laws.rs", "function": "a_delayed_raise_stays_behind_the_close", "category": "assertion failed"}]
+    },
     "a_retry_consumes_another_entry": {
       "defect": "A retry on an open mark falls through to the next-entry check and can be refused or counted twice.",
       "mutate": [

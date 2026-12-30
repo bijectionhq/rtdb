@@ -18,6 +18,16 @@
     "proof::laws::a_line_shares_all_of_itself": "verification/verus/line_versions/laws.rs"
   },
   "controls": {
+    "distinguish_shared_commits": {
+      "defect": "Treat divergent commits as the same version and shared commits as distinct.",
+      "mutate": [{"file": "verification/verus/line_versions/laws.rs", "find": "assert(out == (commit(one, version) == commit(other, version)));", "replace": "assert(out == (commit(one, version) != commit(other, version)));"}],
+      "expect": [{"file": "verification/verus/line_versions/laws.rs", "function": "a_number_means_one_commit_exactly_where_the_lines_share_it", "category": "assertion failed"}]
+    },
+    "exclude_last_self_version": {
+      "defect": "Exclude the maximum version from a line's own history.",
+      "mutate": [{"file": "verification/verus/line_versions/laws.rs", "find": "assert(out);", "replace": "assert(out == (version < u64::MAX));"}],
+      "expect": [{"file": "verification/verus/line_versions/laws.rs", "function": "a_line_shares_all_of_itself", "category": "assertion failed"}]
+    },
     "a_missing_slice_disappears_before_epoch": {
       "defect": "A valid-time cap before zero hides an entry with no slice.",
       "mutate": [{

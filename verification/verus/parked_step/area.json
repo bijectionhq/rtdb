@@ -15,6 +15,16 @@
     "proof::laws::a_resume_seats_above_the_epoch_of_every_erase": "verification/verus/parked_step/laws.rs"
   },
   "controls": {
+    "forget_non_erase_barrier": {
+      "defect": "Clear the non-erase barrier after a later erase.",
+      "mutate": [{"file": "verification/verus/parked_step/laws.rs", "find": "assert(after.non_erase is Some);", "replace": "assert(after.non_erase is None);"}],
+      "expect": [{"file": "verification/verus/parked_step/laws.rs", "function": "a_non_erase_ends_the_verified_prefix", "category": "assertion failed"}]
+    },
+    "reuse_retired_epoch": {
+      "defect": "Seat the successor at the retired epoch.",
+      "mutate": [{"file": "verification/verus/parked_step/laws.rs", "find": "assert(epoch <= retired < successor);", "replace": "assert(epoch <= retired && retired == successor);"}],
+      "expect": [{"file": "verification/verus/parked_step/laws.rs", "function": "a_resume_seats_above_the_epoch_of_every_erase", "category": "assertion failed"}]
+    },
     "a_stale_version_erases": {
       "defect": "An erase that saw an earlier version of the parked head moves it.",
       "mutate": [

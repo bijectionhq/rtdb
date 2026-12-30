@@ -15,6 +15,11 @@
     "proof::laws::a_settled_log_gives_no_reason": "verification/verus/member_log/laws.rs"
   },
   "controls": {
+    "logged_means_settled": {
+      "defect": "Settle a logged job before its frames are destroyed.",
+      "mutate": [{"file": "verification/verus/member_log/laws.rs", "find": "let done = settled(facts);", "replace": "let done = facts.logged;"}],
+      "expect": [{"file": "verification/verus/member_log/laws.rs", "function": "a_settled_log_gives_no_reason", "category": "assertion failed"}]
+    },
     "a_paid_job_keeps_the_log_open": {
       "defect": "Keep the log open for a job that owes nothing.",
       "mutate": [{"file": "verification/verus/member_log/laws.rs", "find": "    requires !paid(owing),\n{\n    let before = joined(first, owing);", "replace": "{\n    let before = joined(first, owing);"}],

@@ -26,6 +26,11 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "ignore_lowest_hold": {
+      "defect": "Raise the floor without applying the lowest hold.",
+      "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "let end = raise_end(requested, clamp);", "replace": "let end = raise_end(requested, None);"}],
+      "expect": [{"file": "verification/verus/floor_raise_step/laws.rs", "function": "a_raise_never_passes_a_hold", "category": "assertion failed"}]
+    },
     "no_hold_is_the_lowest": {
       "defect": "Claim that the lowest hold lies below every hold.",
       "mutate": [

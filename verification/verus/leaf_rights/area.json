@@ -45,6 +45,16 @@
     "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
+    "birth_grants_every_possible_right": {
+      "defect": "Give a single birth every right available at any birth.",
+      "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "assert(at_birth ==> ever);", "replace": "assert(ever ==> at_birth);"}],
+      "expect": [{"file": "verification/verus/leaf_rights/laws.rs", "function": "no_question_adds_a_right", "category": "assertion failed"}]
+    },
+    "retain_database_access": {
+      "defect": "Retain a database right for an access mask with only lifecycle permissions.",
+      "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "assert(!kept);", "replace": "assert(kept);"}],
+      "expect": [{"file": "verification/verus/leaf_rights/laws.rs", "function": "who_orders_acts_alone_reads_and_writes_nothing", "category": "assertion failed"}]
+    },
     "empty_birth_extends_erase": {
       "defect": "Extend Erase at a birth that extends nothing.",
       "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "leaf.at_birth(false, false)", "replace": "leaf.at_birth(true, false)"}],

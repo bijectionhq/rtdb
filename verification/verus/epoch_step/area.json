@@ -27,6 +27,11 @@
     "proof::laws::a_written_row_moves_its_table": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
+    "accept_changed_expectation": {
+      "defect": "Accept the whole expectation despite a moved or exhausted version.",
+      "mutate": [{"file": "verification/verus/epoch_step/laws.rs", "find": "assert(out != Ok::<bool, ()>(true));", "replace": "assert(out == Ok::<bool, ()>(true));"}],
+      "expect": [{"file": "verification/verus/epoch_step/laws.rs", "function": "one_moved_version_refuses_them_all", "category": "assertion failed"}]
+    },
     "a_moved_version_is_not_named": {
       "defect": "The version that a record moved is left out of the comparison.",
       "mutate": [

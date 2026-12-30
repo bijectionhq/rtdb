@@ -34,6 +34,11 @@
     "proof::listen_step::alarm": "rust/crates/net/src/listen/listen_step.rs"
   },
   "controls": {
+    "reset_start_on_retry": {
+      "defect": "Restart the wait at time zero when handling earlier retries.",
+      "mutate": [{"file": "verification/verus/listen_step/laws.rs", "find": "a_wait_keeps_its_start(start, tries.drop_last());", "replace": "a_wait_keeps_its_start(0, tries.drop_last());"}],
+      "expect": [{"file": "verification/verus/listen_step/laws.rs", "function": "a_wait_keeps_its_start", "category": "postcondition not satisfied"}]
+    },
     "a_silent_peer_ends_too_early": {
       "defect": "Claim that a silent peer is late one tick before its limit.",
       "mutate": [

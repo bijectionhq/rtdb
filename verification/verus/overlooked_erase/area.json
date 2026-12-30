@@ -20,6 +20,16 @@
     "proof::laws::a_file_passed_over_holds_nothing_erased": "verification/verus/overlooked_erase/laws.rs"
   },
   "controls": {
+    "forget_named_versions": {
+      "defect": "Skip a file whose ended version was named beyond the erase time.",
+      "mutate": [{"file": "verification/verus/overlooked_erase/laws.rs", "find": "reaches_back(earliest, t_e, last_named);\n    assert(visited);", "replace": "reaches_back(earliest, t_e, None);\n    assert(visited);"}],
+      "expect": [{"file": "verification/verus/overlooked_erase/laws.rs", "function": "a_file_with_an_ended_version_is_visited", "category": "assertion failed"}]
+    },
+    "skip_at_the_erase_boundary": {
+      "defect": "Treat a version exactly at the erase time as safe to skip.",
+      "mutate": [{"file": "verification/verus/overlooked_erase/laws.rs", "find": "assert(!visited ==> !may_be_ended(at, t_e, last_named));", "replace": "assert((!visited || at == t_e) ==> !may_be_ended(at, t_e, last_named));"}],
+      "expect": [{"file": "verification/verus/overlooked_erase/laws.rs", "function": "a_file_passed_over_holds_nothing_erased", "category": "assertion failed"}]
+    },
     "a_repairable_read_ends_the_search": {
       "defect": "The caller treats an unreadable key home or an incomplete inventory as damage to the entry itself.",
       "mutate": [

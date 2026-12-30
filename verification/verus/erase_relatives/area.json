@@ -30,6 +30,16 @@
     "proof::laws::an_end_keeps_it": "verification/verus/erase_relatives/laws.rs"
   },
   "controls": {
+    "require_an_attempt_for_soundness": {
+      "defect": "Declare a database unsound solely because it has no birth attempts.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "ensures sound(w),", "replace": "ensures !sound(w),"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "a_database_without_an_attempt_is_sound", "category": "postcondition not satisfied"}]
+    },
+    "reopen_closed_door": {
+      "defect": "Reopen the edge register while claiming no new relative can appear.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "keeps(w, Door { closed: true, ..w }),", "replace": "keeps(w, Door { closed: false, ..w }),"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "an_end_keeps_it", "category": "postcondition not satisfied"}]
+    },
     "the_head_does_not_move": {
       "defect": "The next entry is looked for under the head from before it.",
       "mutate": [

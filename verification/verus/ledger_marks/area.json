@@ -37,6 +37,16 @@
     "proof::laws::a_retired_entry_is_not_entered_again": "verification/verus/ledger_marks/laws.rs"
   },
   "controls": {
+    "zero_based_erase_number": {
+      "defect": "Number the first erase zero.",
+      "mutate": [{"file": "verification/verus/ledger_marks/laws.rs", "find": "assert(number == Some(1u64));", "replace": "assert(number == Some(0u64));"}],
+      "expect": [{"file": "verification/verus/ledger_marks/laws.rs", "function": "the_first_erase_is_entry_one", "category": "assertion failed"}]
+    },
+    "drop_retired_count": {
+      "defect": "Count only the entries still listed when restoring a mark.",
+      "mutate": [{"file": "verification/verus/ledger_marks/laws.rs", "find": "assert(number == gone_of(ledger.retired) + ledger.positions@.len());", "replace": "assert(number == ledger.positions@.len());"}],
+      "expect": [{"file": "verification/verus/ledger_marks/laws.rs", "function": "a_mark_put_back_counts_every_entry", "category": "assertion failed"}]
+    },
     "lost_erase_counts_as_accounted": {
       "defect": "Count every remembered erase as accounted where one is reported as lost.",
       "mutate": [{"file": "verification/verus/ledger_marks/laws.rs", "find": "if lost.is_none() {", "replace": "if lost.is_some() {"}],

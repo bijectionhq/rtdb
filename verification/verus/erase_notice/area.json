@@ -30,6 +30,11 @@
     "proof::erase_notice::reaches_table": "rust/crates/changes/src/changes/erase_notice.rs"
   },
   "controls": {
+    "block_unrelated_restore": {
+      "defect": "Block a restore even though no erase reads or may read its interval.",
+      "mutate": [{"file": "verification/verus/erase_notice/laws.rs", "find": "PastRestore::new(starts_empty, erases);\n    assert(past is Some);", "replace": "PastRestore::new(starts_empty, erases);\n    assert(past is None);"}],
+      "expect": [{"file": "verification/verus/erase_notice/laws.rs", "function": "a_stranger_passes_the_restore", "category": "assertion failed"}]
+    },
     "a_holder_is_taken_as_a_reader_from_genesis": {
       "defect": "A reader who may hold an erased row passes as one from before the first commit.",
       "mutate": [

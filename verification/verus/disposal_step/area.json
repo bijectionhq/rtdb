@@ -34,6 +34,11 @@
     "proof::laws::the_final_read_covers_the_seal": "verification/verus/disposal_step/laws.rs"
   },
   "controls": {
+    "accept_conflicting_disposals": {
+      "defect": "Accept conflicting disposal endings as agreement.",
+      "mutate": [{"file": "verification/verus/disposal_step/laws.rs", "find": "assert(out is Err);", "replace": "assert(out is Ok);"}],
+      "expect": [{"file": "verification/verus/disposal_step/laws.rs", "function": "two_endings_are_none", "category": "assertion failed"}]
+    },
     "settled_write_ignores_deadline": {
       "defect": "A replay accepts a permanent receipt for the same end with a different lease deadline.",
       "mutate": [
