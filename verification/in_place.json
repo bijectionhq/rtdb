@@ -209398,6 +209398,13 @@
           "find": "        Answered::Applied => Some(ops),",
           "replace": "        Answered::Applied => None,"
         },
+        "tx_sole_ignores_guards": {
+          "function": "rtdb_tx_derive::family::request::kept_arm::sole",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "Answered::Applied => if guarded { None } else { Some(submit) },",
+          "replace": "Answered::Applied => Some(submit),",
+          "defect": "A guarded application exposes a submission whose premises were withheld."
+        },
         "tx_sole_accepts_denials": {
           "function": "rtdb_tx_derive::family::request::kept_arm::sole",
           "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
