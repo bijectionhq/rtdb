@@ -47,6 +47,12 @@ Borrowed names need `Clone` on the borrowed component for `Lent`, while `Stored`
 The erased `Lent` marker requires the private `LentForm` so a downstream crate cannot implement it for a reference to its own non-cloneable key.
 The same check pins the three Verus lending relations, including preservation of the prefix for a borrowed pair.
 
+The comparison also does not check which types implement an empty marker.
+In `blob/src/io_region/shared.rs`, the erased and in-place implementations of `Known` cover `Arc<T>` for `T: ?Sized`, including the trait objects that hold root read authority.
+The mounted proof is generic over handles and assumes that comparison tests identity and cloning preserves it.
+The external implementation supplies no proof of those premises for `Arc`.
+The erasure test makes type inference ambiguous if a plain integer or a boxed integer acquires the marker.
+
 ## Generated codecs
 
 The checker reads the writer and reader templates in `codec-derive` but does not expand `image_proof!`.

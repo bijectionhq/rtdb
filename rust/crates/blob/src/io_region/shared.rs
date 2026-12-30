@@ -1,6 +1,7 @@
 //! Lists of shared things that hold each of them once, as a read holds its contexts and the owners of what it reads.
 //!
-//! What makes two of them the same is the premise [`Shared`]. `verification/verus/shared_once` mounts this file.
+//! The proof in `verification/verus/shared_once` assumes that comparison tests handle identity and cloning preserves it.
+//! Both callers use `Arc::ptr_eq` and `Arc::clone` for that purpose.
 
 #![allow(unexpected_cfgs)]
 
@@ -10,7 +11,7 @@ use vstd::prelude::*;
 #[cfg(not(verus_keep_ghost))]
 pub(crate) trait Known {}
 #[cfg(not(verus_keep_ghost))]
-impl<T> Known for T {}
+impl<T: ?Sized> Known for std::sync::Arc<T> {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -72,7 +73,7 @@ mod believed {
     use vstd::prelude::*;
     vstd::prelude::verus! {
         #[verifier::external]
-        impl<T> super::Known for T {
+        impl<T: ?Sized> super::Known for std::sync::Arc<T> {
             open spec fn leads_to(&self) -> int { 0 }
         }
     }
@@ -145,6 +146,26 @@ pub(crate) fn joined<T: Known, Same: Fn(&T, &T) -> bool, Share: Fn(&T) -> T>(
 mod tests {
     use std::sync::Arc;
     use super::*;
+
+    #[test]
+    fn plain_values_do_not_acquire_handle_identity_on_erasure() {
+        trait Candidate<Kind> { fn check() {} }
+        impl<T> Candidate<()> for T {}
+        struct Handle;
+        impl<T: Known> Candidate<Handle> for T {}
+
+        <u64 as Candidate<_>>::check();
+        <Box<u64> as Candidate<_>>::check();
+    }
+
+    #[test]
+    fn a_join_distinguishes_allocations_behind_trait_objects() {
+        let a: Arc<dyn Send + Sync> = Arc::new(1);
+        let b: Arc<dyn Send + Sync> = Arc::new(1);
+        let out = joined(vec![a.clone()], &[a.clone(), b.clone()], Arc::ptr_eq, Arc::clone);
+        assert_eq!(out.len(), 2);
+        assert!([a, b].iter().zip(&out).all(|(one, held)| Arc::ptr_eq(one, held)));
+    }
 
     #[test]
     fn a_joined_list_holds_each_handle_once_and_the_first_list_first() {
