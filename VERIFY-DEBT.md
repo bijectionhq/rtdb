@@ -14915,3 +14915,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(preflight): follow exact replica authority into the shared grant decision (2026-12-30, unverified).** The capability law quoted the binding before `150aa575f74`.
   Three companion laws and seven planted errors cover capability selection, refusal and disclosure.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(controls): 52 planted errors in pure decisions that had one (2026-12-30, by reading).** The search found seven required functions without a control in `in_place.json`, all in `format`, `frame-evidence` and `value`. None is changed here: the edits drafted for `Stored::contains`, `Pair::commit` and `Pair::restore` stand in the areas `bloom_container` and `canonical_codec` already, and the other four are the proofs of `Pair::exact`, `Listed::exact`, `Rounds::exact` and `Text::exact`.
+  These edits therefore add a second planted error to executable functions that had exactly one in `in_place.json`: 9 in `read`, 7 in `adapter-api`, 7 in `lang`, 6 in `catalog`, 6 in `flight-sql`, 5 in `query-scan`, 5 in `reclaim`, 4 in `cell` and 3 in `deploy-config`.
+  All edit a body, and none gives the same source as a single edit of a register or a Verus area.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `read`, `adapter-api`, `lang`, `catalog`, `flight-sql`, `query-scan`, `reclaim`, `cell` and `deploy-config`.
