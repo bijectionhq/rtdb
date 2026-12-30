@@ -310,7 +310,7 @@
     },
     "collect_wrong_result": {
       "defect": "Discards every result of the per-row predicate.",
-      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "    held\n}", "replace": "    Vec::new()\n}"}],
+      "mutate": [{"file": "verification/verus/filter_meaning/cells.rs", "find": "        held.push(bit);\n        at += 1;\n    }\n    held\n}", "replace": "        held.push(bit);\n        at += 1;\n    }\n    Vec::new()\n}"}],
       "expect": [{"file": "verification/verus/filter_meaning/cells.rs", "function": "collect", "category": "postcondition not satisfied"}]
     },
     "filled_loses_a_row": {
@@ -375,8 +375,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/leaf.rs",
-          "find": "compare_values(left, right)",
-          "replace": "compare_values(right, left)"
+          "find": "pub fn compare(left: &Value, right: &Value) -> (out: Ordering)\n    ensures out == order(*left, *right),\n{\n    compare_values(left, right)\n}",
+          "replace": "pub fn compare(left: &Value, right: &Value) -> (out: Ordering)\n    ensures out == order(*left, *right),\n{\n    compare_values(right, left)\n}"
         }
       ],
       "expect": [
@@ -392,8 +392,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/filter/meaning.rs",
-          "find": "            return true;\n        }\n        at += 1;\n    }\n    false\n}\n\n/// Whether the order of `left`",
-          "replace": "            return true;\n        }\n        at += 1;\n    }\n    true\n}\n\n/// Whether the order of `left`"
+          "find": "                    implies one_is(terms@, row, terms@.len(), want) by { assert(truth(terms@[at as int], row) == Some(want)); }\n            }\n            return true;\n        }\n        at += 1;\n    }\n    false\n}",
+          "replace": "                    implies one_is(terms@, row, terms@.len(), want) by { assert(truth(terms@[at as int], row) == Some(want)); }\n            }\n            return true;\n        }\n        at += 1;\n    }\n    true\n}"
         }
       ],
       "expect": [
@@ -426,8 +426,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/filter/meaning.rs",
-          "find": "            return false;\n        }\n        at += 1;\n    }\n    true\n}\n\n/// Whether some term is known",
-          "replace": "            return false;\n        }\n        at += 1;\n    }\n    false\n}\n\n/// Whether some term is known"
+          "find": "                    implies !each_is(terms@, row, terms@.len(), want) by { assert(truth(terms@[at as int], row) != Some(want)); }\n            }\n            return false;\n        }\n        at += 1;\n    }\n    true\n}",
+          "replace": "                    implies !each_is(terms@, row, terms@.len(), want) by { assert(truth(terms@[at as int], row) != Some(want)); }\n            }\n            return false;\n        }\n        at += 1;\n    }\n    false\n}"
         }
       ],
       "expect": [
@@ -460,8 +460,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/filter/mask.rs",
-          "find": "        }\n    }\n    Ok(acc)\n}",
-          "replace": "        }\n    }\n    { let _ = acc; Ok(kernels::filled(page, !every)) }\n}"
+          "find": "            return Ok(acc);\n        }\n    }\n    Ok(acc)\n}",
+          "replace": "            return Ok(acc);\n        }\n    }\n    { let _ = acc; Ok(kernels::filled(page, !every)) }\n}"
         }
       ],
       "expect": [
@@ -859,8 +859,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/filter/kind.rs",
-          "find": "=> if nullable { None } else { Some(Fault::MissingField) }",
-          "replace": "=> None"
+          "find": "        (Some((_, nullable)), None) => if nullable { None } else { Some(Fault::MissingField) },",
+          "replace": "        (Some((_, nullable)), None) => None,"
         }
       ],
       "expect": [
@@ -876,8 +876,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/filter/kind.rs",
-          "find": "Kind::Vector | Kind::Point | Kind::List | Kind::Struct",
-          "replace": "Kind::Vector | Kind::Point | Kind::Struct"
+          "find": "        Kind::Vector | Kind::Point | Kind::List | Kind::Struct | Kind::Geometry => Some(Fault::NoOrder(wants)),",
+          "replace": "        Kind::Vector | Kind::Point | Kind::Struct | Kind::Geometry => Some(Fault::NoOrder(wants)),"
         }
       ],
       "expect": [
@@ -1046,8 +1046,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/filter/kernels.rs",
-          "find": "=> *scale == *given,",
-          "replace": "=> *scale <= *given,"
+          "find": "        (Cells::Decimals { scale, .. }, Value::Decimal { scale: given, .. }) => *scale == *given,",
+          "replace": "        (Cells::Decimals { scale, .. }, Value::Decimal { scale: given, .. }) => *scale <= *given,"
         }
       ],
       "expect": [
@@ -1131,8 +1131,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/filter/kernels.rs",
-          "find": "Some(leaf::text_begins(text, prefix.as_str()))",
-          "replace": "Some(leaf::text_begins(text, text))"
+          "find": "            Some(text) => Some(leaf::text_begins(text, prefix.as_str())),",
+          "replace": "            Some(text) => Some(leaf::text_begins(text, text)),"
         }
       ],
       "expect": [
@@ -1165,8 +1165,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/filter/kernels.rs",
-          "find": "        i += 1;\n    }\n    false\n}",
-          "replace": "        i += 1;\n    }\n    true\n}"
+          "find": "                proof! { assert(units.is(i as int, unit@)); }\n                return true;\n            }\n        }\n        i += 1;\n    }\n    false\n}",
+          "replace": "                proof! { assert(units.is(i as int, unit@)); }\n                return true;\n            }\n        }\n        i += 1;\n    }\n    true\n}"
         }
       ],
       "expect": [
@@ -1182,8 +1182,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/sections/filter/kernels.rs",
-          "find": "        _ => return Err(unsupported()),\n    };\n    let units",
-          "replace": "        _ => return Ok(filled(page, true)),\n    };\n    let units"
+          "find": "        (Column::Units, Value::Binary(unit)) => unit,\n        _ => return Err(unsupported()),\n    };\n    let units = cells::units(page)?;",
+          "replace": "        (Column::Units, Value::Binary(unit)) => unit,\n        _ => return Ok(filled(page, true)),\n    };\n    let units = cells::units(page)?;"
         }
       ],
       "expect": [
@@ -1199,8 +1199,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/cells.rs",
-          "find": "    cells[at]\n",
-          "replace": "    None\n"
+          "find": "    ensures out == cells@[at as int],\n{\n    cells[at]\n}",
+          "replace": "    ensures out == cells@[at as int],\n{\n    None\n}"
         }
       ],
       "expect": [
@@ -1216,8 +1216,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/cells.rs",
-          "find": "Some(own) => Some(own.as_str())",
-          "replace": "Some(_) => None"
+          "find": "    match &cells[at] { Some(own) => Some(own.as_str()), None => None }",
+          "replace": "    match &cells[at] { Some(_) => None, None => None }"
         }
       ],
       "expect": [
@@ -1233,8 +1233,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/cells.rs",
-          "find": "Some(own) => Some(own.as_slice())",
-          "replace": "Some(_) => None"
+          "find": "    match &cells[at] { Some(own) => Some(own.as_slice()), None => None }",
+          "replace": "    match &cells[at] { Some(_) => None, None => None }"
         }
       ],
       "expect": [
@@ -1250,8 +1250,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/cells.rs",
-          "find": "    units.spans[at]\n",
-          "replace": "    (0, 0)\n"
+          "find": "    ensures out == units.spans@[at as int],\n{\n    units.spans[at]\n}",
+          "replace": "    ensures out == units.spans@[at as int],\n{\n    (0, 0)\n}"
         }
       ],
       "expect": [
@@ -1267,8 +1267,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/cells.rs",
-          "find": "    bytes(units.members, at)\n",
-          "replace": "    None\n"
+          "find": "        None => units.members@[at as int] is None,\n    },\n{\n    bytes(units.members, at)\n}",
+          "replace": "        None => units.members@[at as int] is None,\n    },\n{\n    None\n}"
         }
       ],
       "expect": [
@@ -1301,8 +1301,8 @@
       "mutate": [
         {
           "file": "rust/crates/read/src/filter/meaning.rs",
-          "find": "    out\n}\n\n/// Whether the truth of `filter`",
-          "replace": "    !out\n}\n\n/// Whether the truth of `filter`"
+          "find": "            and_holds(*terms, row, want, out);\n        }\n    }\n    out\n}",
+          "replace": "            and_holds(*terms, row, want, out);\n        }\n    }\n    !out\n}"
         }
       ],
       "expect": [
@@ -1318,8 +1318,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/leaf.rs",
-          "find": "(self.score)(*area)",
-          "replace": "(self.score)(0)"
+          "find": "    fn spatial(&self, area: &u64) -> (out: Option<bool>) {\n        proof { use_type_invariant(self); }\n        (self.score)(*area)\n    }",
+          "replace": "    fn spatial(&self, area: &u64) -> (out: Option<bool>) {\n        proof { use_type_invariant(self); }\n        (self.score)(0)\n    }"
         }
       ],
       "expect": [
@@ -1352,8 +1352,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/cells.rs",
-          "find": "    Refused::Unsupported\n}",
-          "replace": "    Refused::Column\n}"
+          "find": "pub fn unsupported() -> (out: Refused)\n    ensures out is Unsupported,\n{\n    Refused::Unsupported\n}",
+          "replace": "pub fn unsupported() -> (out: Refused)\n    ensures out is Unsupported,\n{\n    Refused::Column\n}"
         }
       ],
       "expect": [
@@ -1369,8 +1369,8 @@
       "mutate": [
         {
           "file": "verification/verus/filter_meaning/leaf.rs",
-          "find": "    crate::filter::Column::Field(*column)\n}",
-          "replace": "    crate::filter::Column::Id\n}"
+          "find": "pub fn field(column: &u64) -> (out: crate::filter::Column)\n    ensures out == crate::filter::Column::Field(*column),\n{\n    crate::filter::Column::Field(*column)\n}",
+          "replace": "pub fn field(column: &u64) -> (out: crate::filter::Column)\n    ensures out == crate::filter::Column::Field(*column),\n{\n    crate::filter::Column::Id\n}"
         }
       ],
       "expect": [
