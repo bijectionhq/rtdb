@@ -13,6 +13,41 @@
     "proof::value_tag::read_tag": "rust/crates/format/src/timeseries/value_tag.rs"
   },
   "controls": {
+    "int64_read_as_float64": {
+      "defect": "The tag of integers is read as floats.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "        0 => Some(TimeSeriesValueType::Int64),\n", "replace": "        0 => Some(TimeSeriesValueType::Float64),\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "read_tag", "category": "postcondition not satisfied"}]
+    },
+    "float64_read_as_int64": {
+      "defect": "The tag of floats is read as integers.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "        1 => Some(TimeSeriesValueType::Float64),\n", "replace": "        1 => Some(TimeSeriesValueType::Int64),\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "read_tag", "category": "postcondition not satisfied"}]
+    },
+    "bytes_read_as_utf8": {
+      "defect": "The tag of bytes is read as text.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "        2 => Some(TimeSeriesValueType::Bytes),\n", "replace": "        2 => Some(TimeSeriesValueType::Utf8),\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "read_tag", "category": "postcondition not satisfied"}]
+    },
+    "bool_tag_is_refused": {
+      "defect": "The tag of booleans is refused as unknown.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "        4 => Some(TimeSeriesValueType::Bool),\n", "replace": "        4 => None,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "read_tag", "category": "postcondition not satisfied"}]
+    },
+    "bytes_written_as_utf8": {
+      "defect": "A column of bytes is stored under the tag of text.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "\n        TimeSeriesValueType::Bytes => 2,\n", "replace": "\n        TimeSeriesValueType::Bytes => 3,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "tag_of", "category": "postcondition not satisfied"}]
+    },
+    "utf8_written_as_bytes": {
+      "defect": "A column of text is stored under the tag of bytes.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "\n        TimeSeriesValueType::Utf8 => 3,\n", "replace": "\n        TimeSeriesValueType::Utf8 => 2,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "tag_of", "category": "postcondition not satisfied"}]
+    },
+    "bool_written_under_an_unknown_tag": {
+      "defect": "A column of booleans is stored under a tag that no reader knows.",
+      "mutate": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "find": "\n        TimeSeriesValueType::Bool => 4,\n", "replace": "\n        TimeSeriesValueType::Bool => 5,\n"}],
+      "expect": [{"file": "rust/crates/format/src/timeseries/value_tag.rs", "function": "tag_of", "category": "postcondition not satisfied"}]
+    },
     "utf8_read_as_bytes": {
       "defect": "A Utf8 column is read back as Bytes, so its strings lose their type.",
       "mutate": [

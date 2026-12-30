@@ -10,6 +10,56 @@
     "proof::recordable::recordable": "rust/crates/read/src/query_witness/recordable.rs"
   },
   "controls": {
+    "a_stamped_answer_is_held": {
+      "defect": "An answer whose rows carry write times is held, though a later read need not give the same times.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "asked.stamped || !asked.section_fits", "replace": "!asked.section_fits"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_foreign_section_position_is_held": {
+      "defect": "An answer is held although its position continues another operator.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "asked.stamped || !asked.section_fits", "replace": "asked.stamped"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_series_is_refused": {
+      "defect": "A series over all places is refused although it has a replay of its own.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "(asked.every_place && !asked.whole_series)", "replace": "asked.every_place"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_page_of_rows_counts_as_a_part": {
+      "defect": "An answer from rows is held as a page of an aggregate.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "Compared::Rows => !stopped,", "replace": "Compared::Rows => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_committed_answer_forgets_its_staged_rows": {
+      "defect": "An answer that is compared from committed rows alone is held with staged rows.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "!stopped && !asked.staged,", "replace": "!stopped,"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_committed_answer_counts_as_a_part": {
+      "defect": "An answer from committed rows is held as a page of an aggregate.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "!stopped && !asked.staged,", "replace": "!asked.staged,"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_fused_answer_counts_as_a_part": {
+      "defect": "A fused ranking is held as a page of an aggregate.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "!stopped && shared", "replace": "shared"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "an_unbounded_part_is_held": {
+      "defect": "A page of an aggregate over unbounded places is held.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "let replays_part = !asked.staged && asked.bounded;", "replace": "let replays_part = !asked.staged;"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_aggregate_needs_a_replay_by_parts": {
+      "defect": "A whole aggregate is refused where its places are unbounded or its rows staged.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "replays_part || !(stopped || asked.resumes_section)", "replace": "replays_part"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
+    "an_incomparable_answer_is_held": {
+      "defect": "An answer that cannot be compared is held.",
+      "mutate": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "find": "Compared::Never => false,", "replace": "Compared::Never => true,"}],
+      "expect": [{"file": "rust/crates/read/src/query_witness/recordable.rs", "function": "recordable", "category": "postcondition not satisfied"}]
+    },
     "an_answer_over_a_whole_table_is_held": {
       "defect": "An answer over every place is held, so each commit of the table would replay it.",
       "mutate": [

@@ -10,6 +10,26 @@
     "proof::overload_choice::choose": "rust/crates/lang/src/overload_choice.rs"
   },
   "controls": {
+    "a_planned_overload_is_passed_over": {
+      "defect": "A row passes over the overload that was planned for its types.",
+      "mutate": [{"file": "rust/crates/lang/src/overload_choice.rs", "find": "Fit::Planned => return Some(at),", "replace": "Fit::Planned => {}"}],
+      "expect": [{"file": "rust/crates/lang/src/overload_choice.rs", "function": "choose", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "the_first_match_is_not_kept": {
+      "defect": "The first overload that admits the row is never kept as the best one.",
+      "mutate": [{"file": "rust/crates/lang/src/overload_choice.rs", "find": "                    None => true,\n", "replace": "                    None => false,\n"}],
+      "expect": [{"file": "rust/crates/lang/src/overload_choice.rs", "function": "choose", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "the_best_match_is_told_as_the_first_leg": {
+      "defect": "The rank of the best overload is kept with the place of the first leg.",
+      "mutate": [{"file": "rust/crates/lang/src/overload_choice.rs", "find": "best = Some((at, place));", "replace": "best = Some((0, place));"}],
+      "expect": [{"file": "rust/crates/lang/src/overload_choice.rs", "function": "choose", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "an_admitting_overload_is_dropped": {
+      "defect": "A row is refused although an overload admits it.",
+      "mutate": [{"file": "rust/crates/lang/src/overload_choice.rs", "find": "        Some((held, _)) => Some(held),\n", "replace": "        Some(_) => None,\n"}],
+      "expect": [{"file": "rust/crates/lang/src/overload_choice.rs", "function": "choose", "category": "postcondition not satisfied"}]
+    },
     "a_row_that_no_overload_takes_gets_the_first": {
       "defect": "A row whose type no overload takes silently runs the function of the first planned type.",
       "mutate": [

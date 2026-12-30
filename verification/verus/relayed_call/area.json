@@ -16,6 +16,11 @@
     "proof::laws::a_second_call_is_refused": "verification/verus/relayed_call/laws.rs"
   },
   "controls": {
+    "a_later_call_is_told_as_the_first": {
+      "defect": "A used session answers that each later call is its first.",
+      "mutate": [{"file": "rust/crates/grpc/src/relayed_call.rs", "find": "        first\n    }", "replace": "        let _ = first;\n        true\n    }"}],
+      "expect": [{"file": "rust/crates/grpc/src/relayed_call.rs", "function": "takes", "category": "postcondition not satisfied"}]
+    },
     "the_first_call_is_forgotten": {
       "defect": "The first call never takes the session, so the second is let in.",
       "mutate": [

@@ -11,6 +11,16 @@
     "proof::direction::direction": "rust/crates/index/src/direction.rs"
   },
   "controls": {
+    "an_infinite_vector_is_told_as_zero": {
+      "defect": "A vector with an infinite component is reported as zero.",
+      "mutate": [{"file": "rust/crates/index/src/direction.rs", "find": "return Direction::NotFinite;", "replace": "return Direction::Zero;"}],
+      "expect": [{"file": "rust/crates/index/src/direction.rs", "function": "direction", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_vector_points_somewhere": {
+      "defect": "A vector counts as nonzero before any component is read.",
+      "mutate": [{"file": "rust/crates/index/src/direction.rs", "find": "let mut all_zero = true;", "replace": "let mut all_zero = false;"}],
+      "expect": [{"file": "rust/crates/index/src/direction.rs", "function": "direction", "category": "invariant not satisfied before loop"}]
+    },
     "an_infinity_is_a_number": {
       "defect": "A component that is infinite passes as a number.",
       "mutate": [

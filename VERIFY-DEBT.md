@@ -901,6 +901,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Challenge 32 unplanted arms and operands in ten thinly controlled areas (2026-12-30, unverified).**
+  Run the bindings gate and `python3 -B verification/rtdb/run_area.py <area> --full-controls` centrally for `audience_step`, `recordable`, `overload_choice`, `ts_value_tag`, `zone_way_out`, `copy_trust`, `page_age`, `raised_time`, `relayed_call` and `vector_direction`.
+  Each new control changes one production body and expects one failure in that function alone.
+
 - [ ] **test(bindings) Bind collection claims and drop authority in cell_head_checks (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py cell_head_checks --full-controls` centrally.
   Confirm evidence for the five claim functions, both composition laws and all 28 new controls.
