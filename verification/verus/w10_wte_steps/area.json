@@ -120,6 +120,156 @@
     "proof::runner_step::due_destination": "rust/crates/cell/src/dues/due_runner/runner_step.rs"
   },
   "controls": {
+    "second_follower_admitted": {
+      "defect": "Admit another follower on a seat that already has one.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    !has_writer && follower_count == 0\n", "replace": "    !has_writer\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "follower_assign_admitted", "category": "postcondition not satisfied"}]
+    },
+    "foreign_follower_accepted": {
+      "defect": "Accept follower state owned by another caller.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    same_owner && !has_writer\n", "replace": "    !has_writer\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "follower_state_admitted", "category": "postcondition not satisfied"}]
+    },
+    "vacant_epoch_authorizes": {
+      "defect": "Grant authority on an empty seat when epochs match.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    has_writer && current_epoch == expected_epoch\n", "replace": "    current_epoch == expected_epoch\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "writer_authority_matches", "category": "postcondition not satisfied"}]
+    },
+    "representable_duration_clamped": {
+      "defect": "Saturate durations that fit in a u64.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "        micros as u64\n", "replace": "        u64::MAX\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "saturating_duration_micros", "category": "postcondition not satisfied"}]
+    },
+    "foreign_empty_root_accepted": {
+      "defect": "Accept another database's empty root without a declared loss.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    lost || (own && empty_basis)\n", "replace": "    lost || empty_basis\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "loss_image_owned", "category": "postcondition not satisfied"}]
+    },
+    "later_moment_regresses": {
+      "defect": "Move a later census moment back to the floor.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    if moment < floor { floor } else { moment }\n", "replace": "    floor\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "census_bound", "category": "postcondition not satisfied"}]
+    },
+    "grant_skips_lower_bound": {
+      "defect": "Ignore the lower bound when it is the latest grant input.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "find": "    census_bound(census_bound(census, upper), lower)\n", "replace": "    census_bound(census, upper)\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/pipeline_step.rs", "function": "grant_floor", "category": "postcondition not satisfied"}]
+    },
+    "closed_input_serves_head": {
+      "defect": "Serve the local head after input closes.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    !input_closed && is_writer && !has_failure\n", "replace": "    is_writer && !has_failure\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_status_ok", "category": "postcondition not satisfied"}]
+    },
+    "missing_commit_stands": {
+      "defect": "Accept a settled stand with no committed head.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    has_committed && !closed && !unsettled\n", "replace": "    !closed && !unsettled\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_stand_ok", "category": "postcondition not satisfied"}]
+    },
+    "ack_bypasses_restore_floor": {
+      "defect": "Allow an acknowledged position below the restorable floor.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    position >= restorable_floor && position >= ack_position\n", "replace": "    position >= ack_position\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "local_head_covers_floors", "category": "postcondition not satisfied"}]
+    },
+    "covered_region_reports_lag": {
+      "defect": "Count coverage ahead of the acknowledgement as exposure.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    if ack_version >= covered { ack_version - covered } else { 0 }\n", "replace": "    if ack_version >= covered { ack_version - covered } else { covered - ack_version }\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "region_exposure_versions", "category": "postcondition not satisfied"}]
+    },
+    "unselected_fork_filtered": {
+      "defect": "Filter a fork that has no selection.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "    if has_selection { ForkBirthKind::Filtered } else { ForkBirthKind::Shared }\n", "replace": "    ForkBirthKind::Filtered\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "fork_birth_kind", "category": "postcondition not satisfied"}]
+    },
+    "job_error_is_overtaken": {
+      "defect": "Classify an ordinary job failure as an overtaken ledger.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "find": "        AcceptJobDisposition::Err\n", "replace": "        AcceptJobDisposition::Overtaken\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs", "function": "accept_job_disposition", "category": "postcondition not satisfied"}]
+    },
+    "judged_database_owes_root": {
+      "defect": "Keep a root obligation after every judgement is complete.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    !is_disposed && !all_judged\n", "replace": "    !is_disposed\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "database_owes_root_flag", "category": "postcondition not satisfied"}]
+    },
+    "audit_alone_does_not_wait": {
+      "defect": "Skip an outstanding audit when no root is owed.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    audit_owed || owes_root\n", "replace": "    owes_root\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "waits_for_audit_flag", "category": "postcondition not satisfied"}]
+    },
+    "unpassed_audit_accepted": {
+      "defect": "Accept a missing audit passage when no audit is owed.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    passed_under && !audit_owed\n", "replace": "    !audit_owed\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "audited_under_flag", "category": "postcondition not satisfied"}]
+    },
+    "recorded_destruction_ignored": {
+      "defect": "Ignore recorded frame destruction before disposal.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    has_destroyed || is_disposed\n", "replace": "    is_disposed\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "frames_destroyed_flag", "category": "postcondition not satisfied"}]
+    },
+    "disposal_loses_audit_time": {
+      "defect": "Lose the disposal audit time when no destruction time was recorded.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "        None => if is_disposed { audit_passed_at } else { None },\n", "replace": "        None => None,\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "frames_destroyed_time", "category": "postcondition not satisfied"}]
+    },
+    "unheld_frames_visible": {
+      "defect": "Show frames that were never held.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    has_held && !has_destroyed_at\n", "replace": "    !has_destroyed_at\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "frames_held_visible", "category": "postcondition not satisfied"}]
+    },
+    "disposal_waits_for_retirement": {
+      "defect": "Require a retirement record and expired lease even after disposal.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    is_disposed || (has_retired && lease_expired)\n", "replace": "    has_retired && lease_expired\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "images_retired_flag", "category": "postcondition not satisfied"}]
+    },
+    "retirement_record_lost": {
+      "defect": "Discard the recorded retirement time before disposal.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "        RetiredTimeSource::Recorded\n", "replace": "        RetiredTimeSource::None\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "images_retired_time_source", "category": "postcondition not satisfied"}]
+    },
+    "empty_rings_accepted": {
+      "defect": "Allow a first swap attempt with no rings.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    rings_empty || duplicate_attempt\n", "replace": "    duplicate_attempt\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "swap_intent_rejected", "category": "postcondition not satisfied"}]
+    },
+    "same_end_conflicts": {
+      "defect": "Report a conflict when the same disposal end is repeated.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "find": "    had_prior && prior_end != new_end\n", "replace": "    had_prior\n"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/progress_step.rs", "function": "disposal_end_conflicts", "category": "postcondition not satisfied"}]
+    },
+    "retention_omits_retry": {
+      "defect": "Omit the retry interval when the retention deadline fits.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "        unreadable_by_micros + retry_micros\n", "replace": "        unreadable_by_micros\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "drop_retained_through", "category": "postcondition not satisfied"}]
+    },
+    "negative_boundary_expires_early": {
+      "defect": "Expire at the last retained millisecond on exact negative boundaries.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "        if r == 0 { -q + 1 } else { -q }\n", "replace": "        -q\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "drop_expiry_millis", "category": "postcondition not satisfied"}]
+    },
+    "counter_aliases_kinds": {
+      "defect": "Charge each failure kind to the first kind's buckets.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "    kind_index * num_buckets + bucket\n", "replace": "    bucket\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "failure_counter_index", "category": "postcondition not satisfied"}]
+    },
+    "applied_report_contended": {
+      "defect": "Flag an applied report as contended unless it was also ignored.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "    if is_applied || is_ignored {\n", "replace": "    if is_ignored {\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "report_apply_verdict", "category": "postcondition not satisfied"}]
+    },
+    "millis_lose_precision": {
+      "defect": "Convert representable milliseconds to seconds during clamping.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "    if ms <= i64::MAX as u128 { ms as i64 } else { i64::MAX }\n", "replace": "    if ms <= i64::MAX as u128 { (ms / 1_000) as i64 } else { i64::MAX }\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "clamp_millis", "category": "postcondition not satisfied"}]
+    },
+    "micros_lose_precision": {
+      "defect": "Convert representable microseconds to milliseconds during clamping.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "    if us <= i64::MAX as u128 { us as i64 } else { i64::MAX }\n", "replace": "    if us <= i64::MAX as u128 { (us / 1_000) as i64 } else { i64::MAX }\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "clamp_micros_i64", "category": "postcondition not satisfied"}]
+    },
+    "negative_nap_skipped": {
+      "defect": "Skip the wall-clock wait for a negative nonzero interval.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "find": "    nap != 0\n", "replace": "    nap > 0\n"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/runner_step.rs", "function": "until_wall_should_sleep", "category": "postcondition not satisfied"}]
+    },
     "tx_absent_row_skipped": {
       "defect": "Skip an absent row when no missing cells were recorded.",
       "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs", "find": "    !in_rows || in_lacks\n", "replace": "    in_lacks\n"}],

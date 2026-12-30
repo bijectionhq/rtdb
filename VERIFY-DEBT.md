@@ -15060,3 +15060,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The controls of the four `exact` proofs edit the `same` that they conclude; the others edit the body.
   A text search found each edit once. Nothing was compiled, tested or proved, so each expected failure is a claim.
   - [ ] Run the 60 new controls of these seven crates centrally and confirm that each breaks the postcondition of its function.
+- **test(bindings): challenge 30 more writer, erasure and due decisions in w10_wte_steps (2026-12-30, by reading).**
+  Each function already had a control for another decision.
+  Each new edit matched once in the Rust source.
+  The expected postcondition failures await central verification.
+  - [ ] Run `python3 verification/rtdb/run_area.py w10_wte_steps --full-controls` centrally.
