@@ -41,6 +41,11 @@
     "proof::laws::cursor_questions_obey_eq": "verification/verus/paging/laws.rs"
   },
   "controls": {
+    "text_has_no_lawful_equality": {
+      "defect": "Compare the text of cursors without a lawful equality.",
+      "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "assert(<str as PartialEqSpec<str>>::obeys_eq_spec());", "replace": "assert(!<str as PartialEqSpec<str>>::obeys_eq_spec());"}],
+      "expect": [{"file": "verification/verus/paging/laws.rs", "function": "cursor_questions_obey_eq", "category": "assertion failed"}]
+    },
     "a_part_holds_other_rows": {
       "defect": "Say that a part holds other rows than the listing it was read from.",
       "mutate": [{"file": "verification/verus/paging/laws.rs", "find": "assert(part.rows@[i] == listing[i]);", "replace": "assert(part.rows@[i] != listing[i]);"}],

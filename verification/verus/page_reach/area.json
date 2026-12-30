@@ -225,6 +225,16 @@
     "proof::path::ObjectKey::clone": "rust/crates/blob/src/key/path.rs"
   },
   "controls": {
+    "a_name_ends_in_another_byte": {
+      "defect": "End a name in another byte than its digest has last.",
+      "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "assert(bytes.last() == fixed::hex(opaque)[63]);", "replace": "assert(bytes.last() != fixed::hex(opaque)[63]);"}],
+      "expect": [{"file": "verification/verus/page_reach/mounted.rs", "function": "suffix", "category": "assertion failed"}]
+    },
+    "a_catalog_is_labelled_as_a_collection": {
+      "defect": "Write the label of a catalog as that of a collection.",
+      "mutate": [{"file": "verification/verus/page_reach/routing.rs", "find": "assert(\"catalog\".spec_bytes() =~= catalog());", "replace": "assert(\"catalog\".spec_bytes() =~= collection());"}],
+      "expect": [{"file": "verification/verus/page_reach/routing.rs", "function": "labels", "category": "assertion failed"}]
+    },
     "alias_family_spaces": {
       "defect": "Let equal relative keys identify the same object across different families.",
       "mutate": [{"file": "verification/verus/page_reach/mounted.rs", "find": "(a == b && left.raw() == right.raw())", "replace": "(left.raw() == right.raw())"}],

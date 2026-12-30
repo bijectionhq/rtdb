@@ -14195,3 +14195,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The pinned Datum sources are not in the checkout, so the control of `box_tree` was judged by its laws alone.
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `apply_before_observe`, `box_tree`, `decimal_total`, `directory_parts`, `filter_meaning`, `frame_keys`, `plan_driver`, `recent_counts`, `retained_watch_ack`, `section_order`, `sketch_bytes`, `spatial_key`, `timeline_tree`, `unnamed_row`, `value_identity`, `zone_compiled`.
+- **test(bindings): 15 functions and laws of 13 areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of any area expected it to fail.
+  Each edit turns a claim inside the law itself or drops the step that proves it, so that no other function should fail.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  The pinned Datum sources are not in the checkout, so the controls of `box_tree` and `cover_reach` were judged by their laws alone.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `bound_erases`, `box_tree`, `cover_reach`, `filter_meaning`, `log_refusal`, `page_reach`, `paging`, `receipt_visibility`, `restore_spans`, `root_cover`, `row_chains`, `sql_ident`, `variance_places`.

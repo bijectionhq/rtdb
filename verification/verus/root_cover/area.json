@@ -112,6 +112,11 @@
     "proof::laws::the_oldest_lost_row_is_told": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
+    "a_row_of_the_table_is_not_listed": {
+      "defect": "Take the last row for one of another table.",
+      "mutate": [{"file": "verification/verus/root_cover/written.rs", "find": "assert(all[all.len() - 1].table == table);", "replace": "assert(all[all.len() - 1].table != table);"}],
+      "expect": [{"file": "verification/verus/root_cover/written.rs", "function": "listed", "category": "assertion failed"}]
+    },
     "a_row_that_was_live_is_missed": {
       "defect": "Claim that the tail misses a row that was live before the record.",
       "mutate": [

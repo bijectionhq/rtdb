@@ -58,6 +58,11 @@
     "proof::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs"
   },
   "controls": {
+    "a_quoted_part_has_one_quote": {
+      "defect": "Count one quote of a quoted part and not the other.",
+      "mutate": [{"file": "verification/verus/sql_ident/laws.rs", "find": "assert(end == start + quoting::escaped(ident).len() + 2);", "replace": "assert(end == start + quoting::escaped(ident).len() + 1);"}],
+      "expect": [{"file": "verification/verus/sql_ident/laws.rs", "function": "read_rendered_part", "category": "assertion failed"}]
+    },
     "every_prefix_is_complete": {
       "defect": "A valid prefix is mistaken for a complete qualified name even when an argument list follows.",
       "mutate": [{"file":"verification/verus/sql_ident/laws.rs","find":"assert(strict is Some ==> prefix is Some);","replace":"assert(prefix is Some ==> strict is Some);"}],

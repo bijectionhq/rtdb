@@ -12,6 +12,11 @@
     "proof::laws::one_quotient": "verification/verus/variance_places/laws.rs"
   },
   "controls": {
+    "the_two_scales_differ": {
+      "defect": "Scale the two sides of a quotient by different powers.",
+      "mutate": [{"file": "verification/verus/variance_places/laws.rs", "find": "assert(n * lift == d * p);", "replace": "assert(n * lift != d * p);"}],
+      "expect": [{"file": "verification/verus/variance_places/laws.rs", "function": "one_quotient", "category": "assertion failed"}]
+    },
     "a_square_loses_its_middle": {
       "defect": "The middle 52 bits of the square of a large integer enter the sum as its low bits.",
       "mutate": [

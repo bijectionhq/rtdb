@@ -128,6 +128,11 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "a_term_is_true_before_the_first": {
+      "defect": "Find a true term before any was read.",
+      "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "assert(!one_is(terms@, row, 0, true));", "replace": "assert(one_is(terms@, row, 0, true));"}],
+      "expect": [{"file": "verification/verus/filter_meaning/expiry.rs", "function": "two", "category": "assertion failed"}]
+    },
     "ids_of_other_bytes_tie": {
       "defect": "Let two ids tie only where their bytes differ.",
       "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "(right matches Value::Id(b) ==> a@ == b@)", "replace": "(right matches Value::Id(b) ==> a@ != b@)"}],

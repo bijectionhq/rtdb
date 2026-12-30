@@ -36,6 +36,11 @@
     "proof::laws::a_row_within_a_distance_is_in_reach": "verification/verus/cover_reach/laws.rs"
   },
   "controls": {
+    "the_two_scores_are_not_joined": {
+      "defect": "Bound a distance that was taken without the order of the two eased scores.",
+      "mutate": [{"file": "verification/verus/cover_reach/laws.rs", "find": "            in_order(p, q, limit);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/cover_reach/laws.rs", "function": "what_is_taken_is_not_past", "category": "postcondition not satisfied"}]
+    },
     "a_greater_limit_leaves_a_distance_out": {
       "defect": "Leave out of a greater limit what a smaller one takes.",
       "mutate": [{"file": "verification/verus/cover_reach/laws.rs", "find": "assert(eased(distance, s, p) && p.ieee_le(greater));", "replace": "assert(eased(distance, s, p) && !p.ieee_le(greater));"}],

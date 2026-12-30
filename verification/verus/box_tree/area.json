@@ -155,6 +155,11 @@
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
   "controls": {
+    "a_box_of_every_longitude_meets_one_way": {
+      "defect": "Let a box of every longitude meet another that does not meet it.",
+      "mutate": [{"file": "verification/verus/box_tree/laws.rs", "find": "assert(meet(p[0], q[0]) && meet(q[0], p[0]));", "replace": "assert(meet(p[0], q[0]) && !meet(q[0], p[0]));"}],
+      "expect": [{"file": "verification/verus/box_tree/laws.rs", "function": "all_round_meets", "category": "assertion failed"}]
+    },
     "the_second_box_of_every_longitude_is_unproved": {
       "defect": "Claim that boxes meet where only the second has every longitude, without the law of such a box.",
       "mutate": [{"file": "verification/verus/box_tree/laws.rs", "find": "        all_round_meets(b, a, q, p, y);\n", "replace": ""}],

@@ -227,6 +227,11 @@
     "proof::recorded::origin_sized": "rust/crates/tx/src/transact/recorded.rs"
   },
   "controls": {
+    "an_answer_is_represented_by_other_bytes": {
+      "defect": "Represent an answer by other bytes than it has.",
+      "mutate": [{"file": "verification/verus/receipt_visibility/delivery.rs", "find": "assert(image(ans@)@ == ans@);", "replace": "assert(image(ans@)@ != ans@);"}],
+      "expect": [{"file": "verification/verus/receipt_visibility/delivery.rs", "function": "represented", "category": "assertion failed"}]
+    },
     "time_tie_ignores_position": {
       "defect": "Treat equal timestamps as sufficient for a tie regardless of position or event index.",
       "mutate": [{"file": "verification/verus/receipt_visibility/proof.rs", "find": "assert(first == second <==> x == y && left == right && (left is Some || a == b));", "replace": "assert(first == second <==> x == y);"}],

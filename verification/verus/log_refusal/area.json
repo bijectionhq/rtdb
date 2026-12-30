@@ -65,6 +65,11 @@
     "proof::home_log_step::refuses_key": "rust/crates/writer/src/home_log_step.rs"
   },
   "controls": {
+    "an_unavailable_log_is_spelled_as_an_unknown_one": {
+      "defect": "Give two names that are held apart the same length.",
+      "mutate": [{"file": "verification/verus/log_refusal/laws.rs", "find": "assert(\"rtdb/log-unavailable\"@.len() != \"rtdb.multi/log-unknown\"@.len());", "replace": "assert(\"rtdb/log-unavailable\"@.len() == \"rtdb.multi/log-unknown\"@.len());"}],
+      "expect": [{"file": "verification/verus/log_refusal/laws.rs", "function": "spellings", "category": "assertion failed"}]
+    },
     "log_corrupt_certificate_as_invalid": {
       "defect": "Reports an unreadable sealed payload as an invalid request.",
       "mutate": [

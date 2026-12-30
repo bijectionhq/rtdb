@@ -158,6 +158,16 @@
     "proof::marker_bytes::nonzero_predecessor_marker": "rust/crates/history/src/basis/marker_bytes.rs"
   },
   "controls": {
+    "the_last_cap_does_not_survive": {
+      "defect": "Let an earlier span hide the cap of the last one.",
+      "mutate": [{"file": "verification/verus/restore_spans/admission.rs", "find": "assert(survives(earlier, last.cap));", "replace": "assert(!survives(earlier, last.cap));"}],
+      "expect": [{"file": "verification/verus/restore_spans/admission.rs", "function": "boundary", "category": "assertion failed"}]
+    },
+    "the_newest_row_has_the_earlier_slot": {
+      "defect": "Give the newest row a slot before that of the row it follows.",
+      "mutate": [{"file": "verification/verus/restore_spans/settle.rs", "find": "assert(rows[n - 1].slot < rows[n].slot);", "replace": "assert(rows[n - 1].slot > rows[n].slot);"}],
+      "expect": [{"file": "verification/verus/restore_spans/settle.rs", "function": "newest", "category": "assertion failed"}]
+    },
     "proof_lose_commit": {
       "defect": "Discard the marker commit when rebuilding the link.",
       "mutate": [{"file": "verification/verus/restore_spans/proof.rs", "find": "let again = opened.link(commit);", "replace": "let again = opened.link(None);"}],
