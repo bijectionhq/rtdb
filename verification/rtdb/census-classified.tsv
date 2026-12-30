@@ -18673,9 +18673,11 @@ rust/crates/host/src/process.rs	has_read_followers	shell	passes the question to 
 rust/crates/host/src/process.rs	keeper	shell	clones the local claims or pool reader into the corresponding ClaimKeeper variant
 rust/crates/host/src/process.rs	lifecycle_logs	shell	pairs the pool custody with a shared cached resolver of parent roots
 rust/crates/host/src/process.rs	node_domain	shell	refuses media of another key role by their type and wires the parts of the domain
+rust/crates/host/src/process.rs	node_nvme	shell	Locks the weak registry and supplies counts and owner identity to keep_nvme_entry and nvme_candidate. Upgrades the selected cache or opens and registers one.
 rust/crates/host/src/process.rs	open_claims	shell	opens the claims with the readers of the pool, or in the journal of the node
 rust/crates/host/src/process.rs	open_domain	shell	opens the units with the caches and incidents that are configured
 rust/crates/host/src/process.rs	open_read	shell	admit_database decides; narrows the scope and opens the cut view
+rust/crates/host/src/process.rs	parked_reader	shell	probe_parked decides whether to try. Passes the admitted database and read bound to parked_snapshot and packages the view with its permit and QoS lease.
 rust/crates/host/src/process.rs	peer	shell	hands the stream to accept_pool_relay; open callees: accept_pool_relay (grpc/src/server.rs)
 rust/crates/host/src/process.rs	policy_for	shell	Checks the cell with serves_policy before requesting the specified versions from the policy cache.
 rust/crates/host/src/process.rs	pool_readers	shell	dials the pool for a stateless reader; a host without servers refuses one

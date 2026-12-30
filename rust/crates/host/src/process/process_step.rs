@@ -60,6 +60,15 @@ pub(super) fn still_serves(current: u128, followed: u128) -> bool {
     current == followed
 }
 
+/// A requested database id can skip a parked probe for a locally held seat.
+/// The caller still admits the read by name before opening a snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (held != Some(true)),
+))]
+pub(super) fn probe_parked(held: Option<bool>) -> bool {
+    !matches!(held, Some(true))
+}
+
 /// A router lists each eligible endpoint once.
 #[allow(dead_code, reason = "Verus w14_c07_steps target; runtime_step::include_endpoint runs in runtime.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -91,6 +100,23 @@ pub(super) fn open_limit(most: usize) -> u32 {
 ))]
 pub(super) fn view_cache_bytes(bytes: u64) -> usize {
     if bytes <= usize::MAX as u64 { bytes as usize } else { usize::MAX }
+}
+
+/// Keep a weak entry only while both its configuration and its cache have owners.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (owners != 0 && users != 0),
+))]
+pub(super) fn keep_nvme_entry(owners: usize, users: usize) -> bool {
+    owners > 0 && users > 0
+}
+
+/// Only clones of the same node configuration share the cache.
+/// The caller must still upgrade the weak reference.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if same_owner { Some(cache) } else { None },
+))]
+pub(super) fn nvme_candidate<T>(same_owner: bool, cache: &T) -> Option<&T> {
+    if same_owner { Some(cache) } else { None }
 }
 
 /// Whether a database stays within the retained bytes that its pool publishes, whatever it holds unpublished.
@@ -155,6 +181,25 @@ pub(super) fn owns_domain(recorded: &str, opened: &str) -> bool {
 ))]
 pub(super) fn membership_ready(standing: bool, require_summary: bool, summary_seen: bool) -> bool {
     standing && (!require_summary || summary_seen)
+}
+
+#[test]
+fn only_a_known_local_seat_skips_the_parked_probe() {
+    assert!(probe_parked(None));
+    assert!(probe_parked(Some(false)));
+    assert!(!probe_parked(Some(true)));
+}
+
+#[test]
+fn nvme_entries_need_both_lifetimes_and_match_by_owner() {
+    assert!(!keep_nvme_entry(0, 0));
+    assert!(!keep_nvme_entry(0, 1));
+    assert!(!keep_nvme_entry(1, 0));
+    assert!(keep_nvme_entry(1, 1));
+    assert!(keep_nvme_entry(2, 3));
+    let cache = 7;
+    assert_eq!(nvme_candidate(false, &cache), None);
+    assert_eq!(nvme_candidate(true, &cache), Some(&cache));
 }
 
 #[test]

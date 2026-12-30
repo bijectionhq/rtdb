@@ -96,10 +96,13 @@
     "proof::process_step::ClaimSource::own": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::serves_policy": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::still_serves": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::probe_parked": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::endpoint_joins": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::may_start": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::open_limit": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::view_cache_bytes": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::keep_nvme_entry": "rust/crates/host/src/process/process_step.rs",
+    "proof::process_step::nvme_candidate": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::covers_unpublished": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
     "proof::process_step::compacts": "rust/crates/host/src/process/process_step.rs",
@@ -1748,6 +1751,23 @@
         }
       ]
     },
+    "w14_c07_process_probe_parked": {
+      "defect": "Skips the parked probe when the request omitted its database id.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    !matches!(held, Some(true))\n}",
+          "replace": "    matches!(held, Some(false))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "probe_parked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "w14_c07_process_endpoint_joins": {
       "defect": "Lists a reader that is leaving.",
       "mutate": [
@@ -1812,6 +1832,40 @@
         {
           "file": "rust/crates/host/src/process/process_step.rs",
           "function": "view_cache_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_keep_nvme_entry": {
+      "defect": "Keeps a weak entry after either the configuration or its cache has expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    owners > 0 && users > 0\n}",
+          "replace": "    owners > 0 || users > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "keep_nvme_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w14_c07_process_nvme_candidate": {
+      "defect": "Offers a cache owned by another node configuration.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    if same_owner { Some(cache) } else { None }\n}",
+          "replace": "    Some(cache)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "function": "nvme_candidate",
           "category": "postcondition not satisfied"
         }
       ]

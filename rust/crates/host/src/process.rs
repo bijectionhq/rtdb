@@ -380,9 +380,10 @@ fn node_nvme(settings: &Arc<crate::config::NvmeCacheSettings>) -> Option<Arc<rtd
     type Entry = (Weak<crate::config::NvmeCacheSettings>, Weak<NvmeCache>);
     static CACHES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
     let mut caches = CACHES.lock().ok()?;
-    caches.retain(|(owner, cache)| owner.strong_count() > 0 && cache.strong_count() > 0);
+    caches.retain(|(owner, cache)| step::keep_nvme_entry(owner.strong_count(), cache.strong_count()));
     let owner = Arc::downgrade(settings);
-    if let Some(cache) = caches.iter().find(|(key, _)| key.ptr_eq(&owner)).and_then(|(_, cache)| cache.upgrade()) {
+    let candidate = caches.iter().find_map(|(key, cache)| step::nvme_candidate(key.ptr_eq(&owner), cache));
+    if let Some(cache) = candidate.and_then(Weak::upgrade) {
         return Some(cache);
     }
     match NvmeCache::open(&settings.directory, settings.bytes.get()) {
@@ -611,8 +612,8 @@ impl rtdb_adapter_services::data::adapter::AdapterIngress for PoolAdapter {
         database: Option<rtdb_storage_encoding::coord::DatabaseId>, minimum: u64,
     ) -> Result<Option<rtdb_adapter_services::data::adapter::ParkedReader>> {
         let agent = self.agent()?;
-        // The requested id can skip a probe, never authorize one.
-        if database.is_some_and(|id| agent.seats().held(rtdb_store::register::Db(id.uuid())).is_some()) {
+        let held = database.map(|id| agent.seats().held(rtdb_store::register::Db(id.uuid())).is_some());
+        if !step::probe_parked(held) {
             return Ok(None);
         }
         let reads = agent.residency().reads();
