@@ -12,6 +12,16 @@
     "proof::production::joins": "rust/crates/lang/src/junction.rs"
   },
   "controls": {
+    "any_conjoins": {
+      "defect": "ANY keeps the conjunction.",
+      "mutate": [{"file": "rust/crates/lang/src/junction.rs", "find": "Some(previous) => if every { previous && value } else { previous || value },", "replace": "Some(previous) => if every { previous && value } else { previous && value },"}],
+      "expect": [{"file": "rust/crates/lang/src/junction.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
+    "every_ignores_later": {
+      "defect": "EVERY keeps its first boolean and ignores a later false.",
+      "mutate": [{"file": "rust/crates/lang/src/junction.rs", "find": "Some(previous) => if every { previous && value } else { previous || value },", "replace": "Some(previous) => if every { previous } else { previous || value },"}],
+      "expect": [{"file": "rust/crates/lang/src/junction.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
     "every_disjoins": {
       "defect": "EVERY keeps the disjunction, so one true input answers true.",
       "mutate": [

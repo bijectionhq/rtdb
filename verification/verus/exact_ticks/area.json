@@ -13,6 +13,21 @@
     "proof::exact_ticks::exact_ticks": "rust/crates/storage-encoding/src/exact_ticks.rs"
   },
   "controls": {
+    "nanoseconds_are_named_microseconds": {
+      "defect": "A whole count of microseconds keeps the count of nanoseconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_ticks.rs", "find": "(Ok(micros), Ok(0)) => (micros, TimeUnit::Microsecond),", "replace": "(Ok(_), Ok(0)) => (nanos, TimeUnit::Microsecond),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_ticks.rs", "function": "exact_count", "category": "postcondition not satisfied"}]
+    },
+    "a_part_of_a_microsecond_takes_its_unit": {
+      "defect": "A count of nanoseconds is named as microseconds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_ticks.rs", "find": "_ => (nanos, TimeUnit::Nanosecond),", "replace": "_ => (nanos, TimeUnit::Microsecond),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_ticks.rs", "function": "exact_count", "category": "postcondition not satisfied"}]
+    },
+    "the_first_microsecond_is_refused": {
+      "defect": "The least count of 64 bits is refused.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/exact_ticks.rs", "find": "if -0x8000_0000_0000_0000 <= count &&", "replace": "if -0x8000_0000_0000_0000 < count &&"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/exact_ticks.rs", "function": "exact_ticks", "category": "postcondition not satisfied"}]
+    },
     "a_literal_is_cut_to_microseconds": {
       "defect": "The part of a microsecond that a literal names is cut off.",
       "mutate": [

@@ -10,6 +10,36 @@
     "proof::declared_name::is_declared": "rust/crates/domain/src/typed_tables/declared_name.rs"
   },
   "controls": {
+    "a_name_past_the_longest_is_taken": {
+      "defect": "The greatest length is not checked.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "find": "if name.len() == 0 || name.len() > longest { return false; }", "replace": "if name.len() == 0 { return false; }"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "function": "is_declared", "category": "invariant not satisfied before loop"}]
+    },
+    "a_name_of_the_greatest_length_is_refused": {
+      "defect": "A name of exactly the greatest length is refused.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "find": "if name.len() == 0 || name.len() > longest { return false; }", "replace": "if name.len() == 0 || name.len() >= longest { return false; }"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "function": "is_declared", "category": "postcondition not satisfied"}]
+    },
+    "a_first_z_is_refused": {
+      "defect": "A name that starts with the last letter is refused.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "find": "name[0] <= b'z')", "replace": "name[0] < b'z')"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "function": "is_declared", "category": "postcondition not satisfied"}]
+    },
+    "a_capital_is_taken": {
+      "defect": "A capital after the first letter is taken, so two names can differ by case alone.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "find": "if !(b'a' <= byte && byte <= b'z' || b'0' <= byte && byte <= b'9' || byte == b'_') { return false; }", "replace": "if !(b'A' <= byte && byte <= b'z' || b'0' <= byte && byte <= b'9' || byte == b'_') { return false; }"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "function": "is_declared", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "a_nine_is_refused": {
+      "defect": "A name that holds the last digit is refused.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "find": "if !(b'a' <= byte && byte <= b'z' || b'0' <= byte && byte <= b'9' || byte == b'_') { return false; }", "replace": "if !(b'a' <= byte && byte <= b'z' || b'0' <= byte && byte < b'9' || byte == b'_') { return false; }"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "function": "is_declared", "category": "postcondition not satisfied"}]
+    },
+    "an_underscore_is_refused": {
+      "defect": "A name that holds `_` is refused.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "find": "if !(b'a' <= byte && byte <= b'z' || b'0' <= byte && byte <= b'9' || byte == b'_') { return false; }", "replace": "if !(b'a' <= byte && byte <= b'z' || b'0' <= byte && byte <= b'9') { return false; }"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/declared_name.rs", "function": "is_declared", "category": "postcondition not satisfied"}]
+    },
     "a_name_of_one_letter_is_refused": {
       "defect": "A name of one letter is refused, though a table may have it.",
       "mutate": [

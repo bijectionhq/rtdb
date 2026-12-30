@@ -11,6 +11,26 @@
     "proof::age::age": "rust/crates/storage-encoding/src/calendar/age.rs"
   },
   "controls": {
+    "a_month_reached_to_the_nanosecond_is_not_counted": {
+      "defect": "A month that ends at the same day and clock is not counted.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "find": "if months > 0 && (end_day < start_day || end_day == start_day && clock < 0) {", "replace": "if months > 0 && (end_day < start_day || end_day == start_day && clock <= 0) {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "function": "age", "category": "postcondition not satisfied"}]
+    },
+    "a_month_back_to_the_same_day_is_not_counted": {
+      "defect": "A month back to the same day of the month is not counted.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "find": "} else if months < 0 && end_day > start_day {", "replace": "} else if months < 0 && end_day >= start_day {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "function": "age", "category": "postcondition not satisfied"}]
+    },
+    "days_back_forget_the_length_of_the_month": {
+      "defect": "The days back into a month leave out how long it is.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "find": "(months + 1, end_day - start_day - end_month)", "replace": "(months + 1, end_day - start_day)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "function": "age", "category": "postcondition not satisfied"}]
+    },
+    "an_equal_clock_borrows_a_day": {
+      "defect": "A clock without a difference borrows a whole day.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "find": "    if forward && clock < 0 {", "replace": "    if forward && clock <= 0 {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/calendar/age.rs", "function": "age", "category": "postcondition not satisfied"}]
+    },
     "a_month_counts_on_its_day_alone": {
       "defect": "The month counts on its day before its clock is reached.",
       "mutate": [

@@ -11,6 +11,16 @@
     "proof::laws::chosen": "verification/verus/nearest_integer/laws.rs"
   },
   "controls": {
+    "less_than_a_half_goes_up": {
+      "defect": "A rest below a half takes the next integer.",
+      "mutate": [{"file": "rust/crates/scalar/src/nearest_integer.rs", "find": "Order::Less => false,", "replace": "Order::Less => true,"}],
+      "expect": [{"file": "rust/crates/scalar/src/nearest_integer.rs", "function": "takes_next", "category": "postcondition not satisfied"}]
+    },
+    "more_than_a_half_is_cut_off": {
+      "defect": "A rest above a half keeps the whole part.",
+      "mutate": [{"file": "rust/crates/scalar/src/nearest_integer.rs", "find": "Order::Greater => true,", "replace": "Order::Greater => false,"}],
+      "expect": [{"file": "rust/crates/scalar/src/nearest_integer.rs", "function": "takes_next", "category": "postcondition not satisfied"}]
+    },
     "a_half_goes_the_other_way": {
       "defect": "A number is rounded to the neighbour that is farther away.",
       "mutate": [

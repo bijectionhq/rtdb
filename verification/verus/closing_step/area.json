@@ -10,6 +10,11 @@
     "proof::closing_step::is_leg_live": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs"
   },
   "controls": {
+    "a_leg_without_an_end_is_not_live": {
+      "defect": "A leg that never ends is not published.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs", "find": "(None, _) => true,", "replace": "(None, _) => false,"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/adapter_resolve/closing_step.rs", "function": "is_leg_live", "category": "postcondition not satisfied"}]
+    },
     "a_leg_is_published_at_its_end": {
       "defect": "A leg is live at the moment at which it ends.",
       "mutate": [

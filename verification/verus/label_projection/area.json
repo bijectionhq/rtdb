@@ -5,6 +5,11 @@
     "proof::production::project": "rust/crates/fold-core/src/temporal/label_project.rs"
   },
   "controls": {
+    "hide_readable_winner": {
+      "defect": "Withhold a winner that the reader may read.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/label_project.rs", "find": "        Some(winner)\n    } else {", "replace": "        None\n    } else {"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/label_project.rs", "function": "project", "category": "postcondition not satisfied"}]
+    },
     "pass_hidden_winner_to_evaluation": {
       "defect": "A hidden winner enters the result supplied to query and change evaluation.",
       "mutate": [{

@@ -11,6 +11,21 @@
     "proof::widening::widens": "rust/crates/storage-encoding/src/widening.rs"
   },
   "controls": {
+    "a_byte_does_not_fit_the_widest": {
+      "defect": "A cast from the narrowest width to the widest counts as one that can fail.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/widening.rs", "find": "Width::W8 => true", "replace": "Width::W8 => matches!(wide, Width::W8 | Width::W16 | Width::W32)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/widening.rs", "function": "widens", "category": "postcondition not satisfied"}]
+    },
+    "sixteen_bits_fit_a_byte": {
+      "defect": "A cast from 16 bits to 8 counts as one that cannot fail.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/widening.rs", "find": "Width::W16 => matches!(wide, Width::W16 | Width::W32 | Width::W64)", "replace": "Width::W16 => true"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/widening.rs", "function": "widens", "category": "postcondition not satisfied"}]
+    },
+    "thirty_two_bits_fit_sixteen": {
+      "defect": "A cast from 32 bits to 16 counts as one that cannot fail.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/widening.rs", "find": "Width::W32 => matches!(wide, Width::W32 | Width::W64)", "replace": "Width::W32 => matches!(wide, Width::W16 | Width::W32 | Width::W64)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/widening.rs", "function": "widens", "category": "postcondition not satisfied"}]
+    },
     "a_narrowing_cast_counts_as_one_that_cannot_fail": {
       "defect": "A cast of BIGINT to INTEGER runs for a row that a join leaves out, and the query fails.",
       "mutate": [

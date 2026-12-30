@@ -11,6 +11,21 @@
     "proof::ended_page::page_told": "rust/crates/query/src/sections/read/ended_page.rs"
   },
   "controls": {
+    "a_restore_is_told": {
+      "defect": "A continuation that a restore ended keeps its own refusal.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/ended_page.rs", "find": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain", "replace": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Differs)) => PageTold::BeginAgain"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/ended_page.rs", "function": "page_told", "category": "postcondition not satisfied"}]
+    },
+    "a_differing_cursor_is_told": {
+      "defect": "A continuation whose cursor names another state keeps its own refusal.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/ended_page.rs", "find": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored | PageLoss::Differs)) => PageTold::BeginAgain", "replace": "(true, Some(PageLoss::Erased | PageLoss::Retired | PageLoss::Restored)) => PageTold::BeginAgain"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/ended_page.rs", "function": "page_told", "category": "postcondition not satisfied"}]
+    },
+    "every_refusal_begins_again": {
+      "defect": "A refusal that ended no page loses its cure.",
+      "mutate": [{"file": "rust/crates/query/src/sections/read/ended_page.rs", "find": "_ => PageTold::AsItIs,", "replace": "_ => PageTold::BeginAgain,"}],
+      "expect": [{"file": "rust/crates/query/src/sections/read/ended_page.rs", "function": "page_told", "category": "postcondition not satisfied"}]
+    },
     "an_erase_is_told": {
       "defect": "An erase that ended the page keeps its own refusal. A reader learns that a row was erased that they may not read.",
       "mutate": [

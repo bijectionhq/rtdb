@@ -10,6 +10,26 @@
     "proof::bounds::sort_prefix_len": "rust/crates/query/src/limit_bounds.rs"
   },
   "controls": {
+    "reject_zero_count": {
+      "defect": "Refuse a count of zero rows.",
+      "mutate": [{"file": "rust/crates/query/src/limit_bounds.rs", "find": "if value < 0 ||", "replace": "if value <= 0 ||"}],
+      "expect": [{"file": "rust/crates/query/src/limit_bounds.rs", "function": "checked_row_count", "category": "postcondition not satisfied"}]
+    },
+    "forget_the_count": {
+      "defect": "Admit a count and answer zero in its place.",
+      "mutate": [{"file": "rust/crates/query/src/limit_bounds.rs", "find": "    Some(value as u64)", "replace": "    Some(0)"}],
+      "expect": [{"file": "rust/crates/query/src/limit_bounds.rs", "function": "checked_row_count", "category": "postcondition not satisfied"}]
+    },
+    "pass_the_cap": {
+      "defect": "Let the prefix exceed the greatest row count.",
+      "mutate": [{"file": "rust/crates/query/src/limit_bounds.rs", "find": "offset.saturating_add(fetch.unwrap_or(cap)).min(cap)", "replace": "offset.saturating_add(fetch.unwrap_or(cap))"}],
+      "expect": [{"file": "rust/crates/query/src/limit_bounds.rs", "function": "sort_prefix_len", "category": "postcondition not satisfied"}]
+    },
+    "read_no_fetch_as_zero": {
+      "defect": "Treat a missing fetch as a fetch of zero rows.",
+      "mutate": [{"file": "rust/crates/query/src/limit_bounds.rs", "find": "offset.saturating_add(fetch.unwrap_or(cap)).min(cap)", "replace": "offset.saturating_add(fetch.unwrap_or(0)).min(cap)"}],
+      "expect": [{"file": "rust/crates/query/src/limit_bounds.rs", "function": "sort_prefix_len", "category": "postcondition not satisfied"}]
+    },
     "admit_negative_count": {
       "mutate": [
         {
