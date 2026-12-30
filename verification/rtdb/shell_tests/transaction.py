@@ -3365,6 +3365,47 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_staged_changes_keep_the_guard_basis_and_isolate_predicate_reads(self):
+        shell = "staged-publication"
+        for law, original, replacement in (
+            ("Unchanged prefetch advances only the change scan and keeps the original basis clock",
+             "keys.extend(change_keys(predicate, after));", "keys.extend(change_keys(predicate, *since));"),
+            ("Unchanged prefetch advances only the change scan and keeps the original basis clock",
+             "keys.insert(ReadKey::BatchTime { pos: *since });", "keys.insert(ReadKey::BatchTime { pos: after });"),
+            ("the resolved predicate and guard version select the staged prefix",
+             "request.staged_unchanged.get(&(predicate.clone(), since.0))",
+             "request.staged_unchanged.get(&(predicate.clone(), 0))"),
+            ("the resolved predicate and guard version select the staged prefix",
+             "self.read_unchanged_changes(def, predicate, since, prefix, commit)",
+             "self.read_unchanged_changes(def, predicate, since, None, commit)"),
+            ("place reuse compares both partition selectors at the same table and version",
+             "entry.partition_in == predicate.partition_in", "true"),
+            ("place reuse compares both partition selectors at the same table and version",
+             "entry.partition_prefixes == predicate.partition_prefixes", "true"),
+            ("sharing checks the table mask and all named rows in the predecessor lineage",
+             "erasures.table(&table).is_some()", "false"),
+            ("sharing checks the table mask and all named rows in the predecessor lineage",
+             "erasures.named_rows(&table, |_| true)", "erasures.named_rows(&table, |_| false)"),
+            ("the change reader checks expiry and cache eligibility before reading at the predecessor cut",
+             "prefix, def.def.expires, || self.cached_place_change", "prefix, false, || self.cached_place_change"),
+            ("the change reader checks expiry and cache eligibility before reading at the predecessor cut",
+             "self.cached_place_change(predicate, since).is_some()", "true"),
+            ("the change reader checks expiry and cache eligibility before reading at the predecessor cut",
+             "self.can_share_changes(predicate)", "true"),
+            ("the change reader checks expiry and cache eligibility before reading at the predecessor cut",
+             "view_step::unchanged_guard_available(since.0, self.head.cut.through.0)", "true"),
+            ("the change reader checks expiry and cache eligibility before reading at the predecessor cut",
+             "staged_place_changes(self.view, def, predicate, since, prefix, commit)",
+             "staged_place_changes(self.view, def, predicate, since, None, commit)"),
+            ("only predicate reads receive the held prefix and shared reads retain both selectors",
+             "let result = read(None)?;", "let result = read(prefix)?;"),
+            ("only predicate reads receive the held prefix and shared reads retain both selectors",
+             "partition_prefixes: predicate.partition_prefixes.clone(),", "partition_prefixes: predicate.partition_in.clone(),"),
+            ("only predicate reads receive the held prefix and shared reads retain both selectors",
+             "slot.insert(read(held)?);", "slot.insert(read(None)?);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_stage_registration_keeps_the_subject_and_cell_of_each_eligible_row(self):
         shell = "staged-publication"
         for law, original, replacement in (

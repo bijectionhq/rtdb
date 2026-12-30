@@ -394,6 +394,19 @@
     },
     {
       "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
+      ],
+      "require": {
+        "Unchanged prefetch advances only the change scan and keeps the original basis clock": "if let adapter::Guard::Unchanged \\{ since, \\.\\. \\} = guard \\{\\s*let after = if request\\.staged_unchanged\\.is_empty\\(\\) \\{\\s*\\*since\\s*\\} else \\{\\s*request\\.staged_unchanged\\.get\\(&\\(predicate\\.clone\\(\\), \\*since\\)\\)\\.map_or\\(\\*since, \\|\\(through, _\\)\\| \\*through\\)\\s*\\};\\s*if seen_changes\\.insert\\(\\(&predicate\\.table, &predicate\\.partition_in, &predicate\\.partition_prefixes, after\\)\\) \\{\\s*keys\\.extend\\(change_keys\\(predicate, after\\)\\);\\s*\\}\\s*keys\\.insert\\(ReadKey::BatchTime \\{ pos: \\*since \\}\\);",
+        "the resolved predicate and guard version select the staged prefix": "(?s)self\\.read_guard_rows\\(request, guard, def, predicate, ids\\)\\?;\\s*self\\.read_guard_unchanged\\(request, guard, def, predicate, assigned\\).*?fn read_guard_unchanged\\(.*?let \\(adapter::Guard::Unchanged \\{ since, \\.\\. \\}, Some\\(commit\\)\\) = \\(guard, assigned\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s*let since = Version\\(\\*since\\);\\s*let prefix = if request\\.staged_unchanged\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*request\\.staged_unchanged\\.get\\(&\\(predicate\\.clone\\(\\), since\\.0\\)\\)\\s*\\};\\s*self\\.read_unchanged_changes\\(def, predicate, since, prefix, commit\\)",
+        "place reuse compares both partition selectors at the same table and version": "self\\.place_changes\\.get\\(&predicate\\.table\\)\\?\\.get\\(&since\\)\\?\\.iter\\(\\)\\.find\\(\\|entry\\| \\{\\s*view_step::place_match_step\\(entry\\.partition_in == predicate\\.partition_in, \\|\\| \\{\\s*entry\\.partition_prefixes == predicate\\.partition_prefixes\\s*\\}\\)\\s*\\}\\)",
+        "sharing checks the table mask and all named rows in the predecessor lineage": "fn can_share_changes\\([^{}]*\\{\\s*let table = predicate\\.table\\.table_ref\\(\\);\\s*let erasures = self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\);\\s*view_step::share_changes_step\\(erasures\\.table\\(&table\\)\\.is_some\\(\\), \\|\\| \\{\\s*erasures\\.named_rows\\(&table, \\|_\\| true\\)\\s*\\}\\)\\s*\\}",
+        "the change reader checks expiry and cache eligibility before reading at the predecessor cut": "let target = view_step::change_read_step\\(\\s*prefix, def\\.def\\.expires, \\|\\| self\\.cached_place_change\\(predicate, since\\)\\.is_some\\(\\), \\|\\| self\\.can_share_changes\\(predicate\\),\\s*\\);\\s*let read = \\|prefix\\| \\{\\s*if view_step::unchanged_guard_available\\(since\\.0, self\\.head\\.cut\\.through\\.0\\) \\{\\s*staged_place_changes\\(self\\.view, def, predicate, since, prefix, commit\\)\\s*\\} else \\{\\s*Ok\\(Err\\(ChangeError::Unavailable\\)\\)\\s*\\}\\s*\\};\\s*match target \\{",
+        "only predicate reads receive the held prefix and shared reads retain both selectors": "match target \\{\\s*ChangeRead::Reuse => \\{\\}\\s*ChangeRead::Places => \\{\\s*let result = read\\(None\\)\\?;\\s*self\\.place_changes\\.entry\\(predicate\\.table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.entry\\(since\\)\\.or_default\\(\\)\\.push\\(PlaceChangeEntry \\{\\s*partition_in: predicate\\.partition_in\\.clone\\(\\),\\s*partition_prefixes: predicate\\.partition_prefixes\\.clone\\(\\),\\s*result,\\s*\\}\\);\\s*\\}\\s*ChangeRead::Predicate\\(held\\) => \\{\\s*if let Entry::Vacant\\(slot\\) = self\\.changes\\.entry\\(\\(predicate\\.clone\\(\\), since\\)\\) \\{\\s*slot\\.insert\\(read\\(held\\)\\?\\);\\s*\\}\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx-derive/src/publication/admission.rs"
       ],
       "require": {
