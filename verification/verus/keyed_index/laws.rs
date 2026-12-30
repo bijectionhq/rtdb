@@ -2,13 +2,31 @@
 
 use crate::{
     id::Iid,
-    keyed::{Contained, EmptyGroup, Grouped, Lent, Members, Rows, Shown, Stored, set_enter, set_leave, set_probe, stored_key, stored_pair},
+    keyed::{Ascending, Contained, EmptyGroup, Grouped, Lent, Members, Ordered, Rows, Shown, Stored, between, set_enter, set_leave, set_probe, stored_key, stored_pair},
     keyed_index::{Noted, asked_by, least_times, list_under, listed, no_empty_list, notes, reaches, relist, renote, requested, supplied},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, pervasive::{cloned, obeys_clone_eq, strictly_cloned}, prelude::*, std_specs::btree::*};
 
 verus! {
+
+/// A false payload may precede the first true entry or be the only payload in the window.
+fn first_marked<'a, K: Ordered, M: Ascending<K, bool>>(
+    map: &'a M, after: Option<&K>, through: Option<&K>,
+) -> (out: Option<(&'a K, &'a bool)>)
+    ensures match out {
+        Some((key, marked)) => {
+            &&& *marked && map.held(*key) == Some(true) && between(after, through, *key)
+            &&& forall|other: K| #[trigger] map.held(other) == Some(true) && between(after, through, other)
+                ==> !other.below(key)
+        },
+        None => forall|other: K| #[trigger] map.held(other) == Some(true) ==> !between(after, through, other),
+    },
+{
+    map.first_where(after, through, |_key: &K, marked: &bool| -> (hit: bool)
+        ensures hit == *marked
+    { *marked })
+}
 
 proof fn database_numbers_are_ordered()
     ensures obeys_cmp::<u128>(), obeys_cmp_concrete_eq::<u128>(),

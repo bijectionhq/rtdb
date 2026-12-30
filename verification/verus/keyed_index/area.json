@@ -995,6 +995,7 @@
     "proof::keyed::oracle::snapshot_slot": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::alias_size": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::seeded_pairs": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::laws::first_marked": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_membership": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_empty": "verification/verus/keyed_index/laws.rs",
     "proof::laws::persistent_enter": "verification/verus/keyed_index/laws.rs",
@@ -1422,6 +1423,16 @@
       "defect": "Remove the right key but preserve only the presence bit of its old value.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "out == old(self).held(*key),", "replace": "(out is Some) == (old(self).held(*key) is Some),"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "take_and_read", "category": "postcondition not satisfied"}]
+    },
+    "adapter_first_where_ignores_filter": {
+      "defect": "Allow a stored entry in the window to be returned even when its payload fails the predicate.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "between(after, through, *key) && test.ensures((key, value), true)", "replace": "between(after, through, *key)"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "first_marked", "category": "postcondition not satisfied"}]
+    },
+    "first_marked_accepts_unmarked_entries": {
+      "defect": "Scan for false payloads instead of true payloads.",
+      "mutate": [{"file": "verification/verus/keyed_index/laws.rs", "find": "ensures hit == *marked\n    { *marked }", "replace": "ensures hit == !*marked\n    { !*marked }"}],
+      "expect": [{"file": "verification/verus/keyed_index/laws.rs", "function": "first_marked", "category": "postcondition not satisfied"}]
     },
     "adapter_first_where_wrong_payload": {
       "defect": "Return a key in the window with an unrelated value.",
