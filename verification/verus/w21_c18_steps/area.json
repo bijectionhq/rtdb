@@ -872,8 +872,8 @@
       "mutate": [
         {
           "file": "rust/crates/query/src/scan/open/open_step.rs",
-          "find": "hi >= lo",
-          "replace": "hi > lo"
+          "find": "if hi >= lo { Some((lo, hi)) } else { None }",
+          "replace": "if hi > lo { Some((lo, hi)) } else { None }"
         }
       ],
       "expect": [

@@ -542,8 +542,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer-retention/src/standing/memory_step.rs",
-          "find": "(1, 0)",
-          "replace": "(1, 1)"
+          "find": "pub(super) fn initial() -> (u64, u64) {\n    (1, 0)\n}",
+          "replace": "pub(super) fn initial() -> (u64, u64) {\n    (1, 1)\n}"
         }
       ],
       "expect": [

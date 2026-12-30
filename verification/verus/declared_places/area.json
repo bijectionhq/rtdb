@@ -84,8 +84,8 @@
       "mutate": [
         {
           "file": "verification/verus/declared_places/laws.rs",
-          "find": "    d\n}",
-          "replace": "    d + 1\n}"
+          "find": "if e < d { assert(places[e] is Some ==> places[e] != places[d]); } else { assert(places[d] != places[e]); }\n    }\n    d\n}",
+          "replace": "if e < d { assert(places[e] is Some ==> places[e] != places[d]); } else { assert(places[d] != places[e]); }\n    }\n    d + 1\n}"
         }
       ],
       "expect": [

@@ -130,8 +130,8 @@
       "mutate": [
         {
           "file": "verification/verus/w20_c18_steps/laws.rs",
-          "find": "bit <= 1",
-          "replace": "bit <= 2"
+          "find": "proof fn puncturing_retains_the_other_child(prefix: u64, bit: u64)\n    requires bit <= 1,",
+          "replace": "proof fn puncturing_retains_the_other_child(prefix: u64, bit: u64)\n    requires bit <= 2,"
         }
       ],
       "expect": [

@@ -30,8 +30,8 @@
       "mutate": [
         {
           "file": "rust/crates/format-keys/src/log_record/operation.rs",
-          "find": "58 | 60",
-          "replace": "58 | 59 | 60"
+          "find": "matches!(tag, 47 | 48 | 49 | 50 | 52 | 56 | 57 | 58 | 60 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 71 | 72 | 73)",
+          "replace": "matches!(tag, 47 | 48 | 49 | 50 | 52 | 56 | 57 | 58 | 59 | 60 | 62 | 63 | 64 | 65 | 66 | 67 | 68 | 71 | 72 | 73)"
         }
       ],
       "expect": [

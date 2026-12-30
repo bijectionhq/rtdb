@@ -375,8 +375,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/owned.rs",
-          "find": "    own && other\n",
-          "replace": "    own || other\n"
+          "find": "assert(false);\n        }\n    }\n    own && other\n}",
+          "replace": "assert(false);\n        }\n    }\n    own || other\n}"
         }
       ],
       "expect": [
@@ -616,8 +616,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/object/listing.rs",
-          "find": "self.0.as_str()",
-          "replace": "\"\""
+          "find": "pub fn as_str(&self) -> &str {\n        self.0.as_str()\n    }",
+          "replace": "pub fn as_str(&self) -> &str {\n        \"\"\n    }"
         }
       ],
       "expect": [
@@ -633,8 +633,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/key/path.rs",
-          "find": "    path\n}",
-          "replace": "    path.push('/');\n    path\n}"
+          "find": "assert(utf8::encode_utf8(path@) =~= utf8::encode_utf8(raw@).push(47u8));\n    }\n    path\n}",
+          "replace": "assert(utf8::encode_utf8(path@) =~= utf8::encode_utf8(raw@).push(47u8));\n    }\n    path.push('/');\n    path\n}"
         }
       ],
       "expect": [
@@ -650,8 +650,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/key/path.rs",
-          "find": "self.0.as_str()",
-          "replace": "\"\""
+          "find": "proof! { use_type_invariant(self); utf8::encode_utf8_valid_utf8(self.0@); }\n        self.0.as_str()\n    }",
+          "replace": "proof! { use_type_invariant(self); utf8::encode_utf8_valid_utf8(self.0@); }\n        \"\"\n    }"
         }
       ],
       "expect": [
@@ -667,8 +667,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/visits.rs",
-          "find": "Ok(more) => more,",
-          "replace": "Ok(more) => !more,"
+          "find": "match catalog_candidates::protect(keys, key.as_ref()) {\n        Ok(more) => more,",
+          "replace": "match catalog_candidates::protect(keys, key.as_ref()) {\n        Ok(more) => !more,"
         }
       ],
       "expect": [
@@ -684,8 +684,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/routing.rs",
-          "find": "    result\n}",
-          "replace": "    None\n}"
+          "find": "assert(below(collection(), raw@) ==> space is Register && !sealed && durable is Durable && !closed && !ships);\n    }\n    result\n}",
+          "replace": "assert(below(collection(), raw@) ==> space is Register && !sealed && durable is Durable && !closed && !ships);\n    }\n    None\n}"
         }
       ],
       "expect": [
@@ -718,8 +718,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/register.rs",
-          "find": "    key\n}",
-          "replace": "    admission()\n}"
+          "find": "let mutation = permanent::mutation(&key);\n    assert(mutation.is_err());\n    key\n}",
+          "replace": "let mutation = permanent::mutation(&key);\n    assert(mutation.is_err());\n    admission()\n}"
         }
       ],
       "expect": [
@@ -769,8 +769,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/proof.rs",
-          "find": "    keys\n}",
-          "replace": "    BTreeSet::new()\n}"
+          "find": "assert(pages@.take(i as int) =~= pages@);\n        }\n    }\n    keys\n}",
+          "replace": "assert(pages@.take(i as int) =~= pages@);\n        }\n    }\n    BTreeSet::new()\n}"
         }
       ],
       "expect": [
@@ -803,8 +803,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/mounted.rs",
-          "find": "    Some(key)\n",
-          "replace": "    None\n"
+          "find": "assert(decoded.raw() =~= page.raw());\n    Some(key)\n}",
+          "replace": "assert(decoded.raw() =~= page.raw());\n    None\n}"
         }
       ],
       "expect": [
@@ -837,8 +837,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/mounted.rs",
-          "find": "    listed\n}",
-          "replace": "    record\n}"
+          "find": "assert(listed.raw() =~= given@);\n    listed\n}",
+          "replace": "assert(listed.raw() =~= given@);\n    record\n}"
         }
       ],
       "expect": [
@@ -990,8 +990,8 @@
       "mutate": [
         {
           "file": "verification/verus/page_reach/owned.rs",
-          "find": "mine.joined(name)",
-          "replace": "theirs.joined(name)"
+          "find": "let Some(key) = mine.joined(name) else { return (true, false) };",
+          "replace": "let Some(key) = theirs.joined(name) else { return (true, false) };"
         }
       ],
       "expect": [
@@ -1092,8 +1092,8 @@
       "mutate": [
         {
           "file": "rust/crates/blob/src/key/path.rs",
-          "find": "path.clear();",
-          "replace": ""
+          "find": "let mut path = allocate(size);\n        path.clear();\n        let label = space.prefix();",
+          "replace": "let mut path = allocate(size);\n        let label = space.prefix();"
         }
       ],
       "expect": [
@@ -1194,8 +1194,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/page_names/address.rs",
-          "find": "    out.clear();",
-          "replace": ""
+          "find": "fn start(space: &[u8; 32], out: &mut String) {\n    out.clear();\n    out.push_str(\"catalog/\");",
+          "replace": "fn start(space: &[u8; 32], out: &mut String) {\n    out.push_str(\"catalog/\");"
         }
       ],
       "expect": [
@@ -2282,8 +2282,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/page_names/address.rs",
-          "find": "out.push('/');",
-          "replace": "out.push('-');"
+          "find": "proof_decl! { let ghost dir = out@; }\n    out.push('/');",
+          "replace": "proof_decl! { let ghost dir = out@; }\n    out.push('-');"
         }
       ],
       "expect": [
@@ -2350,8 +2350,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/catalog_candidates.rs",
-          "find": "        if !held {",
-          "replace": "        if held {"
+          "find": "proof! { checked(accounted, &key, held); }\n        if !held {\n            let _added = keys.insert(key);",
+          "replace": "proof! { checked(accounted, &key, held); }\n        if held {\n            let _added = keys.insert(key);"
         }
       ],
       "expect": [
@@ -2673,8 +2673,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/page_names/readback.rs",
-          "find": "    *next += 1;",
-          "replace": "    *next += 0;"
+          "find": "let seq = LEAF_PAGE_SEQ + *next;\n    *next += 1;\n    Some(seq)",
+          "replace": "let seq = LEAF_PAGE_SEQ + *next;\n    *next += 0;\n    Some(seq)"
         }
       ],
       "expect": [
@@ -2775,8 +2775,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "    out\n}",
-          "replace": "    out[0] = b'0';\n    out\n}"
+          "find": "proof! { assert(digits(rest, 0) + out@.skip(0) =~= out@) by { reveal(digits); } }\n    out\n}",
+          "replace": "proof! { assert(digits(rest, 0) + out@.skip(0) =~= out@) by { reveal(digits); } }\n    out[0] = b'0';\n    out\n}"
         }
       ],
       "expect": [
@@ -2826,28 +2826,28 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "(87 + value)",
-          "replace": "(55 + value)"
+          "find": "if value < 10 { (48 + value) as u8 } else { (87 + value) as u8 }",
+          "replace": "if value < 10 { (48 + value) as u8 } else { (55 + value) as u8 }"
         },
         {
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "97 <= byte <= 102",
-          "replace": "65 <= byte <= 70"
+          "find": "48 <= byte <= 57 || 97 <= byte <= 102",
+          "replace": "48 <= byte <= 57 || 65 <= byte <= 70"
         },
         {
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "b'a' - 10 + digit",
-          "replace": "b'A' - 10 + digit"
+          "find": "if digit < 10 { b'0' + digit } else { b'a' - 10 + digit }",
+          "replace": "if digit < 10 { b'0' + digit } else { b'A' - 10 + digit }"
         },
         {
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "b'a' <= byte && byte <= b'f'",
-          "replace": "b'A' <= byte && byte <= b'F'"
+          "find": "} else if b'a' <= byte && byte <= b'f' {",
+          "replace": "} else if b'A' <= byte && byte <= b'F' {"
         },
         {
           "file": "rust/crates/scalar/src/ordered_hex/fixed.rs",
-          "find": "byte - b'a' + 10",
-          "replace": "byte - b'A' + 10"
+          "find": "Some(byte - b'a' + 10)",
+          "replace": "Some(byte - b'A' + 10)"
         }
       ],
       "expect": [

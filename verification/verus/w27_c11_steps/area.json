@@ -133,8 +133,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "x >> 30)",
-          "replace": "x >> 29)"
+          "find": "(x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9)",
+          "replace": "(x ^ (x >> 29)).wrapping_mul(0xbf58_476d_1ce4_e5b9)"
         }
       ],
       "expect": [
@@ -150,8 +150,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "x >> 27)",
-          "replace": "x >> 26)"
+          "find": "(x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb)",
+          "replace": "(x ^ (x >> 26)).wrapping_mul(0x94d0_49bb_1331_11eb)"
         }
       ],
       "expect": [
@@ -167,8 +167,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "y ^ (y >> 31)",
-          "replace": "y ^ (y >> 30)"
+          "find": "let y = mix_second(mix_first(x));\n    y ^ (y >> 31)",
+          "replace": "let y = mix_second(mix_first(x));\n    y ^ (y >> 30)"
         }
       ],
       "expect": [
@@ -184,8 +184,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "2325u64 ^ mix(seed)",
-          "replace": "2324u64 ^ mix(seed)"
+          "find": "pub(crate) fn initial(seed: u64) -> u64 {\n    0xcbf2_9ce4_8422_2325u64 ^ mix(seed)\n}",
+          "replace": "pub(crate) fn initial(seed: u64) -> u64 {\n    0xcbf2_9ce4_8422_2324u64 ^ mix(seed)\n}"
         }
       ],
       "expect": [
@@ -201,8 +201,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "wrapping_mul(0x0000_0100_0000_01b3)",
-          "replace": "wrapping_mul(1)"
+          "find": "(h ^ (byte as u64)).wrapping_mul(0x0000_0100_0000_01b3)",
+          "replace": "(h ^ (byte as u64)).wrapping_mul(1)"
         }
       ],
       "expect": [
@@ -218,8 +218,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "    h\n}",
-          "replace": "    start\n}"
+          "find": "assert(h == prefix(bytes@, i as nat, start));\n        }\n    }\n    h\n}",
+          "replace": "assert(h == prefix(bytes@, i as nat, start));\n        }\n    }\n    start\n}"
         }
       ],
       "expect": [
@@ -235,8 +235,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "    h ^ (length as u64)\n",
-          "replace": "    h\n"
+          "find": "pub(crate) fn with_length(h: u64, length: usize) -> u64 {\n    h ^ (length as u64)\n}",
+          "replace": "pub(crate) fn with_length(h: u64, length: usize) -> u64 {\n    h\n}"
         }
       ],
       "expect": [
@@ -252,8 +252,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/hash_step.rs",
-          "find": "mix(with_length(h, length))",
-          "replace": "with_length(h, length)"
+          "find": "pub(crate) fn finish(h: u64, length: usize) -> u64 {\n    mix(with_length(h, length))\n}",
+          "replace": "pub(crate) fn finish(h: u64, length: usize) -> u64 {\n    with_length(h, length)\n}"
         }
       ],
       "expect": [

@@ -443,8 +443,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
-          "find": "key.1\n}",
-          "replace": "0\n}"
+          "find": "fn row_index(key: KeyedRow) -> u32 {\n    key.1\n}",
+          "replace": "fn row_index(key: KeyedRow) -> u32 {\n    0\n}"
         }
       ],
       "expect": [

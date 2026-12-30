@@ -156,8 +156,8 @@
       "mutate": [
         {
           "file": "verification/verus/spatial_key/laws.rs",
-          "find": "a < b",
-          "replace": "a <= b"
+          "find": "requires cell(left), cell(right), a < b,",
+          "replace": "requires cell(left), cell(right), a <= b,"
         }
       ],
       "expect": [

@@ -2795,8 +2795,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/sequencer.rs",
-          "find": "{ last }",
-          "replace": "{ last: Version(0) }"
+          "find": "pub(super) fn home(last: Version) -> Sequencer {\n    Sequencer { last }\n}",
+          "replace": "pub(super) fn home(last: Version) -> Sequencer {\n    Sequencer { last: Version(0) }\n}"
         }
       ],
       "expect": [

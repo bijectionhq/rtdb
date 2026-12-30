@@ -541,8 +541,8 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/reclaim.rs",
-          "find": "    log[i]\n}",
-          "replace": "    log[0]\n}"
+          "find": "if gone + i < rows.len() - 1 { increasing(rows, gone + i); }\n    }\n    log[i]\n}",
+          "replace": "if gone + i < rows.len() - 1 { increasing(rows, gone + i); }\n    }\n    log[0]\n}"
         }
       ],
       "expect": [
@@ -575,8 +575,8 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/proof.rs",
-          "find": "    reopened\n}",
-          "replace": "    true\n}"
+          "find": "assert(online == reopened);\n    reopened\n}",
+          "replace": "assert(online == reopened);\n    true\n}"
         }
       ],
       "expect": [
@@ -592,8 +592,8 @@
       "mutate": [
         {
           "file": "verification/verus/restore_spans/proof.rs",
-          "find": "    at\n}",
-          "replace": "    asked\n}"
+          "find": "at = next;\n        i += 1;\n    }\n    at\n}",
+          "replace": "at = next;\n        i += 1;\n    }\n    asked\n}"
         }
       ],
       "expect": [
@@ -677,8 +677,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/reverse.rs",
-          "find": "slot >= b.slot",
-          "replace": "slot > b.slot"
+          "find": "if entry.marker.0 != b.marker || slot >= b.slot || time.0 >= b.clock {",
+          "replace": "if entry.marker.0 != b.marker || slot > b.slot || time.0 >= b.clock {"
         }
       ],
       "expect": [
@@ -694,8 +694,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/reverse.rs",
-          "find": "time.0 >= b.clock",
-          "replace": "time.0 > b.clock"
+          "find": "if entry.marker.0 != b.marker || slot >= b.slot || time.0 >= b.clock {",
+          "replace": "if entry.marker.0 != b.marker || slot >= b.slot || time.0 > b.clock {"
         }
       ],
       "expect": [
@@ -711,8 +711,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/reverse.rs",
-          "find": "entry.marker.0 != b.marker || slot",
-          "replace": "slot"
+          "find": "if entry.marker.0 != b.marker || slot >= b.slot || time.0 >= b.clock {",
+          "replace": "if slot >= b.slot || time.0 >= b.clock {"
         }
       ],
       "expect": [
@@ -874,13 +874,13 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/basis/reverse.rs",
-          "find": "slot >= b.slot",
-          "replace": "slot > b.slot"
+          "find": "if entry.marker.0 != b.marker || slot >= b.slot || time.0 >= b.clock {",
+          "replace": "if entry.marker.0 != b.marker || slot > b.slot || time.0 >= b.clock {"
         },
         {
           "file": "rust/crates/history/src/basis/reverse.rs",
-          "find": "slot < b.bounds().1",
-          "replace": "slot <= b.bounds().1"
+          "find": "&&& entry.marker.0 == b.bounds().0\n        &&& slot < b.bounds().1",
+          "replace": "&&& entry.marker.0 == b.bounds().0\n        &&& slot <= b.bounds().1"
         }
       ],
       "expect": [
@@ -1309,8 +1309,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
-          "find": "if !prior_valid {",
-          "replace": "if false {"
+          "find": "proof! { assert(Seq::empty() + first =~= first); }\n    if !prior_valid {",
+          "replace": "proof! { assert(Seq::empty() + first =~= first); }\n    if false {"
         }
       ],
       "expect": [
