@@ -127,6 +127,12 @@ mod named;
 mod limit;
 #[path = "../../../rust/crates/session/src/statement_time/timeout.rs"]
 mod timeout;
+#[path = "../../../rust/crates/session/src/statement_time/settlement.rs"]
+mod settlement;
+#[path = "../../../rust/crates/session/src/statement_time/poll_step.rs"]
+mod poll_step;
+#[path = "../../../rust/crates/session/src/admission/release_step.rs"]
+mod release_step;
 #[path = "../../../rust/crates/session/src/capture/kind.rs"]
 mod capture_kind;
 

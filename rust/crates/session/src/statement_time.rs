@@ -4,33 +4,11 @@ use std::{future::Future, sync::Arc, time::Duration};
 
 mod limit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod poll_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod timeout;
-
-mod poll_step {
-    use super::settlement::{self, StepEnd};
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    /// Return the original future for settlement only after requesting cancellation.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires completed is None ==> call_requires(cancel, (work,)),
-        ensures
-            out is Err <==> completed is None,
-            completed matches Some(value) ==> out == Ok(StepEnd::Finished(value)),
-            out matches Err(future) ==> future == pending && call_ensures(cancel, (work,), ()),
-    ))]
-    pub(super) fn after_cancel<T, F, W, C: FnOnce(W)>(
-        completed: Option<T>, pending: F, work: W, cancel: C,
-    ) -> Result<StepEnd<T>, F> {
-        match settlement::cancel_pending(completed, work, cancel) {
-            Some(end) => Ok(end),
-            None => Err(pending),
-        }
-    }
-}
 
 use limit::Limit;
 use settlement::StepEnd;

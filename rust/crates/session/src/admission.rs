@@ -32,39 +32,11 @@ pub struct Admitted<'a> {
 mod admission_step;
 mod authority;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod release_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod session_access;
 pub(crate) use session_access::open_session_rights;
 pub(crate) use authority::DatabaseAdmission;
-
-mod release_step {
-    #[cfg(verus_keep_ghost)]
-    use vstd::prelude::*;
-
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> check is Ok,
-        out matches Ok(released) ==> released == admission,
-        out matches Err(reason) ==> check == Err(reason),
-    ))]
-    pub(super) fn attached_admission<A, E>(admission: A, check: Result<(), E>) -> Result<A, E> {
-        match check {
-            Ok(()) => Ok(admission),
-            Err(reason) => Err(reason),
-        }
-    }
-
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Some <==> grant is Ok,
-        out matches Some(authority) ==> grant == Ok(authority),
-    ))]
-    pub(super) fn replica_grant<A, E>(grant: Result<A, E>) -> Option<A> {
-        match grant {
-            Ok(authority) => Some(authority),
-            Err(_) => None,
-        }
-    }
-}
 
 impl DatabaseAdmission {
     /// Check that the attachment and the caller's authority are still current.

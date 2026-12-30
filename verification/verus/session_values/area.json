@@ -1,7 +1,8 @@
 {
-  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. When the time of a statement has run out, and whether a held read records the claims of a transaction. Whether a commit wrote, by the result that the writer gave. That a clone of a scope is that scope is assumed.",
+  "summary": "The small values that a session decides by: whose key a write commits under, what a transaction is declared as, the clock of its queries, what a statement does to an option, and the phase of its transaction with what each phase shows of itself. The payloads that no function inspects are opaque carriers. That each phase is entered at the right statement is the matter of `transaction_basis` and of the shell. Whether an applied history covers the time that a reader asks for, and whether an admitted read is the one that a snapshot token names. Which admissions can be released and which refusals are concealed. When a statement expires, how its pending work is cancelled and settled, and whether a held read records the claims of a transaction. Whether a commit wrote, by the result that the writer gave. That a clone of a scope is that scope is assumed.",
   "caller_sources": [
     "rust/crates/lang/src/context.rs",
+    "rust/crates/session/src/admission.rs",
     "rust/crates/session/src/snapshot_token.rs",
     "rust/crates/session/src/statement_time.rs",
     "rust/crates/session/src/txn.rs",
@@ -17,6 +18,24 @@
     "session_values_model"
   ],
   "required_functions": {
+    "proof::release_step::attached_admission": "rust/crates/session/src/admission/release_step.rs",
+    "proof::release_step::replica_grant": "rust/crates/session/src/admission/release_step.rs",
+    "proof::poll_step::after_cancel": "rust/crates/session/src/statement_time/poll_step.rs",
+    "proof::settlement::settle": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::check_deadline": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::deadline_action": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::reported_end": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::original_error": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::settle_step": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::deadline_result": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::retold_error": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::start_action": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::race_end": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::cancelled_end": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::statement_error": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::race_outcome": "rust/crates/session/src/statement_time/settlement.rs",
+    "proof::settlement::cancel_pending": "rust/crates/session/src/statement_time/settlement.rs",
     "proof::outcome::TransactionResult::retained_error": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
     "proof::laws::a_retained_refusal_requires_an_abort": "verification/verus/session_values/laws.rs",
     "proof::statement_instant::StatementInstant::at_floor": "rust/crates/lang/src/context/statement_instant.rs",
@@ -82,6 +101,26 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "release_detached_admission": {
+      "defect": "Release an admission after its attachment check failed.",
+      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Err(reason) => Err(reason),", "replace": "Err(_) => Ok(admission),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "attached_admission", "category": "postcondition not satisfied"}]
+    },
+    "discard_replica_authority": {
+      "defect": "Conceal a successful grant along with refusals.",
+      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Ok(authority) => Some(authority),", "replace": "Ok(_) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "replica_grant", "category": "postcondition not satisfied"}]
+    },
+    "settle_without_cancelling": {
+      "defect": "Return the pending future without requesting cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/poll_step.rs", "find": "settlement::cancel_pending(completed, work, cancel)", "replace": "settlement::race_end(completed)"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/poll_step.rs", "function": "after_cancel", "category": "postcondition not satisfied"}]
+    },
+    "invert_settlement_deadline": {
+      "defect": "Translate early errors and bypass the translator for errors after deadline cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "settle(result, elapsed)", "replace": "settle(result, !elapsed)"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "settle_step", "category": "postcondition not satisfied"}]
+    },
     "a_submitted_abort_counts_as_success": {
       "defect": "Report a submitted abort as a commit.",
       "mutate": [{"file": "rust/crates/session/src/session/commit_result.rs", "find": "Self::Submitted(sent) => Err(sent.result),", "replace": "Self::Submitted(sent) => Ok(Self::Submitted(sent)),"}],
