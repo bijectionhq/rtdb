@@ -175213,6 +175213,18 @@
         "rtdb_storage_encoding::keyed::oracle::leave_call": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::none_call": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::is_none_call": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_replay_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_replay_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_replay_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_replay_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_fresh_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_empty_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_tree_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_read_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_member_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_visit_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_scan_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -186561,6 +186573,90 @@
           "find": "matches_group_sample((None, None, None), fresh)",
           "replace": "fresh.0 == (false, false, false)",
           "defect": "Let a fresh group contain an item outside the three probes."
+        },
+        "keyed_oracle_prefix_replay_write_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_replay_write",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let displaced = map.take(&key);\n    map.set(key, value);\n    (prior, displaced)",
+          "replace": "let displaced = map.take(&key);\n    (prior, displaced)",
+          "defect": "Drop the final write, leaving the replayed key absent."
+        },
+        "keyed_oracle_prefix_replay_take_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_replay_take",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "map.set(key, marker);\n    (prior, map.take(&key))",
+          "replace": "map.set(key, marker);\n    (prior, prior)",
+          "defect": "Return the first displacement twice and leave the temporary marker installed."
+        },
+        "keyed_oracle_prefix_replay_enter_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_replay_enter",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(added, removed, set.enter(key))",
+          "replace": "(added, removed, set.leave(&key))",
+          "defect": "Remove the member twice instead of restoring it."
+        },
+        "keyed_oracle_prefix_replay_leave_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_replay_leave",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(removed, added, set.leave(&key))",
+          "replace": "(removed, added, set.enter(key))",
+          "defect": "Leave the temporarily inserted member present after a removal replay."
+        },
+        "keyed_oracle_prefix_replay_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_replay",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "left == (false, true, true) && right == left",
+          "replace": "left == (false, true, true) && right.1 == left.1",
+          "defect": "Accept an inconsistent persistent index if its temporary inverse succeeds."
+        },
+        "keyed_oracle_prefix_fresh_probe_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_fresh_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(set, (empty, added, occupied, removed, drained))",
+          "replace": "(set, (empty, added, drained, removed, occupied))",
+          "defect": "Swap the singleton and drained emptiness observations."
+        },
+        "keyed_oracle_prefix_empty_versions_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_empty_versions",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_empty(rows, (live.2, live.3)) && prefix_empty(before, saved)",
+          "replace": "prefix_empty(rows, (live.2, live.3)) && prefix_empty(rows, saved)",
+          "defect": "Judge the retained groups by the live cardinality."
+        },
+        "keyed_oracle_prefix_tree_probe_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_tree_probe",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_edit_matches(observed, made, prefix_value(before, peer))",
+          "replace": "prefix_edit_matches(observed, made, prefix_value(before, key))",
+          "defect": "Read the old payload of the edited key as the sibling payload."
+        },
+        "keyed_oracle_prefix_read_versions_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_read_versions",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "saved.0 == prefix_value(before, probe) && saved.1 == saved.0",
+          "replace": "saved.0 == prefix_value(before, probe) && saved.1 == live.2",
+          "defect": "Accept a borrowed snapshot read that leaked the live edit."
+        },
+        "keyed_oracle_prefix_member_versions_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_member_versions",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_presence(expected, live.0, live.1, live.2)",
+          "replace": "prefix_presence(expected, live.0, live.0, live.2)",
+          "defect": "Use the owned probe twice and miss a stale borrowed membership."
+        },
+        "keyed_oracle_prefix_visit_span_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_visit_span",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_count(rows.0) + slot_hit_count(eligible_slots(rows.1, None, Some(suffix), false))",
+          "replace": "slot_hit_count(eligible_slots(rows.1, None, Some(suffix), false))",
+          "defect": "Skip all rejected visits in the first prefix."
+        },
+        "keyed_oracle_prefix_scan_result_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_scan_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == best && visits == prefix_visit_span(rows, suffix, first_tag)",
+          "replace": "found == best && visits <= prefix_visit_span(rows, suffix, first_tag)",
+          "defect": "Accept a scan that stopped early on a filtered miss."
         },
         "keyed_oracle_is_none_call_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::is_none_call",

@@ -660,6 +660,18 @@
     "proof::keyed::oracle::leave_call": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::none_call": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::is_none_call": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_replay_write": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_replay_take": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_replay_enter": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_replay_leave": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_replay": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_fresh_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_empty_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_tree_probe": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_read_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_member_versions": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_visit_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_scan_result": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::ordered_guard_reply": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_after_max": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::borrowed_tag_row": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -5614,6 +5626,66 @@
       "defect": "Let a fresh group contain an item outside the three probes.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "matches_group_sample((None, None, None), fresh)", "replace": "fresh.0 == (false, false, false)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "none_call", "category": "postcondition not satisfied"}]
+    },
+    "prefix_replay_write_fault": {
+      "defect": "Drop the final write, leaving the replayed key absent.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let displaced = map.take(&key);\n    map.set(key, value);\n    (prior, displaced)", "replace": "let displaced = map.take(&key);\n    (prior, displaced)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_replay_write", "category": "postcondition not satisfied"}]
+    },
+    "prefix_replay_take_fault": {
+      "defect": "Return the first displacement twice and leave the temporary marker installed.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "map.set(key, marker);\n    (prior, map.take(&key))", "replace": "map.set(key, marker);\n    (prior, prior)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_replay_take", "category": "postcondition not satisfied"}]
+    },
+    "prefix_replay_enter_fault": {
+      "defect": "Remove the member twice instead of restoring it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(added, removed, set.enter(key))", "replace": "(added, removed, set.leave(&key))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_replay_enter", "category": "postcondition not satisfied"}]
+    },
+    "prefix_replay_leave_fault": {
+      "defect": "Leave the temporarily inserted member present after a removal replay.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(removed, added, set.leave(&key))", "replace": "(removed, added, set.enter(key))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_replay_leave", "category": "postcondition not satisfied"}]
+    },
+    "prefix_replay_fault": {
+      "defect": "Accept an inconsistent persistent index if its temporary inverse succeeds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "left == (false, true, true) && right == left", "replace": "left == (false, true, true) && right.1 == left.1"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_replay", "category": "postcondition not satisfied"}]
+    },
+    "prefix_fresh_probe_fault": {
+      "defect": "Swap the singleton and drained emptiness observations.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(set, (empty, added, occupied, removed, drained))", "replace": "(set, (empty, added, drained, removed, occupied))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_fresh_probe", "category": "postcondition not satisfied"}]
+    },
+    "prefix_empty_versions_fault": {
+      "defect": "Judge the retained groups by the live cardinality.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_empty(rows, (live.2, live.3)) && prefix_empty(before, saved)", "replace": "prefix_empty(rows, (live.2, live.3)) && prefix_empty(rows, saved)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_empty_versions", "category": "postcondition not satisfied"}]
+    },
+    "prefix_tree_probe_fault": {
+      "defect": "Read the old payload of the edited key as the sibling payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_edit_matches(observed, made, prefix_value(before, peer))", "replace": "prefix_edit_matches(observed, made, prefix_value(before, key))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_tree_probe", "category": "postcondition not satisfied"}]
+    },
+    "prefix_read_versions_fault": {
+      "defect": "Accept a borrowed snapshot read that leaked the live edit.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "saved.0 == prefix_value(before, probe) && saved.1 == saved.0", "replace": "saved.0 == prefix_value(before, probe) && saved.1 == live.2"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_read_versions", "category": "postcondition not satisfied"}]
+    },
+    "prefix_member_versions_fault": {
+      "defect": "Use the owned probe twice and miss a stale borrowed membership.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_presence(expected, live.0, live.1, live.2)", "replace": "prefix_presence(expected, live.0, live.0, live.2)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_member_versions", "category": "postcondition not satisfied"}]
+    },
+    "prefix_visit_span_fault": {
+      "defect": "Skip all rejected visits in the first prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_count(rows.0) + slot_hit_count(eligible_slots(rows.1, None, Some(suffix), false))", "replace": "slot_hit_count(eligible_slots(rows.1, None, Some(suffix), false))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_visit_span", "category": "postcondition not satisfied"}]
+    },
+    "prefix_scan_result_fault": {
+      "defect": "Accept a scan that stopped early on a filtered miss.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "found == best && visits == prefix_visit_span(rows, suffix, first_tag)", "replace": "found == best && visits <= prefix_visit_span(rows, suffix, first_tag)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_scan_result", "category": "postcondition not satisfied"}]
     },
     "is_none_call_fault": {
       "defect": "Force the saved and live groups to agree on emptiness after a fork.",

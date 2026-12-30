@@ -1398,9 +1398,10 @@ mod tests {
                 let mut rows = (left, right);
                 let mut tree = BTreeMap::<Key, u32>::new();
                 let mut shared = SharedMap::<Key, u32>::new();
-                let mut members = <BTreeSet<Key> as EmptyGroup<Key>>::none();
-                let (mut group, empty) = oracle::new_group::<Key, imbl::OrdSet<Key>>();
-                assert!(empty);
+                let (mut members, native) = oracle::prefix_fresh_probe::<BTreeSet<Key>>((0, u32::MAX));
+                let (mut group, persistent) = oracle::prefix_fresh_probe::<imbl::OrdSet<Key>>((1, u32::MAX));
+                assert_eq!(native, (true, true, false, true, true));
+                assert_eq!(persistent, native);
                 for key in keys {
                     if let Some(value) = oracle::prefix_value(rows, key) {
                         tree.insert(key, value);
@@ -1442,41 +1443,73 @@ mod tests {
                         rows = oracle::prefix_edit(rows, key, made);
                         assert!(oracle::prefix_saved_extent(before, saved.len(), saved_group.len()));
                         assert!(oracle::prefix_saved_empty(before, &saved_group));
-                        assert!(oracle::prefix_edit_matches(oracle::prefix_read_pair(&tree, key, peer), made, retained));
+                        assert!(oracle::prefix_tree_probe(before, key, peer, made, oracle::prefix_read_pair(&tree, key, peer)));
                         for odd in [false, true] {
                             let suffix = key.1;
+                            let visits = std::cell::Cell::new(0usize);
                             let found = tree.first_where(None, Some(&oracle::prefix_suffix_bound(key)), |k, v| {
+                                visits.set(visits.get() + 1);
                                 oracle::prefix_suffix_match(*k, *v, suffix, odd)
                             });
-                            assert_eq!(oracle::copy_prefix_hit(found), oracle::prefix_suffix_expected(rows, suffix, odd));
+                            assert!(oracle::prefix_scan_result(rows, suffix, odd, oracle::copy_prefix_hit(found), visits.get()));
                         }
                         assert!(oracle::prefix_extent(rows, (tree.len(), shared.len(), members.len(), group.len())));
-                        assert!(oracle::prefix_empty(rows, (
+                        assert!(oracle::prefix_empty_versions(before, rows, (
                             EmptyGroup::<Key>::is_none(&members), EmptyGroup::<Key>::is_none(&group),
+                            EmptyGroup::<(u32, &u32)>::is_none(&members), EmptyGroup::<(u32, &u32)>::is_none(&group),
+                        ), (
+                            EmptyGroup::<Key>::is_none(&saved_group), EmptyGroup::<(u32, &u32)>::is_none(&saved_group),
                         )));
                         for probe in keys {
                             let alias = oracle::prefix_borrow(&probe);
                             let previous = oracle::prefix_value(before, probe);
                             let expected = oracle::prefix_value(rows, probe);
                             assert!(oracle::prefix_fork_lookup(&saved, &shared, alias, previous, expected));
-                            assert!(oracle::prefix_fork_member(
-                                previous, expected, saved_group.contains(&probe), group.contains(&probe),
-                            ));
                             assert!(oracle::prefix_isolated(key, made, probe, previous, expected));
-                            assert!(oracle::prefix_lookup(
-                                expected, Tables::get(&tree, &probe).copied(),
+                            assert!(oracle::prefix_read_versions(before, rows, probe, (
+                                Tables::get(&tree, &probe).copied(),
                                 Tables::get(&shared, &probe).copied(), Tables::get(&shared, &alias).copied(),
-                            ));
-                            assert!(oracle::prefix_presence(
-                                expected, members.holds(&probe), members.holds(&alias), group.contains(&probe),
-                            ));
+                            ), (
+                                Tables::get(&saved, &probe).copied(), Tables::get(&saved, &alias).copied(),
+                            )));
+                            assert!(oracle::prefix_member_versions(before, rows, probe, (
+                                members.holds(&probe), members.holds(&alias), group.contains(&probe),
+                            ), saved_group.contains(&probe)));
                         }
+                        let (mut replay, mut local, mut fork) = (shared.clone(), members.clone(), group.clone());
+                        assert!(oracle::prefix_replay(&mut replay, &mut local, &mut fork, key, made));
+                        assert_eq!((&replay, &local, &fork), (&shared, &members, &group));
                         check_prefix_scans(&tree, rows);
                     }
                     assert!(oracle::prefix_restored(rows, (left, right)));
                 }
             }
         }
+    }
+
+    #[test]
+    fn prefix_checks_reject_stale_views_early_stops_and_repairs() {
+        let empty = (None, None, None);
+        let prior = ((Some(8), None, None), (Some(7), None, None));
+        let live = (empty, prior.1);
+        let hit = Some(((1, 0), 7));
+        assert!(!oracle::prefix_scan_result(prior, 0, true, hit, 1));
+        assert!(!oracle::prefix_scan_result(prior, 0, false, Some(((0, 0), 8)), 2));
+        assert!(!oracle::prefix_scan_result(prior, 1, true, None, 1));
+        assert!(!oracle::prefix_tree_probe(prior, (0, 0), (1, 0), None, (None, None)));
+        assert!(!oracle::prefix_read_versions(prior, live, (0, 0), empty, (Some(8), None)));
+        assert!(!oracle::prefix_member_versions(prior, live, (0, 0), (false, true, false), true));
+        assert!(!oracle::prefix_empty_versions(prior, live, (false, false, false, true), (false, false)));
+        let key = (1, 0);
+        let mut map = SharedMap::<(u32, u32), u32>::new();
+        let mut local = BTreeSet::<(u32, u32)>::new();
+        let mut shared = imbl::OrdSet::<(u32, u32)>::new();
+        assert!(!oracle::prefix_replay(&mut map, &mut local, &mut shared, key, Some(7)));
+        assert!(oracle::prefix_replay(&mut map, &mut local, &mut shared, key, Some(7)));
+        shared.remove(&key);
+        assert!(!oracle::prefix_replay(&mut map, &mut local, &mut shared, key, Some(7)));
+        assert!(!oracle::prefix_replay(&mut map, &mut local, &mut shared, key, None));
+        assert!(oracle::prefix_replay(&mut map, &mut local, &mut shared, key, None));
     }
 
     fn agrees_table<'a, M, I>(map: &'a M, plain: &[(u32, u32)])

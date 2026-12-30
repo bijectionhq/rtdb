@@ -13357,3 +13357,177 @@ pub(super) fn is_none_call<F: FnOnce() -> (bool, bool, bool)>(
     let empty = inspect();
     (empty.0 == (slot_count(rows) == 0) && empty.1 == empty.0 && empty.2 == (slot_count(saved) == 0), empty)
 }
+
+// Replay a borrowed edit under the owned name, undo it temporarily, then repeat it.
+// Report the first observation separately so a later repair cannot hide a missed edit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), Some(value)),
+        only(*old(map), *final(map), key, Some(value)),
+))]
+fn prefix_replay_write<M: Rows<PairKey, u32>>(
+    map: &mut M, key: PairKey, value: u32,
+) -> (Option<u32>, Option<u32>) {
+    let prior = match map.get(&key) { Some(v) => Some(*v), None => None };
+    map.set(key, value);
+    let displaced = map.take(&key);
+    map.set(key, value);
+    (prior, displaced)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key), Some(marker)),
+        only(*old(map), *final(map), key, None::<u32>),
+))]
+fn prefix_replay_take<M: Rows<PairKey, u32>>(
+    map: &mut M, key: PairKey, marker: u32,
+) -> (Option<u32>, Option<u32>) {
+    let prior = map.take(&key);
+    map.set(key, marker);
+    (prior, map.take(&key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!old(set).has(key), true, true),
+        forall|p: PairKey| #[trigger] final(set).has(p) == (p == key || old(set).has(p)),
+))]
+fn prefix_replay_enter<S: Members<PairKey>>(set: &mut S, key: PairKey) -> (bool, bool, bool) {
+    let added = set.enter(key);
+    let removed = set.leave(&key);
+    (added, removed, set.enter(key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(key), true, true),
+        forall|p: PairKey| #[trigger] final(set).has(p) == (p != key && old(set).has(p)),
+))]
+fn prefix_replay_leave<S: Members<PairKey>>(set: &mut S, key: PairKey) -> (bool, bool, bool) {
+    let removed = set.leave(&key);
+    let added = set.enter(key);
+    (removed, added, set.leave(&key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(key) == made && old(local).has(key) == (made is Some)
+            && old(shared).has(key) == (made is Some)),
+        only(*old(map), *final(map), key, made),
+        forall|p: PairKey| #[trigger] final(local).has(p) == (if p == key { made is Some } else { old(local).has(p) }),
+        forall|p: PairKey| #[trigger] final(shared).has(p) == (if p == key { made is Some } else { old(shared).has(p) }),
+))]
+pub(super) fn prefix_replay<M: Rows<PairKey, u32>, A: Members<PairKey>, B: Members<PairKey>>(
+    map: &mut M, local: &mut A, shared: &mut B, key: PairKey, made: Option<u32>,
+) -> bool {
+    let (reads, left, right, expected) = match made {
+        Some(value) => (
+            prefix_replay_write(map, key, value),
+            prefix_replay_enter(local, key), prefix_replay_enter(shared, key), value,
+        ),
+        None => (
+            prefix_replay_take(map, key, key.1),
+            prefix_replay_leave(local, key), prefix_replay_leave(shared, key), key.1,
+        ),
+    };
+    reads == (made, Some(expected)) && left == (false, true, true) && right == left
+}
+
+// Exercise both emptiness boundaries before using the group to seed a prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|p: PairKey| !#[trigger] out.0.has(p),
+        out.1 == (true, true, false, true, true),
+))]
+pub(super) fn prefix_fresh_probe<S: EmptyGroup<PairKey> + Members<PairKey>>(
+    key: PairKey,
+) -> (S, (bool, bool, bool, bool, bool)) {
+    let (mut set, empty) = new_group::<PairKey, S>();
+    let added = set.enter(key);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(set.has(key)); }
+    let occupied = set.is_none();
+    let removed = set.leave(&key);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert forall|p: PairKey| !#[trigger] set.has(p) by {} }
+    let drained = set.is_none();
+    (set, (empty, added, occupied, removed, drained))
+}
+
+// Compare the raw adapter answers to the independent two-prefix model.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live.0 == (prefix_size(rows.0) + prefix_size(rows.1) == 0)
+        && live.1 == live.0 && live.2 == live.0 && live.3 == live.0
+        && saved.0 == (prefix_size(before.0) + prefix_size(before.1) == 0) && saved.1 == saved.0),
+))]
+pub(super) fn prefix_empty_versions(
+    before: PrefixRows, rows: PrefixRows, live: (bool, bool, bool, bool), saved: (bool, bool),
+) -> bool {
+    prefix_empty(rows, (live.0, live.1)) && prefix_empty(rows, (live.2, live.3)) && prefix_empty(before, saved)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (observed.0 == made && observed.1 == slot_at_key(selected_rows(before, peer.0), peer.1)
+        && peer.0 != key.0 && peer.1 == key.1),
+))]
+pub(super) fn prefix_tree_probe(
+    before: PrefixRows, key: PairKey, peer: PairKey, made: Option<u32>, observed: (Option<u32>, Option<u32>),
+) -> bool {
+    peer.0 != key.0 && peer.1 == key.1 && prefix_edit_matches(observed, made, prefix_value(before, peer))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live.0 == slot_at_key(selected_rows(rows, probe.0), probe.1)
+        && live.1 == live.0 && live.2 == live.0
+        && saved.0 == slot_at_key(selected_rows(before, probe.0), probe.1) && saved.1 == saved.0),
+))]
+pub(super) fn prefix_read_versions(
+    before: PrefixRows, rows: PrefixRows, probe: PairKey, live: VersionReads, saved: (Option<u32>, Option<u32>),
+) -> bool {
+    prefix_lookup(prefix_value(rows, probe), live.0, live.1, live.2)
+        && saved.0 == prefix_value(before, probe) && saved.1 == saved.0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (live.0 == (slot_at_key(selected_rows(rows, probe.0), probe.1) is Some)
+        && live.1 == live.0 && live.2 == live.0
+        && saved == (slot_at_key(selected_rows(before, probe.0), probe.1) is Some)),
+))]
+pub(super) fn prefix_member_versions(
+    before: PrefixRows, rows: PrefixRows, probe: PairKey, live: (bool, bool, bool), saved: bool,
+) -> bool {
+    let expected = prefix_value(rows, probe);
+    prefix_presence(expected, live.0, live.1, live.2)
+        && prefix_fork_member(prefix_value(before, probe), expected, saved, live.2)
+}
+
+// A hit under tag zero stops the scan there. Otherwise all of tag zero and
+// the inclusive prefix of tag one must be visited, even on a filtered miss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if first_tag {
+        page_size(prefix_slots(rows.0, None, Some(suffix), false))
+    } else {
+        prefix_size(rows.0) + page_size(prefix_slots(rows.1, None, Some(suffix), false))
+    }),
+))]
+fn prefix_visit_span(rows: PrefixRows, suffix: u32, first_tag: bool) -> usize {
+    if first_tag {
+        slot_hit_count(eligible_slots(rows.0, None, Some(suffix), false))
+    } else {
+        slot_count(rows.0) + slot_hit_count(eligible_slots(rows.1, None, Some(suffix), false))
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ({
+        let a = slot_at_key(rows.0, suffix);
+        let b = slot_at_key(rows.1, suffix);
+        if a is Some && (!odd || a->Some_0 % 2 == 1) {
+            found == Some(((0u32, suffix), a->Some_0))
+                && visits == page_size(prefix_slots(rows.0, None, Some(suffix), false))
+        } else {
+            found == (if b is Some && (!odd || b->Some_0 % 2 == 1) { Some(((1u32, suffix), b->Some_0)) } else { None })
+                && visits == prefix_size(rows.0) + page_size(prefix_slots(rows.1, None, Some(suffix), false))
+        }
+    }),
+))]
+pub(super) fn prefix_scan_result(rows: PrefixRows, suffix: u32, odd: bool, found: PrefixHit, visits: usize) -> bool {
+    let best = prefix_suffix_expected(rows, suffix, odd);
+    let first_tag = matches!(best, Some(((0, _), _)));
+    found == best && visits == prefix_visit_span(rows, suffix, first_tag)
+}
