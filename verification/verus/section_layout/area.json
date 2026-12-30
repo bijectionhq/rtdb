@@ -1,0 +1,36 @@
+{
+  "summary": "Section keys preserve event field order and both suffix boundaries. A moving read counts exactly the unexpired instant.",
+  "caller_sources": [
+    "rust/crates/index-section/src/section.rs",
+    "rust/crates/index-section/src/version.rs"
+  ],
+  "flags": ["--edition", "2024", "--no-external-by-default", "--triggers-mode", "silent"],
+  "required_functions": {
+    "proof::section_layout::recover_key": "rust/crates/index-section/src/section_layout.rs",
+    "proof::laws::recover_fields": "verification/verus/section_layout/laws.rs",
+    "proof::laws::event_position": "verification/verus/section_layout/laws.rs",
+    "proof::laws::moving_point": "verification/verus/section_layout/laws.rs"
+  },
+  "controls": {
+    "retain_version": {
+      "defect": "A complete entry loses only its valid-time slice.",
+      "mutate": [{"file": "rust/crates/index-section/src/section_layout.rs", "find": "Some(data.take(data.len() - 56))", "replace": "Some(data.take(data.len() - 16))"}],
+      "expect": [{"file": "rust/crates/index-section/src/section_layout.rs", "function": "recover_key", "category": "postcondition not satisfied"}]
+    },
+    "ordinal_from_transaction": {
+      "defect": "The last field starts at the transaction word.",
+      "mutate": [{"file": "verification/verus/section_layout/laws.rs", "find": "field_offset(2)) == Some(ordinal)", "replace": "field_offset(1)) == Some(ordinal)"}],
+      "expect": [{"file": "verification/verus/section_layout/laws.rs", "function": "recover_fields", "category": "postcondition not satisfied"}]
+    },
+    "lose_position": {
+      "defect": "A positioned event keeps the commit ordinal.",
+      "mutate": [{"file": "verification/verus/section_layout/laws.rs", "find": "Some(ordinal)) == ordinal,", "replace": "Some(ordinal)) == commit,"}],
+      "expect": [{"file": "verification/verus/section_layout/laws.rs", "function": "event_position", "category": "postcondition not satisfied"}]
+    },
+    "count_at_expiry": {
+      "defect": "The moving point contributes at the exclusive expiry.",
+      "mutate": [{"file": "verification/verus/section_layout/laws.rs", "find": "clock < expiry && lo", "replace": "clock <= expiry && lo"}],
+      "expect": [{"file": "verification/verus/section_layout/laws.rs", "function": "moving_point", "category": "postcondition not satisfied"}]
+    }
+  }
+}

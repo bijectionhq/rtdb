@@ -12,6 +12,9 @@ pub mod errors;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod moved_entry;
 pub mod section;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+#[verifier::verify]
+pub mod section_layout;
 pub mod version;
 pub mod zone_map;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

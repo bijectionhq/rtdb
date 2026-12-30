@@ -2,6 +2,8 @@ use rtdb_storage_encoding::time::RowVersion;
 use rtdb_scalar::big_endian;
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 use vstd::prelude::*;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use crate::section_layout as layout;
 use serde::{Deserialize, Serialize};
 
 /// One row version: the entity it belongs to and the event that wrote it, its system time, transaction version and within-commit ordinal.
@@ -24,14 +26,17 @@ impl From<RowVersion> for VersionId {
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 verus! {
 pub open spec fn encoded(id: VersionId) -> Seq<u8> {
-    id.iid@ + big_endian::bytes(id.system_from as u64) + big_endian::bytes(id.version) + big_endian::bytes(id.ordinal)
+    layout::version_record(id.iid@, big_endian::bytes(id.system_from as u64),
+        big_endian::bytes(id.version), big_endian::bytes(id.ordinal))
 }
 }
 
 #[allow(clippy::indexing_slicing, reason = "The offset leaves eight bytes in the fixed record.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out =>
     requires at <= 32,
-    ensures out == big_endian::value(bytes@.skip(at as int)),
+    ensures
+        layout::word_tail(bytes@, at as int) is Some,
+        out == big_endian::value(layout::word_tail(bytes@, at as int)->0),
 ))]
 fn word(bytes: &[u8; 40], at: usize) -> u64 {
     (bytes[at] as u64) << 56 | (bytes[at + 1] as u64) << 48
@@ -45,9 +50,10 @@ impl VersionId {
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
         out.iid == row.iid.0,
         out.system_from == row.system_from.0,
-        row.position is None ==> out.version == 0 && out.ordinal == row.commit_position,
-        row.position matches Some(at) ==> out.ordinal == at.ordinal
-            && out.version == (if at.transaction.0 > 0 { at.transaction.0 as int } else { 0 }),
+        row.position is None ==> out.version == 0
+            && out.ordinal == layout::event_ordinal(row.commit_position as int, None),
+        row.position matches Some(at) ==> out.ordinal == layout::event_ordinal(row.commit_position as int, Some(at.ordinal as int))
+            && out.version == layout::transaction_number(at.transaction.0 as int),
     ))]
     fn from_row(row: RowVersion) -> Self {
         Self { iid: row.iid.0, system_from: row.system_from.0, version: row.transaction_version().0, ordinal: row.ordinal() }
@@ -60,7 +66,7 @@ impl VersionId {
     pub const ENCODED: usize = 40;
 
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
-        ensures final(out)@ == old(out)@ + encoded(*self),
+        ensures final(out)@ == layout::append_version(old(out)@, encoded(*self)),
     ))]
     pub fn encode(&self, out: &mut Vec<u8>) {
         rtdb_storage_encoding::field::put(out, &self.to_bytes());
@@ -88,9 +94,9 @@ impl VersionId {
     #[allow(clippy::indexing_slicing, reason = "The iid occupies the first sixteen of forty bytes.")]
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
         out.iid@ == bytes@.take(16),
-        out.system_from == big_endian::value(bytes@.skip(16)) as i64,
-        out.version == big_endian::value(bytes@.skip(24)),
-        out.ordinal == big_endian::value(bytes@.skip(32)),
+        out.system_from == big_endian::value(bytes@.skip(layout::field_offset(0))) as i64,
+        out.version == big_endian::value(bytes@.skip(layout::field_offset(1))),
+        out.ordinal == big_endian::value(bytes@.skip(layout::field_offset(2))),
     ))]
     pub fn decode(bytes: &[u8; Self::ENCODED]) -> Self {
         let mut iid = [0; 16];

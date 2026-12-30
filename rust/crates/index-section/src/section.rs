@@ -21,6 +21,8 @@ use {rtdb_storage_encoding::{byte_reader::Reader, field::array as take}, rtdb_va
 use sha2::{Digest, Sha256};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
 use vstd::prelude::*;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use crate::section_layout as layout;
 use rtdb_scalar::big_endian;
 
 use super::moved_entry::{self, EntryStamps, Stamp};
@@ -289,7 +291,7 @@ pub struct ValidSlice {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
 impl ValidSlice {
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(
-        ensures final(key)@ == old(key)@ + big_endian::bytes(self.from as u64) + big_endian::bytes(self.to as u64),
+        ensures final(key)@ == layout::append_slice(old(key)@, big_endian::bytes(self.from as u64), big_endian::bytes(self.to as u64)),
     ))]
     pub fn append(self, key: &mut Vec<u8>) {
         rtdb_storage_encoding::field::put(key, &big_endian::encode(self.from as u64));
@@ -297,8 +299,8 @@ impl ValidSlice {
     }
 
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
-        out is Some <==> key@.len() >= 16,
-        out matches Some((prefix, slice)) ==> prefix@ == key@.take(key@.len() - 16)
+        out is Some <==> layout::has_slice(key@.len() as int),
+        out matches Some((prefix, slice)) ==> prefix@ == layout::valid_prefix(key@)
             && slice.from == big_endian::value(key@.skip(key@.len() - 16)) as i64
             && slice.to == big_endian::value(key@.skip(key@.len() - 8)) as i64,
     ))]
@@ -317,13 +319,14 @@ impl ValidSlice {
     }
 
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
-        out == if self.to > self.from { self.to as int - self.from as int } else { 0 },
+        out == layout::interval_width(self.from as int, self.to as int),
     ))]
     pub fn width(self) -> i128 { section_step::slice_width(self.from, self.to) }
 
     /// Exact for a decoded slice and an upper bound for a block's enclosing slice and latest expiry.
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
         out == blocks::shown(self.from as int, self.to as int, window.from as int, window.to as int, now as int, expiry as int),
+        out == layout::unexpired_width(self.from as int, self.to as int, window.from as int, window.to as int, now as int, expiry as int),
     ))]
     fn live_width(self, window: Self, now: i64, expiry: i64) -> i128 {
         blocks::live_width(self.from, self.to, window.from, window.to, now, expiry)
@@ -331,6 +334,11 @@ impl ValidSlice {
 
     #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
         out is Some ==> live_at < out->0,
+        forall|at: int| #[trigger] clock::shown_moving(self.from as int, self.to as int, expiry as int, live_at as int, valid_at as int, at)
+            == ({
+                let instant = layout::moving_instant(live_at as int, valid_at as int, at);
+                layout::unexpired_width(self.from as int, self.to as int, instant, instant + 1, at, expiry as int)
+            }),
         forall|at: int| clock::before(out, live_at as int, valid_at as int, at) ==>
             #[trigger] clock::shown_moving(self.from as int, self.to as int, expiry as int, live_at as int, valid_at as int, at)
                 == clock::shown_moving(self.from as int, self.to as int, expiry as int, live_at as int, valid_at as int, live_at as int),
@@ -340,11 +348,9 @@ impl ValidSlice {
     }
 
     /// The width of this valid slice inside the requested window.
-    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures ({
-        let start = if self.from > window.from { self.from } else { window.from };
-        let end = if self.to < window.to { self.to } else { window.to };
-        out == if start < end { end as int - start as int } else { 0 }
-    })))]
+    #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
+        out == layout::overlap_width(self.from as int, self.to as int, window.from as int, window.to as int),
+    ))]
     pub fn within(self, window: Self) -> i128 {
         let (from, to) = section_step::slice_within_bounds(self.from, self.to, window.from, window.to);
         Self { from, to }.width()
@@ -1566,7 +1572,7 @@ impl<'a> IndexRead<'a> {
 }
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
-    out@ == if key@.len() >= 16 { key@.take(key@.len() - 16) } else { key@ },
+    out@ == layout::valid_prefix(key@),
 ))]
 fn valid_key(key: &[u8]) -> &[u8] {
     match ValidSlice::split(key) {
@@ -2527,8 +2533,8 @@ mod tests {
 
 /// The ordered entry key before its version and valid-time suffix.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_spec(out => ensures
-    out is Some <==> entry@.len() >= 56,
-    out matches Some(prefix) ==> prefix@ == entry@.take(entry@.len() - 56),
+    out is Some <==> layout::has_version_slice(entry@.len() as int),
+    out matches Some(prefix) ==> layout::entry_prefix(entry@) == Some(prefix@),
 ))]
 pub fn sliced_entry_key(entry: &[u8]) -> Option<&[u8]> {
     let (key, _) = ValidSlice::split(entry)?;

@@ -1,0 +1,107 @@
+[
+  {
+    "name": "keep_negative_transaction",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "if tx > 0 { tx } else { 0 }",
+    "replace": "if tx > 0 { tx } else { tx }",
+    "theorem": "link_transaction_number"
+  },
+  {
+    "name": "discard_position",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "Some(n) => n, None => commit",
+    "replace": "Some(n) => commit, None => commit",
+    "theorem": "link_event_ordinal"
+  },
+  {
+    "name": "swap_event_fields",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "iid + system + tx + ordinal",
+    "replace": "iid + system + ordinal + tx",
+    "theorem": "link_version_record"
+  },
+  {
+    "name": "prepend_version",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "key + record\n}",
+    "replace": "record + key\n}",
+    "theorem": "link_append_version"
+  },
+  {
+    "name": "reject_final_word",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "offset + 8 <= data.len()",
+    "replace": "offset + 8 < data.len()",
+    "theorem": "link_word_tail"
+  },
+  {
+    "name": "short_iid",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "16 + 8 * index",
+    "replace": "8 + 8 * index",
+    "theorem": "link_field_offset"
+  },
+  {
+    "name": "reverse_slice",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "key + start + stop",
+    "replace": "key + stop + start",
+    "theorem": "link_append_slice"
+  },
+  {
+    "name": "reject_bare_slice",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "size >= 16",
+    "replace": "size > 16",
+    "theorem": "link_has_slice"
+  },
+  {
+    "name": "reject_bare_version_slice",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "size >= 56",
+    "replace": "size > 56",
+    "theorem": "link_has_version_slice"
+  },
+  {
+    "name": "leave_end_word",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "data.take(data.len() - 16)",
+    "replace": "data.take(data.len() - 8)",
+    "theorem": "link_valid_prefix"
+  },
+  {
+    "name": "retain_version",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "Some(data.take(data.len() - 56))",
+    "replace": "Some(data.take(data.len() - 16))",
+    "theorem": "link_entry_prefix"
+  },
+  {
+    "name": "negative_width",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "hi - lo } else { 0 }",
+    "replace": "lo - hi } else { 0 }",
+    "theorem": "link_interval_width"
+  },
+  {
+    "name": "reverse_clock",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "valid + (clock - live)",
+    "replace": "valid + (live - clock)",
+    "theorem": "link_moving_instant"
+  },
+  {
+    "name": "use_earlier_start",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "lo > left { lo }",
+    "replace": "lo < left { lo }",
+    "theorem": "link_overlap_width"
+  },
+  {
+    "name": "include_expiry",
+    "file": "rust/crates/index-section/src/section_layout.rs",
+    "find": "now < expiry { overlap_width",
+    "replace": "now <= expiry { overlap_width",
+    "theorem": "link_unexpired_width"
+  }
+]

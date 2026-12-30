@@ -107109,6 +107109,7 @@
         "rust/crates/index-section/src/version.rs"
       ],
       "required": {
+        "rtdb_index_section::section_layout::recover_key": "rust/crates/index-section/src/section_layout.rs",
         "rtdb_index_section::section::blocks::prefixes_step_push": "rust/crates/index-section/src/section/blocks.rs",
         "rtdb_index_section::section::blocks::prefixes_step_skip": "rust/crates/index-section/src/section/blocks.rs",
         "rtdb_index_section::derive_step::applies_to_place": "rust/crates/index-section/src/derive_step.rs",
@@ -107432,6 +107433,13 @@
           "find": "Some(window) => Some(crate::zone_map::interval(window.from, window.to))",
           "replace": "Some(window) => Some(crate::zone_map::interval(window.to, window.from))",
           "defect": "Reverse the requested window and prune a section containing a matching entry."
+        },
+        "index_section_recover_versioned_key": {
+          "function": "rtdb_index_section::section_layout::recover_key",
+          "file": "rust/crates/index-section/src/section_layout.rs",
+          "find": "stop)) == Some(key),",
+          "replace": "stop)) == Some(append_version(key, record)),",
+          "defect": "The ordered key still contains the forty-byte version."
         },
         "index_section_keep_version": {
           "function": "rtdb_index_section::section::sliced_entry_key",
@@ -108198,9 +108206,9 @@
         "a_short_key_is_emptied": {
           "function": "rtdb_index_section::section::valid_key",
           "file": "rust/crates/index-section/src/section.rs",
-          "find": "{ key@.take(key@.len() - 16) } else { key@ },",
-          "replace": "{ key@.take(key@.len() - 16) } else { Seq::<u8>::empty() },",
-          "defect": "Says that a key too short for a slice loses its bytes."
+          "find": "Some((prefix, _)) => prefix,\n        None => key,",
+          "replace": "Some((prefix, _)) => prefix,\n        None => &key[..0],",
+          "defect": "A key too short for a slice loses its bytes."
         },
         "a_version_ends_with_a_spare_byte": {
           "function": "rtdb_index_section::version::VersionId::encode",
