@@ -213,8 +213,9 @@ No proofs or negative controls ran.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
   Already passed on these inputs: `lean/RTDB`, `lean/RTDB.Trust.ReceiptScope`.
-- [x] `python3 -B verification/rtdb/check_verus_bindings.py` exited 0 at `a66adcd0d09` (2026-12-30) across 1,580 areas, 38,451 required function entries and 45,631 controls.
-  The checker read the pinned Datum revision `9fa0c996b8c6` through `DATUM_OBJECTS`.
+- [x] `python3 -B verification/rtdb/check_verus_bindings.py` exited 0 at `aedfc09245c` (2026-12-30) across 1,580 areas, 38,477 required function entries and 45,691 controls.
+  All 46,220 mutation patterns matched exactly once in their staged files.
+  The checker read the pinned Datum revision `9fa0c996b8c6` from the local Cargo Git cache.
   In `w39_c01_steps`, all six production mounts resolved and the 38 controls named all 37 required functions as expected failures.
 - [ ] Run `RTDB_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py <area>` for each area in `verification/verus/`.
   The static audit ran no proofs or mutation controls.
