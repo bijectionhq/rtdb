@@ -162476,9 +162476,16 @@
         "session_refuses_attached_admission": {
           "function": "rtdb_session::admission::release_step::attached_admission",
           "file": "rust/crates/session/src/admission.rs",
-          "find": "Ok(()) => out == Ok(admission),",
-          "replace": "Ok(()) => out.is_err(),",
+          "find": "out is Ok <==> check is Ok,",
+          "replace": "out is Err <==> check is Ok,",
           "defect": "Require a refusal after the attachment check succeeds."
+        },
+        "session_changes_attachment_refusal": {
+          "function": "rtdb_session::admission::release_step::attached_admission",
+          "file": "rust/crates/session/src/admission.rs",
+          "find": "out matches Err(reason) ==> check == Err(reason),",
+          "replace": "out matches Err(reason) ==> check != Err(reason),",
+          "defect": "Require a different refusal from the one returned by the attachment check."
         },
         "session_replica_grant_defect": {
           "function": "rtdb_session::admission::release_step::replica_grant",
@@ -162490,9 +162497,16 @@
         "session_exposes_refused_replica_grant": {
           "function": "rtdb_session::admission::release_step::replica_grant",
           "file": "rust/crates/session/src/admission.rs",
-          "find": "Err(_) => out == None,",
-          "replace": "Err(_) => out.is_some(),",
+          "find": "out is Some <==> grant is Ok,",
+          "replace": "out is Some <==> grant is Err,",
           "defect": "Require authority to be released even when the replica grant was refused."
+        },
+        "session_substitutes_replica_authority": {
+          "function": "rtdb_session::admission::release_step::replica_grant",
+          "file": "rust/crates/session/src/admission.rs",
+          "find": "out matches Some(authority) ==> grant == Ok(authority),",
+          "replace": "out matches Some(authority) ==> grant != Ok(authority),",
+          "defect": "Require released authority to differ from the successful replica grant."
         },
         "session_after_cancel_defect": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
@@ -162514,6 +162528,13 @@
           "find": "match settlement::cancel_pending(completed, work, cancel) {",
           "replace": "match settlement::race_end(completed) {",
           "defect": "Return the pending future for settlement without cancelling its work."
+        },
+        "session_substitutes_pending_future": {
+          "function": "rtdb_session::statement_time::poll_step::after_cancel",
+          "file": "rust/crates/session/src/statement_time.rs",
+          "find": "future == pending && call_ensures(cancel, (work,), ()),",
+          "replace": "future != pending && call_ensures(cancel, (work,), ()),",
+          "defect": "Require settlement to poll a different future after cancellation."
         },
         "an_idle_session_counts_as_interrupted": {
           "function": "rtdb_session::session::state::transaction_step::interrupted_stage",
