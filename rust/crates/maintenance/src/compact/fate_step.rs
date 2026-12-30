@@ -36,8 +36,11 @@ pub open spec fn end_of(cell: (i64, i64, i64)) -> i64 {
 /// There is a last time no read can ask for, and no cell is current after it.
 // lean-link: compaction_step
 pub open spec fn all_closed(cells: Seq<(i64, i64, i64)>, last_prunable: Option<i64>) -> bool {
-    last_prunable matches Some(last) && forall|i: int| 0 <= i < cells.len() ==> cell_closed_by_horizon(
-        (#[trigger] cells[i]).0 as int, cells[i].1 as int, cells[i].2 as int, last as int)
+    match last_prunable {
+        Some(last) => forall|i: int| 0 <= i < cells.len() ==> cell_closed_by_horizon(
+            (#[trigger] cells[i]).0 as int, cells[i].1 as int, cells[i].2 as int, last as int),
+        None => false,
+    }
 }
 
 /// `end` passes every cell.
