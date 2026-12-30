@@ -162199,6 +162199,244 @@
           "replace": "pub(super) fn repeated_take(taken: Option<u32>, size: usize, other: Option<u32>) -> bool {\n    other == Some(3) && taken.is_some() && size == 1\n}",
           "defect": "Allows a borrowed key to be removed twice."
         },
+        "keyed_oracle_prefix_above_rejects_later_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_above",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "key.0 > after.0 || (key.0 == after.0 && key.1 > after.1)",
+          "replace": "key.0 == after.0 && key.1 > after.1",
+          "defect": "Rejects a later prefix even when it follows the cursor."
+        },
+        "keyed_oracle_prefix_eligible_ignores_parity": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_eligible",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_above(key, after) && !prefix_above(key, (1, through)) && passes_filter(value, odd)",
+          "replace": "prefix_above(key, after) && !prefix_above(key, (1, through))",
+          "defect": "Lets even values through an odd-only scan."
+        },
+        "keyed_oracle_prefix_resume_resets_on_miss": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_resume",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "    match hit { Some((key, _)) => key, None => after }",
+          "replace": "    match hit { Some((key, _)) => key, None => (0, 0) }",
+          "defect": "Resets the cursor to the origin on a miss."
+        },
+        "keyed_oracle_prefix_next_reuses_lower_cut": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_next",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_first(rows, after.1, through, odd)",
+          "replace": "prefix_first(rows, after.1, after.1, odd)",
+          "defect": "Uses the lower suffix as the upper limit when scanning from the first prefix."
+        },
+        "keyed_oracle_prefix_step_ignores_expected_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "actual == expected && actual == iterated && match actual {",
+          "replace": "actual == iterated && match actual {",
+          "defect": "Accepts two readers that agree on the wrong hit."
+        },
+        "keyed_oracle_prefix_ceiling_extends_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_ceiling",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "match hit { Some((key, _)) => key, None => (1, through) }",
+          "replace": "match hit { Some((key, _)) => (key.0, through), None => (1, through) }",
+          "defect": "Extends a hit to the requested upper suffix."
+        },
+        "keyed_oracle_prefix_page_at_repeats_last_slot": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_page_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_hit(tag, match rank { 0 => page.0, 1 => page.1, 2 => page.2, _ => None })",
+          "replace": "prefix_hit(tag, match rank { 0 => page.0, 1 => page.1, 2 => page.2, _ => page.2 })",
+          "defect": "Repeats the final slot beyond the page."
+        },
+        "keyed_oracle_prefix_ranked_skips_rebase": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_ranked",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_page_at(1, right, rank - split)",
+          "replace": "prefix_page_at(1, right, rank)",
+          "defect": "Reads the right page at the global rank."
+        },
+        "keyed_oracle_prefix_side_checks_suffix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_side",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some((key, _)) => key.0 == if rank < split { 0 } else { 1 },",
+          "replace": "Some((key, _)) => key.1 == if rank < split { 0 } else { 1 },",
+          "defect": "Checks the suffix instead of the prefix at the split."
+        },
+        "keyed_oracle_prefix_precedes_allows_tie": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_precedes",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(Some((a, _)), Some((b, _))) => prefix_above(b, a),",
+          "replace": "(Some((a, _)), Some((b, _))) => a == b || prefix_above(b, a),",
+          "defect": "Accepts equal keys in a strictly increasing pair."
+        },
+        "keyed_oracle_prefix_prior_ignores_order": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_prior",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_precedes(prior, current) && prefix_resume(cut, prior) == cut",
+          "replace": "prefix_resume(cut, prior) == cut",
+          "defect": "Accepts a predecessor at the cut even when the current key does not advance."
+        },
+        "keyed_oracle_prefix_clipped_compares_presence_only": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_clipped",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "clipped == hit && prefix_resume(ceiling, hit) == ceiling",
+          "replace": "clipped.is_some() == hit.is_some() && prefix_resume(ceiling, hit) == ceiling",
+          "defect": "Accepts a different hit after clipping if both hits exist."
+        },
+        "keyed_oracle_prefix_isolated_forgets_previous": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_isolated",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "actual == prefix_expected(edited, made, probe, previous)",
+          "replace": "actual == prefix_expected(edited, made, probe, None)",
+          "defect": "Expects every untouched probe to be absent."
+        },
+        "keyed_oracle_prefix_complete_ignores_remainder": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_complete",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "rank == size && prefix_exhausted(hit, remaining)",
+          "replace": "rank == size && prefix_exhausted(hit, 0)",
+          "defect": "Reports completion with rows still remaining."
+        },
+        "keyed_oracle_prefix_peer_keeps_prefix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_peer",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(if key.0 == 0 { 1 } else { 0 }, key.1)",
+          "replace": "(if key.0 == 0 { 0 } else { 1 }, key.1)",
+          "defect": "Selects the original prefix as its own peer for binary prefixes."
+        },
+        "keyed_oracle_prefix_write_pair_rereads_written_key": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_write_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_read_pair(map, key, peer)",
+          "replace": "prefix_read_pair(map, key, key)",
+          "defect": "Reports the written value as the peer readback."
+        },
+        "keyed_oracle_prefix_enter_pair_reverses_peer": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(added, set.holds(&peer))",
+          "replace": "(added, !set.holds(&peer))",
+          "defect": "Reverses peer membership after insertion."
+        },
+        "keyed_oracle_prefix_leave_pair_reverses_removal": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(removed, set.holds(&peer))",
+          "replace": "(!removed, set.holds(&peer))",
+          "defect": "Reports a successful removal as a miss."
+        },
+        "keyed_oracle_prefix_fork_lookup_compares_saved_to_live": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_fork_lookup",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prior == previous && current == expected",
+          "replace": "prior == expected && current == expected",
+          "defect": "Checks the saved lookup against the edited value."
+        },
+        "keyed_oracle_prefix_fork_member_couples_versions": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_fork_member",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "saved == previous.is_some() && live == expected.is_some()",
+          "replace": "saved == live && live == expected.is_some()",
+          "defect": "Requires saved membership to follow a live insertion or removal."
+        },
+        "keyed_oracle_prefix_saved_extent_permits_row_loss": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_saved_extent",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "map_size == prefix_count(before) && group_size == map_size",
+          "replace": "map_size <= prefix_count(before) && group_size == map_size",
+          "defect": "Accepts matching saved counts that both dropped a row."
+        },
+        "keyed_oracle_prefix_suffix_match_filters_suffix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_match",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "key.1 == suffix && passes_filter(value, odd)",
+          "replace": "key.1 == suffix && passes_filter(suffix, odd)",
+          "defect": "Filters by suffix parity instead of value parity."
+        },
+        "keyed_oracle_prefix_suffix_first_skips_right_filter": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_first",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },",
+          "replace": "Some(v) => Some(((1, suffix), v)),",
+          "defect": "Returns an even right-hand fallback in an odd-only search."
+        },
+        "keyed_oracle_prefix_window_copies_upper_cut": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_window",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "((0, after), (1, through))",
+          "replace": "((0, through), (1, through))",
+          "defect": "Starts both bounds at the upper suffix."
+        },
+        "keyed_oracle_prefix_candidates_drops_lower_cut": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_candidates",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(eligible_slots(rows.0, Some(after), None, odd), eligible_slots(rows.1, None, Some(through), odd))",
+          "replace": "(eligible_slots(rows.0, None, None, odd), eligible_slots(rows.1, None, Some(through), odd))",
+          "defect": "Includes left-page rows at or below the exclusive cut."
+        },
+        "keyed_oracle_prefix_advance_accepts_early_end": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_advance",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "None => (prefix_complete(size, rank, hit, remaining), None),",
+          "replace": "None => (remaining == 0, None),",
+          "defect": "Accepts an empty cursor before the declared final rank."
+        },
+        "keyed_oracle_prefix_previous_skips_first": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_previous",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, rank - 1) } else { None }",
+          "replace": "if rank > 1 && rank < prefix_span(left, right) { prefix_ranked(left, right, rank - 1) } else { None }",
+          "defect": "Loses the first row as the predecessor of rank one."
+        },
+        "keyed_oracle_prefix_successor_hides_last": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_successor",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank < size && size - rank > 1 { prefix_ranked(left, right, rank + 1) } else { None }",
+          "replace": "if rank < size && size - rank > 2 { prefix_ranked(left, right, rank + 1) } else { None }",
+          "defect": "Hides the last row from its predecessor."
+        },
+        "keyed_oracle_prefix_head_start_includes_current": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_head_start",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank > 0 && rank < prefix_span(left, right) { prefix_ranked(left, right, 0) } else { None }",
+          "replace": "if rank < prefix_span(left, right) { prefix_ranked(left, right, 0) } else { None }",
+          "defect": "Returns a head for the empty range before rank zero."
+        },
+        "keyed_oracle_prefix_tail_end_includes_current": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_tail_end",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank < size && size - rank > 1 { prefix_ranked(left, right, size - 1) } else { None }",
+          "replace": "if rank < size { prefix_ranked(left, right, size - 1) } else { None }",
+          "defect": "Returns the last row as the end of its own empty tail."
+        },
+        "keyed_oracle_prefix_endpoints_permits_split_singleton": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_endpoints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if count <= 1 { first == last } else { prefix_precedes(first, last) }",
+          "replace": "if count <= 1 { true } else { prefix_precedes(first, last) }",
+          "defect": "Accepts distinct endpoints for a singleton."
+        },
+        "keyed_oracle_prefix_crossing_compares_suffix": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_crossing",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(a.0 != b.0) == (rank < split && split - rank == 1)",
+          "replace": "(a.1 != b.1) == (rank < split && split - rank == 1)",
+          "defect": "Detects a prefix crossing by a change in suffix."
+        },
+        "keyed_oracle_prefix_head_counts_permits_lower_shortfall": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_head_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower == left && upper == rank - left",
+          "replace": "lower <= left && upper == rank - left",
+          "defect": "Accepts too few lower-prefix rows before the cursor."
+        },
+        "keyed_oracle_prefix_tail_counts_requires_upper_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_tail_counts",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower == left && left <= rest && upper == rest - left",
+          "replace": "lower == left && left < rest && upper == rest - left",
+          "defect": "Rejects a tail with no upper-prefix rows."
+        },
         "keyed_oracle_prefix_window": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_window",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
