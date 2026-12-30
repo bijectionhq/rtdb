@@ -14953,3 +14953,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   All edit a body, and none gives the same source as a single edit of a register or a Verus area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `iam`, `keys`, `net`, `plan`, `scalar`, `sql` and `telemetry`.
+- **test(controls): 54 more planted errors in decisions that had one in `in_place.json` (2026-12-30, by reading).** Seven required functions have no control in `in_place.json`: four are proofs, and `Stored::contains`, `Pair::commit` and `Pair::restore` are named by controls of Verus areas.
+  These edits therefore break another arm, bound or condition of executable functions that had exactly one control in `in_place.json` and at most one in the Verus areas: 31 in `blob`, 8 in `client`, 5 each in `host-config` and `native-api`, 4 in `resolve` and 1 in `read-tiers`.
+  All edit a body, and none gives the same source as a single edit of a register or an area under `verification/`.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the six crates named above.
