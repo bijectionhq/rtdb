@@ -4,10 +4,10 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires application is None ==> local.requires(()),
+    requires application is None ==> call_requires(local, ()),
     ensures
         application is Some ==> out == Ok(application),
-        application is None ==> local.ensures((), out),
+        application is None ==> call_ensures(local, (), out),
 ))]
 pub(super) fn select_transaction<T, E>(
     application: Option<T>, local: impl FnOnce() -> Result<Option<T>, E>,
@@ -19,13 +19,13 @@ pub(super) fn select_transaction<T, E>(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires payload is Some ==> opener.requires((payload->Some_0,)),
+    requires payload is Some ==> call_requires(opener, (payload->Some_0,)),
     ensures
         payload is None ==> out == Ok(None),
         payload is Some ==> match out {
-            Ok(Some(batch)) => opener.ensures((payload->Some_0,), Ok(batch)),
+            Ok(Some(batch)) => call_ensures(opener, (payload->Some_0,), Ok(batch)),
             Ok(None) => false,
-            Err(error) => opener.ensures((payload->Some_0,), Err(error)),
+            Err(error) => call_ensures(opener, (payload->Some_0,), Err(error)),
         },
 ))]
 pub(super) fn open_local<P, T, E>(
