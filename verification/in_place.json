@@ -11067,11 +11067,39 @@
           "find": "    matches!(scope, Some((true, true, Some(true))))",
           "replace": "    matches!(scope, Some((true, true, Some(_))))"
         },
+        "watch_accepts_second_scope_mismatch": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_scope",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "matches!(scope, Some((true, true, Some(true))))",
+          "replace": "matches!(scope, Some((true, _, Some(true))))",
+          "defect": "Resume a head whose second scope check failed."
+        },
+        "watch_accepts_first_scope_mismatch": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_scope",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "matches!(scope, Some((true, true, Some(true))))",
+          "replace": "matches!(scope, Some((_, true, Some(true))))",
+          "defect": "Resume a head whose first scope check failed."
+        },
         "watch_accepts_malformed_commit": {
           "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_cuts",
           "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
           "find": "        && matches!(committed, None | Some((true, true)))",
           "replace": "        && matches!(committed, None | Some((true, _)))"
+        },
+        "watch_accepts_foreign_head": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_cuts",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "matches!(head, Some((true, true)))",
+          "replace": "matches!(head, Some((_, true)))",
+          "defect": "Resume from a head of another database."
+        },
+        "watch_accepts_foreign_commit": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::resume_cuts",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "matches!(committed, None | Some((true, true)))",
+          "replace": "matches!(committed, None | Some((_, true)))",
+          "defect": "Resume from a committed cut of another database."
         },
         "watch_retries_without_progress": {
           "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::retry_limit",
@@ -55048,6 +55076,13 @@
           "replace": "    matches!(same_member, Some(_))\n",
           "defect": "Treats the retiring member as a live relative."
         },
+        "a_same_member_counts_as_a_relative": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::relative_reads",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "matches!(same_member, Some(false))",
+          "replace": "matches!(same_member, Some(true))",
+          "defect": "Take the same member for a relative."
+        },
         "w50-a01-roots-unpinned": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::roots_unpinned",
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -55055,12 +55090,26 @@
           "replace": "    fork_edges == 0 || birth_roots == 0\n",
           "defect": "Starts a root sweep with one kind of lineage pin still present."
         },
+        "a_birth_root_does_not_pin": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::roots_unpinned",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    fork_edges == 0 && birth_roots == 0\n",
+          "replace": "    fork_edges == 0\n",
+          "defect": "Release a root that a birth still pins."
+        },
         "w50-a01-retired-row-gone": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::retired_row_gone",
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "find": "    missing && settled\n",
           "replace": "    missing || settled\n",
           "defect": "Accepts missing bytes before retirement settles."
+        },
+        "an_unsettled_missing_row_is_gone": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::retired_row_gone",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    missing && settled\n",
+          "replace": "    missing\n",
+          "defect": "Count a missing row as gone before it is settled."
         },
         "w50-a01-writer-transfer-work": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work",
@@ -152296,6 +152345,20 @@
           "replace": "Some(_) => session,",
           "defect": "Ignore a transaction timezone override."
         },
+        "a_scope_without_a_zone_reports_none": {
+          "function": "rtdb_session::session::state::transaction_step::effective_zone",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "setting_or(zone, session)",
+          "replace": "setting_or(zone, \"\")",
+          "defect": "Report an empty zone when the transaction declares none."
+        },
+        "a_closed_transaction_reports_utc": {
+          "function": "rtdb_session::session::state::transaction_step::effective_zone",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "setting_or(zone, session),\n        None => session,",
+          "replace": "setting_or(zone, session),\n        None => \"UTC\",",
+          "defect": "Report UTC outside a transaction whatever the session sets."
+        },
         "session_application_name_defect": {
           "function": "rtdb_session::session::state::transaction_step::application_name",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152303,12 +152366,33 @@
           "replace": "super::session_state_step::setting_or(supplied, \"\")",
           "defect": "Report an empty application name for an unset setting."
         },
+        "a_supplied_application_name_is_dropped": {
+          "function": "rtdb_session::session::state::transaction_step::application_name",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "setting_or(supplied, \"XTDB\")",
+          "replace": "setting_or(None, \"XTDB\")",
+          "defect": "Report the default name over the one that the client set."
+        },
         "session_retain_with_defect": {
           "function": "rtdb_session::session::state::transaction_step::retain_with",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
           "find": "Retention::Ready(previous) => Ok(previous),",
           "replace": "Retention::Ready(_) => Ok(None),",
           "defect": "Discard a retained setting on an unchanged update."
+        },
+        "a_refused_acquisition_clears_the_value": {
+          "function": "rtdb_session::session::state::transaction_step::retain_with",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "            Ok(value) => Ok(Some(value)),\n            Err(reason) => Err(reason),",
+          "replace": "            Ok(value) => Ok(Some(value)),\n            Err(_) => Ok(None),",
+          "defect": "Clear a setting when its new value was refused."
+        },
+        "an_acquired_value_is_dropped": {
+          "function": "rtdb_session::session::state::transaction_step::retain_with",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "match acquire(input) {\n            Ok(value) => Ok(Some(value)),",
+          "replace": "match acquire(input) {\n            Ok(_) => Ok(None),",
+          "defect": "Clear a setting whose new value was acquired."
         },
         "session_failure_reason_defect": {
           "function": "rtdb_session::session::state::transaction_step::failure_reason",
@@ -152323,6 +152407,20 @@
           "find": "Some(stand_after(before, now, Ended::Decided { committed: applied }))",
           "replace": "Some(stand_after(before, now, Ended::Decided { committed: !applied }))",
           "defect": "Keep rolled-back settings and undo committed settings."
+        },
+        "a_decision_reads_as_undecided": {
+          "function": "rtdb_session::session::state::transaction_step::decided_settings",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ended::Decided { committed: applied }",
+          "replace": "Ended::Undecided",
+          "defect": "Restore the earlier settings after a commit."
+        },
+        "an_unheard_decision_installs_settings": {
+          "function": "rtdb_session::session::state::transaction_step::decided_settings",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(applied) => Some(stand_after(before, now, Ended::Decided { committed: applied })),\n        None => None,",
+          "replace": "Some(applied) => Some(stand_after(before, now, Ended::Decided { committed: applied })),\n        None => Some(now),",
+          "defect": "Install the new settings when no writer decided."
         },
         "session_request_result_defect": {
           "function": "rtdb_session::admission::admission_step::request_result",
@@ -152358,6 +152456,13 @@
           "find": "Some(done) => Some(StepEnd::Finished(done)),",
           "replace": "Some(done) => Some(StepEnd::AfterCancellation(done)),",
           "defect": "Mark a completed step as cancelled."
+        },
+        "a_completed_step_is_cancelled": {
+          "function": "rtdb_session::statement_time::settlement::race_end",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Some(done) => Some(StepEnd::Finished(done)),",
+          "replace": "Some(_) => None,",
+          "defect": "Send a completed step on to cancellation."
         },
         "session_idle_result_defect": {
           "function": "rtdb_session::session::state::transaction_step::idle_result",
@@ -152534,6 +152639,13 @@
             "replace": "match check_deadline(false) {",
             "defect": "Accept an already expired statement."
           },
+        "a_lapsed_deadline_passes": {
+          "function": "rtdb_session::statement_time::settlement::deadline_result",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "Err(()) => Err(timeout()),",
+          "replace": "Err(()) => Ok(()),",
+          "defect": "Let a statement go on after its deadline."
+        },
           "session_retold_error_defect": {
             "function": "rtdb_session::statement_time::settlement::retold_error",
             "file": "rust/crates/session/src/statement_time/settlement.rs",
@@ -157512,6 +157624,20 @@
           "replace": "    *standing",
           "defect": "Suspend the lookup without arming doubt."
         },
+        "a_lookup_forgets_the_earlier_standing": {
+          "function": "rtdb_session::txn::undecided::begin_lookup",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "    standing.mark_uncertain()",
+          "replace": "    standing.mark_uncertain();\n    Standing::InDoubt",
+          "defect": "Return doubt as the standing that a definite miss restores."
+        },
+        "a_lookup_undoes_its_doubt": {
+          "function": "rtdb_session::txn::undecided::begin_lookup",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "    standing.mark_uncertain()",
+          "replace": "    let before = standing.mark_uncertain();\n    *standing = before;\n    before",
+          "defect": "Suspend a lookup without the doubt that a lost answer leaves."
+        },
         "session_lookup_missed_defect": {
           "function": "rtdb_session::txn::undecided::lookup_missed",
           "file": "rust/crates/session/src/txn/undecided.rs",
@@ -157526,6 +157652,13 @@
           "replace": "    *standing = before;",
           "defect": "Ignore an unknown send outcome."
         },
+        "every_answer_leaves_doubt": {
+          "function": "rtdb_session::txn::undecided::answered_send",
+          "file": "rust/crates/session/src/txn/undecided.rs",
+          "find": "*standing = before.after(answer);",
+          "replace": "*standing = Standing::InDoubt;",
+          "defect": "Keep a send in doubt after a definite answer."
+        },
         "session_remember_hint_defect": {
           "function": "rtdb_session::txn::client_step::remember_hint",
           "file": "rust/crates/session/src/txn/client_step.rs",
@@ -157539,6 +157672,27 @@
           "find": "ending_code(end, codes.0, codes.1, codes.2)",
           "replace": "ending_code(end, codes.0, codes.2, codes.1)",
           "defect": "Report a deadline instead of an unknown outcome."
+        },
+        "a_cancelled_end_takes_the_uncertain_code": {
+          "function": "rtdb_session::txn::client_step::terminal_details",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "ending_code(end, codes.0, codes.1, codes.2)",
+          "replace": "ending_code(end, codes.2, codes.1, codes.0)",
+          "defect": "Swap the codes of a clean and an uncertain cancellation."
+        },
+        "a_terminal_reply_loses_its_hint": {
+          "function": "rtdb_session::txn::client_step::terminal_details",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "terminal_reply(in_doubt, lapsed, hint)",
+          "replace": "terminal_reply(in_doubt, lapsed, None)",
+          "defect": "Drop the delay of the writer from a terminal reply."
+        },
+        "a_lapsed_send_ends_as_cancelled": {
+          "function": "rtdb_session::txn::client_step::terminal_details",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "terminal_reply(in_doubt, lapsed, hint)",
+          "replace": "terminal_reply(in_doubt, false, hint)",
+          "defect": "End a send that ran out of time as a cancelled one."
         },
         "session_native_rights_defect": {
           "function": "rtdb_session::admission::session_access::native_rights",
@@ -170588,6 +170742,13 @@
           "replace": "sparse_hint(remaining, middle)",
           "defect": "Discount the successor before drawing it."
         },
+        "forward_hints_ignore_the_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::forward_pair_hints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "forward_pair_residue(size, rank, end, remaining) && adjacent_upper_hint(remaining, middle)",
+          "replace": "adjacent_upper_hint(remaining, middle)",
+          "defect": "Accept a wrong residue after the second draw."
+        },
         "keyed_oracle_floor_scan_step_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -170679,6 +170840,13 @@
           "replace": "row_adjacency(low, first, row, pair)\n        && mirrored_row_pair(pair, (pair.1, pair.0))",
           "defect": "Ignore the reverse traversal when checking row adjacency."
         },
+        "a_row_pair_need_not_be_adjacent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::row_scan_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "row_adjacency(low, first, row, pair)\n        && mirrored_row_pair(pair, backward)",
+          "replace": "mirrored_row_pair(pair, backward)",
+          "defect": "Accept a pair that skips a row."
+        },
         "keyed_oracle_threshold_scan_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::threshold_scan_pair",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -170692,6 +170860,13 @@
           "find": "page_adjacency(low, first, row, pair, odd)\n        && mirrored_row_pair(pair, backward)",
           "replace": "page_adjacency(low, first, row, pair, odd)\n        && mirrored_row_pair(pair, (pair.1, pair.0))",
           "defect": "Ignore the reverse traversal when checking page adjacency."
+        },
+        "an_odd_page_admits_an_even_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_scan_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "page_adjacency(low, first, row, pair, odd)",
+          "replace": "page_adjacency(low, first, row, pair, false)",
+          "defect": "Accept an even payload on a page of odd ones."
         },
         "keyed_oracle_odd_scan_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::odd_scan_pair",
@@ -170707,6 +170882,13 @@
           "replace": "drain_adjacency(low, first, key, pair, cut)\n        && mirrored_member_pair(pair, (pair.1, pair.0))",
           "defect": "Ignore the reverse traversal when checking drain adjacency."
         },
+        "a_drained_pair_need_not_be_adjacent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_scan_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "drain_adjacency(low, first, key, pair, cut)\n        && mirrored_member_pair(pair, backward)",
+          "replace": "mirrored_member_pair(pair, backward)",
+          "defect": "Accept a drained pair at or below the cut."
+        },
         "keyed_oracle_transfer_scan_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::transfer_scan_pair",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -170721,12 +170903,26 @@
           "replace": "fork_adjacency(low, first, row, pair, taken)\n        && mirrored_row_pair(pair, (pair.1, pair.0))",
           "defect": "Ignore the reverse traversal when checking fork adjacency."
         },
+        "a_fork_pair_need_not_match_its_branch": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_scan_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fork_adjacency(low, first, row, pair, taken)\n        && mirrored_row_pair(pair, backward)",
+          "replace": "fork_adjacency(low, first, row, pair, low)\n        && mirrored_row_pair(pair, backward)",
+          "defect": "Accept a pair that the branch does not hold."
+        },
         "keyed_oracle_edit_scan_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::edit_scan_pair",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "edit_adjacency(low, first, key, pair, edited, removing)\n        && mirrored_member_pair(pair, backward)",
           "replace": "edit_adjacency(low, first, key, pair, edited, removing)\n        && mirrored_member_pair(pair, (pair.1, pair.0))",
           "defect": "Ignore the reverse traversal when checking edit adjacency."
+        },
+        "a_removed_key_stays_in_the_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_scan_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "edit_adjacency(low, first, key, pair, edited, removing)",
+          "replace": "edit_adjacency(low, first, key, pair, edited, false)",
+          "defect": "Accept a removed key as the upper row of a pair."
         },
         "keyed_oracle_write_scan_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::write_scan_pair",
@@ -170741,6 +170937,13 @@
           "find": "detached_adjacency(low, first, row, pair, removed)\n        && mirrored_row_pair(pair, backward)",
           "replace": "detached_adjacency(low, first, row, pair, removed)\n        && mirrored_row_pair(pair, (pair.1, pair.0))",
           "defect": "Ignore the reverse traversal when checking detached adjacency."
+        },
+        "a_detached_pair_need_not_be_adjacent": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_scan_pair",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "detached_adjacency(low, first, row, pair, removed)\n        && mirrored_row_pair(pair, backward)",
+          "replace": "mirrored_row_pair(pair, backward)",
+          "defect": "Accept a detached pair that skips a row."
         },
         "keyed_oracle_instant_scan_pair_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::instant_scan_pair",
@@ -170791,6 +170994,13 @@
           "replace": "sparse_member(None, back.0, back.0)",
           "defect": "Ignore a trailing persistent member."
         },
+        "a_finished_walk_leaves_members": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_members_done",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "slot_count(rest) == 0 && sparse_member(None, front.0, front.1)",
+          "replace": "sparse_member(None, front.0, front.1)",
+          "defect": "Call a walk finished with members left."
+        },
         "keyed_oracle_adjacent_draws_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -170798,12 +171008,26 @@
           "replace": "adjacent_presence(size, rank, upper, upper) && sparse_hint(rank, hint)",
           "defect": "Accept a missing lower neighbor."
         },
+        "adjacent_draws_ignore_their_hint": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_draws",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "adjacent_presence(size, rank, upper, lower) && sparse_hint(rank, hint)",
+          "replace": "adjacent_presence(size, rank, upper, lower)",
+          "defect": "Accept adjacent draws with a wrong size hint."
+        },
         "keyed_oracle_adjacent_prefix_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "adjacent_upper_hint(rank, hint) && adjacent_back_residue",
           "replace": "sparse_hint(rank, hint) && adjacent_back_residue",
           "defect": "Check the upper draw hint after discounting the lower neighbor."
+        },
+        "an_adjacent_prefix_ignores_its_residue": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_prefix",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "adjacent_upper_hint(rank, hint) && adjacent_back_residue(rank, left, has_prior)",
+          "replace": "adjacent_upper_hint(rank, hint)",
+          "defect": "Accept a prefix whose residue is wrong."
         },
         "keyed_oracle_prefix_suffix_expected_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_suffix_expected",
@@ -170833,12 +171057,26 @@
           "replace": "replacement(removed, lookup(row, row.0))",
           "defect": "Return a different row under the requested key."
         },
+        "a_kept_row_reads_as_detached": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "replacement(removed, lookup(row, removed))",
+          "replace": "replacement(removed, Some(row.1))",
+          "defect": "Detach a row under a key that it does not have."
+        },
         "keyed_oracle_guard_cases_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guard_cases",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "[actual, None, Some(0), Some(u32::MAX)]",
           "replace": "[actual, None, Some(1), Some(u32::MAX)]",
           "defect": "Omit the zero payload guard."
+        },
+        "a_guard_never_tries_the_highest_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guard_cases",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "[actual, None, Some(0), Some(u32::MAX)]",
+          "replace": "[actual, None, Some(0), None]",
+          "defect": "Leave the highest value out of the guards."
         },
         "keyed_oracle_guard_matches_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guard_matches",
@@ -170868,12 +171106,26 @@
           "replace": "allow && prior != value",
           "defect": "Count a same-parity replacement as an index change."
         },
+        "a_refused_edit_changes_the_index": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_change",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "allow && odd_payload(prior).is_some() != odd_payload(value).is_some()",
+          "replace": "odd_payload(prior).is_some() != odd_payload(value).is_some()",
+          "defect": "Report an index change for a refused edit."
+        },
         "keyed_oracle_guarded_reply_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "allow && old == prior && changed == guarded_change",
           "replace": "allow && old == value && changed == guarded_change",
           "defect": "Return the new payload as the displaced row."
+        },
+        "an_allowed_edit_need_not_reply": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_reply",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "        None => !allow,",
+          "replace": "        None => true,",
+          "defect": "Accept no reply to an edit that its guard allowed."
         },
         "keyed_oracle_guard_replay_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guard_replay",
@@ -170882,6 +171134,13 @@
           "replace": "key == guard || expected == value",
           "defect": "Allow a stale guard on the edited key."
         },
+        "a_refused_guard_replays": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guard_replay",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "allow && (key != guard || expected == value)",
+          "replace": "(key != guard || expected == value)",
+          "defect": "Let an edit replay that its guard refused."
+        },
         "keyed_oracle_replay_reply_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::replay_reply",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -170889,12 +171148,26 @@
           "replace": "replay && prior == value && changed",
           "defect": "Require the repeated edit to change membership."
         },
+        "a_replay_need_not_reply": {
+          "function": "rtdb_storage_encoding::keyed::oracle::replay_reply",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "        None => !replay,",
+          "replace": "        None => true,",
+          "defect": "Accept no reply to a replay."
+        },
         "keyed_oracle_guarded_size_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guarded_size",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "(true, None, Some(_)) => after > before && after - before == 1",
           "replace": "(true, None, Some(_)) => after > before && after - before == 2",
           "defect": "Count a fresh insertion twice."
+        },
+        "an_unchanged_row_may_grow_the_map": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_size",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "match (allow, prior, value) {\n        (true, None, Some(_)) => after > before && after - before == 1,\n        (true, Some(_), None) => before > after && before - after == 1,\n        _ => before == after,",
+          "replace": "match (allow, prior, value) {\n        (true, None, Some(_)) => after > before && after - before == 1,\n        (true, Some(_), None) => before > after && before - after == 1,\n        _ => before <= after,",
+          "defect": "Accept a larger map after an edit that adds no row."
         },
         "keyed_oracle_guarded_index_size_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guarded_index_size",
@@ -170909,6 +171182,13 @@
           "find": "read_value(original, probe) == prior && read_value(live, probe) == current",
           "replace": "read_value(live, probe) == prior && read_value(live, probe) == current",
           "defect": "Read both observations from the live map."
+        },
+        "a_refused_edit_is_read_back": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_read",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if allow && probe == key { value } else { prior }",
+          "replace": "if probe == key { value } else { prior }",
+          "defect": "Expect the value of an edit that was refused."
         },
         "keyed_oracle_guarded_members_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::guarded_members",
@@ -170930,6 +171210,13 @@
           "find": "saved == (prior_count == 0) && local == shared",
           "replace": "saved == (count == 0) && local == shared",
           "defect": "Infer snapshot emptiness from the current count."
+        },
+        "the_local_index_need_not_be_empty": {
+          "function": "rtdb_storage_encoding::keyed::oracle::guarded_empty",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "local == shared && shared == (count == 0)",
+          "replace": "shared == (count == 0)",
+          "defect": "Ignore whether the local index is empty."
         },
         "id_oracle_iid_error_length_fault": {
           "function": "rtdb_storage_encoding::id::oracle::iid_error_length",
@@ -171127,6 +171414,13 @@
           "replace": "if back { (lo, hi) }",
           "defect": "Keep a consumed back rank live."
         },
+        "a_front_draw_keeps_its_bound": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_bounds",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if back { (lo, hi - 1) } else { (lo + 1, hi) }",
+          "replace": "if back { (lo, hi - 1) } else { (lo, hi) }",
+          "defect": "Leave the lower bound in place after a front draw."
+        },
         "keyed_oracle_sparse_at_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::sparse_at",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -171134,12 +171428,26 @@
           "replace": "Some(2) => page.1,",
           "defect": "Repeat the middle row at the final rank."
         },
+        "the_first_rank_reads_the_second_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_at",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "Some(0) => page.0,\n        Some(1) => page.1,\n        Some(2) => page.2,",
+          "replace": "Some(0) => page.1,\n        Some(1) => page.1,\n        Some(2) => page.2,",
+          "defect": "Read the second row at the first rank."
+        },
         "keyed_oracle_sparse_span_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::sparse_span",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "hi <= size && hi - lo == remaining",
           "replace": "hi <= size && hi - lo >= remaining",
           "defect": "Allow a lost row between the cursors."
+        },
+        "a_span_may_pass_the_end": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_span",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lo <= hi && hi <= size && hi - lo == remaining",
+          "replace": "lo <= hi && hi - lo == remaining",
+          "defect": "Accept a span that ends beyond the page."
         },
         "keyed_oracle_sparse_prior_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::sparse_prior",
@@ -171161,6 +171469,13 @@
           "find": "count == suffix_length(after_front, skip)",
           "replace": "count == after_front",
           "defect": "Trim only one side of the iterator."
+        },
+        "the_front_skip_is_not_counted": {
+          "function": "rtdb_storage_encoding::keyed::oracle::middle_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "let after_front = suffix_length(size, skip);",
+          "replace": "let after_front = suffix_length(size, 0);",
+          "defect": "Count the rows that the front skipped."
         },
         "keyed_oracle_middle_mirror_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::middle_mirror",
@@ -171203,6 +171518,13 @@
           "find": "original == alias && borrowed_tag_column(alias, sibling, false, size)",
           "replace": "original == alias && borrowed_tag_column(alias, false, false, size)",
           "defect": "Ignore the other name under the same tag."
+        },
+        "a_borrowed_tag_differs_from_its_alias": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_tag_row",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "original == alias && borrowed_tag_column(alias, sibling, false, size)",
+          "replace": "borrowed_tag_column(alias, sibling, false, size)",
+          "defect": "Accept a tag that its alias does not find."
         },
         "keyed_oracle_borrowed_tag_column_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::borrowed_tag_column",
@@ -179866,6 +180188,13 @@
           "replace": "add_modulo(one, one)",
           "defect": "Addition uses the left operand twice."
         },
+        "encoding_coefficient_adds_right_twice": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::added",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "add_modulo(one, other)",
+          "replace": "add_modulo(other, other)",
+          "defect": "Add the right coefficient to itself."
+        },
         "encoding_coefficient_opposite_keeps_sign": {
           "function": "rtdb_storage_encoding::exact_sum::coefficient_step::opposite",
           "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
@@ -179880,6 +180209,13 @@
           "replace": "    !sign_bit(words)\n}",
           "defect": "A coefficient at or above zero is called negative."
         },
+        "encoding_coefficient_reads_the_low_sign": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::is_negative",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    sign_bit(words)\n}",
+          "replace": "    sign_bit([words[3], words[2], words[1], words[0]])\n}",
+          "defect": "Read the sign from the lowest word."
+        },
         "encoding_coefficient_widens_without_sign": {
           "function": "rtdb_storage_encoding::exact_sum::coefficient_step::widened",
           "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
@@ -179893,6 +180229,13 @@
           "find": "    read_integer(words)\n}",
           "replace": "    read_integer([words[0], words[1], 0, 0])\n}",
           "defect": "The upper half is dropped without a look at it."
+        },
+        "encoding_coefficient_narrows_the_low_word_only": {
+          "function": "rtdb_storage_encoding::exact_sum::coefficient_step::narrowed",
+          "file": "rust/crates/storage-encoding/src/exact_sum/coefficient_step.rs",
+          "find": "    read_integer(words)\n}",
+          "replace": "    read_integer([words[0], 0, words[2], words[3]])\n}",
+          "defect": "Drop the second word of a narrowed coefficient."
         },
         "coefficient_drops_limb_bit": {
           "function": "rtdb_storage_encoding::exact_sum::coefficients::read_word",
@@ -215058,6 +215401,13 @@
           "find": "    observed == expected\n",
           "replace": "    observed != expected\n",
           "defect": "Replays a settled member under a foreign family."
+        },
+        "a_later_family_matches": {
+          "function": "rtdb_writer::pipeline::erasure::hold::hold_step::same_family",
+          "file": "rust/crates/writer/src/pipeline/erasure/hold/hold_step.rs",
+          "find": "    observed == expected\n",
+          "replace": "    observed >= expected\n",
+          "defect": "Accept a later family for the expected one."
         },
         "writer_takeover_due": {
           "function": "rtdb_writer::pipeline::erasure::hold::hold_step::takeover_due",
