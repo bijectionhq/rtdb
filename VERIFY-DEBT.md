@@ -12443,6 +12443,8 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Look first at: the `Send` bounds of the futures in pgwire that lend `&mut Connection` to an attempt, and the inferred error type of the attempts in `flight-sql/src/execute.rs`.
 - **The role membership script is read by `rtdb-sql`, and `rtdb-host` links no SQL grammar (host, sql, 2026-12-27, by reading).** `rtdb_sql::parse_role_script` returns the edits of the script in order, and `role_edit` moved with its contract from `authentication_step` to `role_membership_step`. The host looks the names up and applies the edits, so a script with a statement of another kind is refused before any name is looked up.
   At fadd36bef62 on 2026-12-30 Verus verified all 234 required functions of `rtdb-sql`.
+  On 2026-12-30, Verus verified all 234 again at `e70e4f97b05`, including the 11 expression contracts.
+  At `d6afdfcf0b3`, `python3 -B verification/in_place.py rust/crates/sql --controls --batch-controls --batch-size 36 --num-threads 1` rejected all 297 planted errors in their named functions.
   Owes the area `w20_c15_steps`, the in-place proof of `rtdb-host`, `cargo test --locked -p rtdb-sql role_membership` and `cargo test --locked -p rtdb-host --test config configured_roles`.
 - **The exact kernel of decimals lies in `rtdb-scalar` (scalar, lang, plan, 2026-12-27, by reading).** `wide`, `decimal_shape` and `decimal_row` moved from `rtdb-lang` with their contracts unchanged, and `rtdb-value` re-exports them. Their areas and their entries of the in-place register name the new files.
   Owes the areas `decimal_row`, `decimal_shape`, `operator_row` and `operator_type`, the in-place builds of `rtdb-scalar` and `rtdb-lang`, and `cargo test --locked -p rtdb-scalar -p rtdb-lang -p rtdb-plan`.
@@ -14924,7 +14926,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found no contracted function without any control, so each edit plants an error that no register held for a function whose contract states its result. Many of these functions also have controls in an area.
   They cover 26 crates: `adapter-api`, `adapter-services`, `catalog`, `deploy`, `deploy-config`, `eval`, `format`, `iam`, `identity`, `identity-aws`, `ipc`, `lang`, `pgwire`, `plan`, `query::operators`, `read`, `series`, `sql`, `sql-syntax`, `storage-encoding`, `store-fs`, `tx-derive`, `value`, `wire`, `writer` and `xtql`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 26 crates.
+  At `d6afdfcf0b3`, Verus rejected both SQL controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 25 crates.
 - **test(bindings): 118 planted errors challenge six contracted functions (2026-12-30, by reading).** Each of the six functions already had at least one control. The new edits are in `verification/in_place.json`.
   They cover `conflict_leaf` in `adapter-api`, `refused` in `read`, `is_reading` in `series`, and `same_kind`, `same_conflict` and `same_route` in `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no single edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
@@ -14943,7 +14946,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found no contracted function with a body that is required and lacks a control.
   They cover 8 crates: `cell`, `domain`, `fold-persisted`, `frame-evidence`, `reclaim-ledger`, `session`, `sql` and `text`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 8 crates.
+  At `d6afdfcf0b3`, Verus rejected both SQL controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 7 crates.
 - **fix(preflight): three laws of `kept-evidence` leave the births and tenures that the log verifies (2026-12-30, by reading).** `head_access.rs` and `witness/tenure.rs` call no kept form any more, so both lose their exception from the rule over all crates. One new law binds the birth that `signed_binding` answers beside the recorded terms, with five planted errors, and two more challenge the rule over all crates.
   `SealHistoryRead::check_kept` is `require_page_kept` now, because that rule took its name for a kept form of Logkeeper.
   Throwaway text searches listed the words that a required law or a registered edit names and its own file lacks. In the area registers, the Link controls, the cases and `in_place.json` they found none. The new law was compared with its source by reading. Nothing was compiled, tested or proved, and no gate ran.
@@ -15019,7 +15023,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit breaks a clause or branch that no control in `in_place.json` or in an area register breaks in the same way.
   They cover 7 crates: `adapter-api`, `cell`, `fold-persisted`, `session`, `sql`, `storage-encoding` and `wire`.
   A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
+  At `d6afdfcf0b3`, Verus rejected both SQL controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for the other 6 crates.
 - **test(in-place): 40 planted errors in `in_place.json`, over the 20 functions of `storage-encoding` that `017e05c4206` contracted (2026-12-30, by reading).** A text search over `in_place.json`, the area registers and the contracts under `rust/crates` found no contracted function with a body that lacks a control.
   So each edit goes to a function that had one planted error, and breaks another clause or branch of its contract.
   They cover the mixed sparse walks of `keyed/oracle.rs` and the handle, fixture and range checks of `id/oracle.rs`.
@@ -15175,7 +15180,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   20 are in `storage-encoding`, 7 in `session`, 3 in `sql`, 2 in `cell` and 2 in `reclaim-ledger`. All edit a body, and none repeats a single edit of a register or a Verus area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   Least certain are `pending_work_is_never_cancelled` and `an_unnamed_cut_is_released`, which leave a closure parameter unused.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `storage-encoding`, `session`, `sql`, `cell` and `reclaim-ledger`.
+  At `d6afdfcf0b3`, Verus rejected all 3 SQL controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `storage-encoding`, `session`, `cell` and `reclaim-ledger`.
 - **fix(preflight): the packet slot law of `RTDB.Log.Adapter` leaves a name that Lean 4.35 deprecates (2026-12-30, by reading).** `packet_last_slot` used `if_pos`, which is `ite_eq_left` now, and a warning is an error here. The statement is unchanged.
   The pinned Lean source defines the old name as the new one. A text search for the names of `preflight_deprecated.tsv` found no other use in the Lean files of `RTDB/` and of the Link areas. Nothing was compiled or proved, and no gate ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, and check the Lean module `RTDB.Log.Adapter` and the Link area `log_adapter`.
@@ -15205,7 +15211,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   These edits therefore break another arm or bound of functions that had exactly one control in `in_place.json`: 6 each in `iam`, `keys`, `plan`, `scalar`, `sql` and `telemetry`, and 2 in `net`.
   All edit a body, and none gives the same source as a single edit of a register or a Verus area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
-  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `iam`, `keys`, `net`, `plan`, `scalar`, `sql` and `telemetry`.
+  At `d6afdfcf0b3`, Verus rejected all 6 SQL controls in this group.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `iam`, `keys`, `net`, `plan`, `scalar` and `telemetry`.
 - **test(controls): 54 more planted errors in decisions that had one in `in_place.json` (2026-12-30, by reading).** Seven required functions have no control in `in_place.json`: four are proofs, and `Stored::contains`, `Pair::commit` and `Pair::restore` are named by controls of Verus areas.
   These edits therefore break another arm, bound or condition of executable functions that had exactly one control in `in_place.json` and at most one in the Verus areas: 31 in `blob`, 8 in `client`, 5 each in `host-config` and `native-api`, 4 in `resolve` and 1 in `read-tiers`.
   All edit a body, and none gives the same source as a single edit of a register or an area under `verification/`.
@@ -15276,7 +15283,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The edits are in the in-place registers of `adapter-api`, `catalog`, `cell`, `domain`, `fold-core`, `fold-persisted`, `format`, `format-keys`, `frame-evidence`, `pgwire`, `plan`, `query::operators`, `read-tiers`, `scalar`, `sql`, `storage-encoding` and `trust`.
   Each edits the body, never the contract.
   A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
-  - [ ] Run the 36 new controls of these crates centrally and confirm that each breaks the postcondition of its function.
+  At `d6afdfcf0b3`, Verus rejected all 6 SQL controls in this group.
+  - [ ] Run the remaining 30 controls in the other 16 crates centrally and confirm that each breaks the postcondition of its function.
 - **fix(bindings): move both lockfiles to the promoted Datum and Logkeeper pins (2026-12-30, edited by hand, unverified).**
   `Cargo.toml` named Datum `9fa0c996` and Logkeeper `7adab900` while the lockfiles held the earlier pins, so `datum_sources.geometry` refused every area that mounts Datum geometry.
   The two pins hold the same `geometry` tree, so no control over it changes.
@@ -15310,7 +15318,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The edits are in the in-place registers of `pgwire` (24), `query::operators` (9), `cell` (3), `adapter-api` (2), `plan` (2), `tx-derive` (2), `sql` (1) and `writer` (1).
   Each edits the body, never the contract.
   A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
-  - [ ] Run the 44 new controls of these eight crates centrally and confirm that each breaks the postcondition of its function.
+  At `d6afdfcf0b3`, Verus rejected the SQL control in this group.
+  - [ ] Run the remaining 43 controls in the other seven crates centrally and confirm that each breaks the postcondition of its function.
 - **test(controls): plant 60 errors in decisions of tx, session and read (2026-12-30, by reading).**
   Every required function already had a control, so these change decisions that no control changed, one for each function.
   The edits are in the in-place registers of `tx` (30), `session` (14) and `read` (16).
