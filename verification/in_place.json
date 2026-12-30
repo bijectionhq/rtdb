@@ -149164,6 +149164,83 @@
           "replace": "(root.0, a, b, d, c)",
           "defect": "Swaps the last two words of a root digest."
         },
+        "codec_skips_root_position": {
+          "function": "rtdb_reclaim_ledger::collection::codec::root_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    word::ends(a.0, b.0, a.1@, b.1@);\n    assert(a.1 =~= b.1);\n",
+          "replace": "",
+          "defect": "Stop at equal root bytes without separating the position from the digest."
+        },
+        "codec_skips_seal_object": {
+          "function": "rtdb_reclaim_ledger::collection::codec::entry_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    match (a.evidence, b.evidence) {\n        (ImageConstraint::Seal { object: l }, ImageConstraint::Seal { object: r }) => {\n            word::heads(seq![1u8], seq![1u8], l@, r@);\n            assert(l =~= r);\n        },\n        _ => {},\n    }\n",
+          "replace": "",
+          "defect": "Stop at equal seal tags without isolating the two object identifiers."
+        },
+        "codec_separates_only_roots": {
+          "function": "rtdb_reclaim_ledger::collection::codec::separated",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    assert forall|a: RegisteredEntry, b: RegisteredEntry, x: Seq<u8>, y: Seq<u8>|\n        #[trigger] (entries()(a) + x) == #[trigger] (entries()(b) + y) implies a == b && x == y by {\n        entry_ends(a, b, x, y);\n    }\n",
+          "replace": "",
+          "defect": "Establish prefix separation for roots alone and use it for complete entries."
+        },
+        "codec_compares_only_first_item": {
+          "function": "rtdb_reclaim_ledger::collection::codec::run_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "        run_ends(s.skip(1), t.skip(1), item, x, y);\n",
+          "replace": "",
+          "defect": "Compare only the leading item of two runs before claiming equal items and suffixes."
+        },
+        "codec_stops_after_list_count": {
+          "function": "rtdb_reclaim_ledger::collection::codec::list_ends",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    run_ends(s, t, item, x, y);\n",
+          "replace": "",
+          "defect": "Treat equal counts and equal remaining bytes as proof of equal item lists."
+        },
+        "codec_join_skips_tail": {
+          "function": "rtdb_reclaim_ledger::collection::codec::run_joins",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "        run_joins(s.skip(1), t, item);\n        assert(run(s + t, item) =~= run(s, item) + run(t, item));\n",
+          "replace": "",
+          "defect": "Decompose the joined sequence without joining the encoding of its tail."
+        },
+        "codec_push_skips_concatenation": {
+          "function": "rtdb_reclaim_ledger::collection::codec::run_push",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    run_joins(s, seq![last], item);\n",
+          "replace": "",
+          "defect": "Encode the last item alone without joining its bytes to the prefix."
+        },
+        "codec_keeps_read_prefix": {
+          "function": "rtdb_reclaim_ledger::collection::codec::continues",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    run_ends(items.take(n), read, item, run(tail, item) + x, rest);\n",
+          "replace": "",
+          "defect": "Look for the next item without cancelling the items already read."
+        },
+        "codec_finish_skips_list_layout": {
+          "function": "rtdb_reclaim_ledger::collection::codec::finished",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    reveal(list);\n    assert(word::bytes(count) + (run(read, item) + rest) =~= list(read, item) + rest);\n",
+          "replace": "",
+          "defect": "Conclude that the count and run form a list without unfolding the list encoding."
+        },
+        "codec_advance_skips_push": {
+          "function": "rtdb_reclaim_ledger::collection::codec::advanced",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    run_push(read, last, item);\n    assert(run(read, item) + (item(last) + rest) =~= run(read.push(last), item) + rest);\n",
+          "replace": "",
+          "defect": "Advance the decoded prefix without accounting for the bytes of its new last item."
+        },
+        "codec_ignores_pending_roots": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::injective",
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "            list_ends(self.pending@, other.pending@, roots(), none, none);\n",
+          "replace": "",
+          "defect": "Conclude register equality after decoding covered entries alone."
+        },
         "codec_root_ends_different_root": {
           "function": "rtdb_reclaim_ledger::collection::codec::root_ends",
           "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
@@ -149254,6 +149331,34 @@
           "find": "ensures (self.encoded(write) == other.encoded(peer)) == (self.same(*other) && write == peer),",
           "replace": "ensures (self.encoded(write) == other.encoded(peer)) == (self.same(*other)),",
           "defect": "Ignore write identity when comparing encoded registers."
+        },
+        "register_skips_earlier_duplicate": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::earliest",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "            let j = choose|j: int| 0 <= j < i && self.covered@[j].root == root;\n            self.earliest(root, j);\n",
+          "replace": "",
+          "defect": "Stop at a duplicate root without tracing it to the first occurrence."
+        },
+        "register_treats_any_match_as_first": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::membership",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "            self.earliest(root, i);\n",
+          "replace": "            self.found(root, i);\n",
+          "defect": "Use an arbitrary matching entry as the first publication even when duplicates precede it."
+        },
+        "register_skips_listing_equivalence": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication_iff",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "        self.membership(root);\n        if let Some(held) = self.lookup(root) {",
+          "replace": "        if let Some(held) = self.lookup(root) {",
+          "defect": "Choose an allowed object on a lookup hit without linking hits to listed roots."
+        },
+        "register_reads_first_slot_only": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication_at",
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "        self.found(self.covered@[i].root, i);\n",
+          "replace": "        self.found(self.covered@[i].root, 0);\n",
+          "defect": "Read every publication from slot zero even when its first occurrence is later."
         },
         "register_empty_register_pending_hold": {
           "function": "rtdb_reclaim_ledger::collection::register::RootRegister::empty_register",
@@ -149394,6 +149499,41 @@
           "find": "(#[trigger] s[i]).root.0 <= s[k].root.0,",
           "replace": "(#[trigger] s[i]).root.0 < s[k].root.0,",
           "defect": "Demand that the maximum exceed even itself."
+        },
+        "boundary_omits_root_occurrence": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::publication_occupies",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "        self.occurrence(root);\n",
+          "replace": "",
+          "defect": "Relate a publication to its occupied position without connecting lookup to root membership."
+        },
+        "boundary_omits_publication_evidence": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::read_position",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "            assert forall|j: int| 0 <= j < i implies self.covered@[j].root.0 != self.covered@[i].root.0 by {}\n            self.publication_at(i);\n",
+          "replace": "            assert forall|j: int| 0 <= j < i implies self.covered@[j].root.0 != self.covered@[i].root.0 by {}\n",
+          "defect": "Use the occupied position alone to determine the published object constraint."
+        },
+        "boundary_omits_pending_order": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::same_pending",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "        validation::same_members(self.pending@, other.pending@);\n",
+          "replace": "",
+          "defect": "Infer equal pending sequences from equal sets without using their storage order."
+        },
+        "boundary_omits_peer_lookup": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::same_holds",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "            self.same_publications(other, r);\n",
+          "replace": "",
+          "defect": "Transfer settled holds to a peer without establishing matching publication answers."
+        },
+        "boundary_omits_seal_publication": {
+          "function": "rtdb_reclaim_ledger::collection::register::RootRegister::seal_at",
+          "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
+          "find": "            self.position_of(i);\n            self.publication_at(i);\n",
+          "replace": "            self.position_of(i);\n",
+          "defect": "Infer the installed seal from its position without consulting publication evidence."
         },
         "boundary_kept_by_cuts_reversed_cuts": {
           "function": "rtdb_reclaim_ledger::collection::boundary::kept_by_cuts",
@@ -149541,6 +149681,41 @@
           "find": "next.pending@ == self.pending@, next.covered@ == self.covered@,",
           "replace": "next.pending@ != self.pending@, next.covered@ == self.covered@,",
           "defect": "Change pending roots on a repeated promotion."
+        },
+        "winners_only_forward_inclusion": {
+          "function": "rtdb_reclaim_ledger::collection::winners::canonical",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    included(b, a);\n",
+          "replace": "",
+          "defect": "Bound the first register by the second without establishing the reverse bound."
+        },
+        "winners_skip_ordered_inclusion": {
+          "function": "rtdb_reclaim_ledger::collection::winners::included",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    search::inclusion(a, b, |r: RegisteredEntry| r.root.0);\n",
+          "replace": "",
+          "defect": "Infer length and sequence equality from membership without using position order."
+        },
+        "winners_skip_replay_canonicality": {
+          "function": "rtdb_reclaim_ledger::collection::winners::independent",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    canonical(x, y);\n",
+          "replace": "",
+          "defect": "Stop at pointwise lookup agreement between replay outputs."
+        },
+        "winners_skip_repeat_canonicality": {
+          "function": "rtdb_reclaim_ledger::collection::winners::repeat",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    canonical(once, twice);\n",
+          "replace": "",
+          "defect": "Conclude that replay preserves the register without lifting lookup agreement to sequence equality."
+        },
+        "winners_skip_direct_canonicality": {
+          "function": "rtdb_reclaim_ledger::collection::winners::superseded",
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    canonical(second, direct);\n",
+          "replace": "",
+          "defect": "Compare the two edits with the direct edit only at individual positions."
         },
         "winners_found_drops_match": {
           "function": "rtdb_reclaim_ledger::collection::winners::found",
