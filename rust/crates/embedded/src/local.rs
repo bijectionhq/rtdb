@@ -279,7 +279,7 @@ impl Local {
         if !fold_step::exclusive(Arc::strong_count(&self.answering)) { return Err(io::ErrorKind::ResourceBusy.into()); }
         let tip = self.log.tip();
         let snapshot = Image::capture(&self.db, tip).map_err(io::Error::other)?;
-        let image = encode(&snapshot)?;
+        let image = if self.log.records_bytes() { encode(&snapshot)? } else { Vec::new() };
         let mut next = Engine::open(self.db.id().0, self.db.key.clone(), &self.ports, self.limit).map_err(io::Error::other)?;
         inline(snapshot.install(&mut next, tip)).map_err(io::Error::other)?;
         if let Err(error) = self.log.checkpoint(&image) {
@@ -288,7 +288,9 @@ impl Local {
         }
         self.db = next;
         // Installation may have rebuilt indexes or changed the retained masks.
-        self.image = Self::initial_bound(&self.db, tip);
+        // Volatile logs never enforce serialized image bounds, so skip the
+        // redundant second full-database capture and size-check pass.
+        self.image = if self.log.records_bytes() { Self::initial_bound(&self.db, tip) } else { None };
         Ok(())
     }
 

@@ -433,7 +433,15 @@ impl Standalone {
     fn attempt(&mut self, request: &Submit, principal: Digest, visibility: &DecisionScope) -> Result<Decided, SubmitError> {
         self.compact().map_err(SubmitError::Storage)?;
         let Running { local, client } = self.resumed().map_err(SubmitError::Storage)?;
-        let now = client.clock().map_err(SubmitError::Storage)?.now;
+        let mut now = client.clock().map_err(SubmitError::Storage)?.now;
+        #[cfg(feature = "sim")]
+        if matches!(client, ClockPort::Volatile(_))
+            && request.ops.iter().any(|op| matches!(op, rtdb_submit::submit::Mutation::Erase(_)))
+            && let Ok(cut) = local.current_cut()
+            && now <= cut.system_time
+        {
+            now = Timestamp(cut.system_time.0.saturating_add(1));
+        }
         let WitnessedSubmission { outcome, held } = local.submit_witnessed(request, principal, visibility, now)?;
         let interrupted = match &outcome {
             Ok(Evidence::Applied { head, erasures, .. }) => self.owes(erasures).and_then(|pending| {
