@@ -147411,6 +147411,9 @@
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::search_in_pack": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::seal_archive::seal_archive_step::valid_pack_name": "rust/crates/reclaim-ledger/src/seal_archive_step.rs",
         "rtdb_reclaim_ledger::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::retirement_owed_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::trim_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+        "rtdb_reclaim_ledger::collection::log_retirement_step::trim_receipt_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::trim_intent": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::collection::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
         "rtdb_reclaim_ledger::seal_archive::index_step::accounts": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
@@ -150174,6 +150177,62 @@
           "find": "    if at <= lower {\n",
           "replace": "    if at <= upper {\n",
           "defect": "A reading that straddles the deadline ends the lease."
+        },
+        "confirmed_prefix_still_owed": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::retirement_owed_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "None => confirmed < requested,",
+          "replace": "None => confirmed <= requested,",
+          "defect": "A live log still owes its already confirmed prefix."
+        },
+        "end_owes_only_prefix": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::retirement_owed_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(done) => !done,",
+          "replace": "Some(done) => !done && confirmed < requested,",
+          "defect": "A pending end disappears when the prefix was already confirmed."
+        },
+        "trim_after_end": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_due_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "owed && !ending && requested == through\n}",
+          "replace": "owed && requested == through\n}",
+          "defect": "A pending whole-log retirement allows a prefix trim."
+        },
+        "trim_stale_basis": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_due_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "owed && !ending && requested == through\n}",
+          "replace": "owed && !ending && requested >= through\n}",
+          "defect": "A stale basis trims after a newer request won the row."
+        },
+        "trim_already_confirmed": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_due_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "owed && !ending && requested == through\n}",
+          "replace": "!ending && requested == through\n}",
+          "defect": "The backend is asked again for a prefix already confirmed."
+        },
+        "trim_accept_foreign_cursor": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_receipt_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "if same_cursor && installed == expected {",
+          "replace": "if installed == expected {",
+          "defect": "An installed root at another cursor confirms this trim."
+        },
+        "trim_accept_foreign_digest": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_receipt_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(through)\n    } else {\n        None",
+          "replace": "Some(through)\n    } else if same_cursor {\n        Some(through)\n    } else {\n        None",
+          "defect": "The right cursor confirms a trim of the wrong root."
+        },
+        "trim_confirm_wrong_position": {
+          "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_receipt_step",
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "        Some(through)\n    } else {",
+          "replace": "        Some(0)\n    } else {",
+          "defect": "The edit loses the exact confirmed position."
         },
         "log_retirement_intent_shrinks": {
           "function": "rtdb_reclaim_ledger::collection::log_retirement_step::trim_intent",

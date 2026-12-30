@@ -3103,7 +3103,7 @@ class WriterShellTests(ShellCase):
             (stored, 'if !accounted.covers(database, through) { return Err(malformed_retirement()); }', ''),
             (stored, 'row.request(through.0); Ok(())', 'Ok(())'),
             (stored, 'let row = self.request_trim(basis, accounted).await?;', 'let row = self.log_retirement(cursor.database().uuid()).await?;'),
-            ('a trim is confirmed only by the root of the backend at the cursor and digest it asked for', 'installed.cursor() != cursor || installed.digest() != basis.digest()', 'installed.digest() != basis.digest()'),
+            ('a trim is confirmed only by the root of the backend at the cursor and digest it asked for', 'step::trim_receipt_step(installed.cursor() == cursor,', 'step::trim_receipt_step(true,'),
             (ended, 'let row = self.edit_log_retirement(database, |row| row.end_at(end)).await?;', 'let row = self.log_retirement(database).await?;'),
             (ended, 'row.ending.as_mut().filter(|e| e.end == end)', 'row.ending.as_mut()'),
             (ended, 'log.admin().retire_log(DatabaseId::from(database)).await.map_err(MutationError::anomaly)?;', 'log.admin().retire_log(DatabaseId::from(database)).await.ok();'),
@@ -5084,9 +5084,9 @@ class WriterShellTests(ShellCase):
         for law, original, mutant in (
             (given_up, 'let row = self.request_trim(basis, accounted).await?;', 'let row = self.log_retirement(cursor.database().uuid()).await?;'),
             (given_up, 'if !accounted.covers(database, through) { return Err(malformed_retirement()); }', ''),
-            (given_up, ' || row.through() != cursor.through() {', ' {'),
+            (given_up, 'row.requested, cursor.through().0) {', 'row.requested, row.requested) {'),
             ('a log counts as trimmed only once Logkeeper answers the root of this trim',
-             'if installed.cursor() != cursor || installed.digest() != basis.digest() { return Err(malformed_retirement()); }', ''),
+             'let through = step::trim_receipt_step(installed.cursor() == cursor, installed.digest(), basis.digest(), cursor.through().0)\n            .ok_or_else(malformed_retirement)?;', 'let through = cursor.through().0;'),
         ):
             self.check_rejected_replacements("suspension", law, original, (mutant,))
 

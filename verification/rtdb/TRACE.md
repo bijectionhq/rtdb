@@ -1258,7 +1258,7 @@ The table says what is registered. A run record says what passed.
 | [`log_headroom`](../verus/log_headroom/area.json) | 10 | 12 | `rust/crates/writer/src/pipeline/log_budget.rs`, `rust/crates/writer/src/pipeline/log_headroom.rs` |
 | [`log_refusal`](../verus/log_refusal/area.json) | 49 | 50 | `rust/crates/cell/src/standings_step.rs`, `rust/crates/log/src/errors/raised.rs`, `rust/crates/log/src/refusal_step.rs`, `rust/crates/writer/src/home_log_step.rs` |
 | [`log_relief`](../verus/log_relief/area.json) | 20 | 24 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
-| [`log_retirement_row`](../verus/log_retirement_row/area.json) | 9 | 15 | `rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs`, `rust/crates/reclaim-ledger/src/deadline_step.rs` |
+| [`log_retirement_row`](../verus/log_retirement_row/area.json) | 12 | 23 | `rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs`, `rust/crates/reclaim-ledger/src/deadline_step.rs` |
 | [`login_rules`](../verus/login_rules/area.json) | 16 | 17 | `rust/crates/auth/src/login_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
 | [`lose_run`](../verus/lose_run/area.json) | 6 | 5 | `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
 | [`loss_run`](../verus/loss_run/area.json) | 13 | 20 | `rust/crates/cell/src/decide/succession.rs`, `rust/crates/cell/src/lifecycle/acts/loss_run.rs` |

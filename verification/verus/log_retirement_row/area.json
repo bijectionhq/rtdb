@@ -20,6 +20,9 @@
     "proof::log_retirement_step::observation_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::finish_edit": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::deadline_step::judged": "rust/crates/reclaim-ledger/src/deadline_step.rs",
+    "proof::log_retirement_step::retirement_owed_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::trim_due_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+    "proof::log_retirement_step::trim_receipt_step": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::trim_intent": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
     "proof::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
@@ -241,6 +244,142 @@
         {
           "file": "rust/crates/reclaim-ledger/src/deadline_step.rs",
           "function": "judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confirmed_prefix_still_owed": {
+      "defect": "A live log still owes its already confirmed prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "None => confirmed < requested,",
+          "replace": "None => confirmed <= requested,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "retirement_owed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "end_owes_only_prefix": {
+      "defect": "A pending end disappears when the prefix was already confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(done) => !done,",
+          "replace": "Some(done) => !done && confirmed < requested,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "retirement_owed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_after_end": {
+      "defect": "A pending whole-log retirement allows a prefix trim.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "owed && !ending && requested == through\n}",
+          "replace": "owed && requested == through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_due_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_stale_basis": {
+      "defect": "A stale basis trims after a newer request won the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "owed && !ending && requested == through\n}",
+          "replace": "owed && !ending && requested >= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_due_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_already_confirmed": {
+      "defect": "The backend is asked again for a prefix already confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "owed && !ending && requested == through\n}",
+          "replace": "!ending && requested == through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_due_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_accept_foreign_cursor": {
+      "defect": "An installed root at another cursor confirms this trim.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "if same_cursor && installed == expected {",
+          "replace": "if installed == expected {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_accept_foreign_digest": {
+      "defect": "The right cursor confirms a trim of the wrong root.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "Some(through)\n    } else {\n        None",
+          "replace": "Some(through)\n    } else if same_cursor {\n        Some(through)\n    } else {\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_receipt_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trim_confirm_wrong_position": {
+      "defect": "The edit loses the exact confirmed position.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "find": "        Some(through)\n    } else {",
+          "replace": "        Some(0)\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs",
+          "function": "trim_receipt_step",
           "category": "postcondition not satisfied"
         }
       ]

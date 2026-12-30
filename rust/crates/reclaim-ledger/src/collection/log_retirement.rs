@@ -45,10 +45,7 @@ pub struct RetainedFrame {
 impl LogRetirement {
     pub fn through(&self) -> Lsn { Lsn(self.requested) }
     pub fn is_owed(&self) -> bool {
-        match self.ending {
-            Some(end) => end.confirmed_at.is_none(),
-            None => self.confirmed < self.requested,
-        }
+        step::retirement_owed_step(self.confirmed, self.requested, self.ending.map(|end| end.confirmed_at.is_some()))
     }
 
     pub fn is_gone(&self) -> bool { self.whole().is_some() }
@@ -140,15 +137,16 @@ impl CollectionRecords<'_> {
     ) -> Result<LogRetirement> {
         let cursor = basis.cursor();
         let row = self.request_trim(basis, accounted).await?;
-        if !row.is_owed() || row.ending.is_some() || row.through() != cursor.through() { return Ok(row); }
+        if !step::trim_due_step(row.is_owed(), row.ending.is_some(), row.requested, cursor.through().0) { return Ok(row); }
         let installed = match log.admin().trim(cursor, basis.digest()).await {
             Ok(root) => root,
             Err(MutationError::Refused(StorageRefusal::StillNeeded { .. } | StorageRefusal::EndMismatch { .. })) => return Ok(row),
             Err(error) => return Err(error.anomaly()),
         };
-        if installed.cursor() != cursor || installed.digest() != basis.digest() { return Err(malformed_retirement()); }
+        let through = step::trim_receipt_step(installed.cursor() == cursor, installed.digest(), basis.digest(), cursor.through().0)
+            .ok_or_else(malformed_retirement)?;
         self.edit_log_retirement(cursor.database().uuid(), |row| {
-            row.confirmed = row.confirmed.max(cursor.through().0);
+            row.confirmed = row.confirmed.max(through);
             Ok(())
         }).await
     }
