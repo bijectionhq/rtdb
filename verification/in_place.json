@@ -158330,6 +158330,26 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_pick": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_inside": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_edges": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_remainder": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::sparse_member_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::adjacent_presence": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_halves": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_split_min": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::cursor_ends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::borrowed_tag_column": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::boundary_counts": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::draw_pair": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::draw_state": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::draw_shape": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::corpus_extent": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::corpus_tag": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::draw_keyword_width": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::sparse_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::sparse_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::sparse_rest": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -166886,6 +166906,146 @@
           "find": "Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },",
           "replace": "Some(v) => Some(((1, suffix), v)),",
           "defect": "Returns an even right-hand fallback in an odd-only search."
+        },
+        "keyed_oracle_sparse_pick_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_pick",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if back { sparse_back(rows) }",
+          "replace": "if !back { sparse_back(rows) }",
+          "defect": "Reverse the requested end of a sparse walk."
+        },
+        "keyed_oracle_sparse_inside_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_inside",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "rank_window(key, row_key(low), row_key(high), false)",
+          "replace": "rank_window(key, row_key(low), None, false)",
+          "defect": "Allow a draw beyond the consumed upper key."
+        },
+        "keyed_oracle_sparse_edges_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_edges",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(true, Some(_)) => (low, hit)",
+          "replace": "(true, Some(_)) => (hit, high)",
+          "defect": "Move the lower edge after a back draw."
+        },
+        "keyed_oracle_sparse_remainder_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_remainder",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "sparse_inside(middle, low, high)",
+          "replace": "sparse_inside(middle, low, None)",
+          "defect": "Ignore the upper cut for the middle slot."
+        },
+        "keyed_oracle_sparse_member_hints_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::sparse_member_hints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "walk_hints(slot_count(rows), 0, local, shared)",
+          "replace": "walk_hints(slot_count(rows), 0, local, local)",
+          "defect": "Check the local hint twice."
+        },
+        "keyed_oracle_adjacent_presence_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacent_presence",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "suffix_length(size, rank) >= 2 && upper",
+          "replace": "suffix_length(size, rank) >= 1 && upper",
+          "defect": "Permit an adjacent pair at the final rank."
+        },
+        "keyed_oracle_prefix_halves_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_halves",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "upper == prefix_right_hit(right, slot_hit_count(left), rank)",
+          "replace": "upper == prefix_right_hit(right, 0, rank)",
+          "defect": "Consume right rows while still in the left prefix."
+        },
+        "keyed_oracle_prefix_split_min_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_split_min",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "minimum.is_some() == (suffix_length(size, rank) > 1)",
+          "replace": "minimum.is_some() == (suffix_length(size, rank) > 0)",
+          "defect": "Include the pivot in the upper suffix."
+        },
+        "keyed_oracle_cursor_ends_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::cursor_ends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "1 => lo == hi, _ => lo < hi",
+          "replace": "1 => lo == hi, _ => lo <= hi",
+          "defect": "Allow duplicate endpoints in a multi-key suffix."
+        },
+        "keyed_oracle_cursor_middle_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::cursor_middle",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "cursor_ends(inner, 0, first, last)",
+          "replace": "cursor_ends(inner, 0, last, first)",
+          "defect": "Read the trimmed middle in reverse order."
+        },
+        "keyed_oracle_probe_span_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::probe_span",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "found == key && lower < through",
+          "replace": "found != key && lower < through",
+          "defect": "Expect another key at an occupied singleton."
+        },
+        "keyed_oracle_probe_neighbors_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::probe_neighbors",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "k == key && floor == ceiling && ceiling == hit",
+          "replace": "k == key && floor == ceiling",
+          "defect": "Permit the two neighbors to agree on a stale value."
+        },
+        "keyed_oracle_borrowed_tag_column_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::borrowed_tag_column",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(true, true) => size > 1",
+          "replace": "(true, true) => size > 0",
+          "defect": "Count two tagged aliases as one member."
+        },
+        "id_oracle_boundary_counts_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::boundary_counts",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "== (15, 14, 21, 4, 9)",
+          "replace": "== (15, 15, 21, 4, 9)",
+          "defect": "Count the empty spelling as a keyword."
+        },
+        "id_oracle_draw_pair_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_pair",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "Kind::Integer | Kind::Uuid => true",
+          "replace": "Kind::Integer | Kind::Uuid => false",
+          "defect": "Consume only one payload word for integers and UUIDs."
+        },
+        "id_oracle_draw_state_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_state",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if draw_pair(selector) { second }",
+          "replace": "if draw_pair(selector) { first }",
+          "defect": "Reuse the second payload word as a selector."
+        },
+        "id_oracle_draw_shape_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_shape",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "width == short_length(first) as usize",
+          "replace": "width == short_length(selector) as usize",
+          "defect": "Size a short payload from its type selector."
+        },
+        "id_oracle_corpus_extent_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::corpus_extent",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "total - fixed == draws",
+          "replace": "total - fixed <= draws",
+          "defect": "Allow missing generated identities."
+        },
+        "id_oracle_corpus_tag_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::corpus_tag",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if index < 54 { actual == 3 }",
+          "replace": "if index < 54 { actual == 4 }",
+          "defect": "Assign the UUID boundary block to binary IDs."
+        },
+        "id_oracle_draw_keyword_width_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_keyword_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "if suffix >= 100 { 4 }",
+          "replace": "if suffix > 100 { 4 }",
+          "defect": "Drop a digit from keyword number 100."
         },
         "keyed_oracle_sparse_front_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::sparse_front",

@@ -518,6 +518,9 @@ mod typed_range_tests {
         for bytes in [&[][..], &[0], &[0, 0], &[0, 1], &[1], &[0x7f], &[0x80], &[0xff], &[0xff, 0]] {
             ids.push(EntityId::Binary(bytes.to_vec()));
         }
+        let count = |tag| ids.iter().filter(|id| oracle::entity_tag(id) == tag).count();
+        assert!(oracle::boundary_counts(count(0), count(1), count(2), count(3), count(4)));
+        assert!(ids.iter().enumerate().all(|(index, id)| oracle::corpus_tag(index, oracle::entity_tag(id))));
         ids
     }
 
@@ -526,22 +529,34 @@ mod typed_range_tests {
         use oracle::Kind;
 
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;
-        let mut next = move || { state = oracle::next_word(state); state };
         (0..count).map(|_| {
-            let word = next();
+            let word = oracle::next_word(state);
+            let first = oracle::next_word(word);
+            let second = oracle::next_word(first);
+            state = oracle::draw_state(word, first, second);
             let short = |word: u64| (0..oracle::short_length(word))
                 .map(|index| oracle::short_byte(word, index)).collect::<Vec<u8>>();
-            match oracle::draw_kind(word) {
-                Kind::Text => EntityId::String(short(next()).into_iter().map(|byte| char::from(oracle::ascii_byte(byte))).collect()),
-                Kind::Keyword => EntityId::Keyword(Keyword::from_name(format!("k{}", oracle::keyword_suffix(next())))),
-                Kind::Integer => EntityId::Integer(oracle::draw_integer(next(), next())),
-                Kind::Uuid => EntityId::Uuid(oracle::uuid_word(next(), next()).to_be_bytes()),
-                Kind::Binary => EntityId::Binary(short(next())),
-            }
+            let id = match oracle::draw_kind(word) {
+                Kind::Text => EntityId::String(short(first).into_iter().map(|byte| char::from(oracle::ascii_byte(byte))).collect()),
+                Kind::Keyword => EntityId::Keyword(Keyword::from_name(format!("k{}", oracle::keyword_suffix(first)))),
+                Kind::Integer => EntityId::Integer(oracle::draw_integer(first, second)),
+                Kind::Uuid => EntityId::Uuid(oracle::uuid_word(first, second).to_be_bytes()),
+                Kind::Binary => EntityId::Binary(short(first)),
+            };
+            let mut scratch = [0; 8];
+            let (tag, payload) = id.handle_parts(&mut scratch);
+            assert!(oracle::draw_shape(word, first, tag, payload.len()));
+            id
         }).collect()
     }
 
-    fn corpus() -> Vec<EntityId> { boundaries().into_iter().chain(drawn(400)).collect() }
+    fn corpus() -> Vec<EntityId> {
+        let mut ids = boundaries();
+        let fixed = ids.len();
+        ids.extend(drawn(400));
+        assert!(oracle::corpus_extent(fixed, 400, ids.len()));
+        ids
+    }
 
     #[test]
     fn iid_width_and_row_refusals_preserve_the_valid_bytes() {

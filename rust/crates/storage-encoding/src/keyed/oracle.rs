@@ -11595,3 +11595,144 @@ pub(super) fn sparse_draw(expected: SlotHit, observed: SlotHit, prior: SlotHit, 
         _ => true,
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if back && rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) }
+        else if !back && rows.0 is Some { Some((0u32, rows.0->Some_0)) }
+        else if rows.1 is Some { Some((1u32, rows.1->Some_0)) }
+        else if rows.0 is Some { Some((0u32, rows.0->Some_0)) }
+        else if rows.2 is Some { Some((u32::MAX, rows.2->Some_0)) } else { None }),
+))]
+pub(super) fn sparse_pick(rows: Slots, back: bool) -> SlotHit {
+    if back { sparse_back(rows) } else { sparse_front(rows) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((hit is Some && low is Some ==> low->Some_0.0 < hit->Some_0.0)
+        && (hit is Some && high is Some ==> hit->Some_0.0 < high->Some_0.0)),
+))]
+pub(super) fn sparse_inside(hit: SlotHit, low: SlotHit, high: SlotHit) -> bool {
+    match hit {
+        Some((key, _)) => rank_window(key, row_key(low), row_key(high), false),
+        None => true,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hit is None { (low, high) } else if back { (low, hit) } else { (hit, high) }),
+))]
+pub(super) fn sparse_edges(low: SlotHit, high: SlotHit, hit: SlotHit, back: bool) -> (SlotHit, SlotHit) {
+    match (back, hit) {
+        (_, None) => (low, high),
+        (true, Some(_)) => (low, hit),
+        (false, Some(_)) => (hit, high),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((low is Some && high is Some ==> low->Some_0.0 < high->Some_0.0)
+        && (rows.0 is Some ==> low is None && (high is Some ==> high->Some_0.0 > 0))
+        && (rows.1 is Some ==> (low is Some ==> low->Some_0.0 < 1) && (high is Some ==> high->Some_0.0 > 1))
+        && (rows.2 is Some ==> high is None && (low is Some ==> low->Some_0.0 < u32::MAX))),
+))]
+pub(super) fn sparse_remainder(rows: Slots, low: SlotHit, high: SlotHit) -> bool {
+    let (first, middle, last) = eligible_slots(rows, None, None, false);
+    sparse_inside(low, None, high) && sparse_inside(first, low, high)
+        && sparse_inside(middle, low, high) && sparse_inside(last, low, high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == {
+        let n = (if rows.0 is Some { 1int } else { 0int }) + (if rows.1 is Some { 1int } else { 0int })
+            + (if rows.2 is Some { 1int } else { 0int });
+        local.0 <= n && shared.0 <= n && (local.1 is Some ==> n <= local.1->Some_0)
+            && (shared.1 is Some ==> n <= shared.1->Some_0)
+    },
+))]
+pub(super) fn sparse_member_hints(
+    rows: Slots, local: (usize, Option<usize>), shared: (usize, Option<usize>),
+) -> bool {
+    walk_hints(slot_count(rows), 0, local, shared)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank + 2 <= size && upper && lower),
+))]
+pub(super) fn adjacent_presence(size: usize, rank: usize, upper: bool, lower: bool) -> bool {
+    suffix_length(size, rank) >= 2 && upper && lower
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (lower == (if rank < page_size(left) { tagged_at(0, left, rank as int) } else { None })
+        && upper == tagged_at(1, right, if rank > page_size(left) { rank - page_size(left) } else { 0int })),
+))]
+pub(super) fn prefix_halves(
+    left: SlotHits, right: SlotHits, rank: usize, lower: PrefixHit, upper: PrefixHit,
+) -> bool {
+    lower == prefix_left_hit(left, rank) && upper == prefix_right_hit(right, slot_hit_count(left), rank)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank <= size && suffix == minimum && (minimum is Some) == (rank + 1 < size)),
+))]
+pub(super) fn prefix_split_min(rank: usize, size: usize, suffix: PrefixHit, minimum: PrefixHit) -> bool {
+    rank <= size && suffix == minimum && minimum.is_some() == (suffix_length(size, rank) > 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (skip <= size && (first is Some) == (skip < size) && (last is Some) == (skip < size)
+        && (skip + 1 == size ==> first == last) && (skip + 1 < size ==> first->Some_0 < last->Some_0)),
+))]
+pub(super) fn cursor_ends(size: usize, skip: usize, first: Option<u32>, last: Option<u32>) -> bool {
+    if skip > size { return false; }
+    match (first, last) {
+        (None, None) => skip == size,
+        (Some(lo), Some(hi)) => match size - skip { 0 => false, 1 => lo == hi, _ => lo < hi },
+        _ => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((first is Some) == (skip + skip < size) && (last is Some) == (skip + skip < size)
+        && (skip + skip + 1 == size ==> first == last)
+        && (skip + skip + 1 < size ==> first->Some_0 < last->Some_0)),
+))]
+pub(super) fn cursor_middle(size: usize, skip: usize, first: Option<u32>, last: Option<u32>) -> bool {
+    let inner = suffix_length(suffix_length(size, skip), skip);
+    cursor_ends(inner, 0, first, last)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (through <= size && match hit {
+        Some(row) => row.0 == key && through == lower + 1,
+        None => lower == through,
+    }),
+))]
+pub(super) fn probe_span(key: u32, size: usize, lower: usize, through: usize, hit: SlotHit) -> bool {
+    through <= size && match row_key(hit) {
+        Some(found) => found == key && lower < through && through - lower == 1,
+        None => through == lower,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if hit is Some { floor == hit && ceiling == hit && hit->Some_0.0 == key }
+        else { (floor is Some ==> floor->Some_0.0 < key) && (ceiling is Some ==> key < ceiling->Some_0.0) }),
+))]
+pub(super) fn probe_neighbors(key: u32, floor: SlotHit, ceiling: SlotHit, hit: SlotHit) -> bool {
+    match hit {
+        Some((k, _)) => k == key && floor == ceiling && ceiling == hit,
+        None => rank_window(key, row_key(floor), row_key(ceiling), false),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!alien && (one ==> size >= 1) && (two ==> size >= 1) && (one && two ==> size >= 2)),
+))]
+pub(super) fn borrowed_tag_column(one: bool, two: bool, alien: bool, size: usize) -> bool {
+    !alien && match (one, two) {
+        (true, true) => size > 1,
+        (false, false) => true,
+        _ => size != 0,
+    }
+}

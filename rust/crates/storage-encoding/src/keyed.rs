@@ -713,14 +713,13 @@ mod tests {
             for back in [a, b, c] {
                 let before = oracle::slot_count(rest);
                 assert!(oracle::sparse_hint(before, cursor.size_hint()));
-                let (expected, observed, prior) = if back {
-                    (oracle::sparse_back(rest), cursor.next_back(), &mut high)
-                } else {
-                    (oracle::sparse_front(rest), cursor.next(), &mut low)
-                };
-                assert!(oracle::sparse_draw(expected, observed, *prior, back));
-                *prior = observed;
+                let expected = oracle::sparse_pick(rest, back);
+                let observed = if back { cursor.next_back() } else { cursor.next() };
+                assert!(oracle::sparse_draw(expected, observed, if back { high } else { low }, back));
+                assert!(oracle::sparse_inside(observed, low, high));
+                (low, high) = oracle::sparse_edges(low, high, observed, back);
                 rest = oracle::sparse_rest(rest, expected);
+                assert!(oracle::sparse_remainder(rest, low, high));
                 assert!(oracle::sparse_step(before, oracle::slot_count(rest), observed));
             }
             assert!(oracle::sparse_exhausted(rest, cursor.next(), cursor.next_back()));
@@ -733,10 +732,12 @@ mod tests {
             let (mut left, mut right) = (local.iter().copied(), shared.iter().copied());
             let mut rest = rows;
             for back in [a, b, c] {
-                let (hit, native, persistent) = if back {
-                    (oracle::sparse_back(rest), left.next_back(), right.next_back())
+                assert!(oracle::sparse_member_hints(rest, left.size_hint(), right.size_hint()));
+                let hit = oracle::sparse_pick(rest, back);
+                let (native, persistent) = if back {
+                    (left.next_back(), right.next_back())
                 } else {
-                    (oracle::sparse_front(rest), left.next(), right.next())
+                    (left.next(), right.next())
                 };
                 assert!(oracle::sparse_member(hit, native, persistent));
                 rest = oracle::sparse_rest(rest, hit);
@@ -749,6 +750,7 @@ mod tests {
     fn reverse_pair<T>(mut rows: impl DoubleEndedIterator<Item = T>, size: usize, rank: usize) -> (Option<T>, Option<T>) {
         let upper = rows.nth_back(oracle::adjacent_back_skip(size, rank));
         let lower = rows.next_back();
+        assert!(oracle::adjacent_presence(size, rank, upper.is_some(), lower.is_some()));
         let mut prefix = rows.rev().peekable();
         let has_prior = prefix.peek().is_some();
         assert!(oracle::adjacent_back_residue(rank, prefix.count(), has_prior));
@@ -783,8 +785,7 @@ mod tests {
                         let divider = oracle::prefix_divider(cut);
                         let lower = scan(cut, divider);
                         let upper = scan(divider, end);
-                        assert_eq!(lower, oracle::prefix_left_hit(left, rank));
-                        assert_eq!(upper, oracle::prefix_right_hit(right, split, rank));
+                        assert!(oracle::prefix_halves(left, right, rank, lower, upper));
                         assert!(oracle::prefix_partition(lower, upper, found));
                         let mut reverse = all.clone();
                         let back = oracle::copy_prefix_hit(reverse.nth_back(oracle::prefix_back_skip(size, rank)));
@@ -830,7 +831,7 @@ mod tests {
                         ));
                         let lower_max = oracle::copy_prefix_hit(lower_rows.next_back());
                         let upper_min = oracle::copy_prefix_hit(upper_rows.clone().next());
-                        assert_eq!(upper_min, suffix);
+                        assert!(oracle::prefix_split_min(rank, size, suffix, upper_min));
                         assert!(oracle::prefix_split_order(lower_max, upper_min));
                         assert!(oracle::prefix_split_max(found, maximum, lower_max));
                         assert!(oracle::prefix_split_penultimate(
@@ -991,6 +992,14 @@ mod tests {
             let mut reverse = map.into_iter();
             let left = oracle::copy_hit(forward.nth(skip));
             let right = oracle::copy_hit(reverse.nth_back(skip));
+            let suffix = || map.into_iter().skip(skip);
+            assert!(oracle::cursor_ends(
+                front.len(), skip, oracle::hit_key(suffix().next()), oracle::hit_key(suffix().last()),
+            ));
+            let middle = || map.into_iter().take(oracle::suffix_length(front.len(), skip)).skip(skip);
+            assert!(oracle::cursor_middle(
+                front.len(), skip, oracle::hit_key(middle().next()), oracle::hit_key(middle().last()),
+            ));
             let mut low_tail = map.into_iter();
             let mut high_tail = map.into_iter();
             let _ = low_tail.nth(skip);
@@ -1117,6 +1126,8 @@ mod tests {
             assert!(oracle::singleton_residue(key, plain.len(), lower, oracle::copy_hit(hit), at, cursor.count()));
             let mut reverse = map.into_iter();
             let floor = oracle::copy_hit(reverse.nth_back(oracle::suffix_length(plain.len(), through)));
+            assert!(oracle::probe_span(key, plain.len(), lower, through, oracle::copy_hit(hit)));
+            assert!(oracle::probe_neighbors(key, floor, at, oracle::copy_hit(hit)));
             let mut reverse = reverse.rev().peekable();
             assert!(oracle::before_floor(key, through, floor, oracle::copy_hit(reverse.peek().copied())));
             let mut minimum = None;
@@ -3384,6 +3395,14 @@ mod tests {
                 let mut reverse = set.into_iter();
                 let left = forward.nth(skip).copied();
                 let right = reverse.nth_back(skip).copied();
+                let suffix = || set.into_iter().skip(skip);
+                assert!(oracle::cursor_ends(
+                    front.len(), skip, suffix().next().copied(), suffix().last().copied(),
+                ));
+                let middle = || set.into_iter().take(oracle::suffix_length(front.len(), skip)).skip(skip);
+                assert!(oracle::cursor_middle(
+                    front.len(), skip, middle().next().copied(), middle().last().copied(),
+                ));
                 let mut low_tail = set.into_iter();
                 let mut high_tail = set.into_iter();
                 let _ = low_tail.nth(skip);
@@ -3586,6 +3605,10 @@ mod tests {
             let first = pair_holds(pairs, 1, &equal);
             let second = pair_holds(pairs, 2, &equal);
             let sibling = pair_holds(pairs, 1, &other);
+            assert!(oracle::borrowed_tag_column(first, second, pair_holds(pairs, 3, &equal), pair_size(pairs)));
+            assert!(oracle::borrowed_tag_column(
+                sibling, pair_holds(pairs, 2, &other), pair_holds(pairs, 3, &other), pair_size(pairs),
+            ));
             oracle::tagged_members(
                 pair_size(pairs), (first, second), (pair_holds(pairs, 1, &one), pair_holds(pairs, 2, &one)),
                 sibling, pair_holds(pairs, 3, &equal), pair_holds(pairs, 2, &other),

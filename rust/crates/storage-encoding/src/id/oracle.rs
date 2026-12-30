@@ -420,3 +420,68 @@ pub(super) fn tag_partition(actual: u8, cut: u8, below: bool, inside: bool, abov
 pub(super) fn prefix_raw_cut(kept: usize, full: usize, accepted: bool, contains_full: Option<bool>) -> bool {
     if kept >= full { !accepted && contains_full.is_none() } else { accepted && contains_full == Some(false) }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (texts == 15 && keywords + 1 == texts && integers == 21 && uuids == 4 && binaries == 9),
+))]
+pub(super) fn boundary_counts(texts: usize, keywords: usize, integers: usize, uuids: usize, binaries: usize) -> bool {
+    (texts, keywords, integers, uuids, binaries) == (15, 14, 21, 4, 9)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (selector % 5 == 2 || selector % 5 == 3),
+))]
+pub(super) fn draw_pair(selector: u64) -> bool {
+    match draw_kind(selector) {
+        Kind::Integer | Kind::Uuid => true,
+        Kind::Text | Kind::Keyword | Kind::Binary => false,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if selector % 5 == 2 || selector % 5 == 3 { second } else { first }),
+))]
+pub(super) fn draw_state(selector: u64, first: u64, second: u64) -> u64 {
+    if draw_pair(selector) { second } else { first }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == selector % 5 && width == (if actual == 1 {
+            if first % 1000 < 10 { 2int } else if first % 1000 < 100 { 3int } else { 4int }
+        } else if actual == 2 { 8int } else if actual == 3 { 16int } else { (first % 5) as int })),
+))]
+pub(super) fn draw_shape(selector: u64, first: u64, actual: u8, width: usize) -> bool {
+    (actual as u64) == selector % 5 && match actual {
+        1 => width == draw_keyword_width(first),
+        2 | 3 => payload_width(actual, width),
+        _ => width == short_length(first) as usize,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (fixed + draws == total && fixed == 63),
+))]
+pub(super) fn corpus_extent(fixed: usize, draws: usize, total: usize) -> bool {
+    fixed == 63 && total >= fixed && total - fixed == draws
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (index < 63 && actual == (if index < 21 { 2u8 } else if index < 50 {
+            if index == 21 || index % 2 == 0 { 0u8 } else { 1u8 }
+        } else if index < 54 { 3u8 } else { 4u8 })),
+))]
+pub(super) fn corpus_tag(index: usize, actual: u8) -> bool {
+    if index < 21 { actual == 2 }
+    else if index == 21 { actual == 0 }
+    else if index < 50 { (actual as usize) == index % 2 }
+    else if index < 54 { actual == 3 }
+    else { index < 63 && actual == 4 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if word % 1000 < 10 { 2int } else if word % 1000 < 100 { 3int } else { 4int }),
+))]
+pub(super) fn draw_keyword_width(word: u64) -> usize {
+    let suffix = keyword_suffix(word);
+    if suffix >= 100 { 4 } else if suffix >= 10 { 3 } else { 2 }
+}

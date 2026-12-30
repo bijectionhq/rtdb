@@ -515,6 +515,19 @@
     "proof::keyed::oracle::rotation_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::rotation_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::rotation_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_pick": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_inside": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_edges": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_remainder": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_member_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::adjacent_presence": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_halves": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::prefix_split_min": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::cursor_ends": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::borrowed_tag_column": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::sparse_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::sparse_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::sparse_rest": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -4098,6 +4111,71 @@
       "defect": "Accept any second key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(row_key(page.0), row_key(page.1)) == (first, second)", "replace": "row_key(page.0) == first"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_front", "category": "postcondition not satisfied"}]
+    },
+    "sparse_pick_fault": {
+      "defect": "Reverse the requested end of a sparse walk.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if back { sparse_back(rows) }", "replace": "if !back { sparse_back(rows) }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_pick", "category": "postcondition not satisfied"}]
+    },
+    "sparse_inside_fault": {
+      "defect": "Allow a draw beyond the consumed upper key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "rank_window(key, row_key(low), row_key(high), false)", "replace": "rank_window(key, row_key(low), None, false)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_inside", "category": "postcondition not satisfied"}]
+    },
+    "sparse_edges_fault": {
+      "defect": "Move the lower edge after a back draw.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(true, Some(_)) => (low, hit)", "replace": "(true, Some(_)) => (hit, high)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_edges", "category": "postcondition not satisfied"}]
+    },
+    "sparse_remainder_fault": {
+      "defect": "Ignore the upper cut for the middle slot.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "sparse_inside(middle, low, high)", "replace": "sparse_inside(middle, low, None)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_remainder", "category": "postcondition not satisfied"}]
+    },
+    "sparse_member_hints_fault": {
+      "defect": "Check the local hint twice.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "walk_hints(slot_count(rows), 0, local, shared)", "replace": "walk_hints(slot_count(rows), 0, local, local)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_member_hints", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_presence_fault": {
+      "defect": "Permit an adjacent pair at the final rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "suffix_length(size, rank) >= 2 && upper", "replace": "suffix_length(size, rank) >= 1 && upper"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacent_presence", "category": "postcondition not satisfied"}]
+    },
+    "prefix_halves_fault": {
+      "defect": "Consume right rows while still in the left prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "upper == prefix_right_hit(right, slot_hit_count(left), rank)", "replace": "upper == prefix_right_hit(right, 0, rank)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_halves", "category": "postcondition not satisfied"}]
+    },
+    "prefix_split_min_fault": {
+      "defect": "Include the pivot in the upper suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "minimum.is_some() == (suffix_length(size, rank) > 1)", "replace": "minimum.is_some() == (suffix_length(size, rank) > 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_split_min", "category": "postcondition not satisfied"}]
+    },
+    "cursor_ends_fault": {
+      "defect": "Allow duplicate endpoints in a multi-key suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "1 => lo == hi, _ => lo < hi", "replace": "1 => lo == hi, _ => lo <= hi"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "cursor_ends", "category": "postcondition not satisfied"}]
+    },
+    "cursor_middle_fault": {
+      "defect": "Read the trimmed middle in reverse order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "cursor_ends(inner, 0, first, last)", "replace": "cursor_ends(inner, 0, last, first)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "cursor_middle", "category": "postcondition not satisfied"}]
+    },
+    "probe_span_fault": {
+      "defect": "Expect another key at an occupied singleton.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "found == key && lower < through", "replace": "found != key && lower < through"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "probe_span", "category": "postcondition not satisfied"}]
+    },
+    "probe_neighbors_fault": {
+      "defect": "Permit the two neighbors to agree on a stale value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "k == key && floor == ceiling && ceiling == hit", "replace": "k == key && floor == ceiling"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "probe_neighbors", "category": "postcondition not satisfied"}]
+    },
+    "borrowed_tag_column_fault": {
+      "defect": "Count two tagged aliases as one member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(true, true) => size > 1", "replace": "(true, true) => size > 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "borrowed_tag_column", "category": "postcondition not satisfied"}]
     },
     "sparse_front_prefers_the_second_slot": {
       "defect": "Return the entry at one before the entry at zero.",
