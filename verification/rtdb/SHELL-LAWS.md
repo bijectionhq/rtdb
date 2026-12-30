@@ -532,6 +532,22 @@ After `d4251fa329f`, `c0431bbd851` and `78767b8ebc7` the writer holds no sealed 
 | `seal-evidence` · quarantine requires a head continuing the exact held batch; quarantine checks fresh and retained successors at the selected revision | DELETED. A clearance takes the log over and reads it back to its tip. `seat-roll` holds that rule. |
 | `kept-evidence` · `left_at` and `published_boundary` judge kept evidence | DELETED with their files. Neither file is an exception any more, so the rule over all crates refuses such a judgment there. |
 
+## One restore, by the seated writer
+
+`78767b8ebc7` deleted the restore that a parked head hid, and the segments that a writer handed a root to.
+Only the writer of a database restores it now, by one beacon in its own log, and Logkeeper owns every roll.
+
+| Rule | Disposition |
+| --- | --- |
+| `hosted-history-basis` · a Restore marker is assigned with the R127 predecessor and keeper observation | REBOUND to `RewindPort`. It also asks that the marker states the assigned time. |
+| `hosted-history-basis` · cold receipt retry checks the marker instant | REBOUND to `RecordedRestore::names_cut`, under a name without the cold path. |
+| `hosted-history-basis` · a scoped restore steps past every ordered clock and inherited erase and observes both inclusive floors | DELETED with `HiddenPort`. The marker rule above takes both clocks of the seated writer. `n1-idle-floor` holds that the predecessor covers the inherited erases, and `group-commit` that the census moment covers both floors. |
+| `checkpoint-made` · a cut root parks on its stored object read back, on its own masking record and at the compared end | REBOUND to `CutRoot::store`. The rule on the park beside it holds the masking mark, the end and the digest. |
+| `checkpoint-made` · the four rules on `newest_rooted`, for a recovery roll, a segment roll and a withdrawn writer | DELETED. A serving writer moves the root of its log by a trim alone. `retained-trust-predecessor` and `restore-chain` hold that a trim names a registered root that was read back. |
+| `checkpoint-made` · the packet that the fence closed, and the reserved opening of the private frame | DELETED. `durable-writes` holds that the marker lands as one reserved control, and `hold-private-rewind` that the receipt is settled only behind it. |
+| `hold-private-rewind` · a finisher checks the kept end; a receipt names the erases; reopening a private receipt | DELETED. Nobody finishes the frame of another writer. The rule on the saved receipt holds its database, retry key and marker, and `restore-order` that the erases are read again on the live writer. |
+| `hold-private-rewind` · a receipt is unreadable only when it is absent under a parked private head | DELETED. The rule on receipt and pending commit evidence holds what an absent receipt says, and the rule on a stored receipt that a damaged one is never refused as not applied. |
+
 ## Disposal and history pages from the standing
 
 After `78767b8ebc7` the standing says that a database is over, and a history page rests on archived packets alone.

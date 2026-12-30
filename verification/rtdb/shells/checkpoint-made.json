@@ -100,28 +100,11 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/writer/recovery.rs"
-      ],
-      "require": {
-        "a recovery roll hands over the newest root published in the segment it leaves": "let SeatRun \\{ target, roll_error, \\.\\. \\} = run;\\s+let RecoveryTarget \\{ seat, opening \\} = target\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s+let from = opening\\.segment\\.id;\\s*let handover = crate::recovery::newest_rooted\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, from\\)\\.await\\?;\\s*let outcome = match seat\\.writer\\.roll\\(from, handover\\)\\.await \\{"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/recovery.rs"
-      ],
-      "require": {
-        "the newest root of a segment is handed over only once its object is read back": "pub async fn newest_rooted\\(store: &UnitStore, database: Uuid, segment: SegmentId\\) -> Result<Option<RootedCheckpoint>> \\{\\s*let Some\\(published\\) = PublishedCheckpoint::newest_in\\(store, database, segment\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let checkpoint = published\\.into_checkpoint\\(\\);\\s*let root = ProvenRoot::of_checkpoint\\(&StoredRoots\\(store\\), &checkpoint\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*root\\.rooted\\(checkpoint\\)\\.map\\(Some\\)\\.ok_or_else\\(invalid\\)\\s*\\}",
-        "a withdrawn writer hands over the newest root published in its own segment": "pub\\s+async\\s+fn\\s+reseal\\(self,\\s+store:\\s+\\&UnitStore\\)\\s+\\->\\s+std::result::Result<Won,\\s+ResealRefused>\\s+\\{\\s+let handover = match newest_rooted\\(store,\\s+self\\.log\\.database\\(\\),\\s+self\\.writer\\.segment\\(\\)\\.id\\)\\.await\\s+\\{\\s+Ok\\(handover\\) => handover,(?:(?!\\n    \\}\\n|\\blet\\s+(?:mut\\s+)?handover\\b(?!\\s*=\\s*match))[\\s\\S])*?let\\s+Withdrawn\\s+\\{\\s+log,\\s+writer\\s+\\}\\s+=\\s+self;\\s+let\\s+writer\\s+=\\s+match\\s+log\\.reseal\\(writer, handover\\)\\.await\\s+\\{"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/writer/src/pipeline/flush/cut_root.rs"
       ],
       "require": {
         "a park's root is cut from a folded head whose rows are all in files, once its pages are written": "pub\\(in crate::pipeline\\)\\s+async\\s+fn\\s+cut_root\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+state\\s+=\\s+self\\.database\\.require_prefix\\(\\)\\?;\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(end\\)\\?;\\s+let\\s+head\\s+=\\s+state\\.transactions\\.head\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+Cover::Complete\\(covered\\)\\s+=\\s+head\\.coverage\\(through\\)\\?\\.root\\s+else\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\)\\s+\\};\\s+if\\s+!head\\.live\\(\\)\\.last_writes\\(\\)\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(unflushed\\(\\)\\);\\s+\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+image\\s+=\\s+RootImage::write\\(\\&catalog,\\s+\\&since,\\s+end,\\s+\\&publication,\\s+\\&root_size::RootSize::of\\(self\\.database\\)\\)\\.await\\?;\\s+let\\s+root_publish\\s+=\\s+image\\.publish\\(covered,\\s+told,\\s+end,\\s+\\&meta,\\s+\\&chain,\\s+reader_lease_floor,\\s+writer_history_floor\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.database\\.flush_read\\(\\)\\.register_pending\\(writer_epoch,\\s+\\&root_publish,\\s+prepared\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(CutRoot\\(RootRef\\s+\\{\\s+history:\\s+self\\.database\\.flush_read\\(\\)\\.root_checkpoint\\(end\\)\\?,\\s+root_publish,\\s+through:\\s+end,\\s+last_masking,",
-        "a cut root parks on its stored object read back, on its own masking record and at the compared end": "let object = put_cold\\(store, log\\.database\\(\\), epoch\\.epoch\\.0, &image\\)\\.await\\?;\\s*let proven = ProvenRoot::read_back\\(&StoredRoots\\(store\\), &log\\.db, image\\.cut\\(\\)\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*let park = rtdb_log::ParkedRoot::cut\\(&proven, self\\.last_masking, end\\)\\s*\\.ok_or_else\\("
+        "a cut root is stored from its own image under the parking epoch before the park takes its object": "let\\s+image\\s+=\\s+ColdImage::own\\(database,\\s+&self\\.0\\)\\?;\\s+let\\s+object\\s+=\\s+put_cold\\(store,\\s+database,\\s+epoch\\.epoch\\.0,\\s+&image\\)\\.await\\?;\\s+Ok\\(StoredCut\\s+\\{\\s+image,\\s+object\\s+\\}\\)"
       }
     },
     {
@@ -158,15 +141,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/restore.rs"
-      ],
-      "require": {
-        "a restore folds its record only once its packet is the one the fence closed": "let \\(hot, attempt::ClosedSegment \\{ segment, chain: keeper_chain, certificate \\}\\) = landed;(?:(?!\\n    \\}\\n)[\\s\\S])*?let Some\\(\\(end, seal\\)\\) = log\\.restored_end\\(&segment, parked\\.through, placed\\.at, keeper_chain\\)\\.await\\.map_err\\(log_anomaly\\)\\? else \\{\\s+return Err\\(invalid_restore\\(\\)\\);\\s+\\};\\s+let end = log\\.keep_end\\(&segment, end, seal, certificate\\)\\.ok_or_else\\(invalid_restore\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.expose_decided_rewind\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\n    \\}\\n[\\s\\S]*?async fn expose_decided_rewind\\((?:(?!\\n    \\}\\n)[\\s\\S])*?end\\.seal\\(\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.stand_on_restore\\(&segment, &seal\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?\\.cut_root\\(epoch, at,",
-        "the private restore frame uses the reserved opening and the packet closed by its fence": "let segment = writer\\.segment\\(\\)\\.clone\\(\\);\\s+self\\.stage = Stage::Reserved \\{ head, writer \\};\\s+if !show_step::at_opening\\(at\\.0, segment\\.genesis\\.base\\.0\\) \\{ return Err\\(invalid_restore\\(\\)\\); \\}\\s+Ok\\(segment\\)[\\s\\S]*?let fence = self\\.log\\.fence_restore\\(\\&segment\\)\\.await\\.map_err\\(NotLanded::unknown\\)\\?;\\s+let \\(\\(end, chain\\), certificate\\) = \\(fence\\.recovered\\(\\), fence\\.certificate\\(\\)\\.clone\\(\\)\\);\\s+if !show_step::closed_at\\(at\\.0, end\\.0, verified\\.closes\\(\\&fence\\)\\) \\{\\s+return Err\\(NotLanded::unknown\\(invalid_restore\\(\\)\\)\\);\\s+\\}\\s+Ok\\(\\(head\\.clone\\(\\), ClosedSegment \\{ segment, chain, certificate \\}\\)\\)[\\s\\S]*?let segment = attempt\\.reserve\\(at\\)\\.await\\?;\\s+let frame_log = self\\.restore_frame_log\\(log, \\&segment, entry\\.epoch\\);\\s+let frame = self\\.seal_restore_entry\\(\\&frame_log, at, \\&mut entry\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/seats/loss.rs"
       ],
       "require": {
@@ -182,14 +156,6 @@
       ],
       "require": {
         "recovery folds from the durable root only once its object is read back and matches": "fn\\s+intact\\(holds:\\s+bool\\)\\s+->\\s+std::result::Result<\\(\\),\\s+StorageRefusal>\\s+\\{\\s+if\\s+holds\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(StorageRefusal::IntegrityFault\\)\\s+\\}\\s+\\}[\\s\\S]*?async\\s+fn\\s+open_image<P:\\s+Projection>\\(\\s+root:\\s+&DurableRoot,\\s+database:\\s+DatabaseId,\\s+store:\\s+&P::Store,\\s+\\)\\s+->\\s+std::result::Result<P,\\s+RecoveryError>\\s+\\{\\s+intact\\(root\\.cursor\\(\\)\\.database\\(\\)\\s+==\\s+database\\)\\?;\\s+let\\s+bytes\\s+=\\s+P::load\\(root,\\s+store\\)\\.await\\.map_err\\(RecoveryError::Image\\)\\?;\\s+intact\\(root\\.matches\\(&bytes\\)\\)\\?;\\s+let\\s+projection\\s+=\\s+P::open\\(database,\\s+root\\.cursor\\(\\)\\.through\\(\\),\\s+bytes\\)\\.map_err\\(RecoveryError::Image\\)\\?;\\s+intact\\(projection\\.cut\\(\\)\\.database\\s+==\\s+database\\)\\?;\\s+Ok\\(projection\\)\\s+\\}[\\s\\S]*?let\\s+root\\s+=\\s+log\\.durable_root\\(database\\)\\.await\\?\\.ok_or\\(StorageRefusal::NotFound\\)\\?;\\s+let\\s+mut\\s+projection\\s+=\\s+open_image::<P>\\(&root,\\s+database,\\s+store\\)\\.await\\?;"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/seat.rs"
-      ],
-      "require": {
-        "a segment roll hands over the newest root published in the segment it leaves": "let handover = crate::recovery::newest_rooted\\(self\\.database\\.store\\.as_ref\\(\\), self\\.database\\.options\\.database, segment\\.id\\)\\.await\\?;\\s*match seat\\.writer\\.roll_onward\\(segment\\.id, handover\\)\\.await \\{"
       }
     }
   ]

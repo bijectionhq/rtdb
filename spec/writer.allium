@@ -5,9 +5,9 @@
 -- Each operation keeps the original installation exclusive until settlement completes or the caller cancels.
 -- A different database or writer epoch cannot start settlement.
 -- Cancelling before the first live round leaves the claim on its original installation for the next recovery.
--- A private restore submits exactly one frame at the reserved opening through the same append port as a local barrier.
+-- A restore submits exactly one beacon at the next position of the seated writer, through the same append port as every other control.
 -- Cell authority must hold immediately before submission and after the verified reply.
--- The restore fence must close the acknowledged installation, end and chain before publication.
+-- A restore settles its receipt only after its beacon is durable, and a writer that cannot finish it recovers before it decides again.
 -- Same-key field deltas in one append group use the latest accepted row in group order.
 -- A refused member contributes no row and does not invalidate later members.
 -- Every accepted version participates in ordinary guard conflict detection and index maintenance at its own cut.

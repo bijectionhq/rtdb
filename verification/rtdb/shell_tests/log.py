@@ -1342,21 +1342,14 @@ class LogShellTests(ShellCase):
             ("parked_cut(image.basis.own(), true)", "image.basis.own()"),
         )
         self.check_rejected_replacements(
-            shell, "the newest root of a segment is handed over only once its object is read back",
-            "root.rooted(checkpoint).map(Some).ok_or_else(invalid)", ("Ok(Some(RootedCheckpoint::unread(checkpoint)))",),
-        )
-        self.check_rejected_replacements(
             shell, 'recovery folds from the durable root only once its object is read back and matches',
             'intact(root.matches(&bytes))?;', ('',),
         )
-        self.check_rejected_replacements(
-            shell, "a segment roll hands over the newest root published in the segment it leaves",
-            "self.database.store.as_ref(), self.database.options.database, segment.id).await?;",
-            ("self.database.store.as_ref(), self.database.options.database, seat.segment().id).await?;",),
-        )
         for law, original, mutants in (
-            ("a cut root parks on its stored object read back, on its own masking record and at the compared end",
-             "rtdb_log::ParkedRoot::cut(&proven, self.last_masking, end)", ("rtdb_log::ParkedRoot::cut(&proven, end.through(), end)",)),
+            ("a cut root is stored from its own image under the parking epoch before the park takes its object",
+             "put_cold(store, database, epoch.epoch.0, &image).await?;", ("put_cold(store, database, 0, &image).await?;",)),
+            ("a cut root is stored from its own image under the parking epoch before the park takes its object",
+             "let image = ColdImage::own(database, &self.0)?;", ("let image = ColdImage::own(uuid::Uuid::nil(), &self.0)?;",)),
             ("a published cut comes from the registered object of the same database",
              "let Some(cut) = own_cut(&image, through)?.copied() else { return Ok(None) };",
              ("let cut = image.basis.own().copied().unwrap();",)),
@@ -1367,12 +1360,6 @@ class LogShellTests(ShellCase):
             ("a published cut comes from the registered object of the same database",
              "if let Some((_, image)) = Self::carried_image(store, db, entry, RootNamed::Catalog(entry.root().1)",
              ("if let Some((_, image)) = Self::carried_image(store, db, entry, RootNamed::Catalog([0; 32])",)),
-            ("a recovery roll hands over the newest root published in the segment it leaves",
-             "self.database.store.as_ref(), self.database.options.database, from).await?;",
-             ("self.database.store.as_ref(), self.database.options.database, seat.segment().id).await?;",)),
-            ("a withdrawn writer hands over the newest root published in its own segment",
-             "newest_rooted(store, self.log.database(), self.writer.segment().id).await",
-             ("newest_rooted(store, self.log.database(), predecessor).await",)),
             ("a park's root is cut from a folded head whose rows are all in files, once its pages are written",
              "        if !head.live().last_writes().is_empty() { return Err(unflushed()); }\n        let told", ("        let told",)),
             ("the park cuts the applied chain and masking mark at the same end it sends to the seat",
@@ -1393,13 +1380,6 @@ class LogShellTests(ShellCase):
              "=> Ok(()),\n            _ => Err(MutationError::Unknown),", ("=> Ok(()),\n            _ => Ok(()),",)),
             ("the seal comparison requires both the position and the root",
              "    sealed == through && same_root\n", ("    sealed == through || same_root\n",)),
-            ("a restore folds its record only once its packet is the one the fence closed",
-             "log.restored_end(&segment, parked.through, placed.at, keeper_chain).await.map_err(log_anomaly)? else {",
-             ("log.restored_end(&segment, parked.through, placed.at, claimed).await.map_err(log_anomaly)? else {",)),
-            ("the private restore frame uses the reserved opening and the packet closed by its fence",
-             "let segment = attempt.reserve(at).await?;", ("let segment = attempt.reserve(Lsn(0)).await?;",)),
-            ("the private restore frame uses the reserved opening and the packet closed by its fence",
-             "show_step::closed_at(at.0, end.0, verified.closes(&fence))", ("show_step::closed_at(end.0, end.0, verified.closes(&fence))",)),
             ("a declared loss confirms the verified cut against the standing that reserved this successor and order",
              "intent.successor == successor, intent.order == bytes, intent.through, through, pending.value.revision(), version,",
              ("intent.successor == successor, true, intent.through, through, pending.value.revision(), version,",)),
