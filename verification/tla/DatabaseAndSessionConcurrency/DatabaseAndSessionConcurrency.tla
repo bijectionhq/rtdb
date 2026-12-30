@@ -42,14 +42,15 @@ ReplicaWake(ready, closed, expired) ==
 \* changes_with_storage gives each poll_attachment its own applied watch.
 \* An empty unbounded page waits until progress or the original deadline.
 \* At expiry, closure prevents a final read unless a publication is still unseen.
-\* Both watches start before the replica ends. Its final publication can
-\* change only the end flag, without advancing the cut.
+\* The end flag can change without advancing the cut.
+\* AppliedProgress::mark_seen records both fields before each read.
 PollEmptyPage(pages, reader, cut, tick, ended, closed) ==
   LET page == pages[reader]
-      wake == ReplicaWake(cut # page.seen \/ ended, closed, tick >= page.due)
+      published == <<cut, ended>>
+      wake == ReplicaWake(published # page.seen, closed, tick >= page.due)
   IN IF ~page.waiting \/ wake = "pending" THEN pages
      ELSE IF wake = "closed" THEN [pages EXCEPT ![reader].waiting = FALSE]
-     ELSE [pages EXCEPT ![reader].seen = cut, ![reader].reads = @ + 1,
+     ELSE [pages EXCEPT ![reader].seen = published, ![reader].reads = @ + 1,
                         ![reader].waiting = tick < page.due]
 
 \* Both readers marked cut zero before their first read.
@@ -57,20 +58,26 @@ PollEmptyPage(pages, reader, cut, tick, ended, closed) ==
 \* Cancel it before or after it rechecks the head, then poll the older reader.
 ChangePageIsolation ==
   \A cut \in 0..2, recheck \in BOOLEAN :
-    LET start == [r \in 1..2 |-> [seen |-> 0, due |-> r + 1, reads |-> 1, waiting |-> TRUE]]
+    LET start == [r \in 1..2 |-> [seen |-> <<0, FALSE>>, due |-> r + 1, reads |-> 1, waiting |-> TRUE]]
         first == IF recheck THEN PollEmptyPage(start, 2, cut, 1, FALSE, FALSE) ELSE start
         cancelled == [first EXCEPT ![2].waiting = FALSE]
         awake == PollEmptyPage(cancelled, 1, cut, 1, FALSE, FALSE)
         expectedReads == IF cut = 0 THEN 1 ELSE 2
+        endSeen == PollEmptyPage(awake, 1, cut, 1, TRUE, FALSE)
     IN /\ first[2].reads = (IF recheck THEN expectedReads ELSE 1)
        /\ ~cancelled[2].waiting
        /\ cancelled[1] = start[1]
-       /\ awake[1] = [seen |-> cut, due |-> 2, reads |-> expectedReads, waiting |-> TRUE]
+       /\ awake[1] = [seen |-> <<cut, FALSE>>, due |-> 2, reads |-> expectedReads, waiting |-> TRUE]
        /\ PollEmptyPage(awake, 1, cut, 1, FALSE, FALSE) = awake
+       \* An early end wakes the survivor once. Repeating it cannot postpone expiry or mask closure.
+       /\ endSeen = [awake EXCEPT ![1].seen = <<cut, TRUE>>, ![1].reads = @ + 1]
+       /\ PollEmptyPage(endSeen, 1, cut, 1, TRUE, FALSE) = endSeen
+       /\ PollEmptyPage(endSeen, 1, cut, 2, TRUE, FALSE) = [endSeen EXCEPT ![1].waiting = FALSE, ![1].reads = @ + 1]
+       /\ PollEmptyPage(endSeen, 1, cut, 2, TRUE, TRUE) = [endSeen EXCEPT ![1].waiting = FALSE]
        /\ \A last \in cut..2, ended, closed \in BOOLEAN :
             LET done == PollEmptyPage(awake, 1, last, 2, ended, closed)
                 finalReads == IF closed /\ last = cut /\ ~ended THEN expectedReads ELSE expectedReads + 1
-            IN /\ done[1] = [seen |-> last, due |-> 2, reads |-> finalReads, waiting |-> FALSE]
+            IN /\ done[1] = [seen |-> <<last, ended>>, due |-> 2, reads |-> finalReads, waiting |-> FALSE]
                /\ done[2] = cancelled[2]
                /\ PollEmptyPage(done, 2, last, 3, ended, closed) = done
 

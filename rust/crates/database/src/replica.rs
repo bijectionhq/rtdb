@@ -1106,7 +1106,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn cancelling_one_change_page_preserves_coalesced_progress_and_the_other_deadline() {
+    async fn after_peer_cancellation_a_page_observes_end_once_and_keeps_its_deadline() {
         use rtdb_adapter_feeds::feeds::{ChangeImages, ChangeOrder, ChangePage, Changes};
         use rtdb_query::changes::Interval;
         use tokio_util::sync::CancellationToken;
@@ -1127,8 +1127,10 @@ mod tests {
         let parent = CancellationToken::new();
         let peer_reads = Cell::new(0_usize);
         let mut other = Box::pin(request.poll_attachment(ready(peer), || clock.now(), &parent, crate::delivery::interrupted, || {
-            let position = head.borrow().position.0;
-            assert_eq!([1, 3, 3].get(peer_reads.get()), Some(&position));
+            let published = head.borrow();
+            let position = published.position.0;
+            let expected = [(1, false), (3, false), (3, true), (3, true)];
+            assert_eq!(expected.get(peer_reads.get()), Some(&(position, published.ended)));
             peer_reads.set(peer_reads.get() + 1);
             empty(position)
         }));
@@ -1163,11 +1165,17 @@ mod tests {
 
         assert!(futures::poll!(&mut other).is_pending());
         assert_eq!(peer_reads.get(), 2);
+        head.send_replace(applied(3, true));
+        assert!(futures::poll!(&mut other).is_pending());
+        assert_eq!(peer_reads.get(), 3);
+        head.send_replace(applied(3, true));
+        assert!(futures::poll!(&mut other).is_pending());
+        assert_eq!(peer_reads.get(), 3);
         let page = tokio::time::timeout(last_second * 2, other).await
             .expect("progress must not restart the original wait").unwrap();
         assert!(clock.now().saturating_duration_since(started) >= READ_CUT_WAIT);
         assert_eq!(page.through, Basis::new([1; 16], 3));
-        assert_eq!(peer_reads.get(), 3);
+        assert_eq!(peer_reads.get(), 4);
         assert!(head.is_closed());
     }
 
