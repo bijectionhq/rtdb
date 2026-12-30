@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Bind writer cursors to feed scans and full-page admission (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `feed_delivery` centrally.
+  Three laws cover the saturated scan start, draining a split commit through an inclusive cut, and admitting repeated fragments at the delivery limit.
+  One new control changes `WriterChangeCursor::first_version` at the final commit and nine change how the harness uses the mounted functions.
+
 - [ ] **test(bindings) Challenge founder settlement and lost-hold decisions in control_settlement and lose_run (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `control_settlement` and `lose_run` centrally.
   Eight new controls target production postconditions and six target the model and laws of the harnesses.

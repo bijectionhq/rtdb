@@ -14,6 +14,7 @@ use crate::told::{EditKeeps, EditSeen, PutSeen, PutTold, RemovalSeen, edit_keeps
 use crate::row_commit::RowCommit;
 use crate::signers::{Continuation, on_line, passed_on, signer, takes_turn, turns_within};
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
+use crate::writer_cursor::WriterChangeCursor;
 use vstd::prelude::*;
 
 verus! {
@@ -762,6 +763,43 @@ pub fn a_cursor_leaves_the_rest_of_its_commit(version: crate::coord::Version, re
     let whole = crate::writer_cursor::WriterChangeCursor::after(version, None).first_version();
     assert(within == version);
     assert(whole.0 == version.0 + 1);
+}
+
+/// At the last version a completed cursor has no successor, even though both scan starts saturate.
+fn the_writer_and_page_start_at_the_same_version(
+    version: crate::coord::Version, receipt: Option<[u8; 32]>, at: u64, through: u64,
+) {
+    let cursor = WriterChangeCursor::after(version, receipt);
+    let start = PageStart::of(cursor.version().0, cursor.receipt());
+    let first = cursor.first_version();
+    let scan = start.first();
+    let included = within(at, start.after, through, start.inside);
+    assert(scan == first.0);
+    assert(included == ((receipt is Some || version.0 < u64::MAX) && first.0 <= at <= through));
+}
+
+/// A whole-commit reader must drain exactly the cursor commits that the next page can revisit.
+fn draining_agrees_with_resuming_the_commit(
+    version: crate::coord::Version, receipt: Option<[u8; 32]>, upper: u64,
+) {
+    let cursor = WriterChangeCursor::after(version, receipt);
+    let drain = crate::delivery::needs_drain(cursor.version().0, cursor.receipt().is_some(), upper);
+    let revisit = within(version.0, version.0, upper, receipt.is_some());
+    assert(drain == revisit);
+}
+
+/// At the delivery limit only another fragment of the last admitted key can pass.
+fn only_an_owed_fragment_fits_a_full_page(
+    at: u64, after: u64, resume: Option<u64>, prior: u64, key: u64, limit: usize,
+) {
+    let past = match resume { Some(start) => Some(key > start), None => None };
+    let due = owed(at, after, past);
+    let admitted = crate::delivery::receipt_admitted(due, key < prior);
+    let charged = crate::delivery::charge(limit, limit, key == prior);
+    let ghost position = (after, match resume { Some(start) => Some(start as int), None => None });
+    assert(admitted == (lies_after((at, key as int), position) && prior <= key));
+    assert((admitted && charged is Some) == (lies_after((at, key as int), position) && key == prior));
+    assert(charged matches Some(next) ==> next == limit);
 }
 
 } // verus!

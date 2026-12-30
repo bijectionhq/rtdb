@@ -156,6 +156,9 @@
     "proof::laws::a_rewrite_takes_no_series_that_the_feed_named": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::an_erased_sample_leaves_no_series_and_no_key": "verification/verus/feed_delivery/laws.rs",
     "proof::laws::a_cursor_leaves_the_rest_of_its_commit": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::the_writer_and_page_start_at_the_same_version": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::draining_agrees_with_resuming_the_commit": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::only_an_owed_fragment_fits_a_full_page": "verification/verus/feed_delivery/laws.rs",
     "proof::delivery::expired_by_version": "rust/crates/changes/src/changes/delivery.rs",
     "proof::delivery::receipt_admitted": "rust/crates/changes/src/changes/delivery.rs"
   },
@@ -431,6 +434,56 @@
       "defect": "Report the later barrier instead of the first one.",
       "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "end is Dropped <==> drop < erase", "replace": "end is Dropped <==> erase < drop"}],
       "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "the_first_stop_is_told", "category": "assertion failed"}]
+    },
+    "completed_cursor_wraps_at_the_last_version": {
+      "defect": "Restart at zero after completing the largest version.",
+      "mutate": [{"file": "rust/crates/changes/src/changes/writer_cursor.rs", "find": "            _ => self.version,", "replace": "            WriterCommitEnd::Complete => Version(0),\n            _ => self.version,"}],
+      "expect": [{"file": "rust/crates/changes/src/changes/writer_cursor.rs", "function": "first_version", "category": "postcondition not satisfied"}]
+    },
+    "page_start_loses_the_writer_receipt": {
+      "defect": "Start the page after the whole commit even when the writer names a receipt.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "PageStart::of(cursor.version().0, cursor.receipt())", "replace": "PageStart::of(cursor.version().0, None)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "the_writer_and_page_start_at_the_same_version", "category": "assertion failed"}]
+    },
+    "saturated_start_reopens_a_completed_commit": {
+      "defect": "Treat the saturated scan bound as permission to read the completed final version.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "let included = within(at, start.after, through, start.inside);", "replace": "let included = scan <= at && at <= through;"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "the_writer_and_page_start_at_the_same_version", "category": "assertion failed"}]
+    },
+    "drain_ignores_the_shared_cut": {
+      "defect": "Drain a partial commit that lies beyond the shared upper bound.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "needs_drain(cursor.version().0, cursor.receipt().is_some(), upper)", "replace": "needs_drain(cursor.version().0, cursor.receipt().is_some(), u64::MAX)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "draining_agrees_with_resuming_the_commit", "category": "assertion failed"}]
+    },
+    "drain_forgets_the_partial_commit": {
+      "defect": "Report a whole commit to the merge when the cursor still names a receipt.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "needs_drain(cursor.version().0, cursor.receipt().is_some(), upper)", "replace": "needs_drain(cursor.version().0, false, upper)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "draining_agrees_with_resuming_the_commit", "category": "assertion failed"}]
+    },
+    "resume_replays_the_opening_key": {
+      "defect": "Admit the opening key as a new delivery in its own commit.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "Some(start) => Some(key > start)", "replace": "Some(start) => Some(key >= start)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "only_an_owed_fragment_fits_a_full_page", "category": "assertion failed"}]
+    },
+    "equal_fragment_counts_as_backwards": {
+      "defect": "Reject a second projection of the same delivery as out of order.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "receipt_admitted(due, key < prior)", "replace": "receipt_admitted(due, key <= prior)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "only_an_owed_fragment_fits_a_full_page", "category": "assertion failed"}]
+    },
+    "fragment_order_is_reversed": {
+      "defect": "Pass a descending receipt to the budget check as an ordered one.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "receipt_admitted(due, key < prior)", "replace": "receipt_admitted(due, key > prior)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "only_an_owed_fragment_fits_a_full_page", "category": "assertion failed"}]
+    },
+    "full_page_spends_a_slot_on_a_fragment": {
+      "defect": "Charge another slot for a repeated projection when the page is full.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "charge(limit, limit, key == prior)", "replace": "charge(limit, limit, false)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "only_an_owed_fragment_fits_a_full_page", "category": "assertion failed"}]
+    },
+    "full_page_accepts_a_new_delivery_as_a_fragment": {
+      "defect": "Let a strictly greater key use the prior delivery's slot.",
+      "mutate": [{"file": "verification/verus/feed_delivery/laws.rs", "find": "charge(limit, limit, key == prior)", "replace": "charge(limit, limit, key >= prior)"}],
+      "expect": [{"file": "verification/verus/feed_delivery/laws.rs", "function": "only_an_owed_fragment_fits_a_full_page", "category": "assertion failed"}]
     },
     "skip_commit_remainder": {
       "defect": "Drop the receipt when resuming inside a commit and skip its remaining deliveries.",
