@@ -10710,7 +10710,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Unread stay the impls for `Arc<Relation>` (`Plans`, `Selects`, `Marks`, `Joins`, `Alike`), for `Expr` (`Written`, `Compares`, `Alike`) and for `Relation` (`Inputs`). A relation and an expression hold a `Value`, a `LogicalType`, pages of Arrow and the dispatch of rtdb-lang, and Verus reads none of these. What these impls decide goes over to functions over plain data (`output_sources`, `failure_step`, `test_stages` and others). What is left in them takes a node apart and puts one together. To read them whole, `Expr` and `RelationNode` must be generic in those foreign parts. Every crate that plans or runs a query matches on both types, so that step wants a compiler beside it, and it is not made. All these impls count as open. A ghost stand-in beside each says so in the source.
   On 2026-12-30, `python3 -B verification/in_place.py rust/crates/plan --verify --num-threads 1` verified all 492 required functions across 60 modules with zero errors.
   The proof of `trace_keys_step` uses the original input to witness a missing projection source even after earlier keys have been rewritten.
-  The controls and the ordinary build and tests of `rtdb-plan` remain outstanding.
+  At `613205af4c4`, Verus rejected all 26 planted errors for the 17 contracts in `can_fail.rs`, `constants.rs`, `optimize.rs`, `physical.rs`, `rewrite.rs` and `rules/columns.rs`, plus both join-order errors listed below.
+  The remaining controls and the ordinary build and tests of `rtdb-plan` are outstanding.
 - **The crate geometry is registered for Cargo Verus (geometry, 2026-12-25, by reading).** All that its mounted areas prove is required, with four controls. `Search`, `Pairs`, `ByMiddles` and the closed chain of vertices (`Chains` for `[Vector]`) are read now, where the areas assumed their impls. The run also proves the two functions of `[Vector]`, `count` and `corner`, but the registry has no name for a method of a slice, so the census counts them as open.
   Impls of contracted traits that stay unread, each with its reason: `Orients` for `GeometryWork` (its contract is geometry, and rests on the exact arithmetic of num-rational and on an observer behind `dyn`), `Exact` for `Numbers` (each function is one call of num-rational), `Keeps` for `GeometryWork` (the same observer), `ComparesRings` for `Lying` and `Covers` for `Grown` (they ask those predicates), and `Relates` for `Related` (likewise). All of these count as open. A ghost stand-in beside each says so in the source.
   Owes the whole-crate run of `rtdb-geometry` with its controls, those of `rtdb-typed-model` and `rtdb-typed-engine` and `rtdb-fold-persisted` (they turn on its feature `verus`), the areas `arc_signs`, `box_tree`, `polygon_regions` and `spatial_key` again, and the build and tests of `rtdb-geometry`.
@@ -14785,8 +14786,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Only `git diff --check` ran locally.
 - [ ] **test(bindings) (2026-12-30)** Confirm the 26 newly required proofs in `flat_key`, `join_order`, `paging`, `row_chains` and `run_starts` with the bindings gate and area baselines.
   Check the nine new flat key controls and the revised rank control against their named postconditions.
-  Verify the 13 new in-place bindings and controls in `rtdb-plan`, `rtdb-query` and `rtdb-storage-encoding`.
-  Only `git diff --check` ran locally.
+  Verus verified `rtdb-plan`'s `join_order::empty_stack` and `join_order::holds_one_more` and rejected both planted errors at `613205af4c4`.
+  Verify the remaining 11 in-place bindings and controls in `rtdb-query` and `rtdb-storage-encoding`.
 - [ ] **test(bindings) (2026-12-30)** Run the bindings gate and the baselines and controls for `batch_frames`, `history_tiling`, `packed_cells` and `feed_spans`.
   Confirm that the 15 newly required proofs also pass in place and that each new control fails in its named proof, six in `rtdb-format` and four in `rtdb-fold-persisted`.
   Only `git diff --check` ran locally.
