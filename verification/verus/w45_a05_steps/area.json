@@ -1,6 +1,8 @@
 {
-  "summary": "Spatial relation dispatch, point containment and distance admission.",
+  "summary": "Spatial wire tags preserve relation orientation and select point containment and distance admission.",
   "caller_sources": [
+    "rust/crates/adapter-api/src/typed.rs",
+    "rust/crates/adapter-api/src/typed/encode.rs",
     "rust/crates/read/src/spatial.rs"
   ],
   "flags": [
@@ -11,6 +13,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::spatial_step::relation_tag_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+    "proof::spatial_step::relation_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+    "proof::laws::encoding_preserves_the_relation": "verification/verus/w45_a05_steps/laws.rs",
+    "proof::laws::wire_tags_select_the_point_and_distance_checks": "verification/verus/w45_a05_steps/laws.rs",
     "proof::laws::a_buffered_relation_tests_intersection": "verification/verus/w45_a05_steps/laws.rs",
     "proof::laws::only_covered_by_shares_the_unbuffered_shortcut": "verification/verus/w45_a05_steps/laws.rs",
     "proof::spatial_w45_step::SpatialRelation::accepts_distance": "rust/crates/read/src/spatial/spatial_w45_step.rs",
@@ -20,6 +26,61 @@
     "proof::spatial_w45_step::admits_centre": "rust/crates/read/src/spatial/spatial_w45_step.rs"
   },
   "controls": {
+    "w45-a05-encode-reverses-within": {
+      "defect": "Encode Within as Contains.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "SpatialRelation::Within => 1,", "replace": "SpatialRelation::Within => 3,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_tag_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-encode-reverses-covers": {
+      "defect": "Encode Covers with the tag that permits the covered-by point shortcut.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "SpatialRelation::Covers => 4,", "replace": "SpatialRelation::Covers => 2,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_tag_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-encode-equals-out-of-range": {
+      "defect": "Emit the first unknown tag for equality.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "SpatialRelation::Equals => 8,", "replace": "SpatialRelation::Equals => 9,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_tag_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-reject-omission": {
+      "defect": "Reject an omitted relation while still accepting explicit intersection.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "None | Some(0) => Some(SpatialRelation::Intersects),", "replace": "None => None, Some(0) => Some(SpatialRelation::Intersects),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-default-negative": {
+      "defect": "Interpret negative tags as omitted relations.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "Some(_) => None,", "replace": "Some(tag) => if tag < 0 { Some(SpatialRelation::Intersects) } else { None },"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-clamp-unknown-to-equals": {
+      "defect": "Clamp tags above the last supported relation to equality.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "Some(_) => None,", "replace": "Some(tag) => if tag > 8 { Some(SpatialRelation::Equals) } else { None },"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-decode-reverses-covered-by": {
+      "defect": "Interpret a covered point as covering the query region.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "Some(2) => Some(SpatialRelation::CoveredBy),", "replace": "Some(2) => Some(SpatialRelation::Covers),"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-decode-drops-equality": {
+      "defect": "Reject the last valid tag.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "find": "Some(8) => Some(SpatialRelation::Equals),", "replace": "Some(8) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/spatial_step.rs", "function": "relation_step", "category": "postcondition not satisfied"}]
+    },
+    "w45-a05-lose-explicit-tag": {
+      "defect": "Drop the encoded relation before decoding the request.",
+      "mutate": [{"file": "verification/verus/w45_a05_steps/laws.rs", "find": "relation_step(Some(tag))", "replace": "relation_step(None)"}],
+      "expect": [{"file": "verification/verus/w45_a05_steps/laws.rs", "function": "encoding_preserves_the_relation", "category": "assertion failed"}]
+    },
+    "w45-a05-ignore-supplied-distance": {
+      "defect": "Check a buffered wire request as if the radius were absent.",
+      "mutate": [{"file": "verification/verus/w45_a05_steps/laws.rs", "find": "relation.accepts_distance(true)", "replace": "relation.accepts_distance(false)"}],
+      "expect": [{"file": "verification/verus/w45_a05_steps/laws.rs", "function": "wire_tags_select_the_point_and_distance_checks", "category": "assertion failed"}]
+    },
+    "w45-a05-skip-point-dispatch": {
+      "defect": "Send every decoded point query through full topology.",
+      "mutate": [{"file": "verification/verus/w45_a05_steps/laws.rs", "find": "relation.point_predicate()", "replace": "Some(relation.predicate())"}],
+      "expect": [{"file": "verification/verus/w45_a05_steps/laws.rs", "function": "wire_tags_select_the_point_and_distance_checks", "category": "assertion failed"}]
+    },
     "w45-a05-spatial-default-within": {
       "defect": "An omitted relation requires containment and rejects a supplied radius.",
       "mutate": [{"file": "rust/crates/read/src/spatial/spatial_w45_step.rs", "find": "fn default() -> Self { Self::Intersects }", "replace": "fn default() -> Self { Self::Within }"}],

@@ -2216,7 +2216,7 @@ The table says what is registered. A run record says what passed.
 | [`w44_a15_steps`](../verus/w44_a15_steps/area.json) | 4 | 4 | `rust/crates/submit/src/submit/submit_step.rs` |
 | [`w44_a17_steps`](../verus/w44_a17_steps/area.json) | 4 | 4 | `rust/crates/wire/src/pool_relay/pool_relay_w44_step.rs`, `rust/crates/wire/src/pool_relay_step.rs` |
 | [`w45_a04_steps`](../verus/w45_a04_steps/area.json) | 25 | 33 | `rust/crates/history/src/admission/admission_step.rs`, `rust/crates/history/src/proof_w45_step.rs`, `rust/crates/history/src/proto/restore_scope_change.rs`, `rust/crates/history/src/proto/wire.rs` |
-| [`w45_a05_steps`](../verus/w45_a05_steps/area.json) | 7 | 7 | `rust/crates/read/src/spatial/spatial_w45_step.rs` |
+| [`w45_a05_steps`](../verus/w45_a05_steps/area.json) | 11 | 18 | `rust/crates/adapter-api/src/typed/spatial_step.rs`, `rust/crates/read/src/spatial/spatial_w45_step.rs` |
 | [`w45_a06_steps`](../verus/w45_a06_steps/area.json) | 4 | 4 | `rust/crates/client/src/database/database_w45_step.rs` |
 | [`w45_a13_steps`](../verus/w45_a13_steps/area.json) | 4 | 4 | `rust/crates/adapter-services/src/data/service_w45_step.rs` |
 | [`w45_a15_steps`](../verus/w45_a15_steps/area.json) | 3 | 3 | `rust/crates/crypto/src/signing_key/signing_key_w45_step.rs` |
