@@ -867,8 +867,8 @@
     "w27_c04_spatial_is_accuracy": {
       "function": "bijection_geometry::spatial_geometry::spatial_geometry_step::is_accuracy",
       "file": "datum/geometry/src/spatial_geometry_step.rs",
-      "find": "bits < 0x7ff0_0000_0000_0000",
-      "replace": "bits <= 0x7ff0_0000_0000_0000"
+      "find": "bits < 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000",
+      "replace": "bits <= 0x7ff0_0000_0000_0000 || bits == 0x8000_0000_0000_0000"
     },
     "w27_c04_spatial_layout": {
       "function": "bijection_geometry::spatial_geometry::spatial_geometry_step::layout",
@@ -885,8 +885,8 @@
     "geometry_frame_plan": {
       "function": "bijection_geometry::arcs::arc_step::frame_plan",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "!nonnegative_dot {",
-      "replace": "nonnegative_dot {",
+      "find": "if zero_normal && !nonnegative_dot {",
+      "replace": "if zero_normal && nonnegative_dot {",
       "defect": "Refuses coincident endpoints and accepts antipodal ones."
     },
     "geometry_edges_past_seam": {
@@ -899,22 +899,22 @@
     "geometry_edge_box_bytes": {
       "function": "bijection_geometry::spatial_tree::tree_step::edge_box_bytes",
       "file": "datum/geometry/src/spatial_tree/tree_step.rs",
-      "find": "times(edges, 64)",
-      "replace": "times(edges, 32)",
+      "find": "fn edge_box_bytes(edges: usize) -> usize {\n    times(edges, 64)\n}",
+      "replace": "fn edge_box_bytes(edges: usize) -> usize {\n    times(edges, 32)\n}",
       "defect": "Reserves only half the bytes per edge box."
     },
     "geometry_candidate_index_bytes": {
       "function": "bijection_geometry::spatial_tree::tree_step::candidate_index_bytes",
       "file": "datum/geometry/src/spatial_tree/tree_step.rs",
-      "find": "times(hits, 8)",
-      "replace": "times(hits, 4)",
+      "find": "fn candidate_index_bytes(hits: usize) -> usize {\n    times(hits, 8)\n}",
+      "replace": "fn candidate_index_bytes(hits: usize) -> usize {\n    times(hits, 4)\n}",
       "defect": "Reserves only half the bytes per candidate index."
     },
     "geometry_edge_result_bytes": {
       "function": "bijection_geometry::spatial_tree::tree_step::edge_result_bytes",
       "file": "datum/geometry/src/spatial_tree/tree_step.rs",
-      "find": "times(distinct, 32)",
-      "replace": "times(distinct, 16)",
+      "find": "fn edge_result_bytes(distinct: usize) -> usize {\n    times(distinct, 32)\n}",
+      "replace": "fn edge_result_bytes(distinct: usize) -> usize {\n    times(distinct, 16)\n}",
       "defect": "Reserves only half the bytes per distinct result edge."
     },
     "swap_preserves_orientation": {
@@ -1067,8 +1067,8 @@
     "geometry_circle_uses_nearest": {
       "function": "bijection_geometry::predicates::places::in_circle",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "at_most(farthest, radius)",
-      "replace": "at_most(nearest, radius)",
+      "find": "if at_most(farthest, radius) {",
+      "replace": "if at_most(nearest, radius) {",
       "defect": "Classify a position straddling the circle as fully inside."
     },
     "geometry_way_reverses_nonwrapping_part": {
@@ -1130,22 +1130,22 @@
     "spatial_tree_empty_count": {
       "function": "bijection_geometry::spatial_tree::nodes::Nodes::len",
       "file": "datum/geometry/src/spatial_tree/nodes.rs",
-      "find": "{ self.list.len() }",
-      "replace": "{ 0 }",
+      "find": "fn len(&self) -> usize { self.list.len() }",
+      "replace": "fn len(&self) -> usize { 0 }",
       "defect": "Report zero nodes even for a populated tree."
     },
     "spatial_tree_first_box": {
       "function": "bijection_geometry::spatial_tree::nodes::Nodes::bbox",
       "file": "datum/geometry/src/spatial_tree/nodes.rs",
-      "find": "{ &self.list[id].bbox }",
-      "replace": "{ &self.list[0].bbox }",
+      "find": "fn bbox(&self, id: usize) -> &Bounds { &self.list[id].bbox }",
+      "replace": "fn bbox(&self, id: usize) -> &Bounds { &self.list[0].bbox }",
       "defect": "Use the first box for every node lookup."
     },
     "spatial_tree_hide_leaf": {
       "function": "bijection_geometry::spatial_tree::nodes::Nodes::item_of",
       "file": "datum/geometry/src/spatial_tree/nodes.rs",
-      "find": "{ self.list[id].item }",
-      "replace": "{ None }",
+      "find": "fn item_of(&self, id: usize) -> Option<usize> { self.list[id].item }",
+      "replace": "fn item_of(&self, id: usize) -> Option<usize> { None }",
       "defect": "Report every leaf as having no item."
     },
     "spatial_tree_first_children": {
@@ -1242,8 +1242,8 @@
     "spatial_tree_zero_tile": {
       "function": "bijection_geometry::spatial_tree::tiles::ByMiddles::tile",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "{ tile_of(length) }",
-      "replace": "{ 0 }",
+      "find": "fn tile(&self, length: usize) -> usize { tile_of(length) }",
+      "replace": "fn tile(&self, length: usize) -> usize { 0 }",
       "defect": "Return a zero tile width that prevents packing from advancing."
     },
     "spatial_tree_discard_arranged": {
@@ -1291,8 +1291,8 @@
     "spatial_tree_reset_visits": {
       "function": "bijection_geometry::spatial_tree::walks::Pairs::charge",
       "file": "datum/geometry/src/spatial_tree/walks.rs",
-      "find": "{ self.steer.charge() }",
-      "replace": "{ #[cfg(verus_keep_ghost)] proof! { self.given@ = Set::empty(); } self.steer.charge() }",
+      "find": "fn charge(&mut self) -> Result<(), E> { self.steer.charge() }",
+      "replace": "fn charge(&mut self) -> Result<(), E> { #[cfg(verus_keep_ghost)] proof! { self.given@ = Set::empty(); } self.steer.charge() }",
       "defect": "Forget previously visited pairs when charging for another pair."
     },
     "spatial_tree_reverse_visit": {
@@ -1566,14 +1566,14 @@
     "an_id_of_a_seventh_face_is_read": {
       "function": "bijection_geometry::cells::id::CellId::from_raw",
       "file": "datum/geometry/src/cells/curve.rs",
-      "find": "raw >= 0x0300_0000_0000_0000",
-      "replace": "raw >= 0x0380_0000_0000_0000"
+      "find": "if raw == 0 || raw >= 0x0300_0000_0000_0000 { return None; }",
+      "replace": "if raw == 0 || raw >= 0x0380_0000_0000_0000 { return None; }"
     },
     "an_infinite_accuracy_is_taken": {
       "function": "bijection_geometry::predicates::answers::asked",
       "file": "datum/geometry/src/predicates/answers.rs",
-      "find": "!at_most(a, GREATEST)",
-      "replace": "!at_most(a, a)"
+      "find": "if !at_most(0.0, a) || !at_most(a, GREATEST) {",
+      "replace": "if !at_most(0.0, a) || !at_most(a, a) {"
     },
     "bill_only_the_first_level_of_each_cell": {
       "function": "bijection_geometry::cells::curve::ancestor_work",
@@ -1656,14 +1656,14 @@
     "endpoints_not_reserved": {
       "function": "bijection_geometry::admission_step::interior_slots",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "Some(limit - endpoints)",
-      "replace": "Some(limit)"
+      "find": "if endpoints > limit { None } else { Some(limit - endpoints) }",
+      "replace": "if endpoints > limit { None } else { Some(limit) }"
     },
     "every_corner_is_the_first": {
       "function": "bijection_geometry::arcs::point::VertexChain::corner",
       "file": "datum/geometry/src/arcs/point.rs",
-      "find": "Point::vertex(self.0[i])",
-      "replace": "Point::vertex(self.0[0])"
+      "find": "fn corner(&self, i: usize) -> Point<X> { Point::vertex(self.0[i]) }",
+      "replace": "fn corner(&self, i: usize) -> Point<X> { Point::vertex(self.0[0]) }"
     },
     "geometry_empty_range_extends_left": {
       "function": "bijection_geometry::spatial_key::empty_range",
@@ -1674,8 +1674,8 @@
     "geometry_empty_shape_has_a_cell": {
       "function": "bijection_geometry::spatial_key::empty_key",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "key_raw(10, 0)",
-      "replace": "key_raw(10, 1)"
+      "find": "fn empty_key() -> i64 {\n    key_raw(10, 0)\n}",
+      "replace": "fn empty_key() -> i64 {\n    key_raw(10, 1)\n}"
     },
     "geometry_inverts_the_radius_comparison": {
       "function": "bijection_geometry::spatial_read::selection::within_radius",
@@ -1698,8 +1698,8 @@
     "geometry_observation_needs_no_point": {
       "function": "bijection_geometry::spatial_read::spatial_read_step::is_readable",
       "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
-      "find": "point || accuracy.is_none()",
-      "replace": "point || accuracy.is_some()"
+      "find": "fn is_readable(accuracy: Option<Option<f64>>, point: bool) -> bool {\n    point || accuracy.is_none()\n}",
+      "replace": "fn is_readable(accuracy: Option<Option<f64>>, point: bool) -> bool {\n    point || accuracy.is_some()\n}"
     },
     "geometry_omitted_uncertainty": {
       "function": "bijection_geometry::spatial_read::selection::Predicate::cover_predicate",
@@ -1728,14 +1728,14 @@
     "geometry_settles_the_base_twice": {
       "function": "bijection_geometry::spatial_read::spatial_read_step::reference_growth",
       "file": "datum/geometry/src/spatial_read/spatial_read_step.rs",
-      "find": "after - before",
-      "replace": "after"
+      "find": "fn reference_growth(before: usize, after: usize) -> usize {\n    after - before\n}",
+      "replace": "fn reference_growth(before: usize, after: usize) -> usize {\n    after\n}"
     },
     "geometry_union_admission_shortfall": {
       "function": "bijection_geometry::union::union_cost_step::admission_bytes",
       "file": "datum/geometry/src/union_cost_step.rs",
-      "find": "array_bytes(retained, 16)",
-      "replace": "array_bytes(retained, 15)"
+      "find": "fn admission_bytes(retained: usize) -> usize {\n    array_bytes(retained, 16)\n}",
+      "replace": "fn admission_bytes(retained: usize) -> usize {\n    array_bytes(retained, 15)\n}"
     },
     "geometry_union_double_counts_growth": {
       "function": "bijection_geometry::union::union_cost_step::stage_component",
@@ -1794,8 +1794,8 @@
     "measurement_invertible": {
       "function": "bijection_geometry::measurement_step::invertible",
       "file": "datum/geometry/src/measurement_step.rs",
-      "find": "!zero && finite",
-      "replace": "finite"
+      "find": "fn invertible(zero: bool, finite: bool) -> bool {\n    !zero && finite\n}",
+      "replace": "fn invertible(zero: bool, finite: bool) -> bool {\n    finite\n}"
     },
     "measurement_keeps_negative_zero": {
       "function": "bijection_geometry::measurement_step::canonical_finite",
@@ -1818,8 +1818,8 @@
     "measurement_quadrature": {
       "function": "bijection_geometry::measurement_step::quadrature",
       "file": "datum/geometry/src/measurement_step.rs",
-      "find": "panels.saturating_mul(nodes)",
-      "replace": "panels"
+      "find": "fn quadrature(panels: usize, nodes: usize) -> usize {\n    panels.saturating_mul(nodes)\n}",
+      "replace": "fn quadrature(panels: usize, nodes: usize) -> usize {\n    panels\n}"
     },
     "measurement_read_plan": {
       "function": "bijection_geometry::measurement_step::read_plan",
@@ -1830,8 +1830,8 @@
     "measurement_rounds": {
       "function": "bijection_geometry::measurement_step::rounds",
       "file": "datum/geometry/src/measurement_step.rs",
-      "find": "{ 48 }",
-      "replace": "{ 47 }"
+      "find": "fn rounds() -> usize { 48 }",
+      "replace": "fn rounds() -> usize { 47 }"
     },
     "measurement_witness_work": {
       "function": "bijection_geometry::measurement_step::witness_work",
@@ -1959,8 +1959,8 @@
     "trajectory_halves_candidate_room": {
       "function": "bijection_geometry::trajectory::simplify_step::candidate_bytes",
       "file": "datum/geometry/src/trajectory/simplify_step.rs",
-      "find": "count.saturating_mul(64)",
-      "replace": "count.saturating_mul(32)"
+      "find": "fn candidate_bytes(count: usize) -> usize { count.saturating_mul(64) }",
+      "replace": "fn candidate_bytes(count: usize) -> usize { count.saturating_mul(32) }"
     },
     "trajectory_omits_run_headers": {
       "function": "bijection_geometry::admission_step::trajectory_workspace",
@@ -1995,8 +1995,8 @@
     "trajectory_reserves_only_scores": {
       "function": "bijection_geometry::trajectory::simplify_step::run_bytes",
       "file": "datum/geometry/src/trajectory/simplify_step.rs",
-      "find": "count.saturating_mul(40)",
-      "replace": "count.saturating_mul(8)"
+      "find": "fn run_bytes(count: usize) -> usize { count.saturating_mul(40) }",
+      "replace": "fn run_bytes(count: usize) -> usize { count.saturating_mul(8) }"
     },
     "trajectory_right_child_restarts": {
       "function": "bijection_geometry::trajectory::simplify_step::children",
@@ -2025,8 +2025,8 @@
     "trajectory_starts_at_the_left_endpoint": {
       "function": "bijection_geometry::trajectory::simplify_step::interior_start",
       "file": "datum/geometry/src/trajectory/simplify_step.rs",
-      "find": "{ first + 1 }",
-      "replace": "{ first }"
+      "find": "fn interior_start(first: usize) -> usize { first + 1 }",
+      "replace": "fn interior_start(first: usize) -> usize { first }"
     },
     "trajectory_undercounts_a_singleton": {
       "function": "bijection_geometry::trajectory::simplify_step::sort_base",
@@ -2049,8 +2049,8 @@
     "union_doubles_first_leaf": {
       "function": "bijection_geometry::union::contributions::Contributions::one",
       "file": "datum/geometry/src/union/contributions.rs",
-      "find": "Self(1)",
-      "replace": "Self(2)"
+      "find": "fn one() -> Self {\n        Self(1)\n    }",
+      "replace": "fn one() -> Self {\n        Self(2)\n    }"
     },
     "union_omits_collection_component": {
       "function": "bijection_geometry::union::contributions::components_fit",
@@ -2067,15 +2067,15 @@
     "w12_planar_step_cut_sheet_mode_swaps_east_west": {
       "function": "bijection_geometry::planar_step::cut_sheet_mode",
       "file": "datum/geometry/src/planar_step.rs",
-      "find": "CutSheetMode::WestSide",
-      "replace": "CutSheetMode::EastSide",
+      "find": "else if going_north {\n        CutSheetMode::WestSide",
+      "replace": "else if going_north {\n        CutSheetMode::EastSide",
       "defect": "cut_sheet_mode picks EastSide for northbound area cut edges."
     },
     "w12_planar_step_edge_alloc_bytes_undercharges": {
       "function": "bijection_geometry::planar_step::edge_alloc_bytes",
       "file": "datum/geometry/src/planar_step.rs",
-      "find": "count.saturating_mul(64)",
-      "replace": "count.saturating_mul(32)",
+      "find": "fn edge_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(64)\n}",
+      "replace": "fn edge_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(32)\n}",
       "defect": "edge_alloc_bytes charges 32 instead of 64 bytes."
     },
     "w12_planar_step_exported_single_part_allows_zero": {
@@ -2123,8 +2123,8 @@
     "w12_planar_step_pole_transition_mode_skips_over_pole": {
       "function": "bijection_geometry::planar_step::pole_transition_mode",
       "file": "datum/geometry/src/planar_step.rs",
-      "find": "PoleTransition::OverPole",
-      "replace": "PoleTransition::Standard",
+      "find": "if has_pole_cross && !p_at_pole && !q_at_pole {\n        PoleTransition::OverPole",
+      "replace": "if has_pole_cross && !p_at_pole && !q_at_pole {\n        PoleTransition::Standard",
       "defect": "pole_transition_mode routes OverPole to Standard."
     },
     "w12_planar_step_position_arity_ok_accepts_3d": {
@@ -2137,8 +2137,8 @@
     "w12_planar_step_positions_alloc_bytes_undercharges": {
       "function": "bijection_geometry::planar_step::positions_alloc_bytes",
       "file": "datum/geometry/src/planar_step.rs",
-      "find": "count.saturating_mul(16)",
-      "replace": "count.saturating_mul(8)",
+      "find": "fn positions_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(16)\n}",
+      "replace": "fn positions_alloc_bytes(count: usize) -> usize {\n    count.saturating_mul(8)\n}",
       "defect": "positions_alloc_bytes charges 8 instead of 16 bytes."
     },
     "w12_planar_step_ring_closure_valid_allows_3": {
@@ -2193,8 +2193,8 @@
     "w12_relation_step_full_cells_mode_skips_both_points": {
       "function": "bijection_geometry::topology::relation_step::full_cells_mode",
       "file": "datum/geometry/src/topology/relation_step.rs",
-      "find": "FullCellsMode::BothPoints",
-      "replace": "FullCellsMode::LeftPoints",
+      "find": "else if left_dim == 0 && right_dim == 0 {\n        FullCellsMode::BothPoints",
+      "replace": "else if left_dim == 0 && right_dim == 0 {\n        FullCellsMode::LeftPoints",
       "defect": "full_cells_mode routes BothPoints to LeftPoints."
     },
     "w12_relation_step_geometry_kind_dim_line_always_1": {
@@ -2256,8 +2256,8 @@
     "w12_relation_step_sector_work_charge_drops_32": {
       "function": "bijection_geometry::topology::relation_step::sector_work_charge",
       "file": "datum/geometry/src/topology/relation_step.rs",
-      "find": ".saturating_mul(32)",
-      "replace": "",
+      "find": ".saturating_mul(words)\n        .saturating_mul(32)",
+      "replace": ".saturating_mul(words)",
       "defect": "sector_work_charge omits the factor of 32."
     },
     "w12_relation_step_should_retain_points_ignores_dim": {
@@ -2277,15 +2277,15 @@
     "w12_relation_step_topology_cost_release_bytes_returns_peak": {
       "function": "bijection_geometry::topology::relation_step::topology_cost_release_bytes",
       "file": "datum/geometry/src/topology/relation_step.rs",
-      "find": "peak.saturating_sub(bytes)",
-      "replace": "peak",
+      "find": "fn topology_cost_release_bytes(peak: usize, bytes: usize) -> usize {\n    peak.saturating_sub(bytes)\n}",
+      "replace": "fn topology_cost_release_bytes(peak: usize, bytes: usize) -> usize {\n    peak\n}",
       "defect": "topology_cost_release_bytes fails to subtract retained bytes."
     },
     "w12_relation_step_trajectory_endpoint_kind_skips_end": {
       "function": "bijection_geometry::topology::relation_step::trajectory_endpoint_kind",
       "file": "datum/geometry/src/topology/relation_step.rs",
-      "find": "CutEndpointKind::End",
-      "replace": "CutEndpointKind::Interior",
+      "find": "else if cuts_len > 0 && index == cuts_len - 1 {\n        CutEndpointKind::End",
+      "replace": "else if cuts_len > 0 && index == cuts_len - 1 {\n        CutEndpointKind::Interior",
       "defect": "trajectory_endpoint_kind classifies final cut as Interior."
     },
     "w13_c10_topology_bounds_region": {
@@ -2297,8 +2297,8 @@
     "w13_c10_topology_candidate": {
       "function": "bijection_geometry::topology::topology_step::candidate",
       "file": "datum/geometry/src/topology/topology_step.rs",
-      "find": "other != id && !collapsed",
-      "replace": "other != id"
+      "find": "fn candidate(other: usize, id: usize, collapsed: bool) -> bool {\n    other != id && !collapsed\n}",
+      "replace": "fn candidate(other: usize, id: usize, collapsed: bool) -> bool {\n    other != id\n}"
     },
     "w13_c10_topology_check_holes": {
       "function": "bijection_geometry::topology::topology_step::check_holes",
@@ -2387,8 +2387,8 @@
     "w14_c04_generator_boundary_kind": {
       "function": "bijection_geometry::generator_step::boundary_kind",
       "file": "datum/geometry/src/generator_step.rs",
-      "find": "points || (lines && areas)",
-      "replace": "lines && areas"
+      "find": "else if points || (lines && areas) {",
+      "replace": "else if lines && areas {"
     },
     "w14_c04_generator_boundary_vanished": {
       "function": "bijection_geometry::generator_step::boundary_vanished",
@@ -2399,8 +2399,8 @@
     "w14_c04_generator_buffer_side": {
       "function": "bijection_geometry::generator_step::buffer_side",
       "file": "datum/geometry/src/generator_step.rs",
-      "find": "held && (!curved || asked)",
-      "replace": "held"
+      "find": "fn buffer_side(held: bool, curved: bool, asked: bool) -> bool {\n    held && (!curved || asked)\n}",
+      "replace": "fn buffer_side(held: bool, curved: bool, asked: bool) -> bool {\n    held\n}"
     },
     "w14_c04_generator_chart_route": {
       "function": "bijection_geometry::generator_step::chart_route",
@@ -2411,8 +2411,8 @@
     "w14_c04_generator_chartless": {
       "function": "bijection_geometry::generator_step::chartless",
       "file": "datum/geometry/src/generator_step.rs",
-      "find": "Chartless::Reread",
-      "replace": "Chartless::Reexpress"
+      "find": "else if both_geographic {\n        Chartless::Reread",
+      "replace": "else if both_geographic {\n        Chartless::Reexpress"
     },
     "w14_c04_generator_face_axis": {
       "function": "bijection_geometry::generator_step::face_axis",
@@ -2454,14 +2454,14 @@
     "w14_c04_generator_may_share": {
       "function": "bijection_geometry::generator_step::may_share",
       "file": "datum/geometry/src/generator_step.rs",
-      "find": "!a_boundary && !b_boundary",
-      "replace": "!a_boundary || !b_boundary"
+      "find": "fn may_share(a_boundary: bool, b_boundary: bool) -> bool {\n    !a_boundary && !b_boundary\n}",
+      "replace": "fn may_share(a_boundary: bool, b_boundary: bool) -> bool {\n    !a_boundary || !b_boundary\n}"
     },
     "w14_c04_generator_nothing_between": {
       "function": "bijection_geometry::generator_step::nothing_between",
       "file": "datum/geometry/src/generator_step.rs",
-      "find": "a == 0 || b == 0",
-      "replace": "a == 0 && b == 0"
+      "find": "fn nothing_between(a: usize, b: usize) -> bool {\n    a == 0 || b == 0\n}",
+      "replace": "fn nothing_between(a: usize, b: usize) -> bool {\n    a == 0 && b == 0\n}"
     },
     "w14_c04_generator_own_dimensions": {
       "function": "bijection_geometry::generator_step::own_dimensions",
@@ -2484,8 +2484,8 @@
     "w14_c04_generator_zone_valid": {
       "function": "bijection_geometry::generator_step::zone_valid",
       "file": "datum/geometry/src/generator_step.rs",
-      "find": "zone != 0 && zone <= 60",
-      "replace": "zone != 0 && zone <= 61"
+      "find": "fn zone_valid(zone: u8) -> bool {\n    zone != 0 && zone <= 60\n}",
+      "replace": "fn zone_valid(zone: u8) -> bool {\n    zone != 0 && zone <= 61\n}"
     },
     "pole_collapses_height": {
       "function": "bijection_geometry::predicates::predicates_step::polar_point",
@@ -2609,8 +2609,8 @@
     "w14_c08_geodesy_bracket": {
       "function": "bijection_geometry::geodesy::geodesy_step::bracket",
       "file": "datum/geometry/src/geodesy/geodesy_step.rs",
-      "find": "Bracket::Upper",
-      "replace": "Bracket::Lower"
+      "find": "if above && (late || below_upper) {\n        Bracket::Upper",
+      "replace": "if above && (late || below_upper) {\n        Bracket::Lower"
     },
     "w14_c08_geodesy_coincident": {
       "function": "bijection_geometry::geodesy::geodesy_step::coincident",
@@ -2663,14 +2663,14 @@
     "w14_c08_geodesy_slope": {
       "function": "bijection_geometry::geodesy::geodesy_step::slope",
       "file": "datum/geometry/src/geodesy/geodesy_step.rs",
-      "find": "Slope::Level",
-      "replace": "Slope::Reduced"
+      "find": "else if level {\n        Slope::Level",
+      "replace": "else if level {\n        Slope::Reduced"
     },
     "w14_c08_geodesy_start_route": {
       "function": "bijection_geometry::geodesy::geodesy_step::start_route",
       "file": "datum/geometry/src/geodesy/geodesy_step.rs",
-      "find": "StartRoute::Solved",
-      "replace": "StartRoute::Sphere"
+      "find": "if short && tiny {\n        StartRoute::Solved",
+      "replace": "if short && tiny {\n        StartRoute::Sphere"
     },
     "w14_c08_geodesy_swap_points": {
       "function": "bijection_geometry::geodesy::geodesy_step::swap_points",
@@ -2717,8 +2717,8 @@
     "w15_c07_prepared_distance_route": {
       "function": "bijection_geometry::predicates::prepared::prepared_step::distance_route",
       "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
-      "find": "if !ground || raised",
-      "replace": "if !ground"
+      "find": "else if !ground || raised {",
+      "replace": "else if !ground {"
     },
     "w15_c07_prepared_grown": {
       "function": "bijection_geometry::predicates::prepared::prepared_step::grown",
@@ -2735,8 +2735,8 @@
     "w15_c07_prepared_within_reach": {
       "function": "bijection_geometry::predicates::prepared::prepared_step::within_reach",
       "file": "datum/geometry/src/predicates/prepared/prepared_step.rs",
-      "find": "everywhere || found",
-      "replace": "everywhere"
+      "find": "Some(found) => everywhere || found,",
+      "replace": "Some(found) => everywhere,"
     },
     "w16_c04_wkb_admits_kind": {
       "function": "bijection_geometry::wkb::wkb_step::admits_kind",
@@ -2753,8 +2753,8 @@
     "w16_c04_wkb_body_of": {
       "function": "bijection_geometry::wkb::wkb_step::body_of",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "Body::Rings",
-      "replace": "Body::Members"
+      "find": "else if code == 3 {\n        Body::Rings",
+      "replace": "else if code == 3 {\n        Body::Members"
     },
     "w16_c04_wkb_count_fits": {
       "function": "bijection_geometry::wkb::wkb_step::count_fits",
@@ -2783,32 +2783,32 @@
     "w16_c04_wkb_header_bytes": {
       "function": "bijection_geometry::wkb::wkb_step::header_bytes",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "if members { 5 }",
-      "replace": "if members { 4 }"
+      "find": "if members { 5 } else { 0 }",
+      "replace": "if members { 4 } else { 0 }"
     },
     "w16_c04_wkb_kind_code": {
       "function": "bijection_geometry::wkb::wkb_step::kind_code",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "if z { word as i64 - 1_000 }",
-      "replace": "if z { word as i64 }"
+      "find": "if z { word as i64 - 1_000 } else { word as i64 }",
+      "replace": "if z { word as i64 } else { word as i64 }"
     },
     "w16_c04_wkb_listed_bytes": {
       "function": "bijection_geometry::wkb::wkb_step::listed_bytes",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "if z { 4 + count * 29 }",
-      "replace": "if z { 4 + count * 24 }"
+      "find": "if z { 4 + count * 29 } else { 4 + count * 21 }",
+      "replace": "if z { 4 + count * 24 } else { 4 + count * 21 }"
     },
     "w16_c04_wkb_names_order": {
       "function": "bijection_geometry::wkb::wkb_step::names_order",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "order <= 1",
-      "replace": "order <= 2"
+      "find": "fn names_order(order: u8) -> bool {\n    order <= 1\n}",
+      "replace": "fn names_order(order: u8) -> bool {\n    order <= 2\n}"
     },
     "w16_c04_wkb_position_bytes": {
       "function": "bijection_geometry::wkb::wkb_step::position_bytes",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "if z { 24 }",
-      "replace": "if z { 16 }"
+      "find": "if z { 24 } else { 16 }",
+      "replace": "if z { 16 } else { 16 }"
     },
     "w16_c04_wkb_run_bytes": {
       "function": "bijection_geometry::wkb::wkb_step::run_bytes",
@@ -2819,8 +2819,8 @@
     "w16_c04_wkb_shown_axes": {
       "function": "bijection_geometry::wkb::wkb_step::shown_axes",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "if empty { 0 }",
-      "replace": "if empty { 2 }"
+      "find": "if empty { 0 } else { dimensions(z) }",
+      "replace": "if empty { 2 } else { dimensions(z) }"
     },
     "w16_c04_wkb_too_long": {
       "function": "bijection_geometry::wkb::wkb_step::too_long",
@@ -2831,8 +2831,8 @@
     "w16_c04_wkb_wire_code": {
       "function": "bijection_geometry::wkb::wkb_step::wire_code",
       "file": "datum/geometry/src/wkb_step.rs",
-      "find": "if z { code as u32 + 1_000 }",
-      "replace": "if z { code as u32 }"
+      "find": "if z { code as u32 + 1_000 } else { code as u32 }",
+      "replace": "if z { code as u32 } else { code as u32 }"
     },
     "w16_c09_box_relation_arc_against": {
       "function": "bijection_geometry::predicates::box_relation::box_relation_step::arc_against",
@@ -2849,8 +2849,8 @@
     "w16_c09_box_relation_ends": {
       "function": "bijection_geometry::predicates::box_relation::box_relation_step::ends",
       "file": "datum/geometry/src/predicates/box_relation_step.rs",
-      "find": "Ends::ToPole",
-      "replace": "Ends::Apart"
+      "find": "else if to_pole {\n        Ends::ToPole",
+      "replace": "else if to_pole {\n        Ends::Apart"
     },
     "w16_c09_box_relation_falls": {
       "function": "bijection_geometry::predicates::box_relation::box_relation_step::falls",
@@ -2945,15 +2945,15 @@
     "w17_c02_tree_tree_bytes": {
       "function": "bijection_geometry::spatial_tree::tree_step::tree_bytes",
       "file": "datum/geometry/src/spatial_tree/tree_step.rs",
-      "find": "plus(with_scratch, 256)",
-      "replace": "with_scratch",
+      "find": "let with_scratch = plus(kept, times(leaves, scratch));\n    plus(with_scratch, 256)",
+      "replace": "let with_scratch = plus(kept, times(leaves, scratch));\n    with_scratch",
       "defect": "Leaves out the fixed part of the memory of a tree."
     },
     "w17_c09_cells_arcs_meet": {
       "function": "bijection_geometry::cells::cells_step::arcs_meet",
       "file": "datum/geometry/src/cells/cells_step.rs",
-      "find": "sign >= 0",
-      "replace": "sign > 0"
+      "find": "fn arcs_meet(sign: i8) -> bool {\n    sign >= 0\n}",
+      "replace": "fn arcs_meet(sign: i8) -> bool {\n    sign > 0\n}"
     },
     "w17_c09_cells_corner_sides": {
       "function": "bijection_geometry::cells::cells_step::corner_sides",
@@ -2982,8 +2982,8 @@
     "w17_c09_cells_holds_every_face": {
       "function": "bijection_geometry::cells::cells_step::holds_every_face",
       "file": "datum/geometry/src/cells/cells_step.rs",
-      "find": "cells >= 6",
-      "replace": "cells >= 5"
+      "find": "fn holds_every_face(cells: usize) -> bool {\n    cells >= 6\n}",
+      "replace": "fn holds_every_face(cells: usize) -> bool {\n    cells >= 5\n}"
     },
     "w17_c09_cells_next_corner": {
       "function": "bijection_geometry::cells::cells_step::next_corner",
@@ -3035,15 +3035,15 @@
     "w17_c10_space_is_positive": {
       "function": "bijection_geometry::space::space_step::is_positive",
       "file": "datum/geometry/src/space/space_step.rs",
-      "find": "bits != 0 && ",
-      "replace": "",
+      "find": "bits != 0 && bits < 0x7ff0_0000_0000_0000",
+      "replace": "bits < 0x7ff0_0000_0000_0000",
       "defect": "Admits zero."
     },
     "w17_c10_space_name_stands": {
       "function": "bijection_geometry::space::space_step::name_stands",
       "file": "datum/geometry/src/space/space_step.rs",
-      "find": "length != 0 && ",
-      "replace": "",
+      "find": "length != 0 && length <= 4096 && !control",
+      "replace": "length <= 4096 && !control",
       "defect": "Admits an empty name."
     },
     "w17_c10_space_ordinates_fit": {
@@ -3063,8 +3063,8 @@
     "w17_c10_space_retained": {
       "function": "bijection_geometry::space::space_step::retained",
       "file": "datum/geometry/src/space/space_step.rs",
-      "find": "{ own + frame + vertical }",
-      "replace": "{ own + frame }",
+      "find": "if frame > usize::MAX - own || vertical > usize::MAX - own - frame { usize::MAX } else { own + frame + vertical }",
+      "replace": "if frame > usize::MAX - own || vertical > usize::MAX - own - frame { usize::MAX } else { own + frame }",
       "defect": "Leaves out the name of the vertical reference."
     },
     "w18_c04_overlay_bound_together": {
@@ -3084,8 +3084,8 @@
     "w18_c04_overlay_goes_back": {
       "function": "bijection_geometry::overlay::overlay_step::goes_back",
       "file": "datum/geometry/src/overlay/overlay_step.rs",
-      "find": "{ one_edge && !around }",
-      "replace": "{ one_edge }",
+      "find": "fn goes_back(around: bool, one_edge: bool) -> bool { one_edge && !around }",
+      "replace": "fn goes_back(around: bool, one_edge: bool) -> bool { one_edge }",
       "defect": "Goes around a ring of one edge without an end."
     },
     "w18_c04_overlay_has_no_bound": {
@@ -3112,8 +3112,8 @@
     "w18_c04_overlay_is_ring": {
       "function": "bijection_geometry::overlay::overlay_step::is_ring",
       "file": "datum/geometry/src/overlay/overlay_step.rs",
-      "find": "{ positions >= 4 }",
-      "replace": "{ positions >= 3 }",
+      "find": "fn is_ring(positions: usize) -> bool { positions >= 4 }",
+      "replace": "fn is_ring(positions: usize) -> bool { positions >= 3 }",
       "defect": "Takes a line there and back for a ring."
     },
     "w18_c04_overlay_keeps_vertex": {
@@ -5149,8 +5149,8 @@
     "a_northern_ring_refers_to_the_south": {
       "function": "bijection_geometry::arcs::arc_step::ring_reference_slot",
       "file": "datum/geometry/src/arcs/arc_step.rs",
-      "find": "if geographic && !north_hemisphere { 1 } else { 0 }",
-      "replace": "if geographic { 1 } else { 0 }",
+      "find": "fn ring_reference_slot(geographic: bool, north_hemisphere: bool) -> usize {\n    if geographic && !north_hemisphere { 1 } else { 0 }\n}",
+      "replace": "fn ring_reference_slot(geographic: bool, north_hemisphere: bool) -> usize {\n    if geographic { 1 } else { 0 }\n}",
       "defect": "Gives a ring of the northern hemisphere the reference of the southern one."
     },
     "the_south_pole_is_covered_with_the_north": {
@@ -5450,8 +5450,8 @@
     "a_box_has_no_eastern_side": {
       "function": "bijection_geometry::boxes::holds",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && at_most(y, bounds[3])",
-      "replace": "at_most(bounds[0], x) && at_most(bounds[1], y) && at_most(y, bounds[3])",
+      "find": "fn holds(bounds: &Bounds, x: f64, y: f64) -> bool {\n    at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && at_most(y, bounds[3])\n}",
+      "replace": "fn holds(bounds: &Bounds, x: f64, y: f64) -> bool {\n    at_most(bounds[0], x) && at_most(bounds[1], y) && at_most(y, bounds[3])\n}",
       "defect": "Holds a position east of the box."
     },
     "a_longitude_is_read_as_a_latitude": {
@@ -5464,8 +5464,8 @@
     "a_box_above_another_meets_it": {
       "function": "bijection_geometry::boxes::boxes_meet",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])",
-      "replace": "at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3])",
+      "find": "fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {\n    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])\n}",
+      "replace": "fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {\n    at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3])\n}",
       "defect": "Lets a box meet one that lies above it."
     },
     "a_planar_box_is_turned": {
@@ -5485,8 +5485,8 @@
     "a_joined_box_loses_its_west": {
       "function": "bijection_geometry::boxes::joined",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "[least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]",
-      "replace": "[greatest(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]",
+      "find": "fn joined(a: &Bounds, b: &Bounds) -> Bounds {\n    [least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n}",
+      "replace": "fn joined(a: &Bounds, b: &Bounds) -> Bounds {\n    [greatest(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]\n}",
       "defect": "Leaves out what only one of two boxes has in the west."
     },
     "a_table_is_read_at_its_first_column": {
@@ -5562,15 +5562,15 @@
     "geometry_float_is_above": {
       "function": "bijection_geometry::float::is_above",
       "file": "datum/geometry/src/float.rs",
-      "find": "{ at_most(y, x) && !at_most(x, y) }",
-      "replace": "{ at_most(x, y) && !at_most(y, x) }",
+      "find": "fn is_above(x: f64, y: f64) -> bool { at_most(y, x) && !at_most(x, y) }",
+      "replace": "fn is_above(x: f64, y: f64) -> bool { at_most(x, y) && !at_most(y, x) }",
       "defect": "Reports a strictly smaller value as above the other."
     },
     "geometry_float_is_number": {
       "function": "bijection_geometry::float::is_number",
       "file": "datum/geometry/src/float.rs",
-      "find": "{ at_most(x, x) }",
-      "replace": "{ at_most(0.0, x) }",
+      "find": "fn is_number(x: f64) -> bool { at_most(x, x) }",
+      "replace": "fn is_number(x: f64) -> bool { at_most(0.0, x) }",
       "defect": "Rejects negative numbers as unordered."
     },
     "geometry_float_least": {
@@ -5583,8 +5583,8 @@
     "geometry_float_lowered": {
       "function": "bijection_geometry::float::lowered",
       "file": "datum/geometry/src/float.rs",
-      "find": "x - by",
-      "replace": "by - x",
+      "find": "fn lowered(x: f64, by: f64) -> f64 {\n    x - by\n}",
+      "replace": "fn lowered(x: f64, by: f64) -> f64 {\n    by - x\n}",
       "defect": "Subtracts the coordinate from its margin."
     },
     "geometry_float_may_be_nearer": {
@@ -5597,29 +5597,29 @@
     "geometry_float_over": {
       "function": "bijection_geometry::float::over",
       "file": "datum/geometry/src/float.rs",
-      "find": "{ x / y }",
-      "replace": "{ y / x }",
+      "find": "fn over(x: f64, y: f64) -> f64 { x / y }",
+      "replace": "fn over(x: f64, y: f64) -> f64 { y / x }",
       "defect": "Divides the denominator by the numerator."
     },
     "geometry_float_raised": {
       "function": "bijection_geometry::float::raised",
       "file": "datum/geometry/src/float.rs",
-      "find": "x + by",
-      "replace": "x + by + by",
+      "find": "fn raised(x: f64, by: f64) -> f64 {\n    x + by\n}",
+      "replace": "fn raised(x: f64, by: f64) -> f64 {\n    x + by + by\n}",
       "defect": "Adds the upper margin twice."
     },
     "geometry_float_times": {
       "function": "bijection_geometry::float::times",
       "file": "datum/geometry/src/float.rs",
-      "find": "{ x * y }",
-      "replace": "{ x + y }",
+      "find": "fn times(x: f64, y: f64) -> f64 { x * y }",
+      "replace": "fn times(x: f64, y: f64) -> f64 { x + y }",
       "defect": "Adds the factors when computing their product."
     },
     "the_order_of_numbers_is_reversed": {
       "function": "bijection_geometry::float::at_most",
       "file": "datum/geometry/src/float.rs",
-      "find": "x <= y",
-      "replace": "y <= x",
+      "find": "fn at_most(x: f64, y: f64) -> bool {\n    x <= y\n}",
+      "replace": "fn at_most(x: f64, y: f64) -> bool {\n    y <= x\n}",
       "defect": "Compares two numbers the other way round."
     },
     "a_highest_latitude_on_the_line_is_below": {
@@ -5716,8 +5716,8 @@
     "the_slack_does_not_grow": {
       "function": "bijection_geometry::predicates::reach::distance_slack",
       "file": "datum/geometry/src/predicates/reach.rs",
-      "find": "{ raised(SLACK_METRES, times(SLACK_RATIO, distance)) }",
-      "replace": "{ SLACK_METRES }",
+      "find": "fn distance_slack(distance: f64) -> f64 { raised(SLACK_METRES, times(SLACK_RATIO, distance)) }",
+      "replace": "fn distance_slack(distance: f64) -> f64 { SLACK_METRES }",
       "defect": "Gives a long distance the slack of a short one."
     },
     "an_early_class_is_passed_over": {
@@ -5730,8 +5730,8 @@
     "every_key_is_of_the_first_class": {
       "function": "bijection_geometry::spatial_key::key",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "{ key_raw(class, id.raw()) }",
-      "replace": "{ key_raw(0, id.raw()) }",
+      "find": "fn key(class: u8, id: CellId) -> i64 { key_raw(class, id.raw()) }",
+      "replace": "fn key(class: u8, id: CellId) -> i64 { key_raw(0, id.raw()) }",
       "defect": "Keys a cell of every class as one of the first."
     },
     "a_key_loses_its_cell": {
@@ -5758,8 +5758,8 @@
     "a_middle_is_the_southern_side": {
       "function": "bijection_geometry::spatial_tree::tiles::middle",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "if across { raised(bbox[0], bbox[2]) } else { raised(bbox[1], bbox[3]) }",
-      "replace": "if across { raised(bbox[0], bbox[2]) } else { bbox[1] }",
+      "find": "let bbox = nodes.bbox(id);\n    if across { raised(bbox[0], bbox[2]) } else { raised(bbox[1], bbox[3]) }",
+      "replace": "let bbox = nodes.bbox(id);\n    if across { raised(bbox[0], bbox[2]) } else { bbox[1] }",
       "defect": "Sorts the nodes of a column by their southern sides."
     },
     "an_edge_has_no_area_on_its_left": {
