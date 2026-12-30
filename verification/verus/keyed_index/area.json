@@ -527,6 +527,18 @@
     "proof::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::forward_pair_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::row_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::threshold_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::page_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::odd_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::drain_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::transfer_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::detached_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::sparse_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::sparse_advance": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::sparse_row_matches": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -4210,6 +4222,66 @@
       "defect": "Permit the two neighbors to agree on a stale value.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "k == key && floor == ceiling && ceiling == hit", "replace": "k == key && floor == ceiling"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "probe_neighbors", "category": "postcondition not satisfied"}]
+    },
+    "forward_pair_residue_fault": {
+      "defect": "Check the size hint against the consumed prefix instead of the remaining suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "adjacency_residue(size, rank, remaining) && sparse_hint(remaining, hint)", "replace": "adjacency_residue(size, rank, remaining) && sparse_hint(rank, hint)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "forward_pair_residue", "category": "postcondition not satisfied"}]
+    },
+    "row_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking row adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_adjacency(low, first, row, pair)\n        && mirrored_row_pair(pair, backward)", "replace": "row_adjacency(low, first, row, pair)\n        && mirrored_row_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "row_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "threshold_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking threshold adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "threshold_adjacency(low, first, key, pair, target)\n        && mirrored_threshold_pair(pair, backward)", "replace": "threshold_adjacency(low, first, key, pair, target)\n        && mirrored_threshold_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "threshold_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "page_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking page adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "page_adjacency(low, first, row, pair, odd)\n        && mirrored_row_pair(pair, backward)", "replace": "page_adjacency(low, first, row, pair, odd)\n        && mirrored_row_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "page_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "odd_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking odd adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "odd_adjacency(low, first, key, rows)\n        && mirrored_row_pair(rows, backward)", "replace": "odd_adjacency(low, first, key, rows)\n        && mirrored_row_pair(rows, (rows.1, rows.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "drain_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking drain adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "drain_adjacency(low, first, key, pair, cut)\n        && mirrored_member_pair(pair, backward)", "replace": "drain_adjacency(low, first, key, pair, cut)\n        && mirrored_member_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "drain_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "transfer_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking transfer adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "transfer_adjacency(low, first, key, pair, members)\n        && mirrored_member_pair(pair, backward)", "replace": "transfer_adjacency(low, first, key, pair, members)\n        && mirrored_member_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "transfer_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "fork_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking fork adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "fork_adjacency(low, first, row, pair, taken)\n        && mirrored_row_pair(pair, backward)", "replace": "fork_adjacency(low, first, row, pair, taken)\n        && mirrored_row_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "edit_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking edit adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "edit_adjacency(low, first, key, pair, edited, removing)\n        && mirrored_member_pair(pair, backward)", "replace": "edit_adjacency(low, first, key, pair, edited, removing)\n        && mirrored_member_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "write_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking write adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "write_adjacency(low, first, row, pair, written)\n        && mirrored_row_pair(pair, backward)", "replace": "write_adjacency(low, first, row, pair, written)\n        && mirrored_row_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "detached_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking detached adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "detached_adjacency(low, first, row, pair, removed)\n        && mirrored_row_pair(pair, backward)", "replace": "detached_adjacency(low, first, row, pair, removed)\n        && mirrored_row_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "detached_scan_pair", "category": "postcondition not satisfied"}]
+    },
+    "instant_scan_pair_fault": {
+      "defect": "Ignore the reverse traversal when checking instant adjacency.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "instant_adjacency(low, first, time, pair, through)\n        && mirrored_instant_pair(pair, backward)", "replace": "instant_adjacency(low, first, time, pair, through)\n        && mirrored_instant_pair(pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_scan_pair", "category": "postcondition not satisfied"}]
     },
     "sparse_page_fault": {
       "defect": "Drop even payloads from the full sparse page.",

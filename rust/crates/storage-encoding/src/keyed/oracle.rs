@@ -12085,3 +12085,152 @@ pub(super) fn guarded_indexes<S: super::Asked<u32>>(rows: Slots, local: &S, shar
 pub(super) fn detached_row(row: (u32, u32), removed: u32) -> SlotHit {
     replacement(removed, lookup(row, removed))
 }
+
+// Both traversals must identify the same adjacent entries, including payloads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank + 2 + remaining == size && hint.0 <= remaining
+        && (hint.1 is Some ==> remaining <= hint.1->Some_0)),
+))]
+pub(super) fn forward_pair_residue(
+    size: usize, rank: usize, hint: (usize, Option<usize>), remaining: usize,
+) -> bool {
+    adjacency_residue(size, rank, remaining) && sparse_hint(remaining, hint)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair)
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn row_scan_pair(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+    backward: (SlotHit, SlotHit),
+) -> bool {
+    row_adjacency(low, first, row, pair)
+        && mirrored_row_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pair.0 == Some(key) && pair.1 == reverse_limit(low, first)
+        && pair.1 is Some && key < pair.1->Some_0 < target
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn threshold_scan_pair(
+    low: Option<i32>, first: Option<i32>, key: i32, pair: (Option<i32>, Option<i32>),
+    backward: (Option<i32>, Option<i32>), target: i32,
+) -> bool {
+    threshold_adjacency(low, first, key, pair, target)
+        && mirrored_threshold_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair)
+        && (odd ==> row.1 % 2 == 1 && pair.1->Some_0.1 % 2 == 1)
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn page_scan_pair(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+    backward: (SlotHit, SlotHit), odd: bool,
+) -> bool {
+    page_adjacency(low, first, row, pair, odd)
+        && mirrored_row_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows.0 is Some && rows.1 is Some && rows.0->Some_0.0 == key
+        && Some(rows.1->Some_0.0) == reverse_limit(low, first) && key < rows.1->Some_0.0
+        && rows.0->Some_0.1 % 2 == 1 && rows.1->Some_0.1 % 2 == 1
+        && backward == (rows.1, rows.0)),
+))]
+pub(super) fn odd_scan_pair(
+    low: Option<u32>, first: Option<u32>, key: u32, rows: (SlotHit, SlotHit),
+    backward: (SlotHit, SlotHit),
+) -> bool {
+    odd_adjacency(low, first, key, rows)
+        && mirrored_row_pair(rows, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair) && cut < key
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn drain_scan_pair(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),
+    backward: (Option<u32>, Option<u32>), cut: u32,
+) -> bool {
+    drain_adjacency(low, first, key, pair, cut)
+        && mirrored_member_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair) && members == pair
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn transfer_scan_pair(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),
+    backward: (Option<u32>, Option<u32>), members: (Option<u32>, Option<u32>),
+) -> bool {
+    transfer_adjacency(low, first, key, pair, members)
+        && mirrored_member_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair) && taken == low
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn fork_scan_pair(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+    backward: (SlotHit, SlotHit), taken: SlotHit,
+) -> bool {
+    fork_adjacency(low, first, row, pair, taken)
+        && mirrored_row_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_members(low, first, key, pair)
+        && (if removing { pair.1->Some_0 < edited } else { pair.1->Some_0 <= edited })
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn edit_scan_pair(
+    low: Option<u32>, first: Option<u32>, key: u32, pair: (Option<u32>, Option<u32>),
+    backward: (Option<u32>, Option<u32>), edited: u32, removing: bool,
+) -> bool {
+    edit_adjacency(low, first, key, pair, edited, removing)
+        && mirrored_member_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair) && first == Some(written) && row.0 < written.0
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn write_scan_pair(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+    backward: (SlotHit, SlotHit), written: (u32, u32),
+) -> bool {
+    write_adjacency(low, first, row, pair, written)
+        && mirrored_row_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (adjacent_rows(low, first, row, pair) && pair.1->Some_0.0 < removed
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn detached_scan_pair(
+    low: SlotHit, first: SlotHit, row: (u32, u32), pair: (SlotHit, SlotHit),
+    backward: (SlotHit, SlotHit), removed: u32,
+) -> bool {
+    detached_adjacency(low, first, row, pair, removed)
+        && mirrored_row_pair(pair, backward)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (pair.0 == Some(time) && pair.1 == reverse_limit(low, first)
+        && pair.1 is Some && time < pair.1->Some_0 <= through
+        && backward == (pair.1, pair.0)),
+))]
+pub(super) fn instant_scan_pair(
+    low: Option<i64>, first: Option<i64>, time: i64, pair: (Option<i64>, Option<i64>),
+    backward: (Option<i64>, Option<i64>), through: i64,
+) -> bool {
+    instant_adjacency(low, first, time, pair, through)
+        && mirrored_instant_pair(pair, backward)
+}
