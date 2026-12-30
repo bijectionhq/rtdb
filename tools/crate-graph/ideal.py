@@ -974,6 +974,27 @@ def check_lock_edges(packages, locked):
     return problems
 
 
+def check_lock_pins(dependencies, locked):
+    """A pin change can leave every dependency name intact, including those of transitive packages."""
+    by_name, by_repo = {}, {}
+    problems = []
+    for alias, dep in dependencies.items():
+        if not isinstance(dep, dict) or 'git' not in dep or 'rev' not in dep:
+            continue
+        repo, rev = 'git+' + dep['git'], dep['rev']
+        source = f'{repo}?rev={rev}#{rev}'
+        by_name[dep.get('package', alias)] = source
+        if by_repo.setdefault(repo, source) != source:
+            problems.append(f'Cargo.toml pins {alias} to a different revision of {repo}')
+    for package in locked:
+        name, source = package['name'], package.get('source', '')
+        repo = source.partition('#')[0].partition('?')[0]
+        expected = by_name.get(name) or by_repo.get(repo)
+        if expected and source != expected:
+            problems.append(f'Cargo.lock selects {source or "a local path"} for {name}, expected {expected}')
+    return problems
+
+
 def check_doc(target, allowed):
     section = None
     layers = []
@@ -1065,13 +1086,22 @@ def resolved_metadata():
     ))
 
 
-def check_main(meta):
+def check_main(meta=None):
+    locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
+    dependencies = tomllib.loads((REPO / 'Cargo.toml').read_text())['workspace']['dependencies']
+    pins = check_lock_pins(dependencies, locked)
+    for problem in pins:
+        print('crate-graph:', problem)
+    if meta is None:
+        # Report stale pins before Cargo refuses the lockfile without naming the affected packages.
+        if pins:
+            return 1
+        meta = resolved_metadata()
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
     found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
     import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
-    locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
                 + check_conformance_manifest(tomllib.loads((REPO / 'rust/crates/conformance/Cargo.toml').read_text()))
                 + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
@@ -1079,12 +1109,12 @@ def check_main(meta):
                 + third_party.check(packages) + port_feature_problems(packages))
     for problem in problems:
         print('crate-graph:', problem)
-    return int(bool(problems))
+    return int(bool(pins or problems))
 
 
 if __name__ == '__main__':
     if not sys.argv[1:] or sys.argv[1:] == ['--check']:
-        sys.exit(check_main(resolved_metadata()))
+        sys.exit(check_main())
     if sys.argv[1:] == ['--self-test']:
         sys.exit(subprocess.call([sys.executable, '-I', '-B', str(HERE / 'tools/test_ideal.py')]))
     if len(sys.argv) == 3 and sys.argv[1] == '--meta':

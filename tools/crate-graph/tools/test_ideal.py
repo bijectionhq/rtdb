@@ -656,6 +656,35 @@ class Architecture(unittest.TestCase):
             'Cargo.lock retains removed workspace package rtdb-old',
         ])
 
+    def test_lock_pins_follow_the_package_and_its_transitive_siblings(self):
+        repo = 'https://github.com/bijectionhq/datum.git'
+        rev, old = '1' * 40, '2' * 40
+        deps = {'geometry': dict(package='bijection-geometry', git=repo, rev=rev)}
+        pinned = f'git+{repo}?rev={rev}#{rev}'
+        direct = dict(name='bijection-geometry', source=pinned)
+        sibling = dict(name='bijection-primitives', source=pinned)
+        self.assertEqual(ideal.check_lock_pins(deps, [direct, sibling]), [])
+        for package, stale in [(direct, 'registry+index'), (direct, f'git+{repo}?rev={old}#{old}'),
+                               (sibling, f'git+{repo}?rev={rev}#{old}'), (sibling, f'git+{repo}#{old}')]:
+            with self.subTest(package=package['name'], source=stale):
+                self.assertEqual(ideal.check_lock_pins(deps, [dict(package, source=stale)]), [
+                    f"Cargo.lock selects {stale} for {package['name']}, expected {pinned}",
+                ])
+
+    def test_workspace_pins_one_revision_per_repository(self):
+        repo = 'https://github.com/bijectionhq/logkeeper.git'
+        deps = {'logkeeper': dict(git=repo, rev='1' * 40), 'logkeeper-law': dict(git=repo, rev='2' * 40)}
+        self.assertEqual(ideal.check_lock_pins(deps, []), [
+            f'Cargo.toml pins logkeeper-law to a different revision of git+{repo}',
+        ])
+
+    def test_check_reports_stale_pins_before_locked_resolution(self):
+        with patch.object(ideal, 'check_lock_pins', return_value=['stale revision']), \
+                patch.object(ideal, 'resolved_metadata') as resolve, patch('builtins.print') as report:
+            self.assertEqual(ideal.check_main(), 1)
+            report.assert_called_once_with('crate-graph:', 'stale revision')
+            resolve.assert_not_called()
+
     def test_document_matches_membership_and_reason(self):
         allowed = {('normal', 'rtdb-query', 'rtdb-sql'): ('cut-query', 'Move binding.')}
         doc = [f'## {number}. {band}\n**Crates.** ' + ', '.join(f'`rtdb-{name}`' for name in crates.split()) + '.'
