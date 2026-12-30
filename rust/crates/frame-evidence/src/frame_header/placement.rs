@@ -45,16 +45,16 @@ pub(super) fn origin(database: u128, child: u128, created: Option<u64>, empty: b
 /// the inclusion check only if its header reproduces all the supplied bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        segment == batch && tags@.len() <= 4096 ==> decode.requires((header, index)),
-        forall |opening: H, at: u64| verify.requires((opening, at, index, tags)),
+        segment == batch && tags@.len() <= 4096 ==> call_requires(decode, (header, index)),
+        forall |opening: H, at: u64| call_requires(verify, (opening, at, index, tags)),
     ensures
         if segment != batch || tags@.len() > 4096 {
             out == Err(seal)
         } else {
-            exists |d: Option<(H, Vec<u8>, Option<u64>)>| #[trigger] decode.ensures((header, index), d) &&
+            exists |d: Option<(H, Vec<u8>, Option<u64>)>| #[trigger] call_ensures(decode, (header, index), d) &&
                 match d {
                     Some((opening, bytes, member)) if bytes@ == header@ => match member {
-                        Some(at) => verify.ensures((opening, at, index, tags), out),
+                        Some(at) => call_ensures(verify, (opening, at, index, tags), out),
                         None => out == Err(seal),
                     },
                     _ => out == Err(malformed),
@@ -72,7 +72,7 @@ pub(crate) fn open_receipt<H, R, E>(
     }
     let decoded = decode(header, index);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(decode.ensures((header, index), decoded)); };
+    proof! { assert(call_ensures(decode, (header, index), decoded)); };
     let Some((opening, bytes, member)) = decoded else { return Err(malformed); };
     if bytes.as_slice() != header { return Err(malformed); }
     #[cfg(verus_keep_ghost)]

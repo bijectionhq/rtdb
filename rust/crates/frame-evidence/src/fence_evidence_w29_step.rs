@@ -75,10 +75,10 @@ pub(crate) fn point_bytes(checkpoint: Option<&[u8]>) -> Vec<u8> {
 /// Only a matching, present root warrants serializing the fence.
 /// The proof must be the entire tagged checkpoint, including the leading one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires checkpoint.requires(()),
+    requires call_requires(checkpoint, ()),
     ensures
         if has_root && digest@ == root@ {
-            exists|bytes: Vec<u8>| #[trigger] checkpoint.ensures((), bytes) && (out <==> supplied@ == seq![1u8] + bytes@)
+            exists|bytes: Vec<u8>| #[trigger] call_ensures(checkpoint, (), bytes) && (out <==> supplied@ == seq![1u8] + bytes@)
         } else {
             !out
         },
@@ -91,7 +91,7 @@ pub(crate) fn head_matches(
     proof! { assert(digest@ =~= root@); }
     let bytes = checkpoint();
     #[cfg(verus_keep_ghost)]
-    proof! { assert(checkpoint.ensures((), bytes)); }
+    proof! { assert(call_ensures(checkpoint, (), bytes)); }
     let expected = point_bytes(Some(bytes.as_slice()));
     let same = supplied == expected.as_slice();
     #[cfg(verus_keep_ghost)]

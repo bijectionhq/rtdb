@@ -34,7 +34,8 @@ verus! {
 
 /// A created database has a name, and its writers count from one.
 pub open spec fn founded(birth: BirthFields) -> bool {
-    birth matches BirthFields::Created { database, writer_epoch, .. } ==> writer_epoch != 0 && database != [0u8; 16usize]@
+    birth matches BirthFields::Created { database, writer_epoch, .. } ==>
+        writer_epoch != 0 && database != Seq::new(16, |_i: int| 0u8)
 }
 
 /// `bytes` are the image of a birth that a genesis may carry.
@@ -118,7 +119,10 @@ fn is_founded(birth: &Birth) -> bool {
             let unnamed = DatabaseId([0u8; 16]);
             let named = !database.same(unnamed);
             #[cfg(all(verus_keep_ghost, header_image_model))]
-            proof! { if database.0@ == unnamed.0@ { assert(database.0 =~= unnamed.0); } }
+            proof! {
+                assert(unnamed.0@ =~= Seq::new(16, |_i: int| 0u8));
+                if database.0@ == unnamed.0@ { assert(database.0 =~= unnamed.0); }
+            }
             named && writer_epoch.0 != 0
         }
         Birth::Forked(_) => true,

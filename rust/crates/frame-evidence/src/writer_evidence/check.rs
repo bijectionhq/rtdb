@@ -84,10 +84,10 @@ pub fn at_cut(asked: &[u8; 16], stated: &TimedVersion, signed: &TimedVersion) ->
 /// the segment is well formed for the replication its seal is checked under.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires verifies.requires((commitment,)),
+    requires call_requires(verifies, (commitment,)),
     ensures
-        out ==> named == segment && position == Some(at) && shaped && verifies.ensures((commitment,), true),
-        !out ==> named != segment || position != Some(at) || !shaped || verifies.ensures((commitment,), false),
+        out ==> named == segment && position == Some(at) && shaped && call_ensures(verifies, (commitment,), true),
+        !out ==> named != segment || position != Some(at) || !shaped || call_ensures(verifies, (commitment,), false),
 ))]
 pub(crate) fn sealed_at(
     named: u128, segment: u128, position: Option<u64>, at: u64, shaped: bool, commitment: &[u8; 32],
@@ -108,11 +108,11 @@ pub(super) fn tag_count_fits(count: usize, limit: usize) -> bool {
 /// A standard genesis needs no second shape check.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires single.requires(()),
+    requires call_requires(single, ()),
     ensures
         (out == Some(Replication::Standard)) == standard,
-        out == Some(Replication::LocalSingleKeeper) ==> !standard && single.ensures((), true),
-        out is None ==> !standard && single.ensures((), false),
+        out == Some(Replication::LocalSingleKeeper) ==> !standard && call_ensures(single, (), true),
+        out is None ==> !standard && call_ensures(single, (), false),
 ))]
 pub(super) fn select_replication(standard: bool, single: impl FnOnce() -> bool) -> Option<Replication> {
     if standard { return Some(Replication::Standard); }
@@ -123,10 +123,10 @@ pub(super) fn select_replication(standard: bool, single: impl FnOnce() -> bool) 
 /// signs, and only the whole batch is ever given to it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires folds.requires((tags,)),
+    requires call_requires(folds, (tags,)),
     ensures
-        out ==> index < tags@.len() && tags@[index as int] == *commitment && folds.ensures((tags,), true),
-        !out ==> index >= tags@.len() || tags@[index as int] != *commitment || folds.ensures((tags,), false),
+        out ==> index < tags@.len() && tags@[index as int] == *commitment && call_ensures(folds, (tags,), true),
+        !out ==> index >= tags@.len() || tags@[index as int] != *commitment || call_ensures(folds, (tags,), false),
 ))]
 pub(super) fn opens_tag(
     index: u64, tags: &[[u8; 32]], commitment: &[u8; 32], folds: impl FnOnce(&[[u8; 32]]) -> bool,
@@ -157,17 +157,17 @@ pub(crate) fn by_writer(seal: &BatchSeal, at: Lsn) -> CommitEvidence {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        verify.requires(()),
-        forall|frame: F| #[trigger] read.requires((&frame,)),
+        call_requires(verify, ()),
+        forall|frame: F| #[trigger] call_requires(read, (&frame,)),
     ensures
-        out matches Ok((frame, decision)) ==> verify.ensures((), Ok(frame))
-            && exists|signed: TimedVersion| #[trigger] read.ensures((&frame,), Ok((signed, decision)))
+        out matches Ok((frame, decision)) ==> call_ensures(verify, (), Ok(frame))
+            && exists|signed: TimedVersion| #[trigger] call_ensures(read, (&frame,), Ok((signed, decision)))
                 && same_batch(*asked, *stated, signed),
-        out matches Err(error) ==> verify.ensures((), Err(error))
-            || exists|frame: F| #[trigger] verify.ensures((), Ok(frame)) && (
-                read.ensures((&frame,), Err(error))
+        out matches Err(error) ==> call_ensures(verify, (), Err(error))
+            || exists|frame: F| #[trigger] call_ensures(verify, (), Ok(frame)) && (
+                call_ensures(read, (&frame,), Err(error))
                 || (error == elsewhere && exists|signed: TimedVersion, decision: Option<[u8; 32]>|
-                    #[trigger] read.ensures((&frame,), Ok((signed, decision))) && !same_batch(*asked, *stated, signed))
+                    #[trigger] call_ensures(read, (&frame,), Ok((signed, decision))) && !same_batch(*asked, *stated, signed))
             ),
 ))]
 pub fn open_at_cut<F, E>(
@@ -181,13 +181,13 @@ pub fn open_at_cut<F, E>(
         Err(error) => return Err(error),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(verify.ensures((), Ok(frame))); }
+    proof! { assert(call_ensures(verify, (), Ok(frame))); }
     let (signed, decision) = match read(&frame) {
         Ok(read) => read,
         Err(error) => return Err(error),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(read.ensures((&frame,), Ok((signed, decision)))); }
+    proof! { assert(call_ensures(read, (&frame,), Ok((signed, decision)))); }
     if !at_cut(asked, stated, &signed) { return Err(elsewhere); }
     Ok((frame, decision))
 }
@@ -196,10 +196,10 @@ pub fn open_at_cut<F, E>(
 /// replication the authority requires, and `bound` is its judgment of the certificate the genesis carries.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires bound.requires(()),
+    requires call_requires(bound, ()),
     ensures
-        out ==> shaped && bound.ensures((), true),
-        !out ==> !shaped || bound.ensures((), false),
+        out ==> shaped && call_ensures(bound, (), true),
+        !out ==> !shaped || call_ensures(bound, (), false),
 ))]
 pub(crate) fn certifies(shaped: bool, bound: impl FnOnce() -> bool) -> bool {
     if !shaped { return false; }
@@ -209,10 +209,10 @@ pub(crate) fn certifies(shaped: bool, bound: impl FnOnce() -> bool) -> bool {
 /// The segment a frame lies in is of the caller's cell and database, and `certify` certified its writer.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires certify.requires(()),
+    requires call_requires(certify, ()),
     ensures
-        out is Ok ==> named_cell@ == cell@ && *named_database == *database && certify.ensures((), Ok(())),
-        out is Err ==> named_cell@ != cell@ || *named_database != *database || certify.ensures((), out),
+        out is Ok ==> named_cell@ == cell@ && *named_database == *database && call_ensures(certify, (), Ok(())),
+        out is Err ==> named_cell@ != cell@ || *named_database != *database || call_ensures(certify, (), out),
 ))]
 pub fn admit_segment<E>(
     cell: &[u8], database: &[u8; 16], named_cell: &[u8], named_database: &[u8; 16], foreign: E,
@@ -248,25 +248,25 @@ pub fn admit_segment<E>(
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        open.requires(()),
-        forall|frame: F| #[trigger] certify.requires((&frame,)),
-        state.requires(()),
-        forall|frame: F| #[trigger] show.requires((&frame,)),
+        call_requires(open, ()),
+        forall|frame: F| #[trigger] call_requires(certify, (&frame,)),
+        call_requires(state, ()),
+        forall|frame: F| #[trigger] call_requires(show, (&frame,)),
     ensures
         out matches Ok((frame, evidence)) ==> exists|signed: Option<[u8; 32]>, stated: [u8; 32]|
-            #[trigger] open.ensures((), Ok((frame, signed)))
-            && certify.ensures((&frame,), Ok(()))
-            && #[trigger] state.ensures((), Ok(stated))
+            #[trigger] call_ensures(open, (), Ok((frame, signed)))
+            && call_ensures(certify, (&frame,), Ok(()))
+            && #[trigger] call_ensures(state, (), Ok(stated))
             && signed == Some(stated)
-            && show.ensures((&frame,), Ok(evidence))
+            && call_ensures(show, (&frame,), Ok(evidence))
             && (!(evidence is SignedOnly) || replayed),
-        out matches Err(error) ==> open.ensures((), Err(error))
-            || exists|frame: F, signed: Option<[u8; 32]>| #[trigger] open.ensures((), Ok((frame, signed))) && (
-                certify.ensures((&frame,), Err(error))
-                || state.ensures((), Err(error))
-                || show.ensures((&frame,), Err(error))
-                || (exists|stated: [u8; 32]| #[trigger] state.ensures((), Ok(stated)) && signed != Some(stated))
-                || (show.ensures((&frame,), Ok(CommitEvidence::SignedOnly)) && !replayed)
+        out matches Err(error) ==> call_ensures(open, (), Err(error))
+            || exists|frame: F, signed: Option<[u8; 32]>| #[trigger] call_ensures(open, (), Ok((frame, signed))) && (
+                call_ensures(certify, (&frame,), Err(error))
+                || call_ensures(state, (), Err(error))
+                || call_ensures(show, (&frame,), Err(error))
+                || (exists|stated: [u8; 32]| #[trigger] call_ensures(state, (), Ok(stated)) && signed != Some(stated))
+                || (call_ensures(show, (&frame,), Ok(CommitEvidence::SignedOnly)) && !replayed)
             ),
 ))]
 pub fn check<F, E>(
@@ -281,7 +281,7 @@ pub fn check<F, E>(
         Err(error) => return Err(error),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(open.ensures((), Ok((frame, signed)))); }
+    proof! { assert(call_ensures(open, (), Ok((frame, signed)))); }
     let certified = certify(&frame);
     if let Err(error) = certified { return Err(error); }
     #[cfg(verus_keep_ghost)]
@@ -290,30 +290,30 @@ pub fn check<F, E>(
             let () = unit;
             assert(certified == Ok::<(), E>(()));
         }
-        assert(certify.ensures((&frame,), Ok(())));
+        assert(call_ensures(certify, (&frame,), Ok(())));
     }
     let stated = match state() {
         Ok(stated) => stated,
         Err(error) => return Err(error),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(state.ensures((), Ok(stated))); }
+    proof! { assert(call_ensures(state, (), Ok(stated))); }
     let evidence = match show(&frame) {
         Ok(evidence) => evidence,
         Err(error) => return Err(error),
     };
     #[cfg(verus_keep_ghost)]
-    proof! { assert(show.ensures((&frame,), Ok(evidence))); }
+    proof! { assert(call_ensures(show, (&frame,), Ok(evidence))); }
     let shown = evidence.is_committed();
     match settle(signed, &stated, shown, replayed) {
         Ok(_) => {
             let out: Result<(F, CommitEvidence), E> = Ok((frame, evidence));
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(open.ensures((), Ok((out->Ok_0.0, signed))));
-                assert(certify.ensures((&out->Ok_0.0,), Ok(())));
-                assert(state.ensures((), Ok(stated)));
-                assert(show.ensures((&out->Ok_0.0,), Ok(evidence)));
+                assert(call_ensures(open, (), Ok((out->Ok_0.0, signed))));
+                assert(call_ensures(certify, (&out->Ok_0.0,), Ok(())));
+                assert(call_ensures(state, (), Ok(stated)));
+                assert(call_ensures(show, (&out->Ok_0.0,), Ok(evidence)));
             }
             out
         }
