@@ -67,14 +67,16 @@ UNSHIPPED_FILE = re.compile(r"#!\[cfg\((?:test|verus_keep_ghost)\)\]")
 GHOST = re.compile(r"\bassume_specification\b|\bspec(?:\s*\(\w+\))?\s+(?:const|static)\b")
 SHIPPED_ONLY = r"cfg_attr\(\s*not\(\s*(?:verus_keep_ghost|all\(\s*verus_keep_ghost\s*,[^()]*\))\s*\)\s*,"
 LINT = r"#!\[\s*(?:" + SHIPPED_ONLY + r"\s*)?"
-FORBID = re.compile(LINT + r"forbid\(\s*unsafe_code\b")
-SHIPPED = re.compile(r"#!\[\s*" + SHIPPED_ONLY + r"\s*(?:forbid|deny)\(\s*unsafe_code\b")
-DENY = re.compile(LINT + r"deny\(\s*unsafe_code\b")
+# Match a whole lint argument, including its raw identifier spelling.
+UNSAFE_LINT = r"\s*\((?:[^(),]*,)*\s*(?:r#)?unsafe_code\s*(?=[,)])"
+FORBID = re.compile(LINT + "forbid" + UNSAFE_LINT)
+SHIPPED = re.compile(r"#!\[\s*" + SHIPPED_ONLY + r"\s*(?:forbid|deny)" + UNSAFE_LINT)
+DENY = re.compile(LINT + "deny" + UNSAFE_LINT)
 # Even a target-specific deny requires explicit allowances where it applies.
-ANY_DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny\(\s*unsafe_code\b")
-OPEN = re.compile(r"#!\[\s*allow\(\s*unsafe_code\b")
-ALLOW = re.compile(r"#!?\[\s*allow\([^)]*\bunsafe_code\b")
-DOWNGRADE = re.compile(r"\b(?:allow|expect|warn)\s*\([^)]*\bunsafe_code\b")
+ANY_DENY = re.compile(r"#!\[\s*(?:cfg_attr\([^\]]*)?\bdeny" + UNSAFE_LINT)
+OPEN = re.compile(r"#!\[\s*allow" + UNSAFE_LINT)
+ALLOW = re.compile(r"#!?\[\s*allow" + UNSAFE_LINT)
+DOWNGRADE = re.compile(r"\b(?:allow|expect|warn)" + UNSAFE_LINT)
 SAFETY = re.compile(r"\bSAFETY\b[^:\n]{0,40}:")
 STATED = re.compile(SAFETY.pattern + r"|#\s*Safety\b")
 SHARED = re.compile(r"(?m)^//! # Safety\b")
@@ -397,6 +399,8 @@ def self_test():
         "a stricter platform lint beside deny": ({"a/src/lib.rs": deny + "#![cfg_attr(unix, forbid(unsafe_code))]\n",
                                                   "a/src/os.rs": body}, row),
         "a registered site": ({"a/src/lib.rs": deny + "mod os;\n", "a/src/os.rs": body}, row),
+        "the built-in lint alongside other lints": ({"a/src/lib.rs": "#![deny(dead_code, unsafe_code)]\n",
+            "a/src/os.rs": body.replace(allow, "#[allow(clippy::missing_safety_doc, unsafe_code,)]\n")}, row),
         "a continued invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
             body.replace(said, "    // SAFETY:\n    // The pointer is live.\n")}, row),
         "a multiline block invariant": ({"a/src/lib.rs": deny, "a/src/os.rs":
@@ -426,6 +430,7 @@ def self_test():
         "a bare export name": ({"a/src/lib.rs": forbid + 'mod os;', "a/src/os.rs": '#[export_name = "f"] fn f() {}'}, None),
         "a bare link section": ({"a/src/lib.rs": forbid + 'mod os;', "a/src/os.rs": '#[link_section = ".data"] static X: u8 = 0;'}, None),
         "an open crate": ({"a/src/lib.rs": "fn f() {}\n"}, None),
+        "a tool path starting with the lint name": ({"a/src/lib.rs": "#![forbid(unsafe_code::other)]\n"}, None),
         "a nested module's lint": ({"a/src/lib.rs": "mod child {\n" + forbid + "}\n"}, None),
         "a lint in macro tokens": ({"a/src/lib.rs": "macro_rules! lint { () => { " + forbid + " } }"}, None),
         "a test-only lint": ({"a/src/lib.rs": "#![cfg_attr(test, forbid(unsafe_code))]\n"}, None),
@@ -472,6 +477,8 @@ def self_test():
             'mod other {\n//! # Safety\n//! The caller keeps p live.\n}\n' + foreign_without_contract}, foreign_row),
         "the invariant of the statement before": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(said, said + "    one();\n")}, row),
         "a row without its allowance": ({"a/src/lib.rs": deny, "a/src/os.rs": body.replace(allow, "")}, row),
+        "a tool lint instead of the built-in allowance": ({"a/src/lib.rs": deny, "a/src/os.rs":
+            body.replace(allow, "#[allow(dead_code, clippy::unsafe_code)]\n")}, row),
         "a conditional test allowance": ({"a/src/lib.rs": deny, "a/src/os.rs":
             body.replace(allow, "#[cfg_attr(test, allow(unsafe_code))]\n")}, row),
         "an allowance in macro arguments": ({"a/src/lib.rs": deny, "a/src/os.rs":
@@ -483,6 +490,7 @@ def self_test():
         "a warning without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body,
                                       "a/src/other.rs": "#[cfg_attr(unix, warn(unsafe_code))] fn f() {}"}, row),
         "a spaced allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": "#[allow (unsafe_code)] fn f() {}"}, None),
+        "a raw lint name without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": "#[allow(r#unsafe_code)] fn f() {}"}, None),
         "an allowance without a row": ({"a/src/lib.rs": forbid, "a/src/os.rs": allow + "fn f() {}\n"}, None),
         "an open file beside a foreign table": ({"a/src/lib.rs": export, "a/src/safe.rs": "fn g() {}\n"}, export_row),
         "a sibling protected only in a child": ({"a/src/lib.rs": export, "a/src/safe.rs": "mod child {\n" + forbid + "}"}, export_row),
