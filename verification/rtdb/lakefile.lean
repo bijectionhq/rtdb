@@ -9,10 +9,10 @@ package rtdb where
   restoreAllArtifacts := true
 
 require datum from git "https://github.com/bijectionhq/datum.git" @
-  "8cb94c60ff9301001306b5a010c3360d2f25f33d" / "verification/lean"
+  "9fa0c996b8c653f5df2a8d037cf1a456542cbaac" / "verification/lean"
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
-  "0487eefe1e29710cfe0359a3ec983e56c46835be" / "verification/lean"
+  "7adab900279a24bff2f16b8075143fe0b8f35cb3" / "verification/lean"
 
 @[default_target]
 lean_lib RTDB
