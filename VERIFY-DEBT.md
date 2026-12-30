@@ -15274,7 +15274,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The other 53 functions had one, but no control changed these decisions: 22 in `auth`, 11 in `gc`, 16 in `cell-membership` and 4 in `cell-registers`.
   The controls of the four `exact` proofs edit the `same` that they conclude; the others edit the body.
   A text search found each edit once. Nothing was compiled, tested or proved, so each expected failure is a claim.
-  - [ ] Run the 60 new controls of these seven crates centrally and confirm that each breaks the postcondition of its function.
+  At `6c0bb7a6834` on 2026-12-30, Verus verified all 269 required functions in `rust/crates/value` and rejected all three `Pair` controls and all 14 controls in `model.rs`.
+  - [ ] Run the other 57 controls of the six remaining crates centrally and confirm that each breaks the postcondition of its function.
 - **test(bindings): challenge 30 more writer, erasure and due decisions in w10_wte_steps (2026-12-30, by reading).**
   Each function already had a control for another decision.
   Each new edit matched once in the Rust source.

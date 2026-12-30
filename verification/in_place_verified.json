@@ -127620,11 +127620,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/value": {
-      "revision": "a41210fafeac6e5cd437d9e47369ef1fb05f0161",
+      "revision": "6c0bb7a68345a778b9ef08645498894c86b4ee58",
       "verus": "0.2026.11.20.9da409b",
-      "source": "73487c9e3d336a085acf28b02102fdf0caa6f75956bd43c3437b101f420b9a08",
-      "interface": "922ffd5dcf1f4b4a4dda35dfd6d07c317e502abc81b076e424c3898a8198f09d",
-      "proof_interface": "f52711d00bf19d7aaa05cf3d76dddf835d6ee2aa512480bf4142639141eda9b6",
+      "source": "950e8836457f5f2647895afdba4374123f7c12465e57495e6ee75fc1effa6376",
+      "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+      "proof_interface": "1bcc8682121f198cee65884e16f5b4ed94a97a0b9b540749edc4c30bbdfabb54",
       "modules": {
         "canonical": {
           "body": "5aacc4c59742248dca49064e558e1cabff2fd5b483d4d7deb73d38d64b5c241f",
@@ -127696,6 +127696,7 @@
               "378": "rtdb_value::codec::read_image",
               "413": "rtdb_value::codec::tag_commit",
               "433": "rtdb_value::codec::split_tag",
+              "825": "rtdb_value::codec::Pair::exact",
               "838": "rtdb_value::codec::Pair::commit",
               "857": "rtdb_value::codec::Pair::restore"
             }
@@ -128762,6 +128763,7 @@
           "378": "rtdb_value::codec::read_image",
           "413": "rtdb_value::codec::tag_commit",
           "433": "rtdb_value::codec::split_tag",
+          "825": "rtdb_value::codec::Pair::exact",
           "838": "rtdb_value::codec::Pair::commit",
           "857": "rtdb_value::codec::Pair::restore"
         },
@@ -129098,7 +129100,127 @@
           "353": "rtdb_value::valid_time::overlaps"
         }
       },
-      "controls": {},
+      "controls": {
+        "pair_sameness_denies_the_first_field": {
+          "digest": "f059cf84add03b3d7fd12f06cbe4f2b03f657ee3e96ca145b49bc8f754f838ae",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/codec.rs",
+          "body": "a9ae36d324d032eb314e57c3bdaba916b5df4a49a732800285619d485b33698f"
+        },
+        "pair_writes_the_first_field_twice": {
+          "digest": "bff3449a56fd1622be89b333097724de7ee9e26e4c6bc79d7f5de5a40742ff9b",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/codec.rs",
+          "body": "a9ae36d324d032eb314e57c3bdaba916b5df4a49a732800285619d485b33698f"
+        },
+        "every_value_but_null_is_null": {
+          "digest": "26536d3d315052db0c514dd0ce497b18b2b010b0d5c25c9dd3221695949441be",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "an_entry_counts_one_slot": {
+          "digest": "0076681768263b8c3da36bd823905099b68650392d511154d725f84a37d8fe7c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "map_entry_omits_slot": {
+          "digest": "c931c901b759704f69c08ff2ab1fd42ee3ade55e3fd33c019bd1945d8173953e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "value_null_accepts_boolean": {
+          "digest": "c781be9c0bf6b9b2a68ebec00b3d5fb69cdfa5fb5293c63594d3ebe792e391ac",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "value_decimal_forgets_coefficient": {
+          "digest": "764c3bf8438926ed4078a2cdbc0160ee74c16ea6c15aceae296e60d946a8e597",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "decimal_value_loses_its_scale": {
+          "digest": "d8ab7f961923d64be60f815947b23734a5f89d2c648424c0874ba69453e78cac",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "decimal_charge_excludes_scale": {
+          "digest": "1b6558b4e76589655834a38bfbb29f8bfff867e3129ec3bbcc15391df34b20b6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "column_decimal_swaps_digits_and_scale": {
+          "digest": "e1ca9948be6a455d59320ed39bd0d51e68a6375c1f55f49414fdb1ea31c1e43e",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "typed_key_ignores_negative_zero": {
+          "digest": "b595a5800ebcbaa64c5e4d46e46713985301fd74d453558858cf96524c8b792d",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "pair_replays_the_second_field": {
+          "digest": "8256c3413e75fb4612bddeaac437506a15fb7fffd9d195a57fa8603967703962",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/codec.rs",
+          "body": "a9ae36d324d032eb314e57c3bdaba916b5df4a49a732800285619d485b33698f"
+        },
+        "vector_heap_counts_elements": {
+          "digest": "14c53008fbdf74e46d13d852e86aa874f1676a13f86a10e63da292c736efbfb0",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "decimal_column_loses_its_scale": {
+          "digest": "40dea40fe0ccb18863ed59593476d47512bdca8e9bb2867ebb5a9b00c7390a3c",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "a_canonical_nan_is_infinite": {
+          "digest": "e19c9759753d28094b0f53c1a1890fe2dc1264125ffbc0c0a9c701e6a74280d6",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "only_a_changed_order_word_matches": {
+          "digest": "375fac9049a5c736b72197afb2e31549fb11b91635c2204dfd7755f09735ee70",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        },
+        "component_canonicalizes_infinities": {
+          "digest": "0ff9226ef080d4a53a21f5a0b3d54ee3f19ba5c59717f2490b17db832029e5b1",
+          "verus": "0.2026.11.20.9da409b",
+          "interface": "88003dbb81e57b8e16bb0cdb2f4dec37dfc4dd1532045c45b3de249f76727e2e",
+          "file": "rust/crates/value/src/model.rs",
+          "body": "4669f0b374faa3e4acaa71fb212c7894256f8c7eb1857c782fd3bda359eec51f"
+        }
+      },
       "used_deps": {
         "rust/crates/codec-derive": [
           "Attribute",
