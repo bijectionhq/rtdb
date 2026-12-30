@@ -389,6 +389,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_walk_has_two_rows": {
+      "defect": "A walk claims to reach a second row from every place.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "ensures walk(rows, at).len() > 0, walk(rows, at)[0] == at,", "replace": "ensures walk(rows, at).len() > 1, walk(rows, at)[0] == at,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "a_walk_is_not_empty", "category": "postcondition not satisfied"}]
     }
   }
 }

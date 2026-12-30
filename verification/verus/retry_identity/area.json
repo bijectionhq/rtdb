@@ -1981,6 +1981,11 @@
       "defect": "Reconstruct the payload along with the first word from just eight bytes.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
       "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "the_least_prefix_is_above_its_mark": {
+      "defect": "The prefix of the time zero claims to be above the mark of a bounded key.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "prefix(h)[0] >= 128, opens(prefix(h)) == h,", "replace": "prefix(h)[0] > 128, opens(prefix(h)) == h,"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "prefix_opens", "category": "postcondition not satisfied"}]
     }
   }
 }

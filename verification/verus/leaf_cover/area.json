@@ -277,6 +277,21 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_new_range_holds_no_leaf": {
+      "defect": "The range that was just added claims to hold no leaf of its own.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "find": "== (within(ranges, leaf) || holds(range, leaf)),", "replace": "== within(ranges, leaf),"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
+    "the_next_range_holds_no_leaf": {
+      "defect": "The range that was just read claims to hold no leaf of its own.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "find": "== (within(ranges.take(n), leaf) || holds(ranges[n], leaf)),", "replace": "== within(ranges.take(n), leaf),"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
+    "the_first_leaf_of_a_range_lies_before_it": {
+      "defect": "The first leaf of a range counts as one that lies before it.",
+      "mutate": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "find": "at < ranges.len() ==> leaf < ranges[at].first,", "replace": "at < ranges.len() ==> leaf <= ranges[at].first,"}],
+      "expect": [{"file": "rust/crates/index/src/spatial/leaf_range.rs", "function": "between", "category": "postcondition not satisfied"}]
     }
   }
 }

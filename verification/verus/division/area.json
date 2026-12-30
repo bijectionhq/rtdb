@@ -108,6 +108,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_remainder_is_below_its_dividend": {
+      "defect": "The remainder of zero claims to be smaller than zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/division.rs", "find": "0 <= size(dividend) % size(divisor) <= size(dividend),", "replace": "0 <= size(dividend) % size(divisor) < size(dividend),"}],
+      "expect": [{"file": "rust/crates/scalar/src/division.rs", "function": "sizes_truncate", "category": "postcondition not satisfied"}]
     }
   }
 }

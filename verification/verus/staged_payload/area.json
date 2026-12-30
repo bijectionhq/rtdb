@@ -926,6 +926,11 @@
       "defect": "Assume every unsigned 64-bit length fits in nine bytes.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 10);", "replace": "fits(n, 10);\n        assert(bytes(n).len() <= 9);"}],
       "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "assertion failed"}]
+    },
+    "the_first_number_past_a_width_fits_it": {
+      "defect": "The least number that needs one byte more counts as fitting the width.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "(bytes(n).len() <= k) == (n < capacity(k)),", "replace": "(bytes(n).len() <= k) == (n <= capacity(k)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "fits", "category": "postcondition not satisfied"}]
     }
   }
 }

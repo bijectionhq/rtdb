@@ -212,6 +212,16 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_part_read_leaves_everything": {
+      "defect": "The end after a part claims to be the end before it.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "ensures is_end(whole, after),", "replace": "ensures is_end(whole, after), after == middle,"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "a_part_leaves_an_end", "category": "postcondition not satisfied"}]
+    },
+    "a_key_outside_the_range_is_chosen": {
+      "defect": "A key that lies outside of the asked range claims to be chosen.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/run_read.rs", "find": "== (if lies(one.key, lo, hi) { chosen(read, lo, hi).push(one.key) } else { chosen(read, lo, hi) }),", "replace": "== chosen(read, lo, hi).push(one.key),"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/run_read.rs", "function": "one_more_chosen", "category": "postcondition not satisfied"}]
     }
   }
 }

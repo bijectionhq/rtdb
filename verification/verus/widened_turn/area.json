@@ -67,6 +67,11 @@
           "category": "invariant not satisfied before loop"
         }
       ]
+    },
+    "a_pushed_item_was_held_before": {
+      "defect": "The item that a push adds claims to be held before it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/members.rs", "find": "        held.push(last).contains(last),\n", "replace": "        held.contains(last),\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/members.rs", "function": "pushed", "category": "postcondition not satisfied"}]
     }
   }
 }

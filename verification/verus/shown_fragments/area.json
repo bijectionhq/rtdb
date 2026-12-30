@@ -274,6 +274,16 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_span_starts_inside_its_first_cell": {
+      "defect": "A span claims to start past the first instant of its first cell.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/shown_step.rs", "find": "cell == cells.0 ==> valid_times[cell].0 <= span.0,", "replace": "cell == cells.0 ==> valid_times[cell].0 < span.0,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/shown_step.rs", "function": "cells_follow", "category": "postcondition not satisfied"}]
+    },
+    "a_cell_reaches_the_next_one": {
+      "defect": "A cell claims to say the end of the first instant of the next one.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/shown_step.rs", "find": "<= at < valid_times[cell + 1].0\n        ==>", "replace": "<= at <= valid_times[cell + 1].0\n        ==>"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/shown_step.rs", "function": "a_cell_has_one_end", "category": "postcondition not satisfied"}]
     }
   }
 }

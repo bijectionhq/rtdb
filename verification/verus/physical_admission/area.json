@@ -909,6 +909,31 @@
       "defect": "Require decoding to consume the bytes after the varint as well.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "let input = bytes(n) + tail;", "replace": "let input = bytes(n) + tail;\n        assert(parse(input, limit) == Ok((n, Seq::empty())));"}],
       "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "prepend", "category": "assertion failed"}]
+    },
+    "the_first_number_past_a_width_fits_it": {
+      "defect": "The least number that needs one byte more counts as fitting the width.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "(bytes(n).len() <= k) == (n < capacity(k)),", "replace": "(bytes(n).len() <= k) == (n <= capacity(k)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "strict_decoded_bound": {
+      "defect": "Require every successfully decoded value to fall strictly below the limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "assert(bytes(b as u64) == seq![b]);", "replace": "assert(bytes(b as u64) == seq![b]);\n            assert(parse(input, limit) matches Ok((n, tail)) ==> n < limit);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "an_empty_message_has_three_bytes": {
+      "defect": "A message without content claims to be one byte longer than it is.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "input == bytes(tag, value) + tail && value.len() <= u64::MAX &&\n            2 + value.len()", "replace": "input == bytes(tag, value) + tail && value.len() <= u64::MAX &&\n            3 + value.len()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "an_open_record_has_five_bytes_beside_its_name": {
+      "defect": "The least open record claims to be one byte longer than it is.",
+      "mutate": [{"file": "rust/crates/unit-store/src/retirement/codec.rs", "find": "4 + b.len() <= self.wire().len()", "replace": "5 + b.len() <= self.wire().len()"}],
+      "expect": [{"file": "rust/crates/unit-store/src/retirement/codec.rs", "function": "extent", "category": "postcondition not satisfied"}]
+    },
+    "a_local_target_is_a_bucket": {
+      "defect": "Every recovery target claims to be a bucket.",
+      "mutate": [{"file": "rust/crates/unit-store/src/retirement/codec.rs", "find": "(self is Bucket) == (self.raw().len() > 0),", "replace": "self is Bucket,"}],
+      "expect": [{"file": "rust/crates/unit-store/src/retirement/codec.rs", "function": "exact", "category": "postcondition not satisfied"}]
     }
   }
 }

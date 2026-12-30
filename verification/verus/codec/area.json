@@ -1567,6 +1567,11 @@
       "defect": "Claim the decoded four-byte value always has a zero low byte.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value32(bytes32(n)) == n,", "replace": "ensures value32(bytes32(n)) == n, value32(bytes32(n)) as u8 == 0,"}],
       "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes32", "category": "postcondition not satisfied"}]
+    },
+    "a_short_word_includes_its_payload": {
+      "defect": "Four bytes claim to give back the payload along with the word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes32(value32(data)) == data.take(4),", "replace": "ensures bytes32(value32(data)) == data.take(4), bytes32(value32(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value32", "category": "postcondition not satisfied"}]
     }
   }
 }

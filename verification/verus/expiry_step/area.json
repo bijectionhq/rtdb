@@ -358,6 +358,26 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_new_change_is_not_told": {
+      "defect": "The change that was just added claims not to be told.",
+      "mutate": [{"file": "rust/crates/domain/src/row_ends.rs", "find": "<==> (told(changes, at, armed) || change == (EndChange { at, armed })),\n{", "replace": "<==> told(changes, at, armed),\n{"}],
+      "expect": [{"file": "rust/crates/domain/src/row_ends.rs", "function": "one_more_told", "category": "postcondition not satisfied"}]
+    },
+    "a_new_end_is_not_listed": {
+      "defect": "The end that was just added claims not to be listed.",
+      "mutate": [{"file": "rust/crates/domain/src/row_ends.rs", "find": "<==> (listed(ends, at) || end == at),\n{", "replace": "<==> listed(ends, at),\n{"}],
+      "expect": [{"file": "rust/crates/domain/src/row_ends.rs", "function": "one_more_listed", "category": "postcondition not satisfied"}]
+    },
+    "the_next_version_does_not_stand": {
+      "defect": "The end of the version that was just read claims not to stand.",
+      "mutate": [{"file": "rust/crates/domain/src/row_ends.rs", "find": "<==> (stood_to(held, n, at) || held[n].at == at),\n{", "replace": "<==> stood_to(held, n, at),\n{"}],
+      "expect": [{"file": "rust/crates/domain/src/row_ends.rs", "function": "one_more_stood", "category": "postcondition not satisfied"}]
+    },
+    "an_erased_version_is_left": {
+      "defect": "The end of a version that the erase names claims to be left.",
+      "mutate": [{"file": "rust/crates/domain/src/row_ends.rs", "find": "(held[n].at == at && !named(erased, held[n].name))),\n{", "replace": "held[n].at == at),\n{"}],
+      "expect": [{"file": "rust/crates/domain/src/row_ends.rs", "function": "one_more_left", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -1124,6 +1124,11 @@
       "defect": "Give length priority over the first unequal byte.",
       "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures", "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures a.len() < b.len() ==> before(a, b),"}],
       "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "the_order_of_texts_turns_around": {
+      "defect": "The last of three rising texts claims to precede the first.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires before(a, b), before(b, c),\n    ensures before(a, c),", "replace": "requires before(a, b), before(b, c),\n    ensures before(c, a),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -126,6 +126,16 @@
       "defect": "Require a larger multiplier even when both scales are equal.",
       "mutate": [{"file": "rust/crates/scalar/src/tens.rs", "find": "ensures 1 <= tens(low) <= tens(high),", "replace": "ensures 1 <= tens(low) < tens(high),"}],
       "expect": [{"file": "rust/crates/scalar/src/tens.rs", "function": "tens_rise", "category": "postcondition not satisfied"}]
+    },
+    "a_great_whole_part_is_above_zero": {
+      "defect": "A whole part past the integers claims to be positive.",
+      "mutate": [{"file": "rust/crates/scalar/src/whole_part.rs", "find": "ensures whole_of(coefficient, scale) < i128::MIN || whole_of(coefficient, scale) > i128::MAX,", "replace": "ensures whole_of(coefficient, scale) > i128::MAX,"}],
+      "expect": [{"file": "rust/crates/scalar/src/whole_part.rs", "function": "past_the_integers", "category": "postcondition not satisfied"}]
+    },
+    "only_zero_has_no_whole_part": {
+      "defect": "A decimal without a whole part claims to be zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/whole_part.rs", "find": "ensures whole_of(coefficient, scale) == 0,", "replace": "ensures whole_of(coefficient, scale) == 0, coefficient == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/whole_part.rs", "function": "a_fraction_alone", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -3379,6 +3379,16 @@
       "defect": "Require equal floating index keys to have identical NaN payloads.",
       "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "(key_of(a) == key_of(b)) == equal(a, b),", "replace": "(key_of(a) == key_of(b)) == equal(a, b), key_of(a) == key_of(b) ==> a == b,"}],
       "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "classes", "category": "postcondition not satisfied"}]
+    },
+    "an_erasure_at_position_zero_is_valid": {
+      "defect": "An erasure id claims to be valid at position zero.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "valid(wire(position, ordinal)) == (position > 0),", "replace": "valid(wire(position, ordinal)),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "fields", "category": "postcondition not satisfied"}]
+    },
+    "any_sixteen_bytes_are_an_erasure_id": {
+      "defect": "Bytes with a tail that is not zero count as the id of an erasure.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "requires valid(id),\n        ensures wire(", "replace": "requires id.len() == 16,\n        ensures wire("}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "canonical", "category": "assertion failed"}]
     }
   }
 }

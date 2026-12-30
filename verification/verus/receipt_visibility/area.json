@@ -3547,6 +3547,56 @@
       "defect": "Assume every unsigned 64-bit length fits in nine bytes.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 10);", "replace": "fits(n, 10);\n        assert(bytes(n).len() <= 9);"}],
       "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "assertion failed"}]
+    },
+    "the_first_number_past_a_width_fits_it": {
+      "defect": "The least number that needs one byte more counts as fitting the width.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "(bytes(n).len() <= k) == (n < capacity(k)),", "replace": "(bytes(n).len() <= k) == (n <= capacity(k)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "the_least_signed_number_of_a_width_is_left_out": {
+      "defect": "The least signed number of each width counts as one byte longer.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "-capacity(k) <= 2 * n < capacity(k),", "replace": "-capacity(k) < 2 * n < capacity(k),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "signed_width", "category": "postcondition not satisfied"}]
+    },
+    "every_code_decodes_to_a_number_not_below_zero": {
+      "defect": "Every signed code claims to stand for a number that is not negative.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "ensures encoded_signed(decoded_signed(code)) == code,\n    {}", "replace": "ensures encoded_signed(decoded_signed(code)) == code, decoded_signed(code) >= 0,\n    {}"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "signed_reencode", "category": "postcondition not satisfied"}]
+    },
+    "strict_decoded_bound": {
+      "defect": "Require every successfully decoded value to fall strictly below the limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "assert(bytes(b as u64) == seq![b]);", "replace": "assert(bytes(b as u64) == seq![b]);\n            assert(parse(input, limit) matches Ok((n, tail)) ==> n < limit);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "consume_suffix": {
+      "defect": "Require decoding to consume the bytes after the varint as well.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "let input = bytes(n) + tail;", "replace": "let input = bytes(n) + tail;\n        assert(parse(input, limit) == Ok((n, Seq::empty())));"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "prepend", "category": "assertion failed"}]
+    },
+    "any_array_is_the_word_of_its_bytes": {
+      "defect": "An array counts as the word of any bytes of its length.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/sequence.rs", "find": "requires value@ == bytes,\n    ensures word::<N>(bytes) == value,", "replace": "requires bytes.len() == N,\n    ensures word::<N>(bytes) == value,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/sequence.rs", "function": "exact_word", "category": "assertion failed"}]
+    },
+    "a_declared_code_takes_the_fallback_label": {
+      "defect": "A label that the table declares claims to be the fallback.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "declares(table, code, fallback, b),\n    ensures a == b,", "replace": "declares(table, code, fallback, b),\n    ensures a == b, fallback == Some(a),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "one_code_needs_details": {
+      "defect": "A code that has its label alone counts as one that shares it.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "declares(table, b, right, tag), !one_code(a, b),", "replace": "declares(table, b, right, tag),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "function": "needs_details", "category": "postcondition not satisfied"}]
+    },
+    "one_failed_guard_is_not_a_list": {
+      "defect": "A list of one failed guard claims to be invalid.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "find": "ensures valid(indices) == (indices.len() > 0 &&", "replace": "ensures valid(indices) == (indices.len() > 1 &&"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "function": "valid_iff", "category": "postcondition not satisfied"}]
+    },
+    "every_tag_is_retired": {
+      "defect": "Every tag counts as the retired one, so no answer has a decision.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer.rs", "find": "requires input.len() > 0, input[0] == 26,\n    ensures decision(input).is_none(),", "replace": "requires input.len() > 0,\n    ensures decision(input).is_none(),"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer.rs", "function": "retired", "category": "postcondition not satisfied"}]
     }
   }
 }

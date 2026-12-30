@@ -366,6 +366,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_checkpoint_follows_only_a_checkpoint": {
+      "defect": "A checkpoint step claims to follow only another one, and never the files of its cut.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "find": "== Some(CutPhase::Checkpoint) ==> !(phase is Idle),", "replace": "== Some(CutPhase::Checkpoint) ==> phase is Checkpoint,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "function": "checkpoint_follows_files", "category": "postcondition not satisfied"}]
     }
   }
 }

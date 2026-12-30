@@ -267,6 +267,11 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "adjoining_tiles_have_a_gap": {
+      "defect": "The next tile claims to start past the end of the one before it.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_tiles.rs", "find": "ensures ranges[before].end <= ranges[after].start,", "replace": "ensures ranges[before].end < ranges[after].start,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_tiles.rs", "function": "starts_after", "category": "postcondition not satisfied"}]
     }
   }
 }

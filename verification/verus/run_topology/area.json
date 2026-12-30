@@ -261,6 +261,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_slot_names_no_child": {
+      "defect": "The slot that was just written claims to name no child.",
+      "mutate": [{"file": "rust/crates/format/src/run_index/topology.rs", "find": "== (slotted(slots, upto, child) || next == Some(child as usize)),", "replace": "== slotted(slots, upto, child),"}],
+      "expect": [{"file": "rust/crates/format/src/run_index/topology.rs", "function": "one_more_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_new_edge_names_no_child": {
+      "defect": "The edge that was just added claims to name no child.",
+      "mutate": [{"file": "rust/crates/format/src/run_index/topology.rs", "find": "== (edged(edges, child) || next.1 == child),", "replace": "== edged(edges, child),"}],
+      "expect": [{"file": "rust/crates/format/src/run_index/topology.rs", "function": "one_more_edge", "category": "postcondition not satisfied"}]
     }
   }
 }

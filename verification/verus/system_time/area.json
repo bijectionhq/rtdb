@@ -2865,6 +2865,21 @@
       "defect": "Reconstruct the payload along with the first word from just eight bytes.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
       "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "an_erasure_at_position_zero_is_valid": {
+      "defect": "An erasure id claims to be valid at position zero.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "valid(wire(position, ordinal)) == (position > 0),", "replace": "valid(wire(position, ordinal)),"}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "fields", "category": "postcondition not satisfied"}]
+    },
+    "any_sixteen_bytes_are_an_erasure_id": {
+      "defect": "Bytes with a tail that is not zero count as the id of an erasure.",
+      "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "requires valid(id),\n        ensures wire(", "replace": "requires id.len() == 16,\n        ensures wire("}],
+      "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "an_equal_operation_is_missing": {
+      "defect": "An operation that both walks hold at one place counts as missing from the second.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/operations.rs", "find": "*a[i] < *b[i],", "replace": "*a[i] <= *b[i],"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/operations.rs", "function": "missing", "category": "postcondition not satisfied"}]
     }
   }
 }

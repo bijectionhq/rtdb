@@ -531,6 +531,21 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_page_lacks_its_own_mark": {
+      "defect": "A page claims not to be marked for a tag that it holds.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures !marked(asked, tag),", "replace": "ensures !marked(held, tag),"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "no_common_tag", "category": "postcondition not satisfied"}]
+    },
+    "a_page_lacks_its_own_slot": {
+      "defect": "A page claims to have no slot for a tag that it holds.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures !has_slot(stems.list(), asked, tag),", "replace": "ensures !has_slot(stems.list(), held, tag),"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "no_common_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_tag_has_thirty_one_bytes": {
+      "defect": "The tags of a page claim to take one byte less each.",
+      "mutate": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "find": "ensures end_to_end(views(tags)).len() == 32 * tags.len(),", "replace": "ensures end_to_end(views(tags)).len() == 31 * tags.len(),"}],
+      "expect": [{"file": "rust/crates/format/src/zone_map/compiled.rs", "function": "tags_have_one_width", "category": "postcondition not satisfied"}]
     }
   }
 }

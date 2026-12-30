@@ -6458,6 +6458,46 @@
       "defect": "A strictly increasing chain of keys must increase in length.",
       "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires before(a, b), before(b, c),\n    ensures before(a, c),", "replace": "requires before(a, b), before(b, c),\n    ensures before(a, c), a.len() < c.len(),"}],
       "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
+    },
+    "every_slot_has_one_namespace": {
+      "defect": "Every two retry slots claim to have one namespace.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "find": "ensures (namespace(a) == namespace(b)) == (a.namespace == b.namespace),", "replace": "ensures namespace(a) == namespace(b),"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "function": "scope_injective", "category": "postcondition not satisfied"}]
+    },
+    "equal_slots_precede_each_other": {
+      "defect": "Of two equal retry slots one claims to precede the other.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "find": "(compare(a, b) == Ordering::Less) == (compare(b, a) == Ordering::Greater),\n{", "replace": "(compare(a, b) != Ordering::Less) == (compare(b, a) == Ordering::Less),\n{"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "function": "trichotomy", "category": "postcondition not satisfied"}]
+    },
+    "the_last_slot_precedes_the_first": {
+      "defect": "The last of three rising retry slots claims to precede the first.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "find": "requires before(a, b), before(b, c),\n    ensures before(a, c),", "replace": "requires before(a, b), before(b, c),\n    ensures before(c, a),"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "function": "transitive", "category": "postcondition not satisfied"}]
+    },
+    "a_removed_name_is_still_listed": {
+      "defect": "The names after a removal claim to be all the names before it.",
+      "mutate": [{"file": "rust/crates/writer/src/speculation/order.rs", "find": "xs.remove(i).to_set() == xs.to_set().remove(xs[i]),\n    {", "replace": "xs.remove(i).to_set() == xs.to_set(),\n    {"}],
+      "expect": [{"file": "rust/crates/writer/src/speculation/order.rs", "function": "remove_name", "category": "postcondition not satisfied"}]
+    },
+    "a_span_of_a_queue_is_the_whole_queue": {
+      "defect": "A span of the pending decisions claims to hold every one.",
+      "mutate": [{"file": "rust/crates/writer/src/speculation/order.rs", "find": "ensures ordered(q.subrange(lo, hi)),", "replace": "ensures ordered(q.subrange(lo, hi)), q.subrange(lo, hi) == q,"}],
+      "expect": [{"file": "rust/crates/writer/src/speculation/order.rs", "function": "subrange_order", "category": "postcondition not satisfied"}]
+    },
+    "a_batch_is_lighter_than_itself": {
+      "defect": "A prefix of the queue claims to weigh less than an equal one.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs", "find": "ensures bytes(items, k) <= bytes(items, n),", "replace": "ensures bytes(items, k) < bytes(items, n),"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs", "function": "shorter", "category": "postcondition not satisfied"}]
+    },
+    "the_greatest_batch_does_not_fit": {
+      "defect": "The greatest prefix that fits claims not to fit.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs", "find": "ensures forall|k: int| #[trigger] fits(items, capacity, limit, k) ==> k <= n,", "replace": "ensures forall|k: int| #[trigger] fits(items, capacity, limit, k) ==> k < n,"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs", "function": "maximal", "category": "postcondition not satisfied"}]
+    },
+    "an_erase_waits_for_every_cut_phase": {
+      "defect": "An erase claims to wait for the cut in every phase, not only at its checkpoint.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "find": "(kind is ErasureWrite || kind is CheckpointSensitiveControl) && phase is Checkpoint\n", "replace": "(kind is ErasureWrite || kind is CheckpointSensitiveControl)\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/cut_action.rs", "function": "checkpoint_sees_no_concurrent_change", "category": "postcondition not satisfied"}]
     }
   }
 }

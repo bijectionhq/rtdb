@@ -1961,6 +1961,31 @@
       "defect": "Reconstruct the payload along with the first word from just eight bytes.",
       "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
       "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "a_short_word_includes_its_payload": {
+      "defect": "Four bytes claim to give back the payload along with the word.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes32(value32(data)) == data.take(4),", "replace": "ensures bytes32(value32(data)) == data.take(4), bytes32(value32(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value32", "category": "postcondition not satisfied"}]
+    },
+    "every_mark_has_no_cap": {
+      "defect": "A restore mark with a cap claims to be as short as one without.",
+      "mutate": [{"file": "rust/crates/history/src/basis/marker_bytes.rs", "find": "frame(mark).len() == if mark.cap.0 == i64::MIN { 16int } else { 24int },", "replace": "frame(mark).len() == 16int,"}],
+      "expect": [{"file": "rust/crates/history/src/basis/marker_bytes.rs", "function": "recover", "category": "postcondition not satisfied"}]
+    },
+    "a_boundary_at_the_cap_is_past_it": {
+      "defect": "The greatest boundary claims to be past a cap that it equals.",
+      "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "(stored(newer).len() == 0 || stored(newer).last() <= cap),", "replace": "(stored(newer).len() == 0 || stored(newer).last() < cap),"}],
+      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "greatest", "category": "postcondition not satisfied"}]
+    },
+    "every_restore_may_follow": {
+      "defect": "Every restore claims to be a legal next one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "ensures legal(history.push(pair)) == accepts(links(history), pair.0, pair.1),", "replace": "ensures legal(history.push(pair)),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "extension", "category": "postcondition not satisfied"}]
+    },
+    "a_restore_undoes_its_own_version": {
+      "defect": "A restore claims to undo the version that marks it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "== (survives(stack, p) && !(next.cap.0 < p < next.marker.0))\n    }),", "replace": "== (survives(stack, p) && !(next.cap.0 < p <= next.marker.0))\n    }),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "subsumed", "category": "postcondition not satisfied"}]
     }
   }
 }

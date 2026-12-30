@@ -212,6 +212,11 @@
       "defect": "Treat the top bit of a zero word as set.",
       "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "ensures !one(0, at as int),", "replace": "ensures !one(0, at as int), one(0, at as int) == (at == 63),"}],
       "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "no_bit_of_zero", "category": "postcondition not satisfied"}]
+    },
+    "a_new_mark_is_not_set": {
+      "defect": "The bit that was just marked claims not to be set.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "<==> (i == j || (word >> j) & 1u64 == 1u64),\n{", "replace": "<==> (word >> j) & 1u64 == 1u64,\n{"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "marked", "category": "postcondition not satisfied"}]
     }
   }
 }

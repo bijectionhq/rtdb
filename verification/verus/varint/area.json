@@ -476,6 +476,46 @@
       "defect": "Require every successfully decoded value to fall strictly below the limit.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "assert(bytes(b as u64) == seq![b]);", "replace": "assert(bytes(b as u64) == seq![b]);\n            assert(parse(input, limit) matches Ok((n, tail)) ==> n < limit);"}],
       "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "the_first_number_past_a_width_fits_it": {
+      "defect": "The least number that needs one byte more counts as fitting the width.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "(bytes(n).len() <= k) == (n < capacity(k)),", "replace": "(bytes(n).len() <= k) == (n <= capacity(k)),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "fits", "category": "postcondition not satisfied"}]
+    },
+    "a_whole_number_is_an_interrupted_one": {
+      "defect": "A cut after the last byte counts as an interruption of the number.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "requires n <= limit, 0 <= cut < bytes(n).len(),", "replace": "requires n <= limit, 0 <= cut <= bytes(n).len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "interrupted", "category": "assertion failed"}]
+    },
+    "the_least_signed_number_of_a_width_is_left_out": {
+      "defect": "The least signed number of each width counts as one byte longer.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "-capacity(k) <= 2 * n < capacity(k),", "replace": "-capacity(k) < 2 * n < capacity(k),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "signed_width", "category": "postcondition not satisfied"}]
+    },
+    "every_code_decodes_to_a_number_not_below_zero": {
+      "defect": "Every signed code claims to stand for a number that is not negative.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "ensures encoded_signed(decoded_signed(code)) == code,\n    {}", "replace": "ensures encoded_signed(decoded_signed(code)) == code, decoded_signed(code) >= 0,\n    {}"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "signed_reencode", "category": "postcondition not satisfied"}]
+    },
+    "every_number_has_one_byte_at_both_widths": {
+      "defect": "The law of the two widths claims that every number is one byte long.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "ensures bytes_u128(n as u128) == bytes(n),", "replace": "ensures bytes_u128(n as u128) == bytes(n), bytes(n).len() == 1,"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "widened", "category": "postcondition not satisfied"}]
+    },
+    "a_wide_number_of_one_byte_passes_its_limit": {
+      "defect": "A wide number of one byte is read back even where it is above the limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "proof fn prepend_u128(n: u128, tail: Seq<u8>, limit: u128)\n        requires n <= limit,", "replace": "proof fn prepend_u128(n: u128, tail: Seq<u8>, limit: u128)\n        requires n < 128 || n <= limit,"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "prepend_u128", "category": "postcondition not satisfied"}]
+    },
+    "a_wide_number_stays_strictly_below_its_limit": {
+      "defect": "Every wide number that is read claims to fall strictly below the limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "n <= limit && input == bytes_u128(n) + tail,", "replace": "n < limit && input == bytes_u128(n) + tail,"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "canonical_u128", "category": "postcondition not satisfied"}]
+    },
+    "the_length_forgets_the_ninth_byte": {
+      "defect": "The closed form of the length does not compare a number with nine bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 9);", "replace": "fits(n, 8);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "measured", "category": "postcondition not satisfied"}]
     }
   }
 }
