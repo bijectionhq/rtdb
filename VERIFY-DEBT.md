@@ -13913,8 +13913,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved. Owes `python3 -B verification/rtdb/shell_gate.py --selftest`.
 
 - [ ] The keyed collections of `rtdb-storage-encoding`: what stays open (2026-12-29).
-  - [ ] The 13 adapters of `keyed::believed` answer for contracts that hold of every key and every map. `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
-    The other nine, `first_where` and those of `imbl`, call code for which `vstd` states nothing. They need a contract that we assume of the library, or a collection of our own.
+  - On 2026-12-30 at `518fed208dc`, `python3 -B verification/in_place.py rust/crates/storage-encoding --verify --num-threads 1` verified all 2,972 required functions across 231 modules with zero errors.
+    The record includes all 72 functions of `id/oracle.rs`, `calendar::physical::encode`, `keyed::enter_persistent` and `keyed::leave_persistent`.
+  - [ ] The 12 adapters of `keyed::believed` still owe their trait contracts.
+    `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
+    `first_where` and the seven `imbl` methods need verified range and persistent collection operations.
   - [ ] No law says yet what a clone of `Address` or of `SectionKey` keeps. Both hold more than bytes and belong to the callers of `rtdb-storage-encoding`.
   - [ ] Recheck four Verus areas that mount `keyed.rs` or run beside it.
     The baseline of `w16_c04_steps` fails at `replica_scope` of `native-api`, whose `==` on `&str` and `&[u8]` shows no equal views.
