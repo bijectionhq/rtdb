@@ -322,6 +322,156 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "mapped_redaction_loses_position": {
+      "defect": "Mapping a redacted receipt resets its recorded position.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },", "replace": "Self::Redacted { position: _, system_time } => Retained::Redacted { position: 0, system_time },"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "function": "try_map", "category": "postcondition not satisfied"}]
+    },
+    "put_has_no_document": {
+      "defect": "A put hides its document like a deletion.",
+      "mutate": [{"file": "rust/crates/format/src/event/operation.rs", "find": "Self::Put(cells) => Some(cells),", "replace": "Self::Put(_) => None,"}],
+      "expect": [{"file": "rust/crates/format/src/event/operation.rs", "function": "document", "category": "postcondition not satisfied"}]
+    },
+    "marker_committed_at_cap": {
+      "defect": "A restore link uses the cap time as the marker commit time.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "RestoreLink { cap: Version(self.position), cap_time, marker: Version(self.at), marker_commit }", "replace": "RestoreLink { cap: Version(self.position), cap_time, marker: Version(self.at), marker_commit: cap_time }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "link", "category": "postcondition not satisfied"}]
+    },
+    "first_unresolved_cap_lost": {
+      "defect": "An empty retained prefix prevents insertion of the first unresolved cap.",
+      "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "if add { caps.push(cap); }", "replace": "if add && keep > 0 { caps.push(cap); }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "retain", "category": "postcondition not satisfied"}]
+    },
+    "slot_as_marker": {
+      "defect": "The reverse boundary reports its storage slot as the marker version.",
+      "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "pub fn marker(&self) -> u64 { self.marker }", "replace": "pub fn marker(&self) -> u64 { self.slot }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "marker", "category": "postcondition not satisfied"}]
+    },
+    "birth_as_discontinuity": {
+      "defect": "A valid chain ends in a discontinuity when the predecessor is absent.",
+      "mutate": [{"file": "rust/crates/history/src/basis/reverse.rs", "find": "let Some(marker) = named else { return RestoreStep::Birth };", "replace": "let Some(marker) = named else { return RestoreStep::Discontinuous };"}],
+      "expect": [{"file": "rust/crates/history/src/basis/reverse.rs", "function": "step", "category": "postcondition not satisfied"}]
+    },
+    "invalid_marker_reported_written": {
+      "defect": "An invalid span reports a successful append without writing bytes.",
+      "mutate": [{"file": "rust/crates/history/src/basis/marker_bytes.rs", "find": "if !mark.span().valid() { return false; }", "replace": "if !mark.span().valid() { return true; }"}],
+      "expect": [{"file": "rust/crates/history/src/basis/marker_bytes.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "timed_marker_keeps_time_bytes": {
+      "defect": "Decoding a timed marker leaves its cap position and timestamp in the unread suffix.",
+      "mutate": [{"file": "rust/crates/history/src/basis/marker_bytes.rs", "find": "    Some((mark, tail))\n}", "replace": "    Some((mark, rest))\n}"}],
+      "expect": [{"file": "rust/crates/history/src/basis/marker_bytes.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "empty_undo_refused": {
+      "defect": "A successor immediately after its cap fails to extend the chain.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "if next.cap.0 + 1 == next.marker.0 { return true; }", "replace": "if next.cap.0 + 1 == next.marker.0 { return false; }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "extend", "category": "postcondition not satisfied"}]
+    },
+    "bad_extension_ends_successfully": {
+      "defect": "Visiting a broken link reports success for the whole prefix.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "if !ok { return false; }\n        *last = Some(pair.1);", "replace": "if !ok { return true; }\n        *last = Some(pair.1);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "visit", "category": "postcondition not satisfied"}]
+    },
+    "full_restore_window_refused": {
+      "defect": "Reject a legal restore window at exactly the maximum size.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "find": "if full.len() > MAX_RESTORES || (!compact.is_empty() && full.len() != MAX_RESTORES) {", "replace": "if full.len() >= MAX_RESTORES || (!compact.is_empty() && full.len() != MAX_RESTORES) {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/chain.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
+    "exclude_marker_at_cut": {
+      "defect": "A marked-by query misses the marker at the requested version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "find": "Asked::Undone(version) => span.contains(version),\n            Asked::MarkedBy(version) => span.marker <= version,", "replace": "Asked::Undone(version) => span.contains(version),\n            Asked::MarkedBy(version) => span.marker < version,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "function": "holds", "category": "postcondition not satisfied"}]
+    },
+    "oldest_match_skipped": {
+      "defect": "A matching restore in the first record is reported absent.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "find": "            return Some(link);\n        }\n    }\n    None", "replace": "            return if i == 0 { None } else { Some(link) };\n        }\n    }\n    None"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/lookup.rs", "function": "scan", "category": "postcondition not satisfied"}]
+    },
+    "negative_sign_bit_lost": {
+      "defect": "Negative integers use the even code of their nonnegative counterpart.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "if n < 0 { (-1 - n) as u64 * 2 + 1 } else { n as u64 * 2 }", "replace": "if n < 0 { (-1 - n) as u64 * 2 } else { n as u64 * 2 }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "zigzag", "category": "postcondition not satisfied"}]
+    },
+    "odd_codes_round_toward_zero": {
+      "defect": "An odd code decodes one unit closer to zero.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -1 - half }", "replace": "let half = (code / 2) as i64;\n    if code % 2 == 0 { half } else { -half }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "unzigzag", "category": "postcondition not satisfied"}]
+    },
+    "one_byte_for_128": {
+      "defect": "The length calculation stops at 128 and omits the continuation byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "while left >= 128 {", "replace": "while left > 128 {"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "encoded_len", "category": "postcondition not satisfied"}]
+    },
+    "zero_terminator_omitted": {
+      "defect": "Encoding zero writes no terminal byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    out.push(value as u8);", "replace": "    if value != 0 { out.push(value as u8); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "terminal_byte_at_limit_refused": {
+      "defect": "The last byte triggers overflow when it equals the remaining allowance.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "if b as u64 > limit { return Err(Issue::Overflow); }", "replace": "if b as u64 >= limit { return Err(Issue::Overflow); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "unsigned_field_bound_as_signed": {
+      "defect": "Unsigned decoding rejects values above the signed maximum.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    take(input, u64::MAX)", "replace": "    take(input, i64::MAX as u64)"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "prefix_length_as_body_size": {
+      "defect": "The length field counts previously written bytes and the tag instead of the payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "varint::append(out, value.len() as u64);", "replace": "let size = out.len();\n    varint::append(out, size as u64);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "exact_payload_refused": {
+      "defect": "A complete final submessage is rejected unless another byte follows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "if size > data.len() as u64 { return None; }", "replace": "if size >= data.len() as u64 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "repeat_prefix_left_unconsumed": {
+      "defect": "Reading repeated fields returns the original input as the unread suffix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "    Some((values, rest))\n}", "replace": "    Some((values, input))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "unpack", "category": "postcondition not satisfied"}]
+    },
+    "integer_payload_replayed": {
+      "defect": "A tagged integer consumes the tag alone and leaves its value unread.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "    Some((value, rest))\n}", "replace": "    Some((value, following))\n}"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "origin_time_as_answer": {
+      "defect": "The answer starts at the origin timestamp instead of after it.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "proof! { prefix_parts(origin.stamp(), answer@); }\n        Some((origin, answer))", "replace": "proof! { prefix_parts(origin.stamp(), answer@); }\n        Some((origin, next))"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "empty_present_field_lost": {
+      "defect": "An explicitly present empty field is reported absent.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/recorded.rs", "find": "Some((Some(value), rest))", "replace": "Some((if value.is_empty() { None } else { Some(value) }, rest))"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/recorded.rs", "function": "optional", "category": "postcondition not satisfied"}]
+    },
+    "guard_count_as_byte_length": {
+      "defect": "Packed guards reserve one byte per index even for multibyte indices.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "find": "pub(super) fn len(self) -> usize { self.len }", "replace": "pub(super) fn len(self) -> usize { self.failed.len() }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/failed_guards.rs", "function": "len", "category": "postcondition not satisfied"}]
+    },
+    "erasure_answer_refused": {
+      "defect": "The writer reports failure after encoding an answer with an erasure timestamp.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/answer_writer.rs", "find": "        Some(out)\n    }", "replace": "        if self.erasure.is_some() { None } else { Some(out) }\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/answer_writer.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "first_wire_entry_ignored": {
+      "defect": "A matching wire tag in the first table entry is reported missing.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "return Some(&table[i].1);", "replace": "return if i == 0 { None } else { Some(&table[i].1) };"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "function": "lookup", "category": "postcondition not satisfied"}]
+    },
+    "zero_tag_undeclared": {
+      "defect": "A declared tag of zero is treated as absent.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "return Some(table[i].0);", "replace": "return if table[i].0 == 0 { None } else { Some(table[i].0) };"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "function": "declared", "category": "postcondition not satisfied"}]
+    },
+    "unknown_label_admitted": {
+      "defect": "A consistent declaration can supply a canonical tag even for an unknown label.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "find": "if !consistent || unknown { return None; }", "replace": "if !consistent { return None; }"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/refusal_label.rs", "function": "canonical_tag", "category": "postcondition not satisfied"}]
+    },
     "forget_folded_time": {
       "defect": "Discard a present time when persisting the head witness.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/witness.rs", "find": "match self.0 {\n            None => None,\n            Some(t) => Some(t.0),", "replace": "match self.0 {\n            None => None,\n            Some(_) => None,"}],
