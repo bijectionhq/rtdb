@@ -13,6 +13,10 @@
     "--rlimit",
     "40"
   ],
+  "caller_sources": [
+    "rust/crates/format/src/trie/insert_step.rs",
+    "rust/crates/format/src/trie/memory.rs"
+  ],
   "required_functions": {
     "proof::leaf_find_step::first_candidate": "rust/crates/format/src/trie/leaf_find_step.rs",
     "proof::leaf_find_step::rows_of_iid": "rust/crates/format/src/trie/leaf_find_step.rs",

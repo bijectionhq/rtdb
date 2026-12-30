@@ -7,6 +7,9 @@
     "--rlimit",
     "40"
   ],
+  "caller_sources": [
+    "rust/crates/cow-tree/src/lib.rs"
+  ],
   "required_functions": {
     "proof::production::joined_push": "rust/crates/cow-tree/src/split_step.rs",
     "proof::production::ceil_div": "rust/crates/cow-tree/src/split_step.rs",

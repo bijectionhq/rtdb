@@ -7,6 +7,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/table.rs"
+  ],
   "required_functions": {
     "proof::production::contiguous_starts_are_ordered": "rust/crates/fold-persisted/src/row_address.rs",
     "proof::production::starts_ordered_between": "rust/crates/fold-persisted/src/row_address.rs",

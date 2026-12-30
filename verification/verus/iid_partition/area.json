@@ -1,6 +1,13 @@
 {
   "summary": "The production base-four trie split preserves leaf order, row multiplicity, and child path membership.",
   "flags": ["--no-external-by-default", "--verify-module", "partition_step", "--verify-module", "leaf_split_step", "--verify-module", "laws", "--rlimit", "40"],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/table.rs",
+    "rust/crates/format/src/iid_bounds.rs",
+    "rust/crates/format/src/trie/insert_step.rs",
+    "rust/crates/format/src/trie/page_cut.rs",
+    "rust/crates/maintenance/src/merge/planner.rs"
+  ],
   "required_functions": {
     "proof::partition_step::base4_bucket": "rust/crates/format/src/trie/partition_step.rs",
     "proof::partition_step::compare_base4_path": "rust/crates/format/src/trie/partition_step.rs",

@@ -9,6 +9,10 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/storage-encoding/src/id/iid.rs",
+    "rust/crates/storage-encoding/src/id/row_address.rs"
+  ],
   "required_functions": {
     "proof::placed::at": "rust/crates/storage-encoding/src/id/placed.rs",
     "proof::placed::addresses": "rust/crates/storage-encoding/src/id/placed.rs",

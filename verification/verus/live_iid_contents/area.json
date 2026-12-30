@@ -9,6 +9,9 @@
     "--rlimit",
     "40"
   ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/table.rs"
+  ],
   "required_functions": {
     "proof::production::last_started_chunk": "rust/crates/fold-persisted/src/row_address.rs",
     "proof::contents::locate_iid": "verification/verus/live_iid_contents/contents.rs"
