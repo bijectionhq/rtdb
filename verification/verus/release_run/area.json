@@ -22,6 +22,26 @@
     "proof::laws::a_receipt_stands": "verification/verus/release_run/laws.rs"
   },
   "controls": {
+    "free_before_witness": {
+      "defect": "Free the source before the witness rules out exposure.",
+      "mutate": [{"file": "verification/verus/release_run/laws.rs", "find": "None => return (Some(act), Ghost(heard)),", "replace": "None => return (Some(Act::Free(())), Ghost(heard)),"}],
+      "expect": [{"file": "verification/verus/release_run/laws.rs", "function": "a_source_is_freed_only_from_a_replacement_that_is_never_born", "category": "postcondition not satisfied"}]
+    },
+    "silent_witness_implies_write": {
+      "defect": "Report a possible write when the witness never answered.",
+      "mutate": [{"file": "verification/verus/release_run/laws.rs", "find": "let run = ReleaseRun { stage: Stage::Asking };", "replace": "let run = ReleaseRun { stage: Stage::Freeing };"}],
+      "expect": [{"file": "verification/verus/release_run/laws.rs", "function": "a_witness_without_an_answer_frees_nothing", "category": "postcondition not satisfied"}]
+    },
+    "freed_source_rechecks_slot": {
+      "defect": "Recheck the slot of an already freed source.",
+      "mutate": [{"file": "verification/verus/release_run/laws.rs", "find": "run.on(Told::Found(Found::Freed(record)))", "replace": "run.on(Told::Found(Found::Open(record)))"}],
+      "expect": [{"file": "verification/verus/release_run/laws.rs", "function": "a_repeat_goes_on", "category": "postcondition not satisfied"}]
+    },
+    "installed_source_looks_unbound": {
+      "defect": "Report an installed replacement as unbound.",
+      "mutate": [{"file": "verification/verus/release_run/laws.rs", "find": "run.on(Told::Found(Found::Installed))", "replace": "run.on(Told::Found(Found::Nothing))"}],
+      "expect": [{"file": "verification/verus/release_run/laws.rs", "function": "a_receipt_stands", "category": "postcondition not satisfied"}]
+    },
     "a_release_begins_with_the_witness": {
       "defect": "The release does not read the source's record first, so it may free the source of a finished import.",
       "mutate": [

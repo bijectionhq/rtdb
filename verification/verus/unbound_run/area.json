@@ -24,6 +24,36 @@
     "proof::laws::a_failure_is_told_as_it_came": "verification/verus/unbound_run/laws.rs"
   },
   "controls": {
+    "timer_fences_before_lookup": {
+      "defect": "Fence the id before checking for an outstanding claim.",
+      "mutate": [{"file": "verification/verus/unbound_run/laws.rs", "find": "None => return (Some(act), Ghost(heard)),", "replace": "None => return (Some(Act::Fence), Ghost(heard)),"}],
+      "expect": [{"file": "verification/verus/unbound_run/laws.rs", "function": "a_timer_ends_only_what_nothing_stands_on", "category": "postcondition not satisfied"}]
+    },
+    "deadline_supplies_its_own_time": {
+      "defect": "Use the deadline as the verified time and fence a still live reservation.",
+      "mutate": [{"file": "verification/verus/unbound_run/laws.rs", "find": "run.on(Told::Time(Some(lo)))", "replace": "run.on(Told::Time(Some(until)))"}],
+      "expect": [{"file": "verification/verus/unbound_run/laws.rs", "function": "an_id_is_kept_until_a_verified_time", "category": "postcondition not satisfied"}]
+    },
+    "pending_loss_ignored": {
+      "defect": "Treat a pending loss as settled when checking the head.",
+      "mutate": [{"file": "verification/verus/unbound_run/laws.rs", "find": "Stage::Heading { pending: true, recorded, waits: None }", "replace": "Stage::Heading { pending: false, recorded, waits: None }"}],
+      "expect": [{"file": "verification/verus/unbound_run/laws.rs", "function": "a_pending_loss_ends_nothing", "category": "postcondition not satisfied"}]
+    },
+    "absent_birth_fenced": {
+      "defect": "Fence an id even though no birth began.",
+      "mutate": [{"file": "verification/verus/unbound_run/laws.rs", "find": "run.on(Told::Began(false))", "replace": "run.on(Told::Began(true))"}],
+      "expect": [{"file": "verification/verus/unbound_run/laws.rs", "function": "an_id_without_a_record_stays_free", "category": "postcondition not satisfied"}]
+    },
+    "occupied_id_arms": {
+      "defect": "Arm a fence that lost to a concurrent birth.",
+      "mutate": [{"file": "verification/verus/unbound_run/laws.rs", "find": "run.on(Told::Occupied)", "replace": "run.on(Told::Fenced)"}],
+      "expect": [{"file": "verification/verus/unbound_run/laws.rs", "function": "a_birth_that_wins_is_judged_again", "category": "postcondition not satisfied"}]
+    },
+    "failure_becomes_occupation": {
+      "defect": "Treat a failure as evidence that another birth won.",
+      "mutate": [{"file": "verification/verus/unbound_run/laws.rs", "find": "run.on(Told::Failed(why))", "replace": "run.on(Told::Occupied)"}],
+      "expect": [{"file": "verification/verus/unbound_run/laws.rs", "function": "a_failure_is_told_as_it_came", "category": "postcondition not satisfied"}]
+    },
     "unbound_run_repeats_without_progress": {
       "defect": "The timer rereads the birth record without spending a retry or advancing its stage.",
       "mutate": [

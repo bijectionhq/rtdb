@@ -24,6 +24,31 @@
     "proof::laws::a_failure_is_told_as_it_came": "verification/verus/park_run/laws.rs"
   },
   "controls": {
+    "report_before_recording": {
+      "defect": "Report a parked end before recording it or releasing the seat.",
+      "mutate": [{"file": "verification/verus/park_run/laws.rs", "find": "None => return (Some(act), Ghost(heard)),", "replace": "None => return (Some(Act::Report(())), Ghost(heard)),"}],
+      "expect": [{"file": "verification/verus/park_run/laws.rs", "function": "a_park_reports_only_an_end_on_record", "category": "postcondition not satisfied"}]
+    },
+    "unserved_writer_keeps_seat": {
+      "defect": "Keep the seat of a writer that stopped serving.",
+      "mutate": [{"file": "verification/verus/park_run/laws.rs", "find": "run.on(Told::Uncut { why, serves: false })", "replace": "run.on(Told::Uncut { why, serves: true })"}],
+      "expect": [{"file": "verification/verus/park_run/laws.rs", "function": "an_unserved_writer_is_released", "category": "postcondition not satisfied"}]
+    },
+    "serving_writer_loses_seat": {
+      "defect": "Release the seat while the writer still serves.",
+      "mutate": [{"file": "verification/verus/park_run/laws.rs", "find": "run.on(Told::Uncut { why, serves: true })", "replace": "run.on(Told::Uncut { why, serves: false })"}],
+      "expect": [{"file": "verification/verus/park_run/laws.rs", "function": "a_writer_that_still_serves_keeps_its_seat", "category": "postcondition not satisfied"}]
+    },
+    "unrecorded_end_skips_release": {
+      "defect": "Return the recording error without releasing the seat.",
+      "mutate": [{"file": "verification/verus/park_run/laws.rs", "find": "run.on(Told::Unrecorded(why))", "replace": "run.on(Told::Failed(why))"}],
+      "expect": [{"file": "verification/verus/park_run/laws.rs", "function": "an_unrecorded_end_is_released", "category": "postcondition not satisfied"}]
+    },
+    "failed_park_releases_twice": {
+      "defect": "Request a second release after the first succeeded.",
+      "mutate": [{"file": "verification/verus/park_run/laws.rs", "find": "let run: ParkRun<D, F> = ParkRun { stage: Stage::Leaving(Err(why)) };\n    run.on(Told::Released)", "replace": "let run: ParkRun<D, F> = ParkRun { stage: Stage::Recording };\n    run.on(Told::Unrecorded(why))"}],
+      "expect": [{"file": "verification/verus/park_run/laws.rs", "function": "a_failure_is_told_as_it_came", "category": "postcondition not satisfied"}]
+    },
     "park_run_repeats_without_progress": {
       "defect": "The park plan prepares again without advancing after the answer.",
       "mutate": [

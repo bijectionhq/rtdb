@@ -21,6 +21,21 @@
     "proof::laws::expired_keys_go": "verification/verus/bucket_run/laws.rs"
   },
   "controls": {
+    "destroy_before_expiry": {
+      "defect": "Request key destruction before the clock confirms expiry.",
+      "mutate": [{"file": "verification/verus/bucket_run/laws.rs", "find": "None => return (Some(act), Ghost(heard)),", "replace": "None => return (Some(Act::Destroy(())), Ghost(heard)),"}],
+      "expect": [{"file": "verification/verus/bucket_run/laws.rs", "function": "keys_go_only_after_their_expiry", "category": "postcondition not satisfied"}]
+    },
+    "silent_region_confirms_closure": {
+      "defect": "Report a closed bucket when a region never confirmed destruction.",
+      "mutate": [{"file": "verification/verus/bucket_run/laws.rs", "find": "let run = BucketRun { stage: Stage::Destroying };\n    run.on(Told::Failed(why))", "replace": "let run = BucketRun { stage: Stage::Closing };\n    run.on(Told::Closed)"}],
+      "expect": [{"file": "verification/verus/bucket_run/laws.rs", "function": "a_silent_region_leaves_the_bucket_open", "category": "postcondition not satisfied"}]
+    },
+    "expired_bucket_lives": {
+      "defect": "Keep an expired bucket and skip destruction.",
+      "mutate": [{"file": "verification/verus/bucket_run/laws.rs", "find": "run.on(Told::Expired(bucket))", "replace": "run.on(Told::Lives)"}],
+      "expect": [{"file": "verification/verus/bucket_run/laws.rs", "function": "expired_keys_go", "category": "postcondition not satisfied"}]
+    },
     "the_end_begins_with_the_destruction": {
       "defect": "The run takes the first answer as one about the keys, so it never judges the expiry.",
       "mutate": [

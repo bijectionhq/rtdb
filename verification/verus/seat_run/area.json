@@ -24,6 +24,26 @@
     "proof::laws::a_closed_writer_is_told": "verification/verus/seat_run/laws.rs"
   },
   "controls": {
+    "seat_before_open": {
+      "defect": "Seat a writer before opening it.",
+      "mutate": [{"file": "verification/verus/seat_run/laws.rs", "find": "None => return (Some(act), Ghost(heard), Ghost(taken)),", "replace": "None => return (Some(Act::Seat(())), Ghost(heard), Ghost(taken)),"}],
+      "expect": [{"file": "verification/verus/seat_run/laws.rs", "function": "a_seat_takes_the_log_once_over_the_database_that_it_judged", "category": "postcondition not satisfied"}]
+    },
+    "outside_reports_expected_epoch": {
+      "defect": "Report the expected version in place of the epoch outside the standing.",
+      "mutate": [{"file": "verification/verus/seat_run/laws.rs", "find": "run.on(Told::Outside(epoch))", "replace": "run.on(Told::Outside(expected))"}],
+      "expect": [{"file": "verification/verus/seat_run/laws.rs", "function": "a_log_outside_the_standing_seats_nobody", "category": "postcondition not satisfied"}]
+    },
+    "refusal_skips_close": {
+      "defect": "Return the refusal without closing the unseated writer.",
+      "mutate": [{"file": "verification/verus/seat_run/laws.rs", "find": "run.on(Told::Refused(writer, why))", "replace": "run.on(Told::Failed(why))"}],
+      "expect": [{"file": "verification/verus/seat_run/laws.rs", "function": "an_unseated_writer_is_closed", "category": "postcondition not satisfied"}]
+    },
+    "closed_writer_restarts_read": {
+      "defect": "Restart the database read after closing a refused writer.",
+      "mutate": [{"file": "verification/verus/seat_run/laws.rs", "find": "let run: SeatRun<P, F> = SeatRun { expected, stage: Stage::Closing(why) };\n    run.on(Told::Closed)", "replace": "let run: SeatRun<P, F> = SeatRun { expected, stage: Stage::Releasing };\n    run.on(Told::Released)"}],
+      "expect": [{"file": "verification/verus/seat_run/laws.rs", "function": "a_closed_writer_is_told", "category": "postcondition not satisfied"}]
+    },
     "seat_run_repeats_without_progress": {
       "defect": "The seat plan repeats the writer check instead of consuming its answer.",
       "mutate": [

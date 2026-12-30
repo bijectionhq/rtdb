@@ -21,6 +21,21 @@
     "proof::retire_run::RetireRun::step": "rust/crates/cell/src/lifecycle/seats/retire_run.rs"
   },
   "controls": {
+    "retired_head_repeats_read": {
+      "defect": "Ask for another read after finding no selected head.",
+      "mutate": [{"file": "verification/verus/retire_run/laws.rs", "find": "Next::Ask(_, run) => run.on(Told::Unselected),", "replace": "Next::Ask(_, _) => begin(),"}],
+      "expect": [{"file": "verification/verus/retire_run/laws.rs", "function": "a_repeat_after_the_release_removes_nothing", "category": "postcondition not satisfied"}]
+    },
+    "release_inverts_observation": {
+      "defect": "Reverse the follow-up observation of whether the move is gone.",
+      "mutate": [{"file": "verification/verus/retire_run/laws.rs", "find": "run.on(Told::Seen { gone })", "replace": "run.on(Told::Seen { gone: !gone })"}],
+      "expect": [{"file": "verification/verus/retire_run/laws.rs", "function": "a_release_without_an_answer_is_read_for", "category": "postcondition not satisfied"}]
+    },
+    "fenced_head_clears_due": {
+      "defect": "Clear a fenced head before adoption.",
+      "mutate": [{"file": "verification/verus/retire_run/laws.rs", "find": "run.on(Told::Selected { step: MoveStep::Fenced, head })", "replace": "run.on(Told::Selected { step: MoveStep::Adopted, head })"}],
+      "expect": [{"file": "verification/verus/retire_run/laws.rs", "function": "a_fenced_head_loses_no_due", "category": "postcondition not satisfied"}]
+    },
     "retire_run_repeats_without_progress": {
       "defect": "The source keeps reading the destination head without advancing retirement.",
       "mutate": [

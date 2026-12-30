@@ -21,6 +21,21 @@
     "proof::laws::a_disposed_replacement_is_not_born": "verification/verus/replacement_run/laws.rs"
   },
   "controls": {
+    "publish_before_erase_record": {
+      "defect": "Publish a replacement before recording open erases.",
+      "mutate": [{"file": "verification/verus/replacement_run/laws.rs", "find": "None => return (Some(act), Ghost(heard)),", "replace": "None => return (Some(Act::Publish(())), Ghost(heard)),"}],
+      "expect": [{"file": "verification/verus/replacement_run/laws.rs", "function": "open_erases_come_before_the_replacement", "category": "postcondition not satisfied"}]
+    },
+    "lost_publication_skips_confirmation": {
+      "defect": "Handle a lost publication answer as an earlier failure and skip confirmation.",
+      "mutate": [{"file": "verification/verus/replacement_run/laws.rs", "find": "let run = ReplacementRun { stage: Stage::Publishing };", "replace": "let run = ReplacementRun { stage: Stage::Owing };"}],
+      "expect": [{"file": "verification/verus/replacement_run/laws.rs", "function": "a_lost_answer_is_settled_by_a_look", "category": "postcondition not satisfied"}]
+    },
+    "disposed_replacement_imports": {
+      "defect": "Resume import after disposal.",
+      "mutate": [{"file": "verification/verus/replacement_run/laws.rs", "find": "let run = ReplacementRun { stage: Stage::Withdrawing };\n    run.on(Told::Withdrawn)", "replace": "let run = ReplacementRun { stage: Stage::Asking };\n    run.on(Told::Lives)"}],
+      "expect": [{"file": "verification/verus/replacement_run/laws.rs", "function": "a_disposed_replacement_is_not_born", "category": "postcondition not satisfied"}]
+    },
     "the_root_comes_before_the_open_erases": {
       "defect": "The contract and the step publish the root right after the files, so the open erases of the lost region are owed by nobody.",
       "mutate": [
