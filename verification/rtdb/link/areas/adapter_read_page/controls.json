@@ -1,5 +1,12 @@
 [
   {
+    "name": "zero_position_gets_a_stamp",
+    "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+    "find": "if position == 0 { None } else { Some(time) }",
+    "replace": "Some(time)",
+    "theorem": "link_goes_on_at"
+  },
+  {
     "name": "exclude_floor",
     "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
     "find": "at <= position))",

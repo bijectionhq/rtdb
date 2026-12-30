@@ -1,5 +1,12 @@
 [
   {
+    "name": "arrow_requires_a_seventh_byte",
+    "file": "rust/crates/format/src/magic.rs",
+    "find": "lead.len() >= 6 && lead[0] == 65u8",
+    "replace": "lead.len() > 6 && lead[0] == 65u8",
+    "theorem": "link_format_of"
+  },
+  {
     "name": "a_short_lead_names_parquet",
     "file": "rust/crates/format/src/magic.rs",
     "find": "lead.len() >= 4 && lead[0] == 80u8 && lead[1] == 65u8 && lead[2] == 82u8 && lead[3] == 49u8",

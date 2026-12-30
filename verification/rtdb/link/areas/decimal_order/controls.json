@@ -1,5 +1,12 @@
 [
   {
+    "name": "equal_decimals_sort_as_less",
+    "file": "rust/crates/scalar/src/decimal_order.rs",
+    "find": "spec fn by_value(left: int, right: int) -> Order {\n    if left < right {",
+    "replace": "spec fn by_value(left: int, right: int) -> Order {\n    if left <= right {",
+    "theorem": "link_decimal_order"
+  },
+  {
     "name": "scale_ignored",
     "file": "rust/crates/scalar/src/decimal_order.rs",
     "find": "        by_value(left, right * ten_to((left_scale - right_scale) as nat))",

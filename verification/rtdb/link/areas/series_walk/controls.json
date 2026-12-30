@@ -1,5 +1,26 @@
 [
   {
+    "name": "earlier_floor_wins",
+    "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
+    "find": "spec fn latest(left: u64, right: u64) -> u64 { if left < right { right } else { left }",
+    "replace": "spec fn latest(left: u64, right: u64) -> u64 { if left < right { left } else { right }",
+    "theorem": "link_trimmed"
+  },
+  {
+    "name": "last_instant_outside_window",
+    "file": "rust/crates/read/src/read/series/step.rs",
+    "find": "window matches Some(bounds) && bounds.0 <= at <= bounds.1",
+    "replace": "window matches Some(bounds) && bounds.0 <= at < bounds.1",
+    "theorem": "link_nearest"
+  },
+  {
+    "name": "reverse_walk_prefers_earlier",
+    "file": "rust/crates/read/src/read/series/step.rs",
+    "find": "if reverse { b < a } else { a < b }",
+    "replace": "a < b",
+    "theorem": "link_nearest"
+  },
+  {
     "name": "a_series_claims_edits_below_the_retained_floor",
     "file": "rust/crates/fold-persisted/src/history/signed_line.rs",
     "find": "out == latest(from, floor)",

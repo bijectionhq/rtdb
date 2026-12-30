@@ -1,5 +1,12 @@
 [
   {
+    "name": "equal_floor_still_needs_record",
+    "file": "rust/crates/writer/src/pipeline/floor_raise/raise_step.rs",
+    "find": "Some(floor) => floor < at,",
+    "replace": "Some(floor) => floor <= at,",
+    "theorem": "link_needs_record_spec"
+  },
+  {
     "name": "an_older_head_overrides_a_local_raise",
     "file": "rust/crates/writer/src/pipeline/kept_evidence/stock_step.rs",
     "find": "Some(observed) => if held < observed { observed } else { held }",

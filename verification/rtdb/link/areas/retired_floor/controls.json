@@ -1,5 +1,12 @@
 [
   {
+    "name": "minimum_time_is_real",
+    "file": "rust/crates/dr-recovery/src/family_head/retired_floor.rs",
+    "find": "spec fn real(at: i64) -> bool { i64::MIN < at && at < i64::MAX }",
+    "replace": "spec fn real(at: i64) -> bool { i64::MIN <= at && at < i64::MAX }",
+    "theorem": "link_retirement_evidence_spec"
+  },
+  {
     "name": "another_erase_at_the_position_can_replay",
     "file": "rust/crates/dr-recovery/src/family_head/erase_seal_step.rs",
     "find": "if !effect { Applied::Closed }",

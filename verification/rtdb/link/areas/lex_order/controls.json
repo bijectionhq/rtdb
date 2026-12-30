@@ -1,5 +1,12 @@
 [
   {
+    "name": "stop_key_is_included",
+    "file": "rust/crates/scalar/src/lex.rs",
+    "find": "Some(end) => precedes(key, end),",
+    "replace": "Some(end) => !precedes(end, key),",
+    "theorem": "below_stop_iff"
+  },
+  {
     "name": "a_bounded_scan_ignores_the_directory",
     "find": "owner = candidate ∧ selects_key start (some stop) key",
     "replace": "selects_key start (some stop) key",

@@ -1,5 +1,12 @@
 [
   {
+    "name": "posting_can_name_another_row",
+    "file": "rust/crates/typed-index/src/seek/posting.rs",
+    "find": "entry.1 == key && change_of(key, position, entry.0)",
+    "replace": "change_of(key, position, entry.0)",
+    "theorem": "link_every_row_posted"
+  },
+  {
     "name": "the_posting_orders_ids_before_positions",
     "file": "rust/crates/typed-index/src/seek/posting.rs",
     "find": "ordered_spec(place) + position_spec(position as nat) + id",

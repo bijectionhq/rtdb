@@ -1,5 +1,12 @@
 [
   {
+    "name": "duplicate_is_adjacent",
+    "file": "rust/crates/recovery-proof/src/verified_step.rs",
+    "find": "position == before + 1",
+    "replace": "position == before",
+    "theorem": "link_suffix_gap"
+  },
+  {
     "name": "the_base_omits_its_open_erase_record",
     "file": "rust/crates/dr-recovery/src/family_head/recovery/image/image_step.rs",
     "find": "root > 0 && erases > 0",

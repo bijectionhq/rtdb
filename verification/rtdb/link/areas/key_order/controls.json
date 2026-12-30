@@ -1,5 +1,12 @@
 [
   {
+    "name": "descending_keeps_less",
+    "file": "rust/crates/scalar/src/key_order.rs",
+    "find": "spec fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Greater,",
+    "replace": "spec fn reversed(order: Order) -> Order {\n    match order {\n        Order::Less => Order::Less,",
+    "theorem": "link_directed"
+  },
+  {
     "name": "equal_ranks_order_greater",
     "file": "rust/crates/scalar/src/key_order.rs",
     "find": "    } else if right < left {\n        Some(Order::Greater)",

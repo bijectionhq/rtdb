@@ -1,5 +1,19 @@
 [
   {
+    "name": "earlier_revision_wins",
+    "file": "rust/crates/cell-registers/src/standing/parked_step.rs",
+    "find": "{ if a < b { b } else { a } }",
+    "replace": "{ if a < b { a } else { b } }",
+    "theorem": "later_is_max"
+  },
+  {
+    "name": "merge_loses_first_non_erase",
+    "file": "rust/crates/cell-registers/src/standing/parked_step.rs",
+    "find": "Some(b) => Some(if a <= b { a } else { b }),",
+    "replace": "Some(b) => Some(if a <= b { b } else { a }),",
+    "theorem": "merged_is_mergeNonErase"
+  },
+  {
     "name": "an_ended_unseated_database_wakes",
     "file": "rust/crates/cell/src/lifecycle/acts/on_writer_step.rs",
     "find": "else if ended { Seat::Ended } else { Seat::Wake }",

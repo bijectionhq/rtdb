@@ -1,5 +1,19 @@
 [
   {
+    "name": "known_reply_clears_prior_doubt",
+    "file": "rust/crates/cell/src/control/act_sends_step.rs",
+    "find": "{ prior || unknown }",
+    "replace": "{ unknown }",
+    "theorem": "link_after"
+  },
+  {
+    "name": "marked_refusal_needs_another_mark",
+    "file": "rust/crates/cell/src/control/act_sends_step.rs",
+    "find": "{ prior && !marked }",
+    "replace": "{ prior && marked }",
+    "theorem": "link_needs_mark"
+  },
+  {
     "name": "leaving_interrupts_a_started_act",
     "file": "rust/crates/cell/src/lifecycle/started_step.rs",
     "find": "out == (begun || asked)",

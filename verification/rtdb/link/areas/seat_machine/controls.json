@@ -1,5 +1,19 @@
 [
   {
+    "name": "served_epoch_admitted_again",
+    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "find": "match marks.served { Some(high) => high < epoch, None => true }",
+    "replace": "match marks.served { Some(high) => high <= epoch, None => true }",
+    "theorem": "link_admits"
+  },
+  {
+    "name": "occupancy_forgets_the_epoch",
+    "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
+    "find": "if epoch_admits(marks, epoch) { SeatEpochs { served: Some(epoch) } } else { marks }",
+    "replace": "if epoch_admits(marks, epoch) { SeatEpochs { served: None } } else { marks }",
+    "theorem": "link_seat_step"
+  },
+  {
     "name": "seat_take_keeps_serving",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
     "find": "            Some(e) => (marks, None, ISet::new(|x: u64| x == e || held.contains(x))),",

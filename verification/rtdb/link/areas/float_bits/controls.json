@@ -1,5 +1,12 @@
 [
   {
+    "name": "equal_integer_sorts_as_less",
+    "file": "rust/crates/scalar/src/scalar_order.rs",
+    "find": "spec fn int_order(left: int, right: int) -> Order {\n    if left < right {",
+    "replace": "spec fn int_order(left: int, right: int) -> Order {\n    if left <= right {",
+    "theorem": "link_int_float_order"
+  },
+  {
     "name": "infinity_is_nan",
     "file": "rust/crates/scalar/src/float_bits.rs",
     "find": "magnitude_of(bits) > 9218868437227405312",

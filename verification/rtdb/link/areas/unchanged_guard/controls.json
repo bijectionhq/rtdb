@@ -1,5 +1,26 @@
 [
   {
+    "name": "blank_counts_as_a_put",
+    "file": "rust/crates/query/src/judge/row_history.rs",
+    "find": "Kind::Put { .. } => true,\n        Kind::Blank => false,",
+    "replace": "Kind::Put { .. } => true,\n        Kind::Blank => true,",
+    "theorem": "link_explained"
+  },
+  {
+    "name": "blank_ends_the_row",
+    "file": "rust/crates/query/src/judge/row_history.rs",
+    "find": "Kind::Blank => false,\n        Kind::Erase => true,",
+    "replace": "Kind::Blank => true,\n        Kind::Erase => true,",
+    "theorem": "link_gone"
+  },
+  {
+    "name": "evidence_at_the_cut_is_late",
+    "file": "rust/crates/query/src/judge/evidence.rs",
+    "find": "at matches Some(position) ==> position <= through",
+    "replace": "at matches Some(position) ==> position < through",
+    "theorem": "link_is_of_window_spec"
+  },
+  {
     "name": "every_row_must_be_picked",
     "file": "rust/crates/query/src/judge/unchanged.rs",
     "find": "forall|row: R| #[trigger] rows(row) ==> !picked(row)",

@@ -1,5 +1,19 @@
 [
   {
+    "name": "idle_load_is_due",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "spec fn due(load: LoadFacts) -> bool { load.work && load.full",
+    "replace": "spec fn due(load: LoadFacts) -> bool { load.full",
+    "theorem": "link_next_step"
+  },
+  {
+    "name": "work_without_share_is_worth_a_root",
+    "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
+    "find": "spec fn worth(load: LoadFacts) -> bool { load.work && load.share",
+    "replace": "spec fn worth(load: LoadFacts) -> bool { load.work",
+    "theorem": "link_next_step"
+  },
+  {
     "name": "a_changed_action_inherits_the_delay",
     "file": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs",
     "find": "if same_step && previous == current { Some(run) }",

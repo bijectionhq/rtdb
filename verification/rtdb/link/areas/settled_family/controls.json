@@ -1,5 +1,12 @@
 [
   {
+    "name": "ended_fork_still_needs_proof",
+    "file": "rust/crates/erase-ledger/src/settled/family.rs",
+    "find": "{ fork.ended || fork.proven }",
+    "replace": "{ fork.proven }",
+    "theorem": "link_all_answered_spec"
+  },
+  {
     "name": "the_first_unproved_fork_is_skipped",
     "file": "rust/crates/erase-ledger/src/settled/family.rs",
     "find": "0 <= i < forks.len()",

@@ -1,5 +1,12 @@
 [
   {
+    "name": "shared_boundary_is_foreign",
+    "file": "rust/crates/erasure/src/passes/erasure/line_step.rs",
+    "find": "spec fn alike(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(through) => version <= through, None => false }",
+    "replace": "spec fn alike(shared: Option<u64>, version: u64) -> bool {\n    match shared { Some(through) => version < through, None => false }",
+    "theorem": "link_means_one_commit"
+  },
+  {
     "name": "only_incomplete_disposal_earns_credit",
     "file": "rust/crates/erasure/src/passes/erasure/erasure_step.rs",
     "find": "Some(complete) => if complete { Some((database, through)) } else { None },",
