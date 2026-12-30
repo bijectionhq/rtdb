@@ -14,7 +14,7 @@ use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
 use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, unasked}, access_step::{Opens, has_access, read_begins}, basis::{Asks, Confirm, Declares, Stage, confirm, opens_confirmed, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, unasked}, access_step::{Opens, has_access, read_begins}, basis::{Asks, Confirm, Declares, Stage, confirm, opens_confirmed}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -39,12 +39,12 @@ use phase::ReadPin;
 use transaction_step::{PinInstall, Retention};
 use session_state_step::{
     CharacteristicsTarget, CommitAction, DatabaseChangeGate,
-    PinFetchAction, ReadBasisDispatch, ReturningGate,
+    PinFetchAction, ReadBasisDispatch,
     StageApplyAction, characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target,
     effective_async_flag,
     executes_as_autocommit,
-    returning_gate, submit_needs_default_tz,
+    submit_needs_default_tz,
 };
 pub use crate::txn::basis::FailedBy;
 pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
@@ -656,13 +656,12 @@ impl SessionState {
     fn check_characteristics_shape(&self, access: &Option<AccessSettings>) -> Result<()> {
         let to = declaration(access);
         let fixed = "SET TRANSACTION must be called before any query or write";
-        transaction_step::characteristic_reply(
-            shape(self.txn.stands(), self.auto_commit, to),
+        transaction_step::characteristic_access(self.txn.stands(), self.auto_commit, to, (
             (crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction"),
             (CHARACTERISTICS_FIXED, fixed),
             (LATE_KEY, fixed),
             (KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY"),
-        ).map_err(|(code, message)| Anomaly::from_code(code, message))
+        )).map_err(|(code, message)| Anomaly::from_code(code, message))
     }
     fn updated_scope_for_characteristics(&self, settings: &TransactionSettings, memory: &Arc<MemoryBudget>) -> Result<Scope> {
         let mut scope = self.scope();
@@ -1021,18 +1020,18 @@ impl SessionState {
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
     ) -> Result<rtdb_tx_contract::returned_rows::ReturnedRows> {
         let has_schema = statement.prepared_schema().is_some();
-        if matches!(returning_gate(has_schema, false), ReturningGate::MissingSchema) {
-            return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "Prepared statement has no RETURNING result"));
-        }
+        let check = |keyed| transaction_step::returning_access(
+            has_schema, keyed, "Prepared statement has no RETURNING result",
+            "RETURNING requires a transaction without a client retry key",
+        ).map_err(|message| Anomaly::from_code(crate::errors::STATEMENT_KIND, message));
+        check(false)?;
         let operation = statement.scheduled_dml(arguments.map(crate::BoundSqlArguments::into_arguments), self.effective_timezone())?;
         self.revalidate().await?;
         self.service.require_writable()?;
         self.require_usable_transaction()?;
         self.require_write()?;
         let has_key = matches!(&self.txn, TxnState::Writing(tx) if tx.key().is_some());
-        if matches!(returning_gate(has_schema, has_key), ReturningGate::HasRetryKey) {
-            return Err(Anomaly::from_code(crate::errors::STATEMENT_KIND, "RETURNING requires a transaction without a client retry key"));
-        }
+        check(has_key)?;
         self.stage_operation(operation, true).await?.ok_or_else(|| {
             Anomaly::from_code(crate::errors::TRANSACTION_STATE, "The write did not produce its RETURNING result")
         })
@@ -1044,8 +1043,7 @@ impl SessionState {
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
         let scope = self.scope();
-        require_access(&scope)?;
-        match stage(self.txn.stands()) {
+        match transaction_step::stage_access(scope.access, self.txn.stands()) {
             Stage::Begins => self.txn = TxnState::writing(scope),
             Stage::Continues => {}
             Stage::ReadOnly => return Err(read_only()),

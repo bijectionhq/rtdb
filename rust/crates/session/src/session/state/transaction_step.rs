@@ -10,7 +10,7 @@ use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 use crate::session::{CommitResult, OptionUpdate};
 use crate::txn::{
     access_step::{Lone, Opens, lone_opens, opens, takes_writes},
-    basis::{Declares, FailedBy, Shape, Stands, Zone, moves_zone},
+    basis::{Declares, FailedBy, Shape, Stage, Stands, Zone, moves_zone, shape, stage},
     unasked_step::{Found, ends_as_rollback, stays_open, unasked},
 };
 use rtdb_value::{error::Key, outcome::OutcomeEffect};
@@ -20,7 +20,7 @@ use super::session_state_step::{SubmitReplyClass, classify_submit_reply, resolve
 
 use crate::txn::basis::{Asks, Confirm, Heard as Reply, ReadAt, Rows, confirm, hears, read_at, rows};
 use super::session_state_step::{
-    CommitAction, CommitPhase, FixedPinTarget, PinFetchAction, ReadBasisDispatch, StageApplyAction,
+    CommitAction, CommitPhase, FixedPinTarget, PinFetchAction, ReadBasisDispatch, ReturningGate, StageApplyAction, returning_gate,
     commit_action, fixed_pin_target, pin_fetch_action, read_basis_dispatch, should_retry_linearizable, stage_apply_action,
 };
 
@@ -479,4 +479,43 @@ pub(super) fn characteristic_reply<E>(verdict: Shape, outside: E, fixed: E, late
         Shape::LateKey => Err(late),
         Shape::DropsKey => Err(dropped),
     }
+}
+
+/// A read-only scope vetoes a write even before the transaction fixes its basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Begins <==> !(access is ReadOnly) && (stands is Idle || stands is Undeclared),
+    out is Continues <==> !(access is ReadOnly) && (stands is Unopened || stands is Staged),
+    out is ReadOnly <==> access is ReadOnly || stands is Declared || stands is Pinned || stands is Failed,
+))]
+pub(super) fn stage_access(access: Opens, stands: Stands) -> Stage {
+    match write_access(access) {
+        Err(()) => Stage::ReadOnly,
+        Ok(()) => stage(stands),
+    }
+}
+
+/// Check the schema before scheduling and the key after transaction admission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !schema { Err(missing) } else if keyed { Err(retry) } else { Ok(()) },
+))]
+pub(super) fn returning_access<E>(schema: bool, keyed: bool, missing: E, retry: E) -> Result<(), E> {
+    match returning_gate(schema, keyed) {
+        ReturningGate::MissingSchema => Err(missing),
+        ReturningGate::HasRetryKey => Err(retry),
+        ReturningGate::Proceed => Ok(()),
+    }
+}
+
+/// A fixed transaction rejects a new key specifically, even when the ordinary refusal has the same SQLSTATE.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match stands {
+        Stands::Idle if auto_commit => Err(errors.0),
+        Stands::Pinned | Stands::Staged { .. } | Stands::Failed =>
+            if to == (Declares::ReadWrite { keyed: true }) { Err(errors.2) } else { Err(errors.1) },
+        Stands::Unopened { keyed: true } if to is ReadOnly => Err(errors.3),
+        _ => Ok(()),
+    },
+))]
+pub(super) fn characteristic_access<E>(stands: Stands, auto_commit: bool, to: Declares, errors: (E, E, E, E)) -> Result<(), E> {
+    characteristic_reply(shape(stands, auto_commit, to), errors.0, errors.1, errors.2, errors.3)
 }

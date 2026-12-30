@@ -192,9 +192,9 @@ impl SubmittingMachine {
 
     /// A submission state machine starting at `now`, with budget `min(now + statement_timeout, not_after)`.
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>) -> Self {
-        let timeout_ns = client_step::statement_budget_ns(statement_timeout.map(|duration| duration.as_nanos()));
+        let timeout_ns = statement_timeout.map(|duration| duration.as_nanos());
         Self {
-            budget: budget::start(now, key.not_after(), timeout_ns),
+            budget: key_step::submission_budget(now, key.not_after(), timeout_ns),
             key,
             standing: Standing::Clean,
             last_retry_after: None,
@@ -247,8 +247,7 @@ impl SubmittingMachine {
 
     /// Charge at least the planned wait even when the monotonic tick repeats.
     pub fn on_wait_completed(&mut self, elapsed: Duration) {
-        let floor_ns = client_step::wait_floor_ns(self.last_retry_after.map(|floor| floor.as_nanos()));
-        self.budget.complete(elapsed.as_nanos(), floor_ns);
+        key_step::charge_wait(&mut self.budget, elapsed.as_nanos(), self.last_retry_after.map(|floor| floor.as_nanos()));
     }
 
     /// Produces the terminal cancellation anomaly when cancelled during a retry wait.
@@ -263,11 +262,9 @@ impl SubmittingMachine {
     }
 
     fn plan_pause(&mut self, now: Timestamp, reply: &Anomaly) -> RetryAction {
-        let hint = client_step::remember_hint(
-            &mut self.last_retry_after, reply.retry_after().map(|floor| (floor.as_nanos(), floor)),
-        );
-        let (allowed, wait) = self.budget.planned_delay(now, self.backoff(), hint);
-        match client_step::retry_wait(allowed, wait) {
+        let backoff = self.backoff();
+        let hint = reply.retry_after().map(|floor| (floor.as_nanos(), floor));
+        match key_step::plan_retry(&mut self.budget, now, backoff, &mut self.last_retry_after, hint) {
             Some(delay) => RetryAction::Wait(delay),
             None => RetryAction::Stop(self.finish_budget_lapsed()),
         }

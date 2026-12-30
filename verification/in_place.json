@@ -149535,6 +149535,12 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::stage_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::returning_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::characteristic_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::txn::key_step::submission_budget": "rust/crates/session/src/txn/key_step.rs",
+        "rtdb_session::txn::key_step::plan_retry": "rust/crates/session/src/txn/key_step.rs",
+        "rtdb_session::txn::key_step::charge_wait": "rust/crates/session/src/txn/key_step.rs",
         "rtdb_session::session::state::transaction_step::retention": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::pin_install": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::request_access": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -149995,6 +150001,90 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_stage_access_scope": {
+          "function": "rtdb_session::session::state::transaction_step::stage_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Err(()) => Stage::ReadOnly",
+          "replace": "Err(()) => Stage::Begins",
+          "defect": "Starts a write in a read-only scope."
+        },
+        "session_stage_access_phase": {
+          "function": "rtdb_session::session::state::transaction_step::stage_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(()) => stage(stands)",
+          "replace": "Ok(()) => stage(Stands::Idle)",
+          "defect": "Restarts an existing write and loses staged work."
+        },
+        "session_returning_access_schema": {
+          "function": "rtdb_session::session::state::transaction_step::returning_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReturningGate::MissingSchema => Err(missing)",
+          "replace": "ReturningGate::MissingSchema => Ok(())",
+          "defect": "Schedules RETURNING without a prepared schema."
+        },
+        "session_returning_access_key": {
+          "function": "rtdb_session::session::state::transaction_step::returning_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReturningGate::HasRetryKey => Err(retry)",
+          "replace": "ReturningGate::HasRetryKey => Ok(())",
+          "defect": "Admits RETURNING under a client retry key."
+        },
+        "session_characteristic_access_outside": {
+          "function": "rtdb_session::session::state::transaction_step::characteristic_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "shape(stands, auto_commit, to)",
+          "replace": "shape(stands, false, to)",
+          "defect": "Accepts SET TRANSACTION outside an explicit transaction in auto-commit mode."
+        },
+        "session_characteristic_access_late": {
+          "function": "rtdb_session::session::state::transaction_step::characteristic_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "errors.0, errors.1, errors.2, errors.3",
+          "replace": "errors.0, errors.2, errors.1, errors.3",
+          "defect": "Exchanges the late-key refusal and the ordinary fixed-characteristics refusal."
+        },
+        "session_submission_budget_timeout": {
+          "function": "rtdb_session::txn::key_step::submission_budget",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::statement_budget_ns(timeout)",
+          "replace": "client_step::statement_budget_ns(None)",
+          "defect": "Lets the submission outlive its statement timeout."
+        },
+        "session_submission_budget_horizon": {
+          "function": "rtdb_session::txn::key_step::submission_budget",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "budget::start(now, horizon,",
+          "replace": "budget::start(now, Timestamp::MAX,",
+          "defect": "Discards the key horizon when starting the budget."
+        },
+        "session_plan_retry_hint": {
+          "function": "rtdb_session::txn::key_step::plan_retry",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::remember_hint(last, hint)",
+          "replace": "client_step::remember_hint(last, None)",
+          "defect": "Forgets the latest retry delay before selecting a wait."
+        },
+        "session_plan_retry_spent": {
+          "function": "rtdb_session::txn::key_step::plan_retry",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::retry_wait(allowed, wait)",
+          "replace": "client_step::retry_wait(true, wait)",
+          "defect": "Sleeps even when the delay exhausts the remaining budget."
+        },
+        "session_charge_wait_elapsed": {
+          "function": "rtdb_session::txn::key_step::charge_wait",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "limit.complete(elapsed,",
+          "replace": "limit.complete(0,",
+          "defect": "Ignores elapsed time beyond the planned delay."
+        },
+        "session_charge_wait_floor": {
+          "function": "rtdb_session::txn::key_step::charge_wait",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::wait_floor_ns(hint)",
+          "replace": "client_step::wait_floor_ns(None)",
+          "defect": "Undercharges a retry hint when the monotonic tick repeats."
+        },
         "session_retention_forget": {
           "function": "rtdb_session::session::state::transaction_step::retention",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",
