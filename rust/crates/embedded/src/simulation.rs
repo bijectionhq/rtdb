@@ -72,7 +72,7 @@ impl NvmeCachePort for FaultDisk {
     fn write(&self, block: &Block, ciphertext: &Bytes) -> io::Result<()> {
         let media = self.media.lock();
         media.powered()?;
-        if media.capacity.is_some_and(|limit| block.offset() + block.length() as u64 > limit) {
+        if simulation_step::exceeds_capacity(media.capacity, block.offset(), block.length() as u64) {
             return Err(io::ErrorKind::StorageFull.into());
         }
         if media.fails(media.faults.failed_write)? { return Err(io::ErrorKind::WriteZero.into()); }

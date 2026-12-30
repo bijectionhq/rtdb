@@ -10661,10 +10661,12 @@ rust/crates/embedded/src/simulation.rs	get	shell	reads one file behind the fault
 rust/crates/embedded/src/simulation.rs	guard_images	shell	passes the call on to the shelf
 rust/crates/embedded/src/simulation.rs	holds	shell	searches the images and the log for some bytes
 rust/crates/embedded/src/simulation.rs	initialized	shell	marks that the log of a creation exists
+rust/crates/embedded/src/simulation.rs	inject_nvme	shell	passes the requested fault to the simulated NVMe disk
 rust/crates/embedded/src/simulation.rs	lock_images	shell	passes the call on to the shelf
 rust/crates/embedded/src/simulation.rs	lost_power	shell	reads both marks of a cut
 rust/crates/embedded/src/simulation.rs	names	shell	lists the files behind the faults of a read
 rust/crates/embedded/src/simulation.rs	new	shell	makes a machine with an empty disk
+rust/crates/embedded/src/simulation.rs	nvme_cache	shell	mounts a simulated cache with the supplied capacity on the shared disk
 rust/crates/embedded/src/simulation.rs	open	shell	opens under the standalone profile
 rust/crates/embedded/src/simulation.rs	open_as	shell	takes the session; simulation_step::opening decides, and an uncertain marker is published first
 rust/crates/embedded/src/simulation.rs	open_registered	shell	opens under the profile of the kind
@@ -10674,9 +10676,11 @@ rust/crates/embedded/src/simulation.rs	publish	shell	checks the power, then draw
 rust/crates/embedded/src/simulation.rs	put	shell	stores one file behind the faults of a write
 rust/crates/embedded/src/simulation.rs	read	shell	checks the power, then draws for a failed read
 rust/crates/embedded/src/simulation.rs	remove	shell	removes one file behind the faults of a write
+rust/crates/embedded/src/simulation.rs	sealed_fixture	shell	test-support fixture that publishes a sealed page and returns its pool, key and pages
 rust/crates/embedded/src/simulation.rs	set_capacity	shell	gives the capacity to the log and the machine
 rust/crates/embedded/src/simulation.rs	set_faults	shell	gives the rates to the log and the machine
 rust/crates/embedded/src/simulation.rs	site	shell	takes the images for the opening and joins its parts
+rust/crates/embedded/src/simulation.rs	write	shell	checks power, asks simulation_step::exceeds_capacity before drawing a write fault, then writes the ciphertext
 rust/crates/embedded/src/site.rs	acquire	shell	takes the creation lock and lets site_w40_step::claiming judge the layout that it reads under the lock
 rust/crates/embedded/src/site.rs	begin	shell	takes the image lock, clears the claimed site, and makes and syncs its image directory
 rust/crates/embedded/src/site.rs	clear	shell	removes the parts of an unfinished creation

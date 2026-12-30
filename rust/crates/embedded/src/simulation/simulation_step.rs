@@ -134,3 +134,17 @@ pub(super) fn concluded<P>(kind: P, uncertain: Option<bool>) -> Publication<P> {
 pub(super) fn strikes(draw: u32, rate: u32) -> bool {
     draw % 1_000 < rate
 }
+
+/// A write ending exactly at the disk limit fits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (match capacity {
+        None => false,
+        Some(limit) => offset as int + length as int > limit as int,
+    }),
+))]
+pub(super) fn exceeds_capacity(capacity: Option<u64>, offset: u64, length: u64) -> bool {
+    match capacity {
+        None => false,
+        Some(limit) => offset > limit || length > limit - offset,
+    }
+}

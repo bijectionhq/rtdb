@@ -18,6 +18,7 @@
     "proof::simulation_step::crashed": "rust/crates/embedded/src/simulation/simulation_step.rs",
     "proof::simulation_step::concluded": "rust/crates/embedded/src/simulation/simulation_step.rs",
     "proof::simulation_step::strikes": "rust/crates/embedded/src/simulation/simulation_step.rs",
+    "proof::simulation_step::exceeds_capacity": "rust/crates/embedded/src/simulation/simulation_step.rs",
     "proof::laws::a_crash_keeps_the_owner": "verification/verus/embedded_simulation/laws.rs",
     "proof::laws::a_second_crash_changes_nothing": "verification/verus/embedded_simulation/laws.rs",
     "proof::laws::only_a_held_barrier_survives_a_crash": "verification/verus/embedded_simulation/laws.rs",
@@ -242,6 +243,57 @@
         {
           "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
           "function": "strikes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_rejects_exact_fit": {
+      "defect": "Reject a write whose end is exactly the disk capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "length > limit - offset",
+          "replace": "length >= limit - offset"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "exceeds_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_ignores_offset": {
+      "defect": "Compare the write length with the entire disk instead of the remaining space.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "length > limit - offset",
+          "replace": "length > limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "exceeds_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_simulation_rejects_unlimited_disk": {
+      "defect": "Refuse every write when the disk has no capacity limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "find": "None => false,\n        Some(limit) => offset > limit",
+          "replace": "None => true,\n        Some(limit) => offset > limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/simulation/simulation_step.rs",
+          "function": "exceeds_capacity",
           "category": "postcondition not satisfied"
         }
       ]
