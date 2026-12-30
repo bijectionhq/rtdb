@@ -15184,7 +15184,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit goes to a function that has a control already, and breaks an arm, argument or clause that no register breaks in the same way.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   On 2026-12-30 the mounted `session_transactions` area verified 94 required session functions and rejected 6 controls (Verus cache `732ca1f36af3446b9ad3f673d8d5b1111e7a5ea2393190c321a68639414b447b`).
-  On 2026-12-30 the mounted `session_entry` area verified 25 required session functions and rejected 8 controls (Verus cache `60eb13ab9b1a1198771e3bb9059f09163c916dad9879541d591eeed0db9bf943`).
+  On 2026-12-30 the mounted `session_entry` area verified 25 required session functions and rejected 8 controls (Verus cache `9349c461ef99979d1b48177ea5285a0592e9845ce21731c1b5261670956f4995`).
+  After `725104daef0`, `session_values` verified 82 required functions including 58 in session and rejected 91 controls (Verus cache `99ac20e33552d70374ee7ec904d3a78d5a79a26438273cc1d81cb79a6d71c57c`).
+  The `admission_step` module in `w14_c09_steps` verified 32 required functions and rejected both `attached_replay` controls.
+  The `interruption` module in `error_codes` verified `is_statement_cancellation` and rejected both substitutions for the cancellation check.
+  Those last two runs covered only the named modules and controls.
   Cargo Verus stopped before checking the session crate at Logkeeper `7adab900279a` (`src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`).
   - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
 - **test(in-place): 50 planted errors in `in_place.json`, over 42 functions of `session`, `storage-encoding`, `adapter-services`, `erasure` and `writer` (2026-12-30, by reading).** Each required function already has a control, in `in_place.json` or an `area.json`.

@@ -8120,6 +8120,10 @@
       "status": "unproved"
     },
     {
+      "id": "verus/session_entry",
+      "status": "pass"
+    },
+    {
       "id": "verus/session_floor",
       "status": "unproved"
     },
@@ -8128,8 +8132,12 @@
       "status": "unproved"
     },
     {
+      "id": "verus/session_transactions",
+      "status": "pass"
+    },
+    {
       "id": "verus/session_values",
-      "status": "unproved"
+      "status": "pass"
     },
     {
       "id": "verus/settings_end",

@@ -102,6 +102,9 @@ mod ledger_step;
 #[path = "../../../rust/crates/cell/src/lifecycle/serving/peer_identity.rs"]
 mod peer_identity;
 
+#[path = "../../../rust/crates/session/src/statement_time/interruption.rs"]
+mod interruption;
+
 mod laws;
 
 fn main() {}

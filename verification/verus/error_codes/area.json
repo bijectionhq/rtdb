@@ -1,6 +1,7 @@
 {
-  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. Key ranges retain their endpoints or return the declared invalid range refusal. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
+  "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. Key ranges retain their endpoints or return the declared invalid range refusal. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied. Only an unqualified cancellation can be reported as a statement timeout.",
   "caller_sources": [
+    "rust/crates/session/src/statement_time.rs",
     "rust/crates/cell/src/dues/ledger.rs",
     "rust/crates/cell/src/lifecycle/serving.rs",
     "rust/crates/value/src/error.rs",
@@ -11,6 +12,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interruption::is_statement_cancellation": "rust/crates/session/src/statement_time/interruption.rs",
     "proof::ledger_step::ledger_answer": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
     "proof::peer_identity::unauthenticated": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
     "proof::public::Detail::of_wire_injective": "rust/crates/value/src/error/public.rs",
@@ -85,6 +87,16 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "session_detailed_cancellation": {
+      "defect": "Retell a cancellation with a specific public detail as a statement timeout.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))", "replace": "matches!(reason.kind, Kind::Interrupted(InterruptedKind::Cancelled))"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "function": "is_statement_cancellation", "category": "postcondition not satisfied"}]
+    },
+    "session_expired_instead_of_cancelled": {
+      "defect": "Treat the expiry of a separate deadline as a statement cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))", "replace": "reason.is(&Kind::Interrupted(InterruptedKind::DeadlineExceeded))"}],
+      "expect": [{"file": "rust/crates/session/src/statement_time/interruption.rs", "function": "is_statement_cancellation", "category": "postcondition not satisfied"}]
+    },
     "a_written_entry_reads_as_unshown": {
       "defect": "Hide an entry that the ledger shows.",
       "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),", "replace": "Ok(Some(_)) => Ok(LedgerSays::Unshown),"}],
