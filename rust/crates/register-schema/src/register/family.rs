@@ -11,9 +11,8 @@ use vstd::prelude::*;
 use super::WriteDiscipline;
 
 /// The durable `<owner>` key segment of a [`RegisterFamily`], declared by [`register_owner!`](crate::register_owner).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Owner {
     pub(super) segment: &'static str,
 }
@@ -34,9 +33,8 @@ impl Owner {
 }
 
 /// Scope kind leading every register key: `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ScopeKind {
     Pool,
     Cell,
@@ -57,9 +55,8 @@ impl ScopeKind {
 
 /// IAM grant class carried in every register key so Terraform writes one statement per
 /// `(role, scope kind, class)` without enumerating families (T45).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GrantClass {
     /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence). Control may replace the value
     /// it observed, and neither creates nor deletes one.
@@ -118,9 +115,8 @@ impl GrantClass {
 ///
 /// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting
 /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RegisterFamily {
     pub(super) grant_class: GrantClass,
     pub(super) write_discipline: WriteDiscipline,
@@ -130,9 +126,8 @@ pub struct RegisterFamily {
 }
 
 /// The physical, unqualified register namespace before choosing a scope name.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisterNamespace {
     Scope(ScopeKind),
     Class(GrantClass),

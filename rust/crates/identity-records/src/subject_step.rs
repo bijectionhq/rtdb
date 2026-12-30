@@ -11,9 +11,8 @@
 use vstd::prelude::*;
 
 /// Pure discriminator of `NodePool` variants.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PoolTag {
     Control,
     Ingress,
@@ -21,9 +20,8 @@ pub enum PoolTag {
 }
 
 /// How `ClientDomain::hostname` formats the certified client listener DNS name for a pool.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostnameMode {
     None,
     Wildcard,
@@ -31,9 +29,8 @@ pub enum HostnameMode {
 }
 
 /// Which RTDB role URI, if any, a `PoolRole` carries in its certificate.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleUriKind {
     Follower,
     AnalyticalReader,
