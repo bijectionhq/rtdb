@@ -43,6 +43,26 @@
     "proof::laws::a_process_waits_only_so_long": "verification/verus/membership_step/laws.rs"
   },
   "controls": {
+    "renewal_discards_planned_expiry": {
+      "defect": "Drop the planned expiry before handling an absent record or transport failure.",
+      "mutate": [{"file": "verification/verus/membership_step/link_projection.rs", "find": "renew_step(&current, now, prior_expiry, write)", "replace": "renew_step(&current, now, None, write)"}],
+      "expect": [{"file": "verification/verus/membership_step/link_projection.rs", "function": "renewal_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "renewal_reuses_previous_tag": {
+      "defect": "Advertise the old tag after a successful renewal.",
+      "mutate": [{"file": "verification/verus/membership_step/link_projection.rs", "find": "RenewWriteOutcome::Applied { tag: written, expires_at_millis: applied_until }", "replace": "RenewWriteOutcome::Applied { tag, expires_at_millis: applied_until }"}],
+      "expect": [{"file": "verification/verus/membership_step/link_projection.rs", "function": "renewal_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "renewal_readback_uses_proposed_expiry": {
+      "defect": "Treat the proposed expiry as the expiry read back from the store.",
+      "mutate": [{"file": "verification/verus/membership_step/link_projection.rs", "find": "RenewWriteOutcome::ConflictOwnPresent { tag: written, expires_at_millis: expiry }", "replace": "RenewWriteOutcome::ConflictOwnPresent { tag: written, expires_at_millis: applied_until }"}],
+      "expect": [{"file": "verification/verus/membership_step/link_projection.rs", "function": "renewal_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "renewal_loses_lapsed_tag": {
+      "defect": "Discard the last known tag when reconstructing a lapsed membership.",
+      "mutate": [{"file": "verification/verus/membership_step/link_projection.rs", "find": "last_tag: if tagged { Some(tag) } else { None }", "replace": "last_tag: None"}],
+      "expect": [{"file": "verification/verus/membership_step/link_projection.rs", "function": "renewal_projects_to_the_link", "category": "assertion failed"}]
+    },
     "displaced_agent_restarts": {
       "defect": "Plan a new advertisement after displacement.",
       "mutate": [

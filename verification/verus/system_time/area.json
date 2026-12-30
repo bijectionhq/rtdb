@@ -181,6 +181,71 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "project_time_without_lead": {
+      "defect": "Ignore the configured lead limit when projecting a hinted time.",
+      "mutate": [{"file": "verification/verus/system_time/link_projection.rs", "find": "assign_native(lead, previous, request)", "replace": "assign_native(None, previous, request)"}],
+      "expect": [{"file": "verification/verus/system_time/link_projection.rs", "function": "time_assignment_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "project_time_without_predecessor": {
+      "defect": "Treat every projected assignment as the first commit.",
+      "mutate": [{"file": "verification/verus/system_time/link_projection.rs", "find": "assign_native(lead, previous, request)", "replace": "assign_native(lead, None, request)"}],
+      "expect": [{"file": "verification/verus/system_time/link_projection.rs", "function": "time_assignment_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "project_observation_as_hint": {
+      "defect": "Replace a supplied hint with the observed clock.",
+      "mutate": [{"file": "verification/verus/system_time/link_projection.rs", "find": "TimeReq::Hint { hint: supplied, observed }", "replace": "TimeReq::Hint { hint: observed, observed }"}],
+      "expect": [{"file": "verification/verus/system_time/link_projection.rs", "function": "time_assignment_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "endpoint_hint_is_capped": {
+      "defect": "Clamp an unbounded hint at the observed time and hide endpoint exhaustion.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let hinted = assign(None, None, TimeReq::Hint", "replace": "let hinted = assign(Some(0), None, TimeReq::Hint"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "no_assignment_uses_the_open_endpoint", "category": "assertion failed"}]
+    },
+    "first_clock_inherits_epoch": {
+      "defect": "Give the first commit an artificial predecessor at the epoch.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let assigned = assign(None, None, TimeReq::Observed(candidate));", "replace": "let assigned = assign(None, Some(0), TimeReq::Observed(candidate));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "first_uses_the_clock", "category": "assertion failed"}]
+    },
+    "advancing_clock_reads_previous": {
+      "defect": "Read the predecessor as the new observation even when the clock advanced.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "requires previous < candidate < i64::MAX,\n{\n    let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));", "replace": "requires previous < candidate < i64::MAX,\n{\n    let assigned = assign(None, Some(previous), TimeReq::Observed(previous));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "an_advancing_clock_is_used_unchanged", "category": "assertion failed"}]
+    },
+    "automatic_clock_forgets_head": {
+      "defect": "Assign a time without the head that the commit must advance.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "every_automatic_assignment_advances(previous: i64, candidate: i64) {\n    let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));", "replace": "every_automatic_assignment_advances(previous: i64, candidate: i64) {\n    let assigned = assign(None, None, TimeReq::Observed(candidate));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "every_automatic_assignment_advances", "category": "assertion failed"}]
+    },
+    "settled_read_assumes_requested_head": {
+      "defect": "Use the requested time itself as evidence that the head has settled it.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let held = settled(last, asked);", "replace": "let held = settled(Some(asked), asked);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_settled_time_gains_no_commit", "category": "assertion failed"}]
+    },
+    "stalled_clock_steps_from_candidate": {
+      "defect": "Advance from the stalled observation instead of the predecessor.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "requires candidate <= previous, previous + 1 < i64::MAX,\n{\n    let assigned = assign(None, Some(previous), TimeReq::Observed(candidate));", "replace": "requires candidate <= previous, previous + 1 < i64::MAX,\n{\n    let assigned = assign(None, Some(candidate), TimeReq::Observed(candidate));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_stalled_clock_advances_one_tick", "category": "assertion failed"}]
+    },
+    "unbounded_hint_gets_zero_lead": {
+      "defect": "Confuse the absence of a lead limit with a zero allowance.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let assigned = assign(None, Some(previous), TimeReq::Hint { hint, observed });", "replace": "let assigned = assign(Some(0), Some(previous), TimeReq::Hint { hint, observed });"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "an_advancing_hint_without_a_lead_limit_is_used_unchanged", "category": "assertion failed"}]
+    },
+    "witness_uses_upper_as_predecessor": {
+      "defect": "Step past the witness even when it already exceeds the speculative predecessor.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let assigned = assign(None, previous, TimeReq::Observed(upper));", "replace": "let assigned = assign(None, Some(upper), TimeReq::Observed(upper));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_witnessed_time_is_the_least_time_at_the_witness_and_after_the_predecessor", "category": "assertion failed"}]
+    },
+    "ahead_witness_reuses_stale_clock": {
+      "defect": "Supply the previous timestamp in place of an advancing witness.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let ahead = assign(None, Some(100), TimeReq::Observed(500));", "replace": "let ahead = assign(None, Some(100), TimeReq::Observed(100));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_witness_behind_the_speculative_predecessor_steps_one_past_it", "category": "assertion failed"}]
+    },
+    "grant_uses_witness_lower_bound": {
+      "defect": "Grant at the lower witness bound even when the upper bound is later.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(upper), lead: None };", "replace": "let time = GrantedTime { predecessor: previous, request: TimeReq::Observed(lower), lead: None };"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_write_admitted_at_its_window_is_never_before_not_before", "category": "assertion failed"}]
+    },
     "clock_probe_reuses_left": {
       "defect": "Probe the first clock twice when distinguishing clock codes.",
       "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    let probe_b = assign(None, b, TimeReq::Observed(i64::MIN));", "replace": "    let probe_b = assign(None, a, TimeReq::Observed(i64::MIN));"}],

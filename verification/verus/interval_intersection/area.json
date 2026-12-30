@@ -12,6 +12,26 @@
     "proof::link_projection::projection_projects_to_the_link": "verification/verus/interval_intersection/link_projection.rs"
   },
   "controls": {
+    "intersection_reuses_left_end": {
+      "defect": "Use the left endpoint pair's upper bound for both intervals.",
+      "mutate": [{"file": "verification/verus/interval_intersection/link_projection.rs", "find": "let overlap = intersect(left, right);", "replace": "let overlap = intersect(left, (right.0, left.1));"}],
+      "expect": [{"file": "verification/verus/interval_intersection/link_projection.rs", "function": "intersection_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "projection_ignores_system_query": {
+      "defect": "Compare the system span with itself and admit disjoint requests.",
+      "mutate": [{"file": "verification/verus/interval_intersection/link_projection.rs", "find": "admit_fragment(valid, system, requested_valid, requested_system, clamp)", "replace": "admit_fragment(valid, system, requested_valid, system, clamp)"}],
+      "expect": [{"file": "verification/verus/interval_intersection/link_projection.rs", "function": "projection_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "projection_always_clips": {
+      "defect": "Clip a fragment even when the caller requests the original valid span.",
+      "mutate": [{"file": "verification/verus/interval_intersection/link_projection.rs", "find": "admit_fragment(valid, system, requested_valid, requested_system, clamp)", "replace": "admit_fragment(valid, system, requested_valid, requested_system, true)"}],
+      "expect": [{"file": "verification/verus/interval_intersection/link_projection.rs", "function": "projection_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "projection_reports_query_span": {
+      "defect": "Return the requested bounds in place of the admitted fragment.",
+      "mutate": [{"file": "verification/verus/interval_intersection/link_projection.rs", "find": "Some(x) => Some((x.0 as int, x.1 as int))", "replace": "Some(x) => Some((requested_valid.0 as int, requested_valid.1 as int))"}],
+      "expect": [{"file": "verification/verus/interval_intersection/link_projection.rs", "function": "projection_projects_to_the_link", "category": "assertion failed"}]
+    },
     "intersection_ignores_right_end": {
       "defect": "Use the left upper bound in place of the right upper bound.",
       "mutate": [{"file": "verification/verus/interval_intersection/laws.rs", "find": "point: i64) -> Option<(i64, i64)> {\n    intersect(left, right)", "replace": "point: i64) -> Option<(i64, i64)> {\n    intersect(left, (right.0, left.1))"}],

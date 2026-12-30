@@ -78,6 +78,51 @@
     "proof::valid_coverage::join_connected": "rust/crates/storage-encoding/src/valid_coverage.rs"
   },
   "controls": {
+    "genesis_uses_cap_as_head": {
+      "defect": "Use the validity cap as the last observed genesis event.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "events::Horizon::Genesis { seen: Some(head) }", "replace": "events::Horizon::Genesis { seen: Some(cap) }"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "genesis_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "applied_horizon_uses_cut_as_head": {
+      "defect": "Drop erases observed after the cut by truncating the seen horizon.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "events::Horizon::Applied { cut, seen }", "replace": "events::Horizon::Applied { cut, seen: cut }"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "admission_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "query_ignores_observed_clock": {
+      "defect": "Report the cut even when the observed clock is ahead.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "basis::query_clock(observed, cut)", "replace": "basis::query_clock(cut, cut)"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "query_clock_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "recency_stops_at_valid_end": {
+      "defect": "Use the end of validity to decide when to stop the scan.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "events::recency_step(previous, valid_from, valid_to, system_to)", "replace": "events::recency_step(previous, valid_to, valid_to, system_to)"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "recency_bound_step_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "coordinates_ignore_event_time": {
+      "defect": "Compare ordinals as if the two events had the same timestamp.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "ordering::precedes(time, ordinal, previous, previous_ordinal)", "replace": "ordering::precedes(previous, ordinal, previous, previous_ordinal)"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "coordinate_step_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "window_starts_at_upper_bound": {
+      "defect": "Collapse the requested system window to its exclusive end before capping.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "basis::cap_system(cut, cutoff, lo, hi)", "replace": "basis::cap_system(cut, cutoff, hi, hi)"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "window_cap_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "clip_loses_uncovered_prefix": {
+      "defect": "Start the cell at the query point and discard earlier uncovered positions.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "representation::retain_uncovered((cell_lo, cell_hi), (span_lo, span_hi), point)", "replace": "representation::retain_uncovered((point, cell_hi), (span_lo, span_hi), point)"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "point_cell_clip_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "join_discards_earlier_right_start": {
+      "defect": "Reuse the left start when joining a span that extends coverage to the left.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "valid_coverage::join_connected((left_lo, left_hi), (right_lo, right_hi))", "replace": "valid_coverage::join_connected((left_lo, left_hi), (left_lo, right_hi))"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "joined_coverage_projects_to_the_link", "category": "assertion failed"}]
+    },
+    "overwrite_stores_valid_start": {
+      "defect": "Write the validity start into the ceiling in place of the assigned system time.",
+      "mutate": [{"file": "verification/verus/temporal/link_projection.rs", "find": "ceiling::overwrite_normalized(bounds, ceilings, lower, upper, assigned);", "replace": "ceiling::overwrite_normalized(bounds, ceilings, lower, upper, lower);"}],
+      "expect": [{"file": "verification/verus/temporal/link_projection.rs", "function": "normalized_overwrite_projects_to_the_link", "category": "postcondition not satisfied"}]
+    },
     "a_split_adds_no_bound": {
       "defect": "Claim that a split leaves as many bounds as before.",
       "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "ensures increasing(after_bounds)", "replace": "ensures increasing(after_bounds), after_bounds.len() == before_bounds.len()"}],
