@@ -22,6 +22,11 @@
         "function": "project",
         "category": "postcondition not satisfied"
       }]
+    },
+    "project_the_opposite_of_the_read_decision": {
+      "defect": "Return the winner to readers who may not read it and withhold it from those who may.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/label_project.rs", "find": "if can_read {\n        Some(winner)", "replace": "if !can_read {\n        Some(winner)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/label_project.rs", "function": "project", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -36,6 +36,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "w36_c02_join_on_binding_alone": {
+      "defect": "Join statements of different text because their bindings agree.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs", "find": "    same_text && same_binding\n", "replace": "    same_binding\n"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs", "function": "joins", "category": "postcondition not satisfied"}]
+    },
+    "w36_c02_join_on_either_match": {
+      "defect": "Join statements when only one of text and binding agrees.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs", "find": "    same_text && same_binding\n", "replace": "    same_text || same_binding\n"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/scheduled_operation/scheduled_operation_step.rs", "function": "joins", "category": "postcondition not satisfied"}]
     }
   }
 }

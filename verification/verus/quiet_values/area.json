@@ -65,6 +65,21 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_worse_value_can_move_the_least": {
+      "defect": "Look at a value greater than the anchor of a least value although it cannot decide the answer.",
+      "mutate": [{"file": "rust/crates/read/src/summary_witness/quiet.rs", "find": "(Extreme::Least, Ordering::Less) | (Extreme::Greatest, Ordering::Greater) => true,", "replace": "(Extreme::Greatest, Ordering::Greater) => true,"}],
+      "expect": [{"file": "rust/crates/read/src/summary_witness/quiet.rs", "function": "outdone", "category": "postcondition not satisfied"}]
+    },
+    "a_worse_value_can_move_the_greatest": {
+      "defect": "Look at a value less than the anchor of a greatest value although it cannot decide the answer.",
+      "mutate": [{"file": "rust/crates/read/src/summary_witness/quiet.rs", "find": "(Extreme::Least, Ordering::Less) | (Extreme::Greatest, Ordering::Greater) => true,", "replace": "(Extreme::Least, Ordering::Less) => true,"}],
+      "expect": [{"file": "rust/crates/read/src/summary_witness/quiet.rs", "function": "outdone", "category": "postcondition not satisfied"}]
+    },
+    "a_value_equal_to_the_greatest_is_passed_over": {
+      "defect": "Pass over a value equal to the anchor of a greatest value.",
+      "mutate": [{"file": "rust/crates/read/src/summary_witness/quiet.rs", "find": "(Extreme::Greatest, Ordering::Greater) => true", "replace": "(Extreme::Greatest, Ordering::Greater | Ordering::Equal) => true"}],
+      "expect": [{"file": "rust/crates/read/src/summary_witness/quiet.rs", "function": "outdone", "category": "postcondition not satisfied"}]
     }
   }
 }

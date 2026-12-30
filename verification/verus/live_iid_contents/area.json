@@ -52,6 +52,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_first_chunk_owns_no_row": {
+      "defect": "Report no address for a row that only the first chunk starts at or before.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "find": "    if started == 0 {", "replace": "    if started <= 1 {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/row_address.rs", "function": "last_started_chunk", "category": "postcondition not satisfied"}]
     }
   }
 }

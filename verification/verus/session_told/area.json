@@ -45,6 +45,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "each_session_is_told_the_other_user": {
+      "defect": "Answer each session with the account of the other one.",
+      "mutate": [{"file": "verification/verus/session_told/laws.rs", "find": "(told(first), told(second))", "replace": "(told(second), told(first))"}],
+      "expect": [{"file": "verification/verus/session_told/laws.rs", "function": "the_same_answer_is_the_same_account", "category": "postcondition not satisfied"}]
     }
   }
 }

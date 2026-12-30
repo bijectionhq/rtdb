@@ -36,6 +36,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_idle_turn_starts_an_effect": {
+      "defect": "Count one effect even for a turn that starts none.",
+      "mutate": [{"file": "verification/verus/w28_c12_steps/laws.rs", "find": "effects(starts).len() == 1 <==> starts is Some,", "replace": "effects(starts).len() == 1,"}],
+      "expect": [{"file": "verification/verus/w28_c12_steps/laws.rs", "function": "a_turn_starts_one_effect_at_most", "category": "postcondition not satisfied"}]
     }
   }
 }

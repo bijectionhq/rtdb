@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Challenge ten decisions in seven thinly controlled areas (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `kept_page`, `label_projection`, `live_iid_contents`, `quiet_values`, `session_told`, `w28_c12_steps` and `w36_c02_steps` centrally.
+  Eight new controls change production bodies, one swaps the calls of a harness law and one strengthens a law to a false claim.
+  Confirm that each control fails only the function it names.
+
 - [ ] **test(bindings) Bind writer cursors to feed scans and full-page admission (2026-12-30, unverified).**
   Run the bindings gate and full controls for `feed_delivery` centrally.
   Three laws cover the saturated scan start, draining a split commit through an inclusive cut, and admitting repeated fragments at the delivery limit.

@@ -43,6 +43,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_stored_name_goes_to_changed_pages": {
+      "defect": "Keep the stored name exactly when the content changed, and name an unchanged page again.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/kept_page.rs", "find": "Some(page) if same => Ok(page),", "replace": "Some(page) if !same => Ok(page),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/kept_page.rs", "function": "kept_or_named", "category": "postcondition not satisfied"}]
     }
   }
 }
