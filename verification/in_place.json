@@ -119598,6 +119598,7 @@
         "rtdb_plan::patch::patch_step::timestamp_parts": "rust/crates/plan/src/patch_step.rs",
         "rtdb_plan::physical::projection_step::children_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::inputs_step": "rust/crates/plan/src/physical/projection_step.rs",
+        "rtdb_plan::physical::field_type_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
@@ -119791,6 +119792,12 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_arrow_field_takes_execution_type": {
+          "function": "rtdb_plan::physical::field_type_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "EmissionMode::ArrowFields => declared(),",
+          "replace": "EmissionMode::ArrowFields => execution(),"
+        },
         "an_issued_column_is_not_reserved": {
           "function": "rtdb_plan::rewrite::issue_column_step",
           "file": "rust/crates/plan/src/rewrite.rs",
@@ -123340,6 +123347,7 @@
         "rust/crates/plan/src/can_fail.rs",
         "rust/crates/plan/src/constants.rs",
         "rust/crates/plan/src/optimize.rs",
+        "rust/crates/plan/src/physical.rs",
         "rust/crates/plan/src/rewrite.rs",
         "rust/crates/plan/src/rules/columns.rs"
       ]

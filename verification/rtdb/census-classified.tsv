@@ -22380,7 +22380,7 @@ rust/crates/plan/src/patch.rs	invalid_endpoint	shell	Builds the fixed PATCH_ENDP
 rust/crates/plan/src/patch.rs	resolve	shell	Dispatches dates and local datetimes to the session zone, passing absolute instants through
 rust/crates/plan/src/patch.rs	to_expr	shell	Renders date_literal and clock results or projects the parameter and delegates microsecond conversion to Instant
 rust/crates/plan/src/physical.rs	bind	shell	Passes scalar metadata to layout_step or numeric_storage_step and supplies order columns for numeric_order
-rust/crates/plan/src/physical.rs	field_type	shell	Forwards the declared type or asks the columnar layer for its execution type according to emission mode
+rust/crates/plan/src/physical.rs	field_type	shell	Supplies the declared type and execution conversion to field_type_step
 rust/crates/plan/src/physical.rs	literal_rows	shell	Reads the literal status of every cell in a row or page sequence
 rust/crates/plan/src/physical.rs	lower	shell	Uses ScanPath::planned as the scan selector for lower_with_scan_paths.
 rust/crates/plan/src/physical.rs	lower_with_scan_paths	shell	Uses the stack budget from stack_growth to lower each relation child in order with the same scan selector before calling with_inputs.
@@ -22479,7 +22479,7 @@ rust/crates/plan/src/relation.rs	validate_set	shell	thin planner relation shell 
 rust/crates/plan/src/relation.rs	validate_values_node	shell	Dispatches literal and scan validation and checks serialized page rows with literal_width_valid.
 rust/crates/plan/src/relation.rs	validate_window	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
 rust/crates/plan/src/relation.rs	with_ordinality	shell	thin planner relation shell delegating projection, join-schema, temporal, and operator-invariant decisions to verified relation_step
-rust/crates/plan/src/rewrite.rs	after	shell	Supplies field and reference maxima to highest_node_step and asks next_u32 for the first fresh identifier.
+rust/crates/plan/src/rewrite.rs	after	shell	Uses highest_node_step for both fields and nodes, includes referenced columns with highest_column and requests the first fresh identifier from next_u32.
 rust/crates/plan/src/rewrite.rs	exhausted	shell	Builds the fixed QUERY_TOO_LARGE anomaly for column identifier exhaustion
 rust/crates/plan/src/rewrite.rs	next	shell	Wraps the identifier returned by issue_column_step as a ColumnId.
 rust/crates/plan/src/rewrite.rs	over_children	shell	Supplies mapped_child_step with pointer identity for each rewrite in map_inputs_step and applies rewrite_step to the edges selected by install_step

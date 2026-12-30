@@ -35,7 +35,7 @@ pub struct Ids(u32);
 impl Ids {
     pub fn after(relation: &Relation) -> Result<Self> {
         let highest = highest_node_step(&relation.nodes(), |node| {
-            let mut high = node.schema().fields().iter().map(|field| field.id.0).fold(0, highest_column);
+            let mut high = highest_node_step(node.schema().fields(), |field| field.id.0);
             node.for_each_expression(|expression| {
                 expression.visit(&mut |sub| {
                     if let crate::Expr::Column { id, .. } | crate::Expr::Correlated { id, .. } = sub {
@@ -54,28 +54,29 @@ impl Ids {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-pub open spec fn node_covered<T, F: Fn(T) -> u32>(read: F, node: T, out: u32) -> bool {
-    exists|seen: u32| #[trigger] read.ensures((node,), seen) && seen <= out
+pub open spec fn node_covered<T, F: Fn(&T) -> u32>(read: F, node: T, out: u32) -> bool {
+    exists|seen: u32| #[trigger] read.ensures((&node,), seen) && seen <= out
 }
 }
 
-/// The upper bound covers every node and comes from a node unless it is zero.
+/// The same bound covers the nodes in a plan and the fields in each schema.
+/// A nonzero bound must come from the supplied slice.
 #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the node index.")]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((nodes@[i],)),
+    requires forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((&nodes@[i],)),
     ensures
         forall|i: int| 0 <= i < nodes@.len() ==> node_covered(read, #[trigger] nodes@[i], out),
-        out == 0 || exists|i: int| 0 <= i < nodes@.len() && #[trigger] read.ensures((nodes@[i],), out),
+        out == 0 || exists|i: int| 0 <= i < nodes@.len() && #[trigger] read.ensures((&nodes@[i],), out),
 ))]
-fn highest_node_step<T: Copy, F: Fn(T) -> u32>(nodes: &[T], read: F) -> u32 {
+fn highest_node_step<T, F: Fn(&T) -> u32>(nodes: &[T], read: F) -> u32 {
     let mut highest = 0u32;
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= nodes@.len(),
-            forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((nodes@[i],)),
+            forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((&nodes@[i],)),
             forall|i: int| 0 <= i < at ==> node_covered(read, #[trigger] nodes@[i], highest),
-            highest == 0 || exists|i: int| 0 <= i < at && #[trigger] read.ensures((nodes@[i],), highest),
+            highest == 0 || exists|i: int| 0 <= i < at && #[trigger] read.ensures((&nodes@[i],), highest),
         decreases nodes@.len() - at,
     ))]
     while at < nodes.len() {
@@ -84,7 +85,7 @@ fn highest_node_step<T: Copy, F: Fn(T) -> u32>(nodes: &[T], read: F) -> u32 {
             let ghost prev = highest;
             let ghost idx: int = at as int;
         }
-        let seen = read(nodes[at]);
+        let seen = read(&nodes[at]);
         highest = highest_column(highest, seen);
         at += 1;
         #[cfg(verus_keep_ghost)]
@@ -92,10 +93,10 @@ fn highest_node_step<T: Copy, F: Fn(T) -> u32>(nodes: &[T], read: F) -> u32 {
             assert forall|i: int| 0 <= i < at implies node_covered(read, #[trigger] nodes@[i], highest) by {
                 if i < idx {
                     assert(node_covered(read, nodes@[i], prev));
-                    let s = choose|s: u32| read.ensures((nodes@[i],), s) && s <= prev;
-                    assert(read.ensures((nodes@[i],), s) && s <= highest);
+                    let s = choose|s: u32| read.ensures((&nodes@[i],), s) && s <= prev;
+                    assert(read.ensures((&nodes@[i],), s) && s <= highest);
                 } else {
-                    assert(read.ensures((nodes@[idx],), seen) && seen <= highest);
+                    assert(read.ensures((&nodes@[idx],), seen) && seen <= highest);
                 }
             };
         }
@@ -185,8 +186,10 @@ mod tests {
     #[test]
     fn a_fresh_column_never_wraps_or_reuses_the_highest_seen_id() {
         assert_eq!(highest_node_step(&[] as &[u32], |_| panic!()), 0);
-        assert_eq!(highest_node_step(&[7, 3, 5], |id| id), 7);
-        assert_eq!(highest_node_step(&[1, u32::MAX, 2], |id| id), u32::MAX);
+        assert_eq!(highest_node_step(&[7, 3, 5], |id| *id), 7);
+        assert_eq!(highest_node_step(&[1, u32::MAX, 2], |id| *id), u32::MAX);
+        let fields = [Box::new(4u32), Box::new(11), Box::new(2)];
+        assert_eq!(highest_node_step(&fields, |field| **field), 11);
         let mut ids = Ids(u32::MAX - 1);
         assert_eq!(ids.next().unwrap(), ColumnId(u32::MAX - 1));
         assert!(ids.next().is_err());

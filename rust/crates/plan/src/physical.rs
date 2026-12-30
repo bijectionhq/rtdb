@@ -2,6 +2,8 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use rtdb_storage_encoding::{logical::LogicalType, value::Value};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 use crate::{
     AggregateExpr, ApplyKind, ColumnId, Expr, Field, JoinBuildReason, JoinKind, JoinPlanEvidence, LiteralArrowPages, MaterializedBinding, NamedExpr,
@@ -18,11 +20,25 @@ pub enum EmissionMode {
 }
 
 impl EmissionMode {
-    pub fn field_type(self, ty: &rtdb_storage_encoding::logical::LogicalType) -> rtdb_storage_encoding::logical::LogicalType {
-        match self {
-            Self::ArrowFields => ty.clone(),
-            Self::Execution => rtdb_storage_encoding::logical::execution_type(ty),
-        }
+    pub fn field_type(self, ty: &LogicalType) -> LogicalType {
+        field_type_step(self, || ty.clone(), || rtdb_storage_encoding::logical::execution_type(ty))
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        mode is ArrowFields ==> call_requires(declared, ()),
+        mode is Execution ==> call_requires(execution, ()),
+    ensures match mode {
+        EmissionMode::ArrowFields => call_ensures(declared, (), out),
+        EmissionMode::Execution => call_ensures(execution, (), out),
+    },
+))]
+fn field_type_step<T, D: FnOnce() -> T, E: FnOnce() -> T>(mode: EmissionMode, declared: D, execution: E) -> T {
+    match mode {
+        EmissionMode::ArrowFields => declared(),
+        EmissionMode::Execution => execution(),
     }
 }
 
@@ -284,6 +300,12 @@ mod tests {
     use super::*;
     use crate::{BinaryOp, Field, QualifiedTable, RelationNode, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
     use rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+
+    #[test]
+    fn field_emission_reads_only_the_requested_representation() {
+        assert_eq!(field_type_step(EmissionMode::ArrowFields, || 3, || panic!()), 3);
+        assert_eq!(field_type_step(EmissionMode::Execution, || panic!(), || 7), 7);
+    }
 
     #[test]
     fn operator_names_preserve_join_kind_and_distinguish_partial_sorts() {
