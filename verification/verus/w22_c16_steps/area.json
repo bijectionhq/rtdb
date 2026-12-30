@@ -68,6 +68,31 @@
     "proof::laws::the_latest_run_is_covered_exactly_when_both_are": "verification/verus/w22_c16_steps/laws.rs"
   },
   "controls": {
+    "branch_skips_depth": {
+      "defect": "Allow an expandable branch to descend two levels at the depth limit.",
+      "mutate": [{"file": "verification/verus/w22_c16_steps/laws.rs", "find": "planner_step::fits((depth + 1) as usize)", "replace": "planner_step::fits((depth + 2) as usize)"}],
+      "expect": [{"file": "verification/verus/w22_c16_steps/laws.rs", "function": "a_branch_extends_to_a_legal_depth", "category": "postcondition not satisfied"}]
+    },
+    "prefix_compares_itself": {
+      "defect": "Compare the second path with itself in the reverse prefix check.",
+      "mutate": [{"file": "verification/verus/w22_c16_steps/laws.rs", "find": "== planner_step::agrees(b, a)", "replace": "== planner_step::agrees(b, b)"}],
+      "expect": [{"file": "verification/verus/w22_c16_steps/laws.rs", "function": "a_shared_prefix_is_symmetric", "category": "postcondition not satisfied"}]
+    },
+    "begin_uses_set_tag": {
+      "defect": "Report SET TRANSACTION as BEGIN and reverse the BEGIN tag.",
+      "mutate": [{"file": "verification/verus/w22_c16_steps/laws.rs", "find": "set_step::tag(declared, true, false)", "replace": "set_step::tag(declared, false, true)"}],
+      "expect": [{"file": "verification/verus/w22_c16_steps/laws.rs", "function": "begin_is_checked_exactly_when_reported", "category": "postcondition not satisfied"}]
+    },
+    "census_forgets_unresolved": {
+      "defect": "Clear the unresolved count before checking whether a complete census can establish a stop.",
+      "mutate": [{"file": "verification/verus/w22_c16_steps/laws.rs", "find": "!domain_media_step::readable(complete, unresolved)", "replace": "!domain_media_step::readable(complete, 0)"}],
+      "expect": [{"file": "verification/verus/w22_c16_steps/laws.rs", "function": "an_unresolved_census_cannot_establish_a_stop", "category": "postcondition not satisfied"}]
+    },
+    "either_run_covers_latest": {
+      "defect": "Accept a marker that covers only the earlier run.",
+      "mutate": [{"file": "verification/verus/w22_c16_steps/laws.rs", "find": "under(held, marker) && cold_archive_step::under(found, marker)", "replace": "under(held, marker) || cold_archive_step::under(found, marker)"}],
+      "expect": [{"file": "verification/verus/w22_c16_steps/laws.rs", "function": "the_latest_run_is_covered_exactly_when_both_are", "category": "postcondition not satisfied"}]
+    },
     "the_confirmation_reads_no_record": {
       "defect": "The confirmation is judged as if the pool had no record.",
       "mutate": [

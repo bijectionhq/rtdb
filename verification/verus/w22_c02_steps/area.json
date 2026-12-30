@@ -34,6 +34,36 @@
     "proof::laws::a_directory_is_no_object_of_its_own": "verification/verus/w22_c02_steps/laws.rs"
   },
   "controls": {
+    "corrections_descend": {
+      "defect": "Reverse the order of the first and last corrections.",
+      "mutate": [{"file": "verification/verus/w22_c02_steps/laws.rs", "find": "ensures text_sample_step::before(pairs[first], pairs[last])", "replace": "ensures text_sample_step::before(pairs[last], pairs[first])"}],
+      "expect": [{"file": "verification/verus/w22_c02_steps/laws.rs", "function": "ordered_corrections_ascend", "category": "postcondition not satisfied"}]
+    },
+    "ordered_pair_repeats": {
+      "defect": "Give two ordered corrections the same decision and owner.",
+      "mutate": [{"file": "verification/verus/w22_c02_steps/laws.rs", "find": "ensures pairs[first] != pairs[last]", "replace": "ensures pairs[first] == pairs[last]"}],
+      "expect": [{"file": "verification/verus/w22_c02_steps/laws.rs", "function": "ordered_corrections_name_each_once", "category": "postcondition not satisfied"}]
+    },
+    "mask_requires_earlier_cut": {
+      "defect": "Exclude a mask observed at the last cut itself.",
+      "mutate": [{"file": "verification/verus/w22_c02_steps/laws.rs", "find": "sees(last, mask), cut <= last", "replace": "sees(last, mask), cut < last"}],
+      "expect": [{"file": "verification/verus/w22_c02_steps/laws.rs", "function": "what_one_cut_hides_the_last_cut_hides", "category": "postcondition not satisfied"}]
+    },
+    "empty_window_has_index": {
+      "defect": "Require a last index even when the window count is zero.",
+      "mutate": [{"file": "verification/verus/w22_c02_steps/laws.rs", "find": "ensures one == other,\n{\n    match (one, other)", "replace": "ensures one == other && (one is Some),\n{\n    match (one, other)"}],
+      "expect": [{"file": "verification/verus/w22_c02_steps/laws.rs", "function": "the_last_window_is_one", "category": "postcondition not satisfied"}]
+    },
+    "directory_equals_object": {
+      "defect": "Equate the common directory with its longer object key.",
+      "mutate": [{"file": "verification/verus/w22_c02_steps/laws.rs", "find": "scoped_path_step::holds(other, key),\n    ensures one == other", "replace": "scoped_path_step::holds(other, key),\n    ensures one == key"}],
+      "expect": [{"file": "verification/verus/w22_c02_steps/laws.rs", "function": "a_key_lies_in_one_directory", "category": "postcondition not satisfied"}]
+    },
+    "directory_holds_itself": {
+      "defect": "Include the directory itself in its object sweep.",
+      "mutate": [{"file": "verification/verus/w22_c02_steps/laws.rs", "find": "ensures !scoped_path_step::holds(directory, directory)", "replace": "ensures scoped_path_step::holds(directory, directory)"}],
+      "expect": [{"file": "verification/verus/w22_c02_steps/laws.rs", "function": "a_directory_is_no_object_of_its_own", "category": "postcondition not satisfied"}]
+    },
     "w22_c02_text_sample_birth_position": {
       "defect": "Bears a place at the cut of its first sample.",
       "mutate": [

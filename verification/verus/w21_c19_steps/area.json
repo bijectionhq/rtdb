@@ -73,6 +73,31 @@
     "proof::laws::an_index_boundary_is_due_exactly_when_reached": "verification/verus/w21_c19_steps/laws.rs"
   },
   "controls": {
+    "true_sorts_first": {
+      "defect": "Order true before false in the boolean sort key.",
+      "mutate": [{"file": "verification/verus/w21_c19_steps/laws.rs", "find": "== -1) <==> (!a && b)", "replace": "== -1) <==> (a && !b)"}],
+      "expect": [{"file": "verification/verus/w21_c19_steps/laws.rs", "function": "boolean_words_order_false_first", "category": "postcondition not satisfied"}]
+    },
+    "split_needs_spare_byte": {
+      "defect": "Require a spare prefix byte at the maximum split depth.",
+      "mutate": [{"file": "verification/verus/w21_c19_steps/laws.rs", "find": "fits(depth as int, maximum), depth > 0", "replace": "fits(depth as int + 1, maximum), depth > 0"}],
+      "expect": [{"file": "verification/verus/w21_c19_steps/laws.rs", "function": "every_split_fits_the_prefix_limit", "category": "postcondition not satisfied"}]
+    },
+    "portable_despite_names": {
+      "defect": "Ignore name references when deciding whether a call can leave the local conjunction.",
+      "mutate": [{"file": "verification/verus/w21_c19_steps/laws.rs", "find": "fragment::portable_call(immutable, names)", "replace": "fragment::portable_call(immutable, false)"}],
+      "expect": [{"file": "verification/verus/w21_c19_steps/laws.rs", "function": "a_nonportable_call_keeps_the_whole_conjunction_local", "category": "postcondition not satisfied"}]
+    },
+    "clip_excludes_cut": {
+      "defect": "Use the committed cut itself as the exclusive upper bound.",
+      "mutate": [{"file": "verification/verus/w21_c19_steps/laws.rs", "find": "fragment::lower_bound(lower, cut), limit, cut", "replace": "fragment::lower_bound(lower, cut), cut, cut"}],
+      "expect": [{"file": "verification/verus/w21_c19_steps/laws.rs", "function": "clipping_at_a_committed_cut_keeps_the_cut_in_the_interval", "category": "postcondition not satisfied"}]
+    },
+    "boundary_reverses_clock": {
+      "defect": "Exchange the index start and observation time in the due test.",
+      "mutate": [{"file": "verification/verus/w21_c19_steps/laws.rs", "find": "!timeline::reached(start, at)", "replace": "!timeline::reached(at, start)"}],
+      "expect": [{"file": "verification/verus/w21_c19_steps/laws.rs", "function": "an_index_boundary_is_due_exactly_when_reached", "category": "postcondition not satisfied"}]
+    },
     "end_shared_drops_time": {
       "defect": "A loss statement omits the last shared batch time.",
       "mutate": [

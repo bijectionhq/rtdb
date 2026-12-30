@@ -63,6 +63,41 @@
     "proof::admission_step::decoder_for": "rust/crates/grpc/src/admission_step.rs"
   },
   "controls": {
+    "relay_denies_login_seat": {
+      "defect": "Exclude relayed reads from the seat that waits for login.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": "!(admission_step::seated(route) is Watch)", "replace": "!(admission_step::seated(route) is AfterLogin)"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "no_relay_carries_a_watch", "category": "postcondition not satisfied"}]
+    },
+    "login_excludes_read": {
+      "defect": "Treat a read as a public call that never waits for login.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": "!(route is Public), !(route is FamilyMember)", "replace": "!(route is Read), !(route is FamilyMember)"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "a_public_call_never_waits_for_a_login", "category": "postcondition not satisfied"}]
+    },
+    "reordered_headers_repeat_second": {
+      "defect": "Charge the second header group twice when reversing the order.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": "(bytes + 16 * other) as int) + 16 * one", "replace": "(bytes + 16 * other) as int) + 16 * other"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "header_order_changes_no_charge", "category": "postcondition not satisfied"}]
+    },
+    "charge_grows_at_saturation": {
+      "defect": "Require a positive addition to increase an already saturated charge.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": ">= row_lookup_step::capped(bytes as int)", "replace": ">= row_lookup_step::capped(bytes as int) + more"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "no_charge_wraps", "category": "postcondition not satisfied"}]
+    },
+    "erase_keeps_counted_version": {
+      "defect": "Keep counting an erased version when the visibility floor moves earlier.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": "fate(true, left_out, at, earlier) is Clears", "replace": "fate(true, left_out, at, earlier) is Counts"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "a_counted_version_stays_counted", "category": "postcondition not satisfied"}]
+    },
+    "strict_upper_contraction": {
+      "defect": "Require the upper endpoint to shrink even when the radius stays at one.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": "value <= narrow.max <= wide.max", "replace": "value <= narrow.max < wide.max"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "every_box_is_narrower_than_the_last", "category": "postcondition not satisfied"}]
+    },
+    "suspend_dispatches_resume": {
+      "defect": "Select the resume call on the suspend path.",
+      "mutate": [{"file": "verification/verus/w21_c03_steps/laws.rs", "find": "Some(admin_step::Call::Resume) <==> path.resume", "replace": "Some(admin_step::Call::Resume) <==> path.suspend"}],
+      "expect": [{"file": "verification/verus/w21_c03_steps/laws.rs", "function": "a_path_is_taken_for_its_own_call", "category": "postcondition not satisfied"}]
+    },
     "the_grant_is_not_told": {
       "defect": "The call under a capability is judged as if it carried none.",
       "mutate": [

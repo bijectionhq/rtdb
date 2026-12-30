@@ -65,6 +65,31 @@
     "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
+    "empty_names_differ": {
+      "defect": "Treat two empty names as distinct after the length test decides equality.",
+      "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "ensures a == b,", "replace": "ensures a != b,"}],
+      "expect": [{"file": "verification/verus/w24_c15_steps/laws.rs", "function": "the_length_test_never_decides_equal_for_distinct_names", "category": "postcondition not satisfied"}]
+    },
+    "reserve_two_numbers": {
+      "defect": "Reserve two reachable numbers when only one slot remains.",
+      "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "tla_step::admitted((count + 1) as usize, limit)", "replace": "tla_step::admitted((count + 2) as usize, limit)"}],
+      "expect": [{"file": "verification/verus/w24_c15_steps/laws.rs", "function": "a_new_number_fits_the_reachable_set", "category": "postcondition not satisfied"}]
+    },
+    "singleton_has_no_path": {
+      "defect": "Exclude a single reusable batch from the available paths.",
+      "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "<==> (only_batches && count > 0)", "replace": "<==> (only_batches && count > 1)"}],
+      "expect": [{"file": "verification/verus/w24_c15_steps/laws.rs", "function": "exactly_one_batch_path_applies", "category": "postcondition not satisfied"}]
+    },
+    "refusal_synthesizes_batch": {
+      "defect": "Supply a phantom singleton to the reuse check after a refusal.",
+      "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "!pending_step::can_reuse(count, only_batches)", "replace": "!pending_step::can_reuse(1, only_batches)"}],
+      "expect": [{"file": "verification/verus/w24_c15_steps/laws.rs", "function": "a_refusal_cannot_stage_a_batch", "category": "postcondition not satisfied"}]
+    },
+    "client_loses_witness": {
+      "defect": "Check a client effect count with the authority of a refused writer.",
+      "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "author_step::Writer::<C, E>::Client(clearance)", "replace": "author_step::Writer::<C, E>::Nobody"}],
+      "expect": [{"file": "verification/verus/w24_c15_steps/laws.rs", "function": "a_client_can_stage_every_effect_count", "category": "postcondition not satisfied"}]
+    },
     "w24_c15_repeat_first_page": {
       "defect": "Count the first page twice when assembling in forward order.",
       "mutate": [{"file": "verification/verus/w24_c15_steps/laws.rs", "find": "pending_step::total(n, two)", "replace": "pending_step::total(n, one)"}],
