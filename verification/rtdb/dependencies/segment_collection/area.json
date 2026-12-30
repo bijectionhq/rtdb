@@ -303,6 +303,101 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "a_history_version_is_certified_twice": {
+      "defect": "The version that was certified before is certified again.",
+      "mutate": [{"file": "rust/crates/reclaim/src/history.rs", "find": "settled_lsn >= archive_bound && candidate > previous", "replace": "settled_lsn >= archive_bound && candidate >= previous"}],
+      "expect": [{"file": "rust/crates/reclaim/src/history.rs", "function": "certified_history_version", "category": "postcondition not satisfied"}]
+    },
+    "a_deadline_is_its_ceiling": {
+      "defect": "A deadline adds no wait to the ceiling.",
+      "mutate": [{"file": "rust/crates/domain/src/lapse/deadline.rs", "find": "Some(Timestamp(ceiling.0.checked_add_unsigned(wait)?))", "replace": "{ let _ = ceiling.0.checked_add_unsigned(wait)?; Some(ceiling) }"}],
+      "expect": [{"file": "rust/crates/domain/src/lapse/deadline.rs", "function": "with_rate_margin", "category": "postcondition not satisfied"}]
+    },
+    "a_word_swaps_its_first_bytes": {
+      "defect": "The two most significant bytes of a word are written in the wrong order.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "(n >> 56) as u8, (n >> 48) as u8,", "replace": "(n >> 48) as u8, (n >> 56) as u8,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "encode", "category": "assertion failed"}]
+    },
+    "a_word_needs_a_following_byte": {
+      "defect": "A word at the end of the bytes is refused.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "if data.len() < 8 { return None; }", "replace": "if data.len() <= 8 { return None; }"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "any_two_databases_are_one": {
+      "defect": "Every two database identities are told as the same.",
+      "mutate": [{"file": "rust/crates/value/src/database/identity.rs", "find": "        same\n    }", "replace": "        true\n    }"}],
+      "expect": [{"file": "rust/crates/value/src/database/identity.rs", "function": "same", "category": "postcondition not satisfied"}]
+    },
+    "a_visit_cannot_open_at_its_image": {
+      "defect": "A replay that starts at the cut of its image is refused.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "if image < start {", "replace": "if image <= start {"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "a_step_keeps_the_former_epoch": {
+      "defect": "A visited record leaves the epoch of the record before it.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "            epoch,\n            covered: self.covered,", "replace": "            epoch: self.epoch,\n            covered: self.covered,"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "next", "category": "postcondition not satisfied"}]
+    },
+    "a_coverage_changes_the_epoch": {
+      "defect": "A coverage takes the cut of its root as the epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "            epoch: self.epoch,\n            covered,\n", "replace": "            epoch: root,\n            covered,\n"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "covering", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_must_pass_its_image": {
+      "defect": "A replay that ends exactly at the cut of its image is refused.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "self.head < self.image || !kept", "replace": "self.head <= self.image || !kept"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "replayed", "category": "postcondition not satisfied"}]
+    },
+    "a_visit_ends_at_its_image": {
+      "defect": "A visit reports the cut of its image as its head.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub(super) fn head(&self) -> u64 { self.head }", "replace": "pub(super) fn head(&self) -> u64 { self.image }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "a_visit_takes_its_start_for_its_epoch": {
+      "defect": "A visit reports its start as the epoch of its last record.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub(super) fn epoch(&self) -> u64 { self.epoch }", "replace": "pub(super) fn epoch(&self) -> u64 { self.start }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_belongs_to_a_fixed_database": {
+      "defect": "A replay names one fixed database, whichever log it read.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn database(&self) -> DatabaseId { self.database }", "replace": "pub fn database(&self) -> DatabaseId { DatabaseId([1; 16]) }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "database", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_starts_at_its_head": {
+      "defect": "A replay reports its head as its start.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn start(&self) -> u64 { self.start }", "replace": "pub fn start(&self) -> u64 { self.head }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "start", "category": "postcondition not satisfied"}]
+    },
+    "an_image_is_cut_at_the_start": {
+      "defect": "A replay reports its start as the cut of its image.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn image(&self) -> u64 { self.image }", "replace": "pub fn image(&self) -> u64 { self.start }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "image", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_ends_at_its_image": {
+      "defect": "A replay reports the cut of its image as its head.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "        self.head\n    }", "replace": "        self.image\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "head", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_takes_its_head_for_its_epoch": {
+      "defect": "A replay reports its last position as its epoch.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn epoch(&self) -> u64 { self.epoch }", "replace": "pub fn epoch(&self) -> u64 { self.head }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "epoch", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_retains_only_its_head": {
+      "defect": "A replay reports its head as the first position that it retains.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "pub fn floor(&self) -> u64 { self.floor }", "replace": "pub fn floor(&self) -> u64 { self.head }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "floor", "category": "postcondition not satisfied"}]
+    },
+    "a_replay_loses_its_covered_root": {
+      "defect": "A replay reports no covered root.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/visit.rs", "find": "        self.covered\n    }", "replace": "        None\n    }"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/visit.rs", "function": "covered", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_log_has_no_first_position": {
+      "defect": "Nothing follows position zero.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "find": "    head.checked_add(1)\n", "replace": "    if head == 0 { None } else { head.checked_add(1) }\n"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/replay_order.rs", "function": "following", "category": "postcondition not satisfied"}]
+    },
     "every_root_is_listed": {
       "defect": "Claim that every root has a publication.",
       "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/register.rs", "find": "        ensures self.listed(root) == (exists|d: [u8; 32]| #[trigger] allows(self.lookup(root), d)),", "replace": "        ensures self.listed(root), self.listed(root) == (exists|d: [u8; 32]| #[trigger] allows(self.lookup(root), d)),"}],

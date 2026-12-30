@@ -135,6 +135,125 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "a_single_section_reads_back_empty": {
+      "defect": "A checkpoint of one section reads back with none.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    let original = wire::encode(frames);\n",
+          "replace": "    if frames.len() == 1 { return Vec::new(); }\n    let original = wire::encode(frames);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_reloaded_entry_has_a_section": {
+      "defect": "Claim that an empty entry reloads with a section.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    ensures same(entry.frames(), out.frames()), admitted(out.frames(), accepts()),",
+          "replace": "    ensures out.frames().len() > 0, same(entry.frames(), out.frames()), admitted(out.frames(), accepts()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "reload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_installation_keeps_the_first_section_first": {
+      "defect": "Claim that the split into two pages keeps the first section in its place.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "        out.frames().len() == entry.frames().len(),\n",
+          "replace": "        out.frames().len() == entry.frames().len(),\n        out.frames()[0].fields() == entry.frames()[0].fields(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_stands_alone": {
+      "defect": "Claim that an installed catalog has no neighbouring section.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    ensures answer(out.frames(), layout.family@) == Some((layout.family@, layout.schema.0, payload@)),",
+          "replace": "    ensures out.frames().len() == 1, answer(out.frames(), layout.family@) == Some((layout.family@, layout.schema.0, payload@)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_restored_payload_has_bytes": {
+      "defect": "Claim that no section has an empty payload.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    ensures answer(restored.frames(), family@) == Some((family@, schema.0, bytes@)),",
+          "replace": "    ensures bytes@.len() > 0, answer(restored.frames(), family@) == Some((family@, schema.0, bytes@)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_inline_entry_loses_its_body": {
+      "defect": "An entry that needs no child page is installed without its bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "        bytes.extend_from_slice(original);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "installed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_page_cannot_be_renamed": {
+      "defect": "A valid page at slot zero is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "if !head_pages::append(&mut prefix, raw, slot, total, limit) { return None; }",
+          "replace": "if !head_pages::append(&mut prefix, raw, slot, total, limit) || slot == 0 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "renamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "default_has_one_section": {
       "defect": "Give a fresh entry one section.",
       "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures out.frames().len() == 0", "replace": "ensures out.frames().len() == 1"}],

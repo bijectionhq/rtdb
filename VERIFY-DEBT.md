@@ -14992,3 +14992,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The control_words area now also requires ordered and settled from the mounted key-order module.
   No gate, compiler or prover ran. The three baselines and expected diagnostics remain unverified.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for `control_settlement`, `control_words` and `control_heard`.
+- **test(bindings): 53 planted errors in four dependency areas (2026-12-30, by reading).** A text search over the area manifests found 122 required functions that no control of their own area named, all in `receipt_lifetime`, `segment_collection`, `own_cut` and `restore_pages`: 53 executable functions and 69 proofs. Controls of other registers name all 53 already.
+  These edits challenge the 53 executable functions in the area that requires them: 22 in `receipt_lifetime`, 19 in `segment_collection`, 7 in `own_cut` and 5 in `restore_pages`. The 69 proofs still have no control in their area.
+  48 edit a body, one drops a case from an assertion in `truncation`, and 4 in `own_cut` add a false conclusion to a contract.
+  13 give the same source as a control of another area, with the same expected failure. None repeats an edit of its own area.
+  A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the four areas.

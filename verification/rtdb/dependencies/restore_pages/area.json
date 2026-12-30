@@ -71,6 +71,91 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "a_recorded_time_is_dropped": {
+      "defect": "A recorded time is read as an absent one.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "match value { Some(time) => Some(Timestamp(time)), None => None }",
+          "replace": "match value { Some(_) => None, None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "function": "timestamp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_predecessor_is_marker_zero": {
+      "defect": "A restore names marker zero in place of its predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "match self.previous_marker { Some(p) => Some(p.0), None => None }",
+          "replace": "match self.previous_marker { Some(_) => Some(0), None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "function": "predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_caps_at_its_own_marker": {
+      "defect": "The link gives the marker version as the cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "cap: self.cap_position,\n            cap_time: Self::timestamp",
+          "replace": "cap: self.marker_version,\n            cap_time: Self::timestamp"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_log_position_holds_no_restore": {
+      "defect": "A restore marker at position one is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "        self.marker_position.0 > 0\n",
+          "replace": "        self.marker_position.0 > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "function": "valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_names_marker_zero": {
+      "defect": "The chain continues to marker zero after a restore without a predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "find": "self.link(), self.predecessor(), self.marker_position.0,",
+          "replace": "self.link(), Some(0), self.marker_position.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/frame-evidence/src/frame_header/restored.rs",
+          "function": "backlink",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "resume_in_another_database": {
       "defect": "Accept a continuation issued to a different database.",
       "mutate": [{"file": "verification/rtdb/dependencies/restore_pages/walk.rs", "find": "assert(page is None);", "replace": "assert(page is Some);"}],

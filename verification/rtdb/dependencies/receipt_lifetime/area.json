@@ -322,6 +322,380 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "a_found_history_is_told_as_missing": {
+      "defect": "A history that the map holds is told as missing, and no key is asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "    query::require(fetched, misses)",
+          "replace": "    { let found = query::require(fetched, misses); if found.is_some() { None } else { found } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "fetch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missed_key_is_not_carried_to_the_answer": {
+      "defect": "The answer forgets the missed keys, so a provisional reply escapes.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "query::answer(result, misses)",
+          "replace": "query::answer(result, BTreeSet::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "suppress",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_key_is_not_installed": {
+      "defect": "A prefetch at the empty key leaves the map as it was.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "    let ghost before = *rows;\n",
+          "replace": "    if key.len() == 0 { return; }\n    let ghost before = *rows;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_skips_the_empty_key": {
+      "defect": "A round reads the empty key again without its prefetch.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "    install(&mut rows, scope, key, fetched);",
+          "replace": "    if key.len() > 0 { install(&mut rows, scope, key, fetched); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "one_round",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_pass_ignores_its_cut": {
+      "defect": "A pass is charged with the requested time also where its cut is lower.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "item.requested, item.cut, item.charged",
+          "replace": "item.requested, item.requested, item.charged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "accumulated",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "one_account_is_read_twice": {
+      "defect": "Both sides of the comparison ask the left account.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "let other = b.covers(q);",
+          "replace": "let other = a.covers(q);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "distinguishing_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_round_sets_a_bound": {
+      "defect": "A round without keys bounds the validity as if it had read one.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "None => Account::fetched(false, query, query, bytes),",
+          "replace": "None => Account::fetched(true, query, query, bytes),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "optional_bound",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_group_loses_its_middle_round": {
+      "defect": "The second grouping absorbs the last round and drops the middle one.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "    a.absorb(b);\n",
+          "replace": "    a.absorb(c);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "regroup",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_slot_costs_only_its_key": {
+      "defect": "The charge of a slot omits its inline entry.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "find": "Account::fetched(true, time, time, entry)",
+          "replace": "Account::fetched(true, time, time, width)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/round.rs",
+          "function": "receipt_cost",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_payload_is_not_recorded": {
+      "defect": "A record with an empty payload is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    let length = payload.len();\n",
+          "replace": "    if payload.len() == 0 { return None; }\n    let length = payload.len();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_answer_is_not_kept": {
+      "defect": "A receipt with an empty answer is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    let n = origin.len(answer.len())?;\n",
+          "replace": "    if answer.len() == 0 { return None; }\n    let n = origin.len(answer.len())?;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_ends_at_its_origin": {
+      "defect": "The writer stops after the origin and omits the answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    bytes.extend_from_slice(answer);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "finish",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_intent_needs_no_adapter": {
+      "defect": "A receipt with a publication intent is stored without an adapter decision.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "fields.admits(value.adapter.is_some())",
+          "replace": "fields.admits(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_needs_a_suffix": {
+      "defect": "A log record without a suffix is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "    let _ = suffix.len();\n",
+          "replace": "    if suffix.len() == 0 { return None; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_stored_without_details": {
+      "defect": "A refusal is stored with its tag and no details.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "outcome: Decision::Refused { error: (tag, details) },",
+          "replace": "outcome: Decision::Refused { error: (tag, Vec::<u8>::new()) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "recorded_refusal",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_whole_origin_counts_as_cut": {
+      "defect": "The whole origin is taken for an interrupted one.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "if n >= bytes.len() { return; }",
+          "replace": "if n > bytes.len() { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "interrupted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_retry_compares_the_intent_as_its_fingerprint": {
+      "defect": "A retry is recognised by the publication intent and not by the fingerprint.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "judge_step::same_commitment(Some(opened.fingerprint), requested)",
+          "replace": "judge_step::same_commitment(opened.intent, requested)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "round_trip",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_failing_writer_returns_its_bytes": {
+      "defect": "A writer that must fail returns the origin that it wrote.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "answer_size <= isize::MAX);\n        None\n",
+          "replace": "answer_size <= isize::MAX);\n        Some(bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "failed_write",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "a_stopped_writer_continues": {
+      "defect": "The first writer answers although it was told to stop.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "        if stop { None } else { Some(v) }\n    };",
+          "replace": "        Some(v)\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "empty_writers",
+          "category": "unable to prove post-condition of closure"
+        }
+      ]
+    },
+    "a_cut_never_keeps_only_the_namespace": {
+      "defect": "Claim that a cut frame keeps every field or only the fingerprint.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "find": "assert(observed == fields || observed == core(fields) || observed == before_intent(fields));",
+          "replace": "assert(observed == fields || observed == core(fields));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/storage.rs",
+          "function": "truncation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_receipt_forgets_its_position": {
+      "defect": "The selected receipt names position zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "selected_receipt(&event.op, event.position, event.system_time)",
+          "replace": "selected_receipt(&event.op, 0, event.system_time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_retry_ignores_the_system_cut": {
+      "defect": "A retry reads the newest history and not the history at its cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "find": "read(history, valid, system)",
+          "replace": "read(history, valid, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_visibility/delivery.rs",
+          "function": "retry_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "mapped_redaction_loses_position": {
       "defect": "Mapping a redacted receipt resets its recorded position.",
       "mutate": [{"file": "rust/crates/tx/src/transact/receipts/retained.rs", "find": "Self::Redacted { position, system_time } => Retained::Redacted { position, system_time },", "replace": "Self::Redacted { position: _, system_time } => Retained::Redacted { position: 0, system_time },"}],
