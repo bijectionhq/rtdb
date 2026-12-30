@@ -659,7 +659,7 @@ rust/crates/adapter-api/src/typed/changes/keyed.rs	keyed_rows	shell	place_stands
 rust/crates/adapter-api/src/typed/changes/keyed.rs	loss_reason	shell	maps each reason by its own name; an unknown one is refused
 rust/crates/adapter-api/src/typed/changes/keyed.rs	lost_history	shell	reads the version and passes the reason to loss_reason
 rust/crates/adapter-api/src/typed/changes/keyed.rs	lost_history_to_wire	shell	maps each reason by its own name
-rust/crates/adapter-api/src/typed/encode.rs	aggregate_shape	shell	Copies aggregate fields, delegates total coordinates to total_frame and direction to series_direction.
+rust/crates/adapter-api/src/typed/encode.rs	aggregate_shape	shell	Copies aggregate fields, delegates total coordinates to total_frame and direction to series_direction_step.
 rust/crates/adapter-api/src/typed/encode.rs	aggregate_to_wire	shell	maps each measure
 rust/crates/adapter-api/src/typed/encode.rs	area_to_wire	shell	one wire form for each area
 rust/crates/adapter-api/src/typed/encode.rs	check_continuation	shell	Passes both cuts and the original seal to continuation_step and renders its faults.
@@ -679,9 +679,8 @@ rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the
 rust/crates/adapter-api/src/typed/encode.rs	join_left_to_wire	shell	Encodes the ranked or ordered position of the left side.
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
 rust/crates/adapter-api/src/typed/encode.rs	join_selection_to_wire	shell	Renders the ordered row fields or passes the original ranking selected by join_selection_step to its page checks.
-rust/crates/adapter-api/src/typed/encode.rs	join_source	shell	Borrows the row projection and order or the original ranking and its text index for join_selection_step.
 rust/crates/adapter-api/src/typed/encode.rs	join_shape	shell	Passes each correlated origin through join_name_step before encoding its relation and operands.
-rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects the order and passes the encoded key and exhaustive side selection to keyset_bound_step.
+rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects the order and passes the encoded key and original side to wire_keyset_step.
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire

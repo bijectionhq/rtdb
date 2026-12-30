@@ -85,7 +85,12 @@ class ProtocolsShellTests(ShellCase):
         shape = "Typed queries check the continuation, bind both total coordinates and keep predicates local to fusion components"
         total = "A present total frame uses the checked pair without defaults"
         for law, original, mutant in (
-            (filters, "KeysetSide::Through => true,", "KeysetSide::Through => false,"),
+            (filters, "wire_keyset_step(keyset_to_wire(key), side)", "wire_keyset_step(keyset_to_wire(key), KeysetSide::After)"),
+            ("Join and series encoders use the original typed selection and direction",
+             "encode_step::join_selection_step(shape_step::join_source_step(shape),",
+             "encode_step::join_selection_step(shape_step::join_source_step(&query.shape),"),
+            ("Join and series encoders use the original typed selection and direction",
+             "shape_step::series_direction_step(direction)", "shape_step::series_direction_step(&rtdb_read::query::SeriesDirection::Ascending)"),
             (filters, "Wire::Or(filters(terms))", "Wire::And(filters(terms))"),
             (filters, "residual: residual.as_deref().map(|operand| filter_to_wire(operand).into()),", "residual: None,"),
             (shape, "let section_after = check_continuation(query, section_after)?;", "check_continuation(query, section_after)?;"),

@@ -322,6 +322,9 @@
         "rtdb_adapter_api::typed::changes::changes_step::transition_stands": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::join_source_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::series_direction_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::wire_keyset_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::join_selection_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::join_name_step": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
         "rtdb_adapter_api::typed::encode::encode_step::nearest_rows": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
@@ -1144,6 +1147,34 @@
           "find": "JoinName::SpatialOrigin => !bytes.is_empty(),",
           "replace": "JoinName::SpatialOrigin => true,",
           "defect": "Encode a correlated spatial join without an origin."
+        },
+        "adapter_join_loses_left_cursor": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::join_source_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "continued: after.is_some()",
+          "replace": "continued: false",
+          "defect": "Treat a continued left page as an initial join selection."
+        },
+        "adapter_join_confuses_ranking": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::join_source_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "Shape::Vector { .. } => JoinSource::Vector(shape),",
+          "replace": "Shape::Vector { .. } => JoinSource::Spatial(shape),",
+          "defect": "Classify a vector ranking as a spatial one."
+        },
+        "adapter_keyset_reverses_side": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::wire_keyset_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "KeysetSide::Through => true,",
+          "replace": "KeysetSide::Through => false,",
+          "defect": "Switch an inclusive upper bound to an exclusive lower bound."
+        },
+        "adapter_series_swaps_order": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::series_direction_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "SeriesDirection::Ascending => false,",
+          "replace": "SeriesDirection::Ascending => true,",
+          "defect": "Encode an ascending series in descending order."
         },
         "adapter_join_continued_rows": {
           "function": "rtdb_adapter_api::typed::encode::encode_step::join_selection_step",

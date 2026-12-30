@@ -18,6 +18,8 @@ use super::{
 
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod encode_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shape_step;
 
 use encode_step::{ChangeFields, ContinuationFault, JoinName, StagedForm, join_name_step};
 
@@ -128,10 +130,7 @@ const _: () = {
 };
 
 fn keyset_bound_to_wire(order: &[OrderKey], key: &Keyset, side: KeysetSide) -> proto::filter::KeysetBound {
-    let (key, side) = encode_step::keyset_bound_step(keyset_to_wire(key), match side {
-        KeysetSide::After => false,
-        KeysetSide::Through => true,
-    });
+    let (key, side) = shape_step::wire_keyset_step(keyset_to_wire(key), side);
     proto::filter::KeysetBound { order: order_to_wire(order), key, side }
 }
 
@@ -439,28 +438,11 @@ fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::R
     })
 }
 
-fn join_source(shape: &Shape) -> encode_step::JoinSource<'_, (&Projection, &[OrderKey]), &Shape> {
-    use encode_step::JoinSource;
-    match shape {
-        Shape::Rows { project, order, limit, after } => JoinSource::Rows {
-            fields: (project, order), limit: *limit, continued: after.is_some(),
-        },
-        Shape::Text { index, .. } => JoinSource::Text(index, shape),
-        Shape::Vector { .. } => JoinSource::Vector(shape),
-        Shape::Spatial { .. } => JoinSource::Spatial(shape),
-        Shape::InstantSeries { .. } | Shape::Count | Shape::Aggregate { .. } | Shape::Total { .. }
-        | Shape::Fuse { .. } | Shape::Describe | Shape::UnitRows { .. } | Shape::PrimaryRows { .. }
-        | Shape::CompleteCount | Shape::CountContributors(_) | Shape::CompleteGroups { .. }
-        | Shape::StrictScan { .. } | Shape::SpatialJoin { .. } | Shape::NearestJoin { .. }
-        | Shape::CorrelatedSpatialJoin { .. } => JoinSource::Other,
-    }
-}
-
 /// Keep the row order distinct from text queries and reject nested compositions before encoding.
 fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
     use encode_step::JoinSelection;
     use proto::query::nearest_join::Left;
-    match encode_step::join_selection_step(join_source(shape), rtdb_read::query::JOIN_LEFT_ROWS, super::JOIN_ROWS.as_bytes()) {
+    match encode_step::join_selection_step(shape_step::join_source_step(shape), rtdb_read::query::JOIN_LEFT_ROWS, super::JOIN_ROWS.as_bytes()) {
         JoinSelection::Rows((project, order), limit) => Ok(Left::Text(proto::query::Text {
             index: super::JOIN_ROWS.into(),
             query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
@@ -580,10 +562,7 @@ fn aggregate_shape(shape: &Shape) -> Option<proto::query::Shape> {
         }),
         Shape::InstantSeries { ids, prefix, limit, after, direction, reduction } => q::Shape::InstantSeries(q::InstantSeries {
             reduction: reduction.as_ref().map(super::series::encode),
-            direction: encode_step::series_direction(match direction {
-                rtdb_read::query::SeriesDirection::Ascending => false,
-                rtdb_read::query::SeriesDirection::Descending => true,
-            }),
+            direction: shape_step::series_direction_step(direction),
             ids: ids.iter().cloned().map(Into::into).collect(),
             prefix: prefix.clone().map(Into::into),
             limit: *limit,
@@ -735,6 +714,35 @@ mod tests {
     }
 
     #[test]
+    fn left_selection_checks_the_typed_cursor_and_index() {
+        use encode_step::{JoinSelection, join_selection_step};
+        fn select(shape: &Shape) -> JoinSelection<(&Projection, &[OrderKey]), &Shape> {
+            join_selection_step(shape_step::join_source_step(shape), 7, b"rows")
+        }
+
+        let rows = |after| Shape::Rows {
+            project: Projection::Expiry,
+            order: vec![OrderKey { column: Column::Id, descending: true }],
+            limit: 7,
+            after,
+        };
+        let page = rows(None);
+        let JoinSelection::Rows((project, order), limit) = select(&page) else { panic!() };
+        assert_eq!(project, &Projection::Expiry);
+        assert_eq!(order, &[OrderKey { column: Column::Id, descending: true }]);
+        assert_eq!(limit, 7);
+        assert!(matches!(select(&rows(Some(Keyset(vec![])))), JoinSelection::Unsupported));
+
+        let text = |index: &str| Shape::Text {
+            index: index.to_owned(), query: "rows".into(), project: Projection::All, limit: 2, after: None,
+        };
+        assert!(matches!(select(&text("rows")), JoinSelection::Reserved));
+        let ranking = text("rows2");
+        assert!(matches!(select(&ranking), JoinSelection::Rank(original) if original == &ranking));
+        assert!(matches!(select(&Shape::Count), JoinSelection::Unsupported));
+    }
+
+    #[test]
     fn staged_edits_preserve_the_only_payload_and_refuse_both() {
         use encode_step::staged_step;
         let edits = [3u8, 1, 3];
@@ -791,8 +799,9 @@ mod tests {
 
     #[test]
     fn instant_series_directions_are_explicit_and_distinct() {
-        assert_eq!(encode_step::series_direction(false), 1);
-        assert_eq!(encode_step::series_direction(true), 2);
+        use rtdb_read::query::SeriesDirection;
+        assert_eq!(shape_step::series_direction_step(&SeriesDirection::Ascending), 1);
+        assert_eq!(shape_step::series_direction_step(&SeriesDirection::Descending), 2);
     }
 
     #[test]
