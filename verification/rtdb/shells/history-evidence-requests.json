@@ -5,7 +5,7 @@
         "rust/crates/adapter-services/src/verbs.rs"
       ],
       "require": {
-        "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = [^\\n]+\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*Ok\\(match backend\\.retained_floor\\(database\\)\\.await \\{\\s*Ok\\(retained\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;"
+        "history evidence directory calls pass decoded database identities": "let database_id = request\\.database_id\\.clone\\(\\);\\s*let reply = \\|outcome\\| proto::RetainedFloorReply \\{ database_id: database_id\\.clone\\(\\), outcome: Some\\(outcome\\) \\};\\s*let refused = \\|reason\\| UnaryAnswer::refused\\(reply\\(Outcome::Refusal\\(proto::Refusal::for_verb\\(Verb::Query, reason, true\\)\\)\\)\\);\\s*if let Err\\(reason\\) = backend\\.footprint_right\\(\\) \\{ return Ok\\(refused\\(reason\\)\\); \\}\\s*let DecodedFloorRequest\\(database, challenge\\) = DecodedFloorRequest::try_from\\(request\\)\\?;\\s*let result = match challenge \\{\\s*Some\\(challenge\\) => backend\\.lineage\\(database, challenge\\)\\.await,\\s*None => backend\\.retained_floor\\(database\\)\\.await,\\s*\\};\\s*Ok\\(match result \\{\\s*Ok\\(retained\\) => \\{\\s*directory::retained_floor_reply\\(&database_id, &retained\\)\\?;"
       }
     },
     {

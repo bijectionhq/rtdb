@@ -867,6 +867,10 @@ class ProtocolsShellTests(ShellCase):
 
     def test_named_feed_pin_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
+            ("history evidence directory calls pass decoded database identities",
+             "backend.lineage(database, challenge).await", ("backend.retained_floor(database).await",)),
+            ("history evidence directory calls pass decoded database identities",
+             "directory::retained_floor_reply(&database_id, &retained)?;", ("",)),
             ('a client takes a placed history pin only from its own database and only when recorded after its cursor',
              'answers::from_database(database.id(), &receipt.database_id)?;', ('',)),
             ('a client takes a placed history pin only from its own database and only when recorded after its cursor',
