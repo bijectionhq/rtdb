@@ -400,6 +400,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "boundary_requires_a_rejected_run": {
+      "defect": "A search must reject a run even when every run starts at or before the replay position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "    ensures cut(items, passes, from, at, to),", "replace": "    ensures cut(items, passes, from, at, to), at < to,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "function": "boundary_cuts", "category": "postcondition not satisfied"}]
     }
   }
 }

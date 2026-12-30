@@ -121,6 +121,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "require_strict_scale_growth": {
+      "defect": "Require a larger multiplier even when both scales are equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/tens.rs", "find": "ensures 1 <= tens(low) <= tens(high),", "replace": "ensures 1 <= tens(low) < tens(high),"}],
+      "expect": [{"file": "rust/crates/scalar/src/tens.rs", "function": "tens_rise", "category": "postcondition not satisfied"}]
     }
   }
 }

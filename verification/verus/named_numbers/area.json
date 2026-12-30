@@ -207,6 +207,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "zero_has_a_sign_bit": {
+      "defect": "Treat the top bit of a zero word as set.",
+      "mutate": [{"file": "rust/crates/scalar/src/word_bits.rs", "find": "ensures !one(0, at as int),", "replace": "ensures !one(0, at as int), one(0, at as int) == (at == 63),"}],
+      "expect": [{"file": "rust/crates/scalar/src/word_bits.rs", "function": "no_bit_of_zero", "category": "postcondition not satisfied"}]
     }
   }
 }

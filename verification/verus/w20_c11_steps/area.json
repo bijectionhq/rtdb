@@ -551,6 +551,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "resource_name_empty": {
+      "defect": "An empty resource name bypasses validation.",
+      "mutate": [{"file": "datum/geometry/src/admission_step.rs", "find": "if name.is_empty() || name.len() > 256 { return false; }", "replace": "if name.is_empty() || name.len() > 256 { return name.is_empty(); }"}],
+      "expect": [{"file": "datum/geometry/src/admission_step.rs", "function": "resource_name", "category": "postcondition not satisfied"}]
+    },
+    "resource_path_separator": {
+      "defect": "A directory separator can appear inside a resource name.",
+      "mutate": [{"file": "datum/geometry/src/admission_step.rs", "find": "(c >= b'0' && c <= b'9')\n        || c == b'_'", "replace": "(c >= b'0' && c <= b'9')\n        || c == b'/' || c == b'_'"}],
+      "expect": [{"file": "datum/geometry/src/admission_step.rs", "function": "resource_char", "category": "postcondition not satisfied"}]
+    },
+    "resource_non_hex_digit": {
+      "defect": "A resource digest may contain g.",
+      "mutate": [{"file": "datum/geometry/src/admission_step.rs", "find": "(c >= b'a' && c <= b'f')", "replace": "(c >= b'a' && c <= b'g')"}],
+      "expect": [{"file": "datum/geometry/src/admission_step.rs", "function": "digest_char", "category": "postcondition not satisfied"}]
+    },
+    "resource_digest_truncation": {
+      "defect": "A 63-byte resource digest bypasses validation.",
+      "mutate": [{"file": "datum/geometry/src/admission_step.rs", "find": "if digest.len() != 64 { return false; }", "replace": "if digest.len() != 64 { return digest.len() == 63; }"}],
+      "expect": [{"file": "datum/geometry/src/admission_step.rs", "function": "resource_digest", "category": "postcondition not satisfied"}]
     }
   }
 }

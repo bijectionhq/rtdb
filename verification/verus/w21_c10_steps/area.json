@@ -731,6 +731,36 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "pipeline_length": {
+      "defect": "Admits an all-whitespace coordinate map.",
+      "mutate": [{"file": "datum/geometry/src/operations_step.rs", "find": "bytes <= 16_384 && !blank", "replace": "bytes <= 16_384"}],
+      "expect": [{"file": "datum/geometry/src/operations_step.rs", "function": "pipeline_length", "category": "postcondition not satisfied"}]
+    },
+    "resource_count": {
+      "defect": "Rejects a coordinate map with exactly 64 resources.",
+      "mutate": [{"file": "datum/geometry/src/operations_step.rs", "find": "    count <= 64\n", "replace": "    count < 64\n"}],
+      "expect": [{"file": "datum/geometry/src/operations_step.rs", "function": "resource_count", "category": "postcondition not satisfied"}]
+    },
+    "increasing_extent": {
+      "defect": "Accepts a flat or reversed vertical extent.",
+      "mutate": [{"file": "datum/geometry/src/operations_step.rs", "find": "!(x_reversed_or_flat || y_reversed_or_flat)", "replace": "!x_reversed_or_flat"}],
+      "expect": [{"file": "datum/geometry/src/operations_step.rs", "function": "increasing_extent", "category": "postcondition not satisfied"}]
+    },
+    "destination_distance": {
+      "defect": "Allows travel beyond half a meridian.",
+      "mutate": [{"file": "datum/geometry/src/operations_step.rs", "find": "!(negative || above_half_meridian)", "replace": "!negative"}],
+      "expect": [{"file": "datum/geometry/src/operations_step.rs", "function": "destination_distance", "category": "postcondition not satisfied"}]
+    },
+    "quadrants": {
+      "defect": "Accepts a buffer with zero segments.",
+      "mutate": [{"file": "datum/geometry/src/operations_step.rs", "find": "segments != 0 && segments <= 64", "replace": "segments <= 64"}],
+      "expect": [{"file": "datum/geometry/src/operations_step.rs", "function": "quadrants", "category": "postcondition not satisfied"}]
+    },
+    "kernel_dimension": {
+      "defect": "Selects ground projection for an already ground geometry.",
+      "mutate": [{"file": "datum/geometry/src/operations_step.rs", "find": "        Some(PureKernel::GroundProjection) => !ground,\n        Some(PureKernel::Standardize |", "replace": "        Some(PureKernel::GroundProjection) => ground,\n        Some(PureKernel::Standardize |"}],
+      "expect": [{"file": "datum/geometry/src/operations_step.rs", "function": "kernel_dimension", "category": "postcondition not satisfied"}]
     }
   }
 }

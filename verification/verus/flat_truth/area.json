@@ -386,6 +386,11 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "require-probe-in-page": {
+      "defect": "Require a page matching an inequality to enclose the comparison operand.",
+      "mutate": [{"file": "rust/crates/format/src/key_bound.rs", "find": "ensures admits(bounds, relation, named),", "replace": "ensures admits(bounds, relation, named), encloses(bounds, named),"}],
+      "expect": [{"file": "rust/crates/format/src/key_bound.rs", "function": "an_accepted_value_keeps_its_page", "category": "postcondition not satisfied"}]
     }
   }
 }

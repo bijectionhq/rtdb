@@ -1966,6 +1966,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "zero_horizon_refused": {
+      "defect": "Require a strictly positive horizon even when the tagged prefix encodes zero.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "ensures opens(bytes) >= 0, prefix(opens(bytes)) == bytes.take(8),", "replace": "ensures opens(bytes) > 0, prefix(opens(bytes)) == bytes.take(8),"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "opens_prefix", "category": "postcondition not satisfied"}]
+    },
+    "word_discards_low_byte": {
+      "defect": "Claim the decoded word always has a zero low byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) as u8 == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "word_includes_payload": {
+      "defect": "Reconstruct the payload along with the first word from just eight bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
     }
   }
 }

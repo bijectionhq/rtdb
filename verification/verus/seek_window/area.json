@@ -114,6 +114,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "common_prefix_erases_order": {
+      "defect": "Prepending the same bytes makes both keys tie.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(prefix + a, prefix + b) == before(a, b),", "replace": "ensures before(prefix + a, prefix + b) == before(a, b), prefix + a == prefix + b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "shifted", "category": "postcondition not satisfied"}]
     }
   }
 }

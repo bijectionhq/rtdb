@@ -2855,6 +2855,16 @@
       "defect": "An erasure id with bytes past its width is copied.",
       "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "data.len() != 16", "replace": "data.len() < 16"}],
       "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "erasure_bytes", "category": "precondition not satisfied"}]
+    },
+    "word_discards_low_byte": {
+      "defect": "Claim the decoded word always has a zero low byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) as u8 == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "word_includes_payload": {
+      "defect": "Reconstruct the payload along with the first word from just eight bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
     }
   }
 }

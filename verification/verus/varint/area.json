@@ -461,6 +461,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nine_byte_ceiling": {
+      "defect": "Assume every unsigned 64-bit length fits in nine bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 10);", "replace": "fits(n, 10);\n        assert(bytes(n).len() <= 9);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "assertion failed"}]
+    },
+    "consume_suffix": {
+      "defect": "Require decoding to consume the bytes after the varint as well.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "let input = bytes(n) + tail;", "replace": "let input = bytes(n) + tail;\n        assert(parse(input, limit) == Ok((n, Seq::empty())));"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "prepend", "category": "assertion failed"}]
+    },
+    "strict_decoded_bound": {
+      "defect": "Require every successfully decoded value to fall strictly below the limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "assert(bytes(b as u64) == seq![b]);", "replace": "assert(bytes(b as u64) == seq![b]);\n            assert(parse(input, limit) matches Ok((n, tail)) ==> n < limit);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "canonical", "category": "assertion failed"}]
     }
   }
 }

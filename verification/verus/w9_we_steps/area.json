@@ -1918,6 +1918,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_step_reads_nothing": {
+      "defect": "A loop that read one item more is taken to know no more than before.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/members.rs", "find": "ids.take(read).push(ids[read]));", "replace": "ids.take(read));"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/members.rs", "function": "taken_grows", "category": "assertion failed"}]
     }
   }
 }

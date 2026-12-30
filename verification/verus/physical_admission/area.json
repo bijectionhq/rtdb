@@ -894,6 +894,21 @@
       "defect": "The greatest number of 64 bits is refused.",
       "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "take(input, u64::MAX)", "replace": "take(input, u64::MAX - 1)"}],
       "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "one_byte_length": {
+      "defect": "Assume the tag and length always occupy exactly two bytes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "assert(input[0] == tag);", "replace": "assert(input[0] == tag);\n        assert(bytes(tag, value).len() == 2 + value.len());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "appended", "category": "assertion failed"}]
+    },
+    "nine_byte_ceiling": {
+      "defect": "Assume every unsigned 64-bit length fits in nine bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 10);", "replace": "fits(n, 10);\n        assert(bytes(n).len() <= 9);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "assertion failed"}]
+    },
+    "consume_suffix": {
+      "defect": "Require decoding to consume the bytes after the varint as well.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "let input = bytes(n) + tail;", "replace": "let input = bytes(n) + tail;\n        assert(parse(input, limit) == Ok((n, Seq::empty())));"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "prepend", "category": "assertion failed"}]
     }
   }
 }

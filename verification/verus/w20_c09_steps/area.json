@@ -1162,6 +1162,31 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "encounter_epoch_origin": {
+      "defect": "The relative time uses the end of the motion as its origin.",
+      "mutate": [{"file": "datum/geometry/src/encounters/time_step.rs", "find": "time as i128 - from as i128", "replace": "time as i128 - to as i128"}],
+      "expect": [{"file": "datum/geometry/src/encounters/time_step.rs", "function": "offsets", "category": "postcondition not satisfied"}]
+    },
+    "encounter_late_end": {
+      "defect": "The clipped interval runs past the earlier endpoint.",
+      "mutate": [{"file": "datum/geometry/src/encounters/time_step.rs", "find": "if a[1] < b[1]", "replace": "if a[1] > b[1]"}],
+      "expect": [{"file": "datum/geometry/src/encounters/time_step.rs", "function": "intersection", "category": "postcondition not satisfied"}]
+    },
+    "encounter_endpoint_pruned": {
+      "defect": "A contact at a shared endpoint is pruned.",
+      "mutate": [{"file": "datum/geometry/src/encounters/time_step.rs", "find": "a[0] <= b[1] && b[0] <= a[1]", "replace": "a[0] < b[1] && b[0] <= a[1]"}],
+      "expect": [{"file": "datum/geometry/src/encounters/time_step.rs", "function": "overlaps", "category": "postcondition not satisfied"}]
+    },
+    "encounter_seam_duplicate": {
+      "defect": "A second box for one motion can select the same pair again.",
+      "mutate": [{"file": "datum/geometry/src/encounters/time_step.rs", "find": "other > index && seen != index", "replace": "other > index && seen != other"}],
+      "expect": [{"file": "datum/geometry/src/encounters/time_step.rs", "function": "fresh_pair", "category": "postcondition not satisfied"}]
+    },
+    "encounter_loses_the_visit_marker": {
+      "defect": "The stored visit marker names the target instead of the motion whose search reached it.",
+      "mutate": [{"file": "datum/geometry/src/encounters/time_step.rs", "find": "*seen = left.index;", "replace": "*seen = right.index;"}],
+      "expect": [{"file": "datum/geometry/src/encounters/time_step.rs", "function": "record_pair", "category": "postcondition not satisfied"}]
     }
   }
 }

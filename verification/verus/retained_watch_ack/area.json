@@ -6438,6 +6438,26 @@
       "defect": "A cut tells the version zero.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "find": "        self.version\n", "replace": "        Version(0)\n"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/coord/cut.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
+    "difference_requires_two_bytes": {
+      "defect": "Require a differing byte in both keys even when the shorter key ends first.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == smaller(a, b, i),", "replace": "ensures before(a, b) == smaller(a, b, i), before(a, b) ==> i < a.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "first_difference", "category": "postcondition not satisfied"}]
+    },
+    "common_prefix_implies_tie": {
+      "defect": "Matching a nonempty prefix makes two ids equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires shared(a, b, i),\n    ensures", "replace": "requires shared(a, b, i),\n    ensures i > 0 ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare_at", "category": "postcondition not satisfied"}]
+    },
+    "shorter_always_first": {
+      "defect": "Give length priority over the first unequal byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures", "replace": "pub proof fn order(a: Seq<u8>, b: Seq<u8>)\n    ensures a.len() < b.len() ==> before(a, b),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
+    "order_implies_length": {
+      "defect": "A strictly increasing chain of keys must increase in length.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "requires before(a, b), before(b, c),\n    ensures before(a, c),", "replace": "requires before(a, b), before(b, c),\n    ensures before(a, c), a.len() < c.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "transitive", "category": "postcondition not satisfied"}]
     }
   }
 }

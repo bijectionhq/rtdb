@@ -3262,6 +3262,21 @@
       "defect": "A NaN keeps its own bits in place of the one quiet word.",
       "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "pub const fn canonical(bits: u64) -> u64 { if is_nan(bits) { QUIET_NAN } else { bits } }", "replace": "pub const fn canonical(bits: u64) -> u64 { if false && is_nan(bits) { QUIET_NAN } else { bits } }"}],
       "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "word_discards_low_byte": {
+      "defect": "Claim the decoded word always has a zero low byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) as u8 == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "word_includes_payload": {
+      "defect": "Reconstruct the payload along with the first word from just eight bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "distinguish_nan_payloads": {
+      "defect": "Require equal floating index keys to have identical NaN payloads.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "(key_of(a) == key_of(b)) == equal(a, b),", "replace": "(key_of(a) == key_of(b)) == equal(a, b), key_of(a) == key_of(b) ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "classes", "category": "postcondition not satisfied"}]
     }
   }
 }

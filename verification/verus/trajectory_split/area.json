@@ -122,6 +122,16 @@
       "defect": "The charge drops one visit per candidate.",
       "mutate": [{"file":"datum/geometry/src/trajectory/simplify_step.rs","find":"count.saturating_mul(log as usize + 1)","replace":"count.saturating_mul(log as usize)"}],
       "expect": [{"file":"datum/geometry/src/trajectory/simplify_step.rs","function":"sort_work","category":"postcondition not satisfied"}]
+    },
+    "trajectory_repeats_first_index": {
+      "defect": "Surviving positions all refer to the first point in the run.",
+      "mutate": [{"file": "datum/geometry/src/trajectory_step.rs", "find": "kept.push(at as u32);", "replace": "kept.push(0u32);"}],
+      "expect": [{"file": "datum/geometry/src/trajectory_step.rs", "function": "retained_indices", "category": "invariant not satisfied at end of loop body"}]
+    },
+    "trajectory_counts_ties": {
+      "defect": "A point tied with the requested tolerance consumes a slot.",
+      "mutate": [{"file": "datum/geometry/src/trajectory_step.rs", "find": "if is_above(scores[at], tolerance)", "replace": "if at_most(tolerance, scores[at])"}],
+      "expect": [{"file": "datum/geometry/src/trajectory_step.rs", "function": "significant_count", "category": "invariant not satisfied at end of loop body"}]
     }
   }
 }

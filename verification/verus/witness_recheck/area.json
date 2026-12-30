@@ -294,6 +294,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "zero_and_one_are_the_same_id": {
+      "defect": "The numeric comparison groups the first two IDs together.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs", "find": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(),", "replace": "ensures obeys_cmp::<u64>(), obeys_cmp_concrete_eq::<u64>(), same(0u64, 1u64),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/posting_step.rs", "function": "numbers_are_plain", "category": "postcondition not satisfied"}]
     }
   }
 }

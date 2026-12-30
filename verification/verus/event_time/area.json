@@ -931,6 +931,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "versions_of_a_row_do_not_compare": {
+      "defect": "A rank stands before another only when its row id is lower or both are one rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "find": "no_later(a, b) && no_later(b, a) ==> a == b,", "replace": "no_later(a, b) && no_later(b, a) ==> a == b, no_later(a, b) ==> a.0 < b.0 || a == b,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/time/row_rank.rs", "function": "one_order", "category": "postcondition not satisfied"}]
     }
   }
 }

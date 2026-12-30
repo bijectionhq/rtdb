@@ -594,6 +594,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "drop_scale_sign": {
+      "defect": "The signed scale round trip discards the sign bit.",
+      "mutate": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "find": "assert((scale as u8) as i8 == scale) by (bit_vector);", "replace": "assert((scale as u8) as i8 == scale) by (bit_vector);\n        assert(((scale as u8) & 0x7fu8) as i8 == scale) by (bit_vector);"}],
+      "expect": [{"file": "rust/crates/format-keys/src/ordered_index_key/family.rs", "function": "reads_back", "category": "`bit_vector` assertion not satisfied"}]
     }
   }
 }

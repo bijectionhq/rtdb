@@ -738,6 +738,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "retain_only_nan_class": {
+      "defect": "Reading a retained NaN erases its payload.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "bits_of(retained_of(bits)) == bits,", "replace": "bits_of(retained_of(bits)) == bits, bits_of(retained_of(bits)) == canonical_of(bits),"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "retained_words", "category": "postcondition not satisfied"}]
+    },
+    "distinguish_nan_payloads": {
+      "defect": "Require equal floating index keys to have identical NaN payloads.",
+      "mutate": [{"file": "rust/crates/scalar/src/float_bits.rs", "find": "(key_of(a) == key_of(b)) == equal(a, b),", "replace": "(key_of(a) == key_of(b)) == equal(a, b), key_of(a) == key_of(b) ==> a == b,"}],
+      "expect": [{"file": "rust/crates/scalar/src/float_bits.rs", "function": "classes", "category": "postcondition not satisfied"}]
     }
   }
 }

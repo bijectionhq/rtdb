@@ -503,6 +503,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "entry_invisible_at_own_version": {
+      "defect": "An appended entry is claimed to be invisible at its own version.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(entries.push(entry).last() == entry);", "replace": "assert(entries.push(entry).last() == entry);\n    assert(standing(entries.push(entry), entry.0.0).is_none());"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "entered", "category": "assertion failed"}]
+    },
+    "retention_discards_last_visible_entry": {
+      "defect": "Retention is claimed to empty the line when its last entry is at or below the floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "find": "assert(kept(entries, floor).last() == entries.last());", "replace": "assert(kept(entries, floor).len() == 0);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/value_line.rs", "function": "kept_reads", "category": "assertion failed"}]
     }
   }
 }

@@ -3542,6 +3542,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "nine_byte_ceiling": {
+      "defect": "Assume every unsigned 64-bit length fits in nine bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 10);", "replace": "fits(n, 10);\n        assert(bytes(n).len() <= 9);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "assertion failed"}]
     }
   }
 }

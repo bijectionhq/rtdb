@@ -515,6 +515,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "prefix_cannot_precede": {
+      "defect": "A shorter key cannot precede a longer key.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == precedes(a, b),", "replace": "ensures before(a, b) == precedes(a, b), before(a, b) ==> a.len() >= b.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "before_is_precedes", "category": "postcondition not satisfied"}]
     }
   }
 }

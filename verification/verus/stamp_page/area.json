@@ -182,6 +182,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "repeat_the_previous_gap": {
+      "defect": "Treat a nonzero change of step as a constant step.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "find": "assert(gap(a, k + 2) == gap(b, k + 2));", "replace": "assert(gap(a, k + 2) == gap(b, k + 1));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/page_codes.rs", "function": "a_page_has_one_reading", "category": "assertion failed"}]
+    },
+    "discard_one_bit_of_precision": {
+      "defect": "Require recovered codes to fit in one bit less than their width.",
+      "mutate": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "find": "assert(narrow(a[i], width) && narrow(b[i], width));", "replace": "assert(width == 0 || narrow(a[i], width - 1));"}],
+      "expect": [{"file": "rust/crates/format/src/series_pack/code_frame.rs", "function": "one_reading_of_codes", "category": "assertion failed"}]
     }
   }
 }

@@ -977,6 +977,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "search_size": {
+      "defect": "Passes zero into the search logarithm.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "if leaves == 0 { 1 } else { leaves }", "replace": "leaves"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "search_size", "category": "postcondition not satisfied"}]
+    },
+    "search_levels": {
+      "defect": "Omits a search endpoint from the charge.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "bytes.saturating_mul(log.saturating_add(2))", "replace": "bytes.saturating_mul(log.saturating_add(1))"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "search_levels", "category": "postcondition not satisfied"}]
+    },
+    "needs_heights": {
+      "defect": "Supplies heights for a flat collection only.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "if ground { None } else { Some(Vec::new()) }", "replace": "if !ground { None } else { Some(Vec::new()) }"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "needs_heights", "category": "postcondition not satisfied"}]
+    },
+    "leaf_fits": {
+      "defect": "Forgets to reserve a component for the new leaf.",
+      "mutate": [{"file": "datum/geometry/src/union_step.rs", "find": "components_fit(retained, 1, limit)", "replace": "components_fit(retained, 0, limit)"}],
+      "expect": [{"file": "datum/geometry/src/union_step.rs", "function": "leaf_fits", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -906,6 +906,26 @@
       "defect": "The first two bytes that differ are compared in the reverse order.",
       "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "return left[i].cmp(&right[i]);", "replace": "return right[i].cmp(&left[i]);"}],
       "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "compare", "category": "postcondition not satisfied"}]
+    },
+    "prefix_cannot_precede": {
+      "defect": "A shorter key cannot precede a longer key.",
+      "mutate": [{"file": "rust/crates/scalar/src/lex.rs", "find": "ensures before(a, b) == precedes(a, b),", "replace": "ensures before(a, b) == precedes(a, b), before(a, b) ==> a.len() >= b.len(),"}],
+      "expect": [{"file": "rust/crates/scalar/src/lex.rs", "function": "before_is_precedes", "category": "postcondition not satisfied"}]
+    },
+    "word_discards_low_byte": {
+      "defect": "Claim the decoded word always has a zero low byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures value(bytes(n)) == n,", "replace": "ensures value(bytes(n)) == n, value(bytes(n)) as u8 == 0,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "value_bytes", "category": "postcondition not satisfied"}]
+    },
+    "word_includes_payload": {
+      "defect": "Reconstruct the payload along with the first word from just eight bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/big_endian.rs", "find": "ensures bytes(value(data)) == data.take(8),", "replace": "ensures bytes(value(data)) == data.take(8), bytes(value(data)) == data,"}],
+      "expect": [{"file": "rust/crates/scalar/src/big_endian.rs", "function": "bytes_value", "category": "postcondition not satisfied"}]
+    },
+    "nine_byte_ceiling": {
+      "defect": "Assume every unsigned 64-bit length fits in nine bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "fits(n, 10);", "replace": "fits(n, 10);\n        assert(bytes(n).len() <= 9);"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "assertion failed"}]
     }
   }
 }
