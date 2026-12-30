@@ -14165,3 +14165,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
   Left open: the six `with_ref` and `into_stored` functions of `storage-encoding/src/keyed/conversion.rs` still have no control in `in_place.json`.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `change_posting`, `cold_skip`, `decimal_row`, `error_codes`, `generation_gaps`, `kept_ending`, `key_reading`, `keyed_index`, `leaf_cover`, `link_step`, `list_ends`, `listed_turns`, `live_install`, `log_relief`, `message_frame`, `native_page_cut`, `order_form`, `outside_readers`, `packed_bits`, `paging`, `parquet_tail`, `peer_identity`, `picked_rows`, `point_evidence`, `pool_attestation`, `puncture_cover`, `query_work_admission`, `read_caps`, `receipt_expiry`, `reclaim_kernel`, `record_life`, `renewal_step`, `request_limit`, `reservation_grants`, `restore_step`, `root_basis`, `router_rules`.
+- **test(bindings): challenge 25 required entry functions (2026-12-30, unverified).**
+  Seven controls change executable bodies and eighteen challenge claims inside proofs.
+  Only source review and Git whitespace checks ran.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py entry --full-controls` to confirm the bindings and expected diagnostics.
