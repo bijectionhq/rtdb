@@ -901,6 +901,12 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Bind trim retries and receipts to the retirement frontier (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py log_retirement_row` centrally.
+  Four new laws and ten controls exercise the mounted decisions together.
+  The harness models the caller's maximum of the current confirmation and the receipt position.
+  It does not verify the asynchronous edit loop or backend I/O.
+
 - [ ] **test(bindings) Require child reuse, operator labels and runtime schema selection in node_walk (2026-12-30, unverified).**
   Run the bindings gate and full controls for `node_walk` centrally.
   Four additional required functions and 32 controls cover rewrite order, physical lowering, key layouts and schema selection.

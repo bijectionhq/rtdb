@@ -1,10 +1,72 @@
 //! What a tagged trim edit changes for the next reader.
 
 use super::deadline_step::judged;
-use super::log_retirement_step::{Edit, finish_edit, first_retained, observation_step, trim_intent};
+use super::log_retirement_step::{
+    Edit, finish_edit, first_retained, observation_step, retirement_owed_step, trim_due_step,
+    trim_intent, trim_receipt_step,
+};
 use vstd::prelude::*;
 
 verus! {
+
+fn a_live_retry_needs_the_winning_basis(confirmed: u64, winner: u64, through: u64)
+    requires confirmed <= winner,
+{
+    let requested = trim_intent(false, winner, through);
+    let owed = retirement_owed_step(confirmed, requested, None);
+    let due = trim_due_step(owed, false, requested, through);
+    assert(due <==> (winner <= through && confirmed < through));
+    assert((owed && !due) <==> (through < winner && confirmed < winner));
+}
+
+fn ending_debt_never_authorizes_a_prefix(
+    confirmed: u64, requested: u64, through: u64, done: bool,
+)
+    requires confirmed <= requested,
+{
+    let frozen = trim_intent(true, requested, through);
+    let owed = retirement_owed_step(confirmed, frozen, Some(done));
+    let due = trim_due_step(owed, true, frozen, through);
+    assert(owed <==> !done);
+    assert(!due);
+}
+
+fn only_the_due_root_can_supply_a_confirmation(
+    confirmed: u64, requested: u64, through: u64,
+    same_cursor: bool, installed: [u8; 32], expected: [u8; 32],
+)
+    requires confirmed <= requested,
+{
+    let owed = retirement_owed_step(confirmed, requested, None);
+    let receipt = if trim_due_step(owed, false, requested, through) {
+        trim_receipt_step(same_cursor, installed, expected, through)
+    } else {
+        None
+    };
+    assert(receipt is Some <==> (
+        confirmed < requested && requested == through && same_cursor && installed == expected
+    ));
+    assert(receipt is Some ==> receipt == Some(requested));
+}
+
+fn a_late_receipt_preserves_newer_work(
+    confirmed: u64, requested: u64, through: u64, digest: [u8; 32],
+)
+    requires confirmed <= requested, through <= requested,
+{
+    let receipt = trim_receipt_step(true, digest, digest, through);
+    assert(receipt == Some(through));
+    if let Some(at) = receipt {
+        let next = if at > confirmed { at } else { confirmed };
+        let owed = retirement_owed_step(next, requested, None);
+        let (position, retiring) = first_retained(next, requested, false, None, 0);
+        assert(next >= confirmed && next >= through);
+        assert(next == confirmed || next == through);
+        assert(owed <==> (confirmed < requested && through < requested));
+        assert(retiring <==> (owed || next == u64::MAX));
+        assert(owed ==> (next < position && position <= requested));
+    }
+}
 
 fn a_retry_keeps_the_winners_tag_and_intent(stale: u64, winner: u64, tag: u64, through: u64) {
     let proposal = trim_intent(false, stale, through);

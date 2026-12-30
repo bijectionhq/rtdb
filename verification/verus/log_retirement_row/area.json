@@ -13,6 +13,10 @@
     "rust/crates/reclaim-ledger/src/deadline.rs"
   ],
   "required_functions": {
+    "proof::laws::a_live_retry_needs_the_winning_basis": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::ending_debt_never_authorizes_a_prefix": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::only_the_due_root_can_supply_a_confirmation": "verification/verus/log_retirement_row/laws.rs",
+    "proof::laws::a_late_receipt_preserves_newer_work": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::a_retry_keeps_the_winners_tag_and_intent": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::a_trim_request_alone_frees_no_position": "verification/verus/log_retirement_row/laws.rs",
     "proof::laws::an_unconfirmed_end_freezes_intent_and_holds_the_suffix": "verification/verus/log_retirement_row/laws.rs",
@@ -27,6 +31,56 @@
     "proof::log_retirement_step::first_retained": "rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs"
   },
   "controls": {
+    "retry_compares_winner_to_itself": {
+      "defect": "A stale retry uses the winning intent as its own cursor.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let due = trim_due_step(owed, false, requested, through);", "replace": "let due = trim_due_step(owed, false, requested, requested);"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "a_live_retry_needs_the_winning_basis", "category": "assertion failed"}]
+    },
+    "retry_checks_debt_before_request": {
+      "defect": "A fully confirmed winner suppresses a larger request.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "retirement_owed_step(confirmed, requested, None);\n    let due", "replace": "retirement_owed_step(confirmed, winner, None);\n    let due"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "a_live_retry_needs_the_winning_basis", "category": "assertion failed"}]
+    },
+    "pending_end_treated_as_live": {
+      "defect": "Only a confirmed end blocks a matching prefix request.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "trim_due_step(owed, true, frozen, through)", "replace": "trim_due_step(owed, done, frozen, through)"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "ending_debt_never_authorizes_a_prefix", "category": "assertion failed"}]
+    },
+    "ending_keeps_prefix_debt": {
+      "defect": "A confirmed end still owes an unfinished prefix.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "retirement_owed_step(confirmed, frozen, Some(done))", "replace": "retirement_owed_step(confirmed, frozen, None)"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "ending_debt_never_authorizes_a_prefix", "category": "assertion failed"}]
+    },
+    "receipt_bypasses_basis_check": {
+      "defect": "An outstanding request admits a receipt for a different position.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let receipt = if trim_due_step(owed, false, requested, through) {", "replace": "let receipt = if owed {"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "only_the_due_root_can_supply_a_confirmation", "category": "assertion failed"}]
+    },
+    "receipt_compares_installed_root_to_itself": {
+      "defect": "The caller supplies the returned digest as its expectation.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "trim_receipt_step(same_cursor, installed, expected, through)", "replace": "trim_receipt_step(same_cursor, installed, installed, through)"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "only_the_due_root_can_supply_a_confirmation", "category": "assertion failed"}]
+    },
+    "receipt_credits_previous_confirmation": {
+      "defect": "A matching receipt credits only the old confirmed position.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "trim_receipt_step(same_cursor, installed, expected, through)", "replace": "trim_receipt_step(same_cursor, installed, expected, confirmed)"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "only_the_due_root_can_supply_a_confirmation", "category": "assertion failed"}]
+    },
+    "late_receipt_rolls_back_confirmation": {
+      "defect": "An older receipt overwrites a newer confirmed position.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let next = if at > confirmed { at } else { confirmed };", "replace": "let next = at;"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "a_late_receipt_preserves_newer_work", "category": "assertion failed"}]
+    },
+    "late_receipt_discharges_new_request": {
+      "defect": "An older receipt confirms the entire current intent.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "let next = if at > confirmed { at } else { confirmed };", "replace": "let next = requested;"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "a_late_receipt_preserves_newer_work", "category": "assertion failed"}]
+    },
+    "late_receipt_hides_pending_suffix": {
+      "defect": "The reader skips to the current request while part of it remains unconfirmed.",
+      "mutate": [{"file": "verification/verus/log_retirement_row/laws.rs", "find": "first_retained(next, requested, false, None, 0)", "replace": "first_retained(requested, requested, false, None, 0)"}],
+      "expect": [{"file": "verification/verus/log_retirement_row/laws.rs", "function": "a_late_receipt_preserves_newer_work", "category": "assertion failed"}]
+    },
     "retry_from_stale_intent": {
       "defect": "A retry rebuilds the proposal from the losing row instead of the observed winner.",
       "mutate": [
