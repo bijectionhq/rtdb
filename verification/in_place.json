@@ -60814,7 +60814,7 @@
     },
     "rust/crates/fold-core": {
       "required": {
-        "rtdb_fold_core::erasure::attachment_step::array32_eq_ext": "rust/crates/fold-core/src/erasure/attachment_step.rs",
+        "rtdb_fold_core::erasure::attachment_step::ext::array32_eq_ext": "rust/crates/fold-core/src/erasure/attachment_step.rs",
         "rtdb_fold_core::erasure::join_step::one_more_is_met": "rust/crates/fold-core/src/erasure/join_step.rs",
         "rtdb_fold_core::erasure::ledger_mark::a_line_stands": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
         "rtdb_fold_core::temporal::ceiling_step::characterize_insert": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
@@ -62823,7 +62823,7 @@
           "defect": "Overwrite the ceiling at the excluded upper end too."
         },
         "equal_digests_are_unequal": {
-          "function": "rtdb_fold_core::erasure::attachment_step::array32_eq_ext",
+          "function": "rtdb_fold_core::erasure::attachment_step::ext::array32_eq_ext",
           "file": "rust/crates/fold-core/src/erasure/attachment_step.rs",
           "find": "<==> (*a == *b),",
           "replace": "<==> (*a != *b),",
