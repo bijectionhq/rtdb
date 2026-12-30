@@ -119,3 +119,29 @@ pub(super) fn translated_end<T, E, F: FnOnce(E) -> E>(end: StepEnd<Result<T, E>>
         Settlement::Retell(error) => Err(retell(error)),
     }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires lapsed ==> call_requires(timeout, ()),
+    ensures
+        out is Ok <==> !lapsed,
+        out matches Err(reason) ==> call_ensures(timeout, (), reason),
+))]
+pub(super) fn deadline_result<E, F: FnOnce() -> E>(lapsed: bool, timeout: F) -> Result<(), E> {
+    match check_deadline(lapsed) {
+        Ok(()) => Ok(()),
+        Err(()) => Err(timeout()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires elapsed ==> call_requires(timeout, ()),
+    ensures
+        !elapsed ==> out == error,
+        elapsed ==> call_ensures(timeout, (), out),
+))]
+pub(super) fn retold_error<E, F: FnOnce() -> E>(error: E, elapsed: bool, timeout: F) -> E {
+    match original_error(error, elapsed) {
+        Some(original) => original,
+        None => timeout(),
+    }
+}

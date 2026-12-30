@@ -38,9 +38,9 @@ mod transaction_step;
 use phase::ReadPin;
 use transaction_step::{Opening, PinInstall, ReadSource, Retention};
 use session_state_step::{
-    CharacteristicsTarget, CommitAction, SettingsPlan,
+    CharacteristicsTarget, SettingsPlan,
     PinFetchAction, ReadBasisDispatch,
-    StageApplyAction, characteristics_is_noop,
+    characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target,
     effective_async_flag,
     executes_as_autocommit,
@@ -162,6 +162,15 @@ impl TxnState {
             Self::Writing(WriteTxn { open: Some(open), .. }) => ReadSource::Staged(open),
             Self::Idle | Self::Failed(_) | Self::Reading(ReadTxn { pin: ReadPin::Undeclared, .. })
                 | Self::Writing(WriteTxn { open: None, .. }) => ReadSource::Fresh,
+        }
+    }
+    fn take_for_commit(&mut self) -> transaction_step::Taken<ReadTxn, Scope, WriteTxn> {
+        use transaction_step::Taken;
+        match std::mem::take(self) {
+            Self::Idle => Taken::Idle,
+            Self::Reading(tx) => Taken::Read(tx),
+            Self::Failed(tx) => Taken::Failed(tx.scope),
+            Self::Writing(tx) => Taken::Write(tx),
         }
     }
     fn scope_mut(&mut self) -> Option<&mut Scope> {
@@ -381,7 +390,9 @@ impl SessionState {
     }
     fn key_open(&self) -> bool { session_state_step::unresolved_key(self.txn.scope().map(|scope| scope.key_open)) }
     /// What is known of the key of the open transaction, whose commit was not sent.
-    fn key_unasked(&self) -> Key { unasked(self.key_open()) }
+    fn key_unasked(&self) -> Key {
+        transaction_step::scope_key(self.txn.scope().map(|scope| scope.key_open))
+    }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl rtdb_value::error::Wording) -> Result<()> {
         let next = self.settings().clone().with_database(database);
@@ -417,8 +428,7 @@ impl SessionState {
     pub async fn handed_read_floor(&mut self) -> Result<Option<ReadFloor>> {
         let Some(floor) = self.effective_read_floor().cloned() else { return Ok(None) };
         let kept = self.service.check_floor_kept(&floor, &self.work).await;
-        self.told_undone_floor(kept)?;
-        Ok(Some(floor))
+        transaction_step::handed_floor(floor, self.told_undone_floor(kept))
     }
     /// Admits a query of the session at `basis`, against `database` or else the session's own.
     pub(crate) async fn query_admission(
@@ -1042,9 +1052,9 @@ impl SessionState {
         self.require_write()?;
         let has_key = matches!(&self.txn, TxnState::Writing(tx) if tx.key().is_some());
         check(has_key)?;
-        self.stage_operation(operation, true).await?.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::TRANSACTION_STATE, "The write did not produce its RETURNING result")
-        })
+        let rows = self.stage_operation(operation, true).await?;
+        transaction_step::returning_rows(rows, "The write did not produce its RETURNING result")
+            .map_err(|message| Anomaly::from_code(crate::errors::TRANSACTION_STATE, message))
     }
 
     /// Stages `operation` in the open transaction. A write that fails or is stopped half way fails the transaction, the first
@@ -1071,18 +1081,18 @@ impl SessionState {
     async fn apply_staged_once(
         &mut self, operation: &TxOp, returning: bool,
     ) -> Result<Option<rtdb_tx_contract::returned_rows::ReturnedRows>> {
-        match transaction_step::staged_application(self.txn.stands(), returning) {
-            StageApplyAction::StoppedWriting => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
-            StageApplyAction::MissingOpenForReturning => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
-            StageApplyAction::NoOpUnopened => Ok(None),
-            StageApplyAction::ApplyReturning => match &mut self.txn {
-                TxnState::Writing(WriteTxn { open: Some(open), .. }) => open.apply_returning(operation).await.map(Some),
-                _ => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
-            },
-            StageApplyAction::ApplyPlain => match &mut self.txn {
-                TxnState::Writing(WriteTxn { open: Some(open), .. }) => open.apply(operation.clone()).await.map(|()| None),
-                _ => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
-            },
+        use transaction_step::Application;
+        let action = transaction_step::staged_application(self.txn.stands(), returning);
+        let writer = match &mut self.txn {
+            TxnState::Writing(tx) => tx.open.as_mut(),
+            TxnState::Idle | TxnState::Reading(_) | TxnState::Failed(_) => None,
+        };
+        match transaction_step::application(action, writer) {
+            Application::Stopped => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")),
+            Application::MissingWriter => Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "RETURNING requires a staged write")),
+            Application::Buffered => Ok(None),
+            Application::Returning(open) => open.apply_returning(operation).await.map(Some),
+            Application::Plain(open) => open.apply(operation.clone()).await.map(|()| None),
         }
     }
 
@@ -1289,23 +1299,23 @@ impl SessionState {
         let timezone = self.effective_timezone().to_owned();
         self.end_unit();
         let plan = transaction_step::commit_plan(self.txn.stands(), self.txn.failed_by());
-        let taken = std::mem::take(&mut self.txn);
-        match (plan, taken) {
-            (CommitAction::ReturnNoTransaction, _) => Ok(CommitResult::NoTransaction),
-            (CommitAction::FinishRead, TxnState::Reading(ReadTxn { scope, .. })) => {
+        use transaction_step::CommitTarget;
+        match transaction_step::commit_target(plan, self.txn.take_for_commit()) {
+            CommitTarget::Empty => Ok(CommitResult::NoTransaction),
+            CommitTarget::Finish(ReadTxn { scope, .. }) => {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::Read);
                 Ok(CommitResult::NoTransaction)
             }
-            (CommitAction::FailOvertaken, TxnState::Failed(FailedTxn { scope, .. })) => {
+            CommitTarget::Overtaken(scope) => {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
                 Err(WriteEnd::before(crate::restart::superseded(), left))
             }
-            (CommitAction::FailAborted, TxnState::Failed(FailedTxn { scope, .. })) => {
+            CommitTarget::Aborted(scope) => {
                 self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
                 Err(WriteEnd::before(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"), left))
             }
-            (CommitAction::CommitWrite, TxnState::Writing(tx)) => self.commit_write_txn(tx, mode, timezone, left).await,
-            _ => Err(WriteEnd::before(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "Transaction phase changed during commit"), left)),
+            CommitTarget::Submit(tx) => self.commit_write_txn(tx, mode, timezone, left).await,
+            CommitTarget::Changed => Err(WriteEnd::before(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "Transaction phase changed during commit"), left)),
         }
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {
@@ -1348,7 +1358,8 @@ fn statement_clock_instant(explicit_clock: Option<Instant>, current_time: Instan
     match session_state_step::statement_clock(explicit_clock, current_time) {
         StatementClock::Pinned(pinned) => rtdb_lang::StatementInstant::pinned(pinned).as_instant(),
         StatementClock::Observed(current_time) => {
-            let cut_floor = capture.as_ref().and_then(QueryCapture::clock_floor).and_then(|floor| floor.as_micros().ok());
+            let converted = capture.as_ref().and_then(QueryCapture::clock_floor).map(|floor| floor.as_micros());
+            let cut_floor = transaction_step::observed_floor(converted);
             rtdb_lang::StatementInstant::observed_instant(current_time, cut_floor).as_instant()
         }
     }

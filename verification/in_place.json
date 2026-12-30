@@ -151428,6 +151428,16 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+          "rtdb_session::session::state::transaction_step::scope_key": "rust/crates/session/src/session/state/transaction_step.rs",
+          "rtdb_session::session::state::transaction_step::handed_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+          "rtdb_session::session::state::transaction_step::observed_floor": "rust/crates/session/src/session/state/transaction_step.rs",
+          "rtdb_session::session::state::transaction_step::returning_rows": "rust/crates/session/src/session/state/transaction_step.rs",
+          "rtdb_session::session::state::transaction_step::application": "rust/crates/session/src/session/state/transaction_step.rs",
+          "rtdb_session::session::state::transaction_step::commit_target": "rust/crates/session/src/session/state/transaction_step.rs",
+          "rtdb_session::admission::admission_step::lookup_access": "rust/crates/session/src/admission/admission_step.rs",
+          "rtdb_session::admission::admission_step::catalog_result": "rust/crates/session/src/admission/admission_step.rs",
+          "rtdb_session::statement_time::settlement::deadline_result": "rust/crates/session/src/statement_time/settlement.rs",
+          "rtdb_session::statement_time::settlement::retold_error": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::opening_phase": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::declared_options": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::held_source": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -151919,6 +151929,76 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+          "session_scope_key_defect": {
+            "function": "rtdb_session::session::state::transaction_step::scope_key",
+            "file": "rust/crates/session/src/session/state/transaction_step.rs",
+            "find": "unasked(super::session_state_step::unresolved_key(scoped))",
+            "replace": "unasked(false)",
+            "defect": "Deny earlier use even for an unresolved client key."
+          },
+          "session_handed_floor_defect": {
+            "function": "rtdb_session::session::state::transaction_step::handed_floor",
+            "file": "rust/crates/session/src/session/state/transaction_step.rs",
+            "find": "Ok(()) => Ok(Some(floor)),",
+            "replace": "Ok(()) => Ok(None),",
+            "defect": "Discard a floor confirmed by the placement check."
+          },
+          "session_observed_floor_defect": {
+            "function": "rtdb_session::session::state::transaction_step::observed_floor",
+            "file": "rust/crates/session/src/session/state/transaction_step.rs",
+            "find": "Some(Ok(micros)) => Some(micros),",
+            "replace": "Some(Ok(micros)) => None,",
+            "defect": "Ignore a representable capture clock floor."
+          },
+          "session_returning_rows_defect": {
+            "function": "rtdb_session::session::state::transaction_step::returning_rows",
+            "file": "rust/crates/session/src/session/state/transaction_step.rs",
+            "find": "Some(value) => Ok(value),\n        None => Err(missing),",
+            "replace": "Some(value) => Err(missing),\n        None => Err(missing),",
+            "defect": "Reject a staged write that produced its rows."
+          },
+          "session_application_defect": {
+            "function": "rtdb_session::session::state::transaction_step::application",
+            "file": "rust/crates/session/src/session/state/transaction_step.rs",
+            "find": "(StageApplyAction::ApplyReturning, Some(w)) => Application::Returning(w),",
+            "replace": "(StageApplyAction::ApplyReturning, Some(w)) => Application::Plain(w),",
+            "defect": "Apply a returning operation without collecting its rows."
+          },
+          "session_commit_target_defect": {
+            "function": "rtdb_session::session::state::transaction_step::commit_target",
+            "file": "rust/crates/session/src/session/state/transaction_step.rs",
+            "find": "(CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Overtaken(scope),",
+            "replace": "(CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Aborted(scope),",
+            "defect": "Turn an overtaken snapshot into an ordinary transaction failure."
+          },
+          "session_lookup_access_defect": {
+            "function": "rtdb_session::admission::admission_step::lookup_access",
+            "file": "rust/crates/session/src/admission/admission_step.rs",
+            "find": "match lookup_gate(open, cancelled) {",
+            "replace": "match lookup_gate(open, false) {",
+            "defect": "Ignore cancellation on a live node."
+          },
+          "session_catalog_result_defect": {
+            "function": "rtdb_session::admission::admission_step::catalog_result",
+            "file": "rust/crates/session/src/admission/admission_step.rs",
+            "find": "Ok(value) => out == Ok(value),\n        Err(_) => out matches Err(reason) && call_ensures(conceal, (), reason),",
+            "replace": "Ok(value) => out is Err,\n        Err(_) => out matches Err(reason) && call_ensures(conceal, (), reason),",
+            "defect": "Require a successful catalog lookup to be refused."
+          },
+          "session_deadline_result_defect": {
+            "function": "rtdb_session::statement_time::settlement::deadline_result",
+            "file": "rust/crates/session/src/statement_time/settlement.rs",
+            "find": "match check_deadline(lapsed) {",
+            "replace": "match check_deadline(false) {",
+            "defect": "Accept an already expired statement."
+          },
+          "session_retold_error_defect": {
+            "function": "rtdb_session::statement_time::settlement::retold_error",
+            "file": "rust/crates/session/src/statement_time/settlement.rs",
+            "find": "match original_error(error, elapsed) {",
+            "replace": "match original_error(error, false) {",
+            "defect": "Keep the original cancellation even when the timeout owns it."
+          },
         "session_opening_phase": {
           "function": "rtdb_session::session::state::transaction_step::opening_phase",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

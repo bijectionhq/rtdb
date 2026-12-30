@@ -40,7 +40,7 @@ impl StatementTime {
 
     /// Refuses once the time has run out.
     pub fn check(&self) -> Result<()> {
-        settlement::check_deadline(self.lapsed()).map_err(|()| timed_out())
+        settlement::deadline_result(self.lapsed(), timed_out)
     }
 
     /// Runs one step of the statement to its end, and says whether the time ran out before that.
@@ -81,7 +81,7 @@ impl StatementTime {
     /// write unsettled, or that has another reason than the cancelled work, is told as it is.
     pub fn retold(error: Anomaly) -> Anomaly {
         let timeout = limit::report_timeout(error.prior_use_unknown(), error.is(&Kind::Interrupted(InterruptedKind::Cancelled)));
-        settlement::original_error(error, timeout).unwrap_or_else(timed_out)
+        settlement::retold_error(error, timeout, timed_out)
     }
 
     fn lapsed(&self) -> bool {

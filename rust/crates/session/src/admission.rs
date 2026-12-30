@@ -149,15 +149,12 @@ impl ServiceAdmission {
         right: Right,
         cancellation: &CancellationToken,
     ) -> Result<Arc<Database>> {
-        admission_step::lookup_gate(self.node.ensure_open(), cancellation.is_cancelled())
-            .map_err(|refused| refused.unwrap_or_else(interrupted))?;
+        admission_step::lookup_access(self.node.ensure_open(), cancellation.is_cancelled(), interrupted)?;
         let now = self.node.clock().now();
         authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
-        let database = admission_step::catalog_answer(self.node.catalog().database(database_name)).ok_or_else(catalog_not_admitted)?;
-        admission_step::catalog_answer(authorize_principal(principal, &database, right, Timestamp(now.as_micros())))
-            .ok_or_else(catalog_not_admitted)?;
-        admission_step::catalog_answer(check_attachment(principal, &database, &self.node, cancellation))
-            .ok_or_else(catalog_not_admitted)?;
+        let database = admission_step::catalog_result(self.node.catalog().database(database_name), catalog_not_admitted)?;
+        admission_step::catalog_result(authorize_principal(principal, &database, right, Timestamp(now.as_micros())), catalog_not_admitted)?;
+        admission_step::catalog_result(check_attachment(principal, &database, &self.node, cancellation), catalog_not_admitted)?;
         Ok(database)
     }
 }

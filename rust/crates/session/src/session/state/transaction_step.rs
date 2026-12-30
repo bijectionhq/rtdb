@@ -683,3 +683,122 @@ pub(super) fn returning_access<E>(schema: bool, keyed: bool, missing: E, retry: 
 pub(super) fn characteristic_access<E>(stands: Stands, auto_commit: bool, to: Declares, errors: (E, E, E, E)) -> Result<(), E> {
     characteristic_reply(shape(stands, auto_commit, to), errors.0, errors.1, errors.2, errors.3)
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Uncompared <==> scoped == Some(true),
+    out is Absent <==> scoped != Some(true),
+))]
+pub(super) fn scope_key(scoped: Option<bool>) -> Key {
+    unasked(super::session_state_step::unresolved_key(scoped))
+}
+
+/// A floor is handed off only after the placement check and any restore handling succeed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    checked is Ok ==> out == Ok(Some(floor)),
+    checked matches Err(reason) ==> out == Err(reason),
+))]
+pub(super) fn handed_floor<T, E>(floor: T, checked: Result<(), E>) -> Result<Option<T>, E> {
+    match checked {
+        Ok(()) => Ok(Some(floor)),
+        Err(reason) => Err(reason),
+    }
+}
+
+/// A capture contributes a clock floor only if it can be represented in microseconds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match converted {
+        Some(Ok(micros)) => out == Some(micros),
+        Some(Err(_)) | None => out is None,
+    },
+))]
+pub(super) fn observed_floor<T, E>(converted: Option<Result<T, E>>) -> Option<T> {
+    match converted {
+        Some(Ok(micros)) => Some(micros),
+        Some(Err(_)) | None => None,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    rows matches Some(value) ==> out == Ok(value),
+    rows is None ==> out == Err(missing),
+))]
+pub(super) fn returning_rows<T, E>(rows: Option<T>, missing: E) -> Result<T, E> {
+    match rows {
+        Some(value) => Ok(value),
+        None => Err(missing),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Application<W> {
+    Stopped,
+    MissingWriter,
+    Buffered,
+    Plain(W),
+    Returning(W),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match action {
+        StageApplyAction::StoppedWriting => out is Stopped,
+        StageApplyAction::MissingOpenForReturning => out is MissingWriter,
+        StageApplyAction::NoOpUnopened => out is Buffered,
+        StageApplyAction::ApplyPlain => match writer {
+            Some(w) => out == Application::Plain(w),
+            None => out is Stopped,
+        },
+        StageApplyAction::ApplyReturning => match writer {
+            Some(w) => out == Application::Returning(w),
+            None => out is Stopped,
+        },
+    },
+))]
+pub(super) fn application<W>(action: StageApplyAction, writer: Option<W>) -> Application<W> {
+    match (action, writer) {
+        (StageApplyAction::NoOpUnopened, _) => Application::Buffered,
+        (StageApplyAction::MissingOpenForReturning, _) => Application::MissingWriter,
+        (StageApplyAction::ApplyPlain, Some(w)) => Application::Plain(w),
+        (StageApplyAction::ApplyReturning, Some(w)) => Application::Returning(w),
+        (StageApplyAction::StoppedWriting, _) | (StageApplyAction::ApplyPlain | StageApplyAction::ApplyReturning, None) => Application::Stopped,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Taken<R, S, W> {
+    Idle,
+    Read(R),
+    Failed(S),
+    Write(W),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum CommitTarget<R, S, W> {
+    Empty,
+    Finish(R),
+    Overtaken(S),
+    Aborted(S),
+    Submit(W),
+    Changed,
+}
+
+/// Only a matching phase may supply the rollback scope or the write to submit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match (plan, taken) {
+        (CommitAction::ReturnNoTransaction, _) => out is Empty,
+        (CommitAction::FinishRead, Taken::Read(read)) => out == CommitTarget::Finish(read),
+        (CommitAction::FailOvertaken, Taken::Failed(scope)) => out == CommitTarget::Overtaken(scope),
+        (CommitAction::FailAborted, Taken::Failed(scope)) => out == CommitTarget::Aborted(scope),
+        (CommitAction::CommitWrite, Taken::Write(tx)) => out == CommitTarget::Submit(tx),
+        _ => out is Changed,
+    },
+))]
+pub(super) fn commit_target<R, S, W>(plan: CommitAction, taken: Taken<R, S, W>) -> CommitTarget<R, S, W> {
+    match (plan, taken) {
+        (CommitAction::ReturnNoTransaction, _) => CommitTarget::Empty,
+        (CommitAction::FinishRead, Taken::Read(read)) => CommitTarget::Finish(read),
+        (CommitAction::FailOvertaken, Taken::Failed(scope)) => CommitTarget::Overtaken(scope),
+        (CommitAction::FailAborted, Taken::Failed(scope)) => CommitTarget::Aborted(scope),
+        (CommitAction::CommitWrite, Taken::Write(tx)) => CommitTarget::Submit(tx),
+        _ => CommitTarget::Changed,
+    }
+}

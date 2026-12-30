@@ -212,3 +212,36 @@ pub(super) fn attachment_check<E>(checked: Option<Result<(), E>>) -> Result<(), 
         None => Ok(()),
     }
 }
+
+/// Only cancellation needs a new refusal. A closed node keeps its own reason.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires open is Ok && cancelled ==> call_requires(interrupted, ()),
+    ensures match open {
+        Err(reason) => out == Err(reason),
+        Ok(()) => if cancelled {
+            out matches Err(reason) && call_ensures(interrupted, (), reason)
+        } else { out is Ok },
+    },
+))]
+pub(super) fn lookup_access<E, F: FnOnce() -> E>(open: Result<(), E>, cancelled: bool, interrupted: F) -> Result<(), E> {
+    match lookup_gate(open, cancelled) {
+        Ok(()) => Ok(()),
+        Err(Some(reason)) => Err(reason),
+        Err(None) => Err(interrupted()),
+    }
+}
+
+/// Lookup, authorization and attachment failures all use the same public refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires answer is Err ==> call_requires(conceal, ()),
+    ensures match answer {
+        Ok(value) => out == Ok(value),
+        Err(_) => out matches Err(reason) && call_ensures(conceal, (), reason),
+    },
+))]
+pub(super) fn catalog_result<T, R, E, F: FnOnce() -> E>(answer: Result<T, R>, conceal: F) -> Result<T, E> {
+    match catalog_answer(answer) {
+        Some(value) => Ok(value),
+        None => Err(conceal()),
+    }
+}
