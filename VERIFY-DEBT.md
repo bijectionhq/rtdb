@@ -10111,7 +10111,9 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Trusted: that the port reads the facts of the head as they are named in `Found`, that one seal of Logkeeper replaces only the head that it names, and that `take_equivocation` gives the report that the writer withdrew over. Not in the plan: how `seal_hot` settles a seal whose outcome is unknown.
 - **How far down a write can start, how long its row lives and when a lifetime ends are decided under contract (tx, 2026-12-25, by reading).** New area `row_span`, eight controls. No behaviour changes.
 - **Whether the served log works and what a prepared seal may become are proved steps (log, 2026-12-25, by reading).** `served/breaks.rs` holds the break of the served log, `served/settle_step.rs` the bounded walk and the claims of an ended node, and `scoped_head/draft_step.rs` the records that are written once, the retirement of prepared seals and the place of a head's control. Calls, order and answers are the same as before.
-  Owes the new Verus areas `served_break` with nine controls and `seal_draft` with six, and the build and tests of `rtdb-log` (`served`, `ended_node`, `scoped_head`) and of `rtdb-host` (`served_watch`).
+  On 2026-12-30 at `92f3ac9985b`, `served_break` verified the six `Breaks` methods and `only_a_success_ends_a_break` and rejected all seven current controls.
+  This run covers the break counter and status, without the former settlement walk.
+  Owes the Verus area `seal_draft` with six controls and the build and tests of `rtdb-log` (`served`, `ended_node`, `scoped_head`) and of `rtdb-host` (`served_watch`).
   Not in a contract: which record a claim or a settlement makes is Logkeeper's `ServedLedger`.
 - **The data service decides in proved steps (adapter-server, 2026-12-25, by reading).** `data/service/call_step.rs` judges the certificate that a relayed read carries, how a reply leaves, the features of the listener, the parked head, page limits and counter cursors. `data/service/family_subjects/member_step.rs` judges the authority, seat, work and reply of a member page.
   Changed answers: a read reply without an outcome is an internal error on every path, and a join plan with a signed cut or a second certificate is refused with the texts of a read.
@@ -14094,6 +14096,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(served): a revoked position reports history loss with a message (2026-12-30).**
   Verus verified the shipped `revocation::revoked` in `log_refusal` and rejected `served_loss_reports_regression` and `served_loss_omits_message` at its postcondition.
   The area uses the shipped `Anomaly::from_code` and models `HISTORY_LOST` with the declaration from `rust/crates/log/src/errors.rs`.
+  At `92f3ac9985b`, the `log_refusal` and `served_break` areas verified all 50 and 7 required functions and rejected all 52 and 7 controls, respectively.
+  Verus also verified the served modules alone in `w14_c06_steps` (`served_step`, 9 functions), `w37_c06_steps` (`rows_step`, 9) and `w37_c07_steps` (`rows`, `rows::index_order` and `codec`, 32).
+  Together the five reports name all 57 served requirements by source file and function.
   Cargo Verus stopped before checking `rtdb-served` because Logkeeper `7adab900279a` lacks parentheses around struct literals in `src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`.
   - [ ] Once the pin includes the fixes, run `python3 -B verification/in_place.py rust/crates/served --controls --batch-controls --num-threads 1` for the whole-crate proof and its 66 controls.
 
