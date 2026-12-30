@@ -645,7 +645,7 @@ impl rtdb_writer_retention::reclaim::WriterReclaim for DatabaseOpener {
         self.reclaim.admit_pending(&self.domain_floor(), db, through, digest).await
     }
 
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows> {
         self.reclaim.erase_retirement_windows()
     }
 
@@ -725,7 +725,7 @@ impl ReceiptDirectory {
 mod tests {
     use super::*;
     use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
-    use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
+    use rtdb_domain::erase_retirement::{EnabledRetirement, Windows};
     use rtdb_catalog::Successors;
     use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 

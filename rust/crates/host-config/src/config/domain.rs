@@ -191,8 +191,8 @@ impl EraseRetirementSettings {
         Ok(Self { witness_window, decision_lease, skew })
     }
 
-    pub fn authorize(&self) -> Result<rtdb_erase_ledger::retirement::EnabledRetirement> {
-        use rtdb_erase_ledger::retirement::{EnabledRetirement, Windows};
+    pub fn authorize(&self) -> Result<rtdb_domain::erase_retirement::EnabledRetirement> {
+        use rtdb_domain::erase_retirement::{EnabledRetirement, Windows};
         EnabledRetirement::authorize(Windows {
             witness: self.witness_window, decision: self.decision_lease, skew: self.skew,
         })

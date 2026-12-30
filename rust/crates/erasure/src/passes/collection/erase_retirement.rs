@@ -2,9 +2,10 @@
 mod erase_retirement_w50_step;
 
 use rtdb_reclaim_ledger::deadline::RetirementClock;
+use rtdb_domain::erase_retirement::EnabledRetirement;
 use rtdb_erase_ledger::{
     closed_units, erase_ledger::{self, Entry}, purge_archive::ArchivedPurge,
-    retirement::{self, EligibleRetirement, EnabledRetirement, Retirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step},
+    retirement::{self, EligibleRetirement, Retirement}, settled::{self, Joined, ReadRoots, Review, Settled, Step},
 };
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_reclaim_ledger::deadline::Observation;
@@ -89,7 +90,7 @@ impl Reclamation<'_> {
         let Some(enabled) = self.storage.retirement_windows() else { return };
         match erase_ledger::entry(self.storage.store().as_ref(), self.storage.domain_name(), issuer, position).await {
             Ok(entry) => {
-                if self.storage.pending_retirements().waits(issuer, position, enabled.windows().due(&entry)) {
+                if self.storage.pending_retirements().waits(issuer, position, retirement::due(enabled.windows(), &entry)) {
                     tracing::warn!(%issuer, position, held_by = ?by, "An erase stays in its ledger a day after it should have been retired");
                 }
             }

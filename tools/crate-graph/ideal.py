@@ -210,6 +210,8 @@ FORBIDDEN = {
            'arrow-string', 'parquet',
        )},
     ('rtdb-adapter-feeds', 'rtdb-plan'): 'Feed readers disclose typed plan receipts without linking the relational planner.',
+    ('rtdb-adapter-feeds', 'rtdb-erase-ledger'): 'Feeds use the domain refusal when the captured masks lack rows.',
+    ('rtdb-host-config', 'rtdb-erase-ledger'): 'Configuration checks retirement policy in the domain without opening a ledger.',
     ('rtdb-iam', 'rtdb-keys'): 'Policy and custody share the domain key directories, purposes and wrapping contexts.',
     ('rtdb-typed-index', 'rtdb-read'): 'Query evaluates covered predicates over the postings that typed indexes produce.',
     **TRANSITIVE_WORKSPACE_BANS,
@@ -483,6 +485,8 @@ def permits(src_crate, dst_crate, kind):
         return kind == 'dev'  # Writer tests construct typed predicates.
     if src == 'host' and dst == 'tx':
         return kind == 'dev'  # Integration tests construct transactions. Production reads replay counters from tx-contract.
+    if src == 'host' and dst == 'erase-ledger':
+        return kind == 'dev'  # Integration tests populate ledgers. Production only needs the domain policy.
     if src == 'tx-derive' and dst == 'query':
         return kind == 'dev'  # Derivation tests read their output through the query engine.
     if src == 'adapter-feeds' and dst == 'writer':

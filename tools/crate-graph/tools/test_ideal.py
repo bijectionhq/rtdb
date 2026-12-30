@@ -564,6 +564,10 @@ class Architecture(unittest.TestCase):
         for name in ('adapter-feeds', 'erasure', 'fold-persisted', 'maintenance', 'query', 'tx', 'writer'):
             self.assertTrue(ideal.permits(f'rtdb-{name}', 'rtdb-typed-index', 'normal'), name)
 
+    def test_only_host_integration_tests_need_the_ledger_directly(self):
+        for kind in ('normal', 'build', 'dev'):
+            self.assertEqual(ideal.permits('rtdb-host', 'rtdb-erase-ledger', kind), kind == 'dev')
+
     def test_physical_log_facade_is_forbidden_in_production_and_tests(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
@@ -907,6 +911,8 @@ class Architecture(unittest.TestCase):
             ('rtdb-writer-index', 'rtdb-tx'),
             ('rtdb-writer-retention', 'rtdb-tx'),
             ('rtdb-adapter-feeds', 'rtdb-plan'),
+            ('rtdb-adapter-feeds', 'rtdb-erase-ledger'),
+            ('rtdb-host-config', 'rtdb-erase-ledger'),
             ('rtdb-client-api', 'rtdb-budget'),
             ('rtdb-client-api', 'rtdb-plan'),
             ('rtdb-client-api', 'rtdb-query'),

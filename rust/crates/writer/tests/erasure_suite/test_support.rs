@@ -160,7 +160,7 @@ impl DomainReclaim for TestCollection {
     ) {
         self.domain.page_kept_suspension(floor, time, database, end, erase_by).await;
     }
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
         &self, _: &Arc<dyn DomainFloor>, _: &Arc<dyn RtdbLog>, _: EndedDatabase,

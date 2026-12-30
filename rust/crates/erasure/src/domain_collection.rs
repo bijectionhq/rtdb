@@ -68,7 +68,7 @@ pub struct DomainCollection {
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
     standings: Arc<dyn Standings>,
-    retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
+    retirement_windows: Option<rtdb_domain::erase_retirement::EnabledRetirement>,
     pending_retirements: Arc<crate::PendingRetirements>,
 }
 
@@ -84,7 +84,7 @@ impl DomainCollection {
         })
     }
 
-    pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_domain::erase_retirement::EnabledRetirement>) -> Self {
         self.retirement_windows = windows;
         self
     }
@@ -197,8 +197,8 @@ impl DomainReclaim for DomainCollection {
         self.reach.admit_pending(&self.erasure_for(floor), db, through, digest).await
     }
 
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> {
-        self.retirement_windows.map(rtdb_erase_ledger::retirement::EnabledRetirement::windows)
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows> {
+        self.retirement_windows.map(rtdb_domain::erase_retirement::EnabledRetirement::windows)
     }
 
     async fn collect(&self, floor: &Arc<dyn DomainFloor>, log: &Arc<dyn RtdbLog>, database: Uuid) -> Result<()> {

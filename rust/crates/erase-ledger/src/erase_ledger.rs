@@ -1981,10 +1981,10 @@ impl ErasureReader {
         // A retired entry is gone for good. That has an answer of its own.
         match retirement::require_entry(store, domain, database, position).await {
             Err(retired) if retired.code == crate::errors::ERASE_RETIRED => return Err(retired),
-            Err(error) => return Err(not_known(error)),
+            Err(error) => return Err(rtdb_domain::errors::erases_not_known(error)),
             Ok(()) => {}
         }
-        read.map(|(_, subjects)| (issuer, subjects)).map_err(not_known)
+        read.map(|(_, subjects)| (issuer, subjects)).map_err(rtdb_domain::errors::erases_not_known)
     }
 
     /// Re-reads each ancestor's masking mark once afresh past `ledgers` and returns updated lineage erasures if any
@@ -2069,12 +2069,7 @@ fn ask_runs(masks: &LineageErasures, own: Option<&OwnAnswers>, unit: &[u8; 32]) 
 /// The refusal of a write whose unit has to be looked for. It is the same for a closed unit and for one that a filter admitted by
 /// mistake, and it names neither the unit nor the reason.
 pub fn unit_not_known() -> Anomaly {
-    Anomaly::from_code(crate::errors::ERASES_NOT_KNOWN, "What the older erases closed is not known now. Nothing was written. Try again")
-}
-
-/// The refusal of a question that needs rows of the ledger which could not be read.
-pub fn not_known(cause: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::ERASES_NOT_KNOWN, format!("Which rows the older erases name is not known now. Try again: {cause}"))
+    Anomaly::from_code(rtdb_domain::errors::ERASES_NOT_KNOWN, "What the older erases closed is not known now. Nothing was written. Try again")
 }
 
 /// The newest erase of each ledger of `chain` that counts now, for a rewrite as for a read ([`ErasureReader::refresh`]).
@@ -2863,7 +2858,7 @@ mod tests {
             assert_eq!(read.tables.keys().collect::<Vec<_>>(), [&docs]);
             let (_, read) = reader.left_out_rows(*issuer.as_bytes(), 4, None).await.unwrap();
             assert_eq!(read.tables.keys().collect::<Vec<_>>(), [&docs, &notes]);
-            assert_eq!(reader.left_out_rows(*issuer.as_bytes(), 5, None).await.unwrap_err().code, crate::errors::ERASES_NOT_KNOWN);
+            assert_eq!(reader.left_out_rows(*issuer.as_bytes(), 5, None).await.unwrap_err().code, rtdb_domain::errors::ERASES_NOT_KNOWN);
         })
     }
 
@@ -3782,7 +3777,7 @@ mod tests {
             let reader = ErasureReader::new(Arc::clone(&store), "test".into(), issuer, Some(marks));
             let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
             assert_eq!([3, 5, 9].map(|unit| masks.closes(&[unit; 32])), [Closes::Ask, Closes::Closed, Closes::Ask], "no run is open");
-            for unit in [3, 9] { assert_eq!(closes_one(&masks, None, [[unit; 32]]).unwrap_err().code, crate::errors::ERASES_NOT_KNOWN); }
+            for unit in [3, 9] { assert_eq!(closes_one(&masks, None, [[unit; 32]]).unwrap_err().code, rtdb_domain::errors::ERASES_NOT_KNOWN); }
             assert!(closes_one(&masks, None, [[9; 32], [5; 32]]).unwrap(), "one that is closed for certain is enough");
             assert!(reader.confirmed_masks(&[issuer]).await.unwrap().is_none(), "the runs are tried again");
 
@@ -3792,7 +3787,7 @@ mod tests {
             assert_eq!(masks.closes(&[3; 32]), Closes::Ask, "the filter admits it, and only the page knows");
             assert!(!masks.closes_in_memory(&[3; 32]));
             let refused = closes_one(&masks, None, [[3; 32]]).unwrap_err();
-            assert_eq!(refused.code, crate::errors::ERASES_NOT_KNOWN, "the page is fetched beside the turn");
+            assert_eq!(refused.code, rtdb_domain::errors::ERASES_NOT_KNOWN, "the page is fetched beside the turn");
             let closed = loop {
                 rtdb_effects::yield_now().await;
                 if let Ok(closed) = closes_one(&masks, None, [[3; 32]]) { break closed; }

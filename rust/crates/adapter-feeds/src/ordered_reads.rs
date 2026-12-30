@@ -234,7 +234,7 @@ impl<'a> RangeErasures<'a> {
     /// ledger refuses: its caller reads them first ([`CapturedHead::telling`]).
     pub fn new(head: &CapturedHead, order: &'a rtdb_fold_persisted::history::DbHead, table: &'a TableRef, from: u64) -> Result<Self> {
         let erasures = Self { order, table, masks: rtdb_fold_persisted::read::masks(head.fold()), from: Version(from) };
-        erasures.named_rows().map_err(|left| rtdb_erase_ledger::erase_ledger::not_known(format_args!(
+        erasures.named_rows().map_err(|left| rtdb_domain::errors::erases_not_known(format_args!(
             "the page asks for the rows that the erase at {} took, and its head left them in the ledger", left.position,
         )))?;
         Ok(erasures)

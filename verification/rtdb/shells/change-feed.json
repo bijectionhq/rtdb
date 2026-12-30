@@ -56,7 +56,7 @@
         "rust/crates/adapter-feeds/src/ordered_reads.rs"
       ],
       "require": {
-        "a page that tells of an erase refuses masks that left its rows in the ledger": "erasures\\.named_rows\\(\\)\\.map_err\\(\\|left\\| rtdb_erase_ledger::erase_ledger::not_known\\([\\s\\S]*?\\)\\)\\?;\\s*Ok\\(erasures\\)[\\s\\S]*?self\\.masks\\.named_rows\\(self\\.table, \\|left\\| self\\.order\\.left_erase_since\\(left, self\\.from\\)\\)"
+        "a page that tells of an erase refuses masks that left its rows in the ledger": "erasures\\.named_rows\\(\\)\\.map_err\\(\\|left\\| rtdb_domain::errors::erases_not_known\\([\\s\\S]*?\\)\\)\\?;\\s*Ok\\(erasures\\)[\\s\\S]*?self\\.masks\\.named_rows\\(self\\.table, \\|left\\| self\\.order\\.left_erase_since\\(left, self\\.from\\)\\)"
       }
     },
     {

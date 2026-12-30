@@ -24,6 +24,7 @@ pub mod end_order;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod endpoint_step;
 pub mod member_endpoint;
+pub mod erase_retirement;
 pub mod erasure_assurance;
 pub mod erasure_time;
 pub mod errors;

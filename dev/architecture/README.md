@@ -448,6 +448,7 @@ It applies fold decisions to captured heads and exposes read metadata directly t
 It also owns the applied frontier, fork cuts, restore floor, scoped holds, disposal progress and shared fold refusals.
 The control plane implements the port in `rtdb-cell`.
 `rtdb-erase-ledger` owns durable erase entries, masking marks and the purge archive, and the port `ErasureCoverage` through which a job asks what an erase has covered.
+`rtdb-domain` owns the retirement windows, the checked startup authority and the refusal for unavailable erase evidence.
 `rtdb-typed-index` owns the indexes that a typed table keeps: the projections of its declarations and rows (`index_projection`), and the keys, ranges and entries of its `places`, `units`, `expires` and `changes` tables (`seek`).
 It reads no store and holds no entry.
 
@@ -825,7 +826,7 @@ The sole test exception is the regional recovery fixture in `rtdb-cell`, which u
 - `rtdb-host` connects cell and session ports to listeners, and manages startup, exporters and teardown over the `Providers` it is given; one `HostDriver` Active Object supervises each process and alone writes its `HostLifecycle` Monitor Object, and its passive `HostHandle` drains, kills and attaches databases.
   The host opens the disk cache and registers its metrics and the reclamation incident sources.
   The host reads per-opener replay counters from `rtdb-tx-contract`.
-  Its direct dependency on `rtdb-tx` is restricted to tests.
+  Its direct dependencies on `rtdb-tx` and `rtdb-erase-ledger` are restricted to tests.
   `assemble(ProcessSpec, Providers)` is the one way to obtain a running process; `Providers` is the only thing that differs between production and test, and `MemoryMedia` builds one cell's shared memory media and each process's `Providers` over them.
   The host takes a direct dependency on `rtdb-crypto` for servers, memory media, deterministic fast crypto and tests.
   Memory media sit behind `rtdb-host`'s `memory` feature, which only tests enable.
@@ -1006,6 +1007,8 @@ The layer permissions alone would admit some of them, so each is its own rule in
 | `rtdb-deploy` | `rtdb-adapter-services` | Deployment dials Control through the operator client without linking server dispatch. |
 | `rtdb-maintenance` | `rtdb-tx` | Maintenance derives typed sections through tx-derive without linking transaction admission or the query engine. |
 | `rtdb-adapter-feeds` | `rtdb-plan` | Feed readers disclose typed plan receipts without linking the relational planner. |
+| `rtdb-adapter-feeds` | `rtdb-erase-ledger` | Feeds use the domain refusal when the captured masks lack rows. |
+| `rtdb-host-config` | `rtdb-erase-ledger` | Configuration checks retirement policy in the domain without opening a ledger. |
 | `rtdb-plan` | `rtdb-read` | Only the query engine lowers typed read requests to section page operators. |
 | `rtdb-cell-ingress` | `rtdb-identity` | The cell dialer authenticates a pool member and supplies its relay proof with its stream. |
 | `rtdb-adapter-server` | `rtdb-grpc` | Adapter dispatch consumes routed services and body budgets without listener admission. |

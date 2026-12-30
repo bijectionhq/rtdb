@@ -2579,10 +2579,11 @@ async fn parent_retries_prepared_children_past_a_held_prefix_and_survives_lost_r
 mod erase_retirement {
     use super::*;
     use crate::progress::{EraseProgress, EraseProgressRecords};
+    use rtdb_domain::erase_retirement::{EnabledRetirement, Windows};
     use rtdb_erase_ledger::{
         erase_ledger::{self, EraseLedger, MaskingMarks, OwedEntry},
         purge_archive::ArchivedPurge,
-        retirement::{self, EnabledRetirement, Windows},
+        retirement,
     };
     use rtdb_fold_core::erasure::EraseInflight;
     use rtdb_erase_ledger::purge::{

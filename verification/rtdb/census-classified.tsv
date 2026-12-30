@@ -10825,7 +10825,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	kept_through	shell	reads newest set
 rust/crates/erase-ledger/src/erase_ledger.rs	leased	shell	returns non-expired cached mark from mutex or reads fresh
 rust/crates/erase-ledger/src/erase_ledger.rs	leave_settled	shell	reads settled markers before querying root publication and updates cache via open
 rust/crates/erase-ledger/src/erase_ledger.rs	ledgers_unchanged	shell	checks live marks or overtaken status for ExactMasking witness
-rust/crates/erase-ledger/src/erase_ledger.rs	left_out_rows	shell	reads left-out entry subjects and checks retirement, mapping errors to not_known
+rust/crates/erase-ledger/src/erase_ledger.rs	left_out_rows	shell	reads left-out entry subjects and checks retirement, mapping errors to erases_not_known
 rust/crates/erase-ledger/src/erase_ledger.rs	left_through	shell	delegates to verified settled::opening::left_through under cache lock
 rust/crates/erase-ledger/src/erase_ledger.rs	listed	shell	passes the answer of retained_positions on
 rust/crates/erase-ledger/src/erase_ledger.rs	lost	shell	checks register loss and numbers listed entries via LostMark::numbered
@@ -10837,7 +10837,7 @@ rust/crates/erase-ledger/src/erase_ledger.rs	merge_held	shell	retains newer serv
 rust/crates/erase-ledger/src/erase_ledger.rs	naming_table	shell	scans numbered entries through bound, using verified limits::position_in_range
 rust/crates/erase-ledger/src/erase_ledger.rs	new	shell	constructs MaskingMarks with default Arc caches
 rust/crates/erase-ledger/src/erase_ledger.rs	newest	shell	takes max of last listed position and retired frontier
-rust/crates/erase-ledger/src/erase_ledger.rs	not_known	shell	formats Anomaly with ERASES_NOT_KNOWN code
+rust/crates/domain/src/errors.rs	erases_not_known	shell	formats Anomaly with ERASES_NOT_KNOWN code
 rust/crates/erase-ledger/src/erase_ledger.rs	of	shell	merges CapturedLedgers and birth masks into Reading
 rust/crates/erase-ledger/src/erase_ledger.rs	open	shell	admits entry via verified decision::may_enter or updates LedgerCache root state
 rust/crates/erase-ledger/src/erase_ledger.rs	open_entry	shell	one read; decode_entry decides what the bytes hold; open callees: read_object (unit-store/src/unit_store.rs)
@@ -10979,7 +10979,7 @@ rust/crates/erase-ledger/src/purge_archive.rs	routers_match	shell	compares Index
 rust/crates/erase-ledger/src/purge_archive.rs	withdraw	shell	exchanges register via verified receipt_step::{beside_debts,withdrawing}
 rust/crates/erase-ledger/src/retirement.rs	admission_frontier	shell	one read of the head through observed_head; open callees: observed_head (this file)
 rust/crates/erase-ledger/src/retirement.rs	at	shell	Dispatches locate to the exact head or the requested journal slot and propagates the read failure
-rust/crates/erase-ledger/src/retirement.rs	authorize	shell	checks declared producers and OPEN_CONDITIONS gate per retirement-gate shell law
+rust/crates/domain/src/erase_retirement.rs	authorize	shell	refuses startup while any OPEN_CONDITIONS remain under the retirement-gate shell law
 rust/crates/erase-ledger/src/retirement.rs	close_retired_unit	shell	probes unit, confirms retirement after probe, and closes via verified decide_retired_erase
 rust/crates/erase-ledger/src/retirement.rs	due	shell	delegates due timestamp calculation to verified window::due
 rust/crates/erase-ledger/src/retirement.rs	elapsed	shell	delegates window expiry check to verified window::elapsed

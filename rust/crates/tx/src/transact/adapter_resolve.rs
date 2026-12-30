@@ -148,7 +148,7 @@ pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<
 
 /// Every unit is asked for at once. The reads of the write itself come first.
 fn note_miss(missing: &mut Option<Anomaly>, error: Anomaly) -> Result<()> {
-    let erases_unknown = error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN;
+    let erases_unknown = error.code == rtdb_domain::errors::ERASES_NOT_KNOWN;
     match missed(db_writer::needs_reads(&error), erases_unknown, missing.is_some()) {
         Miss::Kept => *missing = Some(error),
         Miss::Passed => {}

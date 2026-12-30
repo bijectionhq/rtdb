@@ -1630,8 +1630,10 @@ rust/crates/domain/src/closure_scope/closure_scope_step.rs	rust/crates/domain	ke
 rust/crates/domain/src/cut_selection.rs	rust/crates/domain	kernel+test	12	0	6	0	0	0	0	0	4	2	6	0	-
 rust/crates/domain/src/end_order.rs	rust/crates/domain	kernel+test	5	0	0	2	0	0	0	1	1	1	0	0	-
 rust/crates/domain/src/endpoint_step.rs	rust/crates/domain	kernel	14	9	3	0	0	0	0	0	0	2	12	0	w16_c03_steps;w44_a03_steps
+rust/crates/domain/src/erase_retirement.rs	rust/crates/domain	kernel+test	4	0	0	2	0	0	0	1	1	0	0	0	-
 rust/crates/domain/src/erasure_assurance.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	0	0	1	0	0	-
 rust/crates/domain/src/erasure_time.rs	rust/crates/domain	kernel+test	4	0	0	0	0	0	0	3	1	0	0	0	-
+rust/crates/domain/src/errors.rs	rust/crates/domain	kernel	1	0	0	0	0	0	0	1	0	0	0	0	-
 rust/crates/domain/src/feed_key.rs	rust/crates/domain	kernel+test	12	0	0	9	0	0	0	0	3	0	0	0	-
 rust/crates/domain/src/feed_key/selection.rs	rust/crates/domain	kernel	2	2	0	0	0	0	0	0	0	0	2	0	range_change
 rust/crates/domain/src/key_home.rs	rust/crates/domain	kernel	4	0	0	4	0	0	0	0	0	0	0	0	-
@@ -1862,7 +1864,7 @@ rust/crates/erase-ledger/src/closed_units/pages.rs	rust/crates/erase-ledger	kern
 rust/crates/erase-ledger/src/closed_units/relied.rs	rust/crates/erase-ledger	kernel+test	5	1	1	0	0	0	0	0	2	1	2	0	closed_units
 rust/crates/erase-ledger/src/closed_units/runs.rs	rust/crates/erase-ledger	kernel+test	9	6	0	0	0	0	0	0	3	0	6	0	closed_units
 rust/crates/erase-ledger/src/entry_read.rs	rust/crates/erase-ledger	kernel	2	0	0	0	0	0	0	2	0	0	0	0	-
-rust/crates/erase-ledger/src/erase_ledger.rs	rust/crates/erase-ledger	kernel+test	232	0	0	16	0	0	0	144	70	2	0	0	-
+rust/crates/erase-ledger/src/erase_ledger.rs	rust/crates/erase-ledger	kernel+test	231	0	0	16	0	0	0	143	70	2	0	0	-
 rust/crates/erase-ledger/src/erase_ledger/limits.rs	rust/crates/erase-ledger	kernel+test	15	12	0	0	0	0	0	0	2	1	12	0	erase_limits
 rust/crates/erase-ledger/src/failed_read.rs	rust/crates/erase-ledger	kernel+test	4	0	0	0	0	0	0	1	3	0	0	0	-
 rust/crates/erase-ledger/src/failed_read/decision.rs	rust/crates/erase-ledger	kernel	3	2	0	0	0	0	0	0	0	1	2	0	overlooked_erase
@@ -1882,7 +1884,7 @@ rust/crates/erase-ledger/src/purge_archive/log_census.rs	rust/crates/erase-ledge
 rust/crates/erase-ledger/src/purge_archive/receipt_step.rs	rust/crates/erase-ledger	kernel	11	8	0	0	0	0	0	0	0	3	8	0	erase_last_word;purge_proposal;receipt_published
 rust/crates/erase-ledger/src/purge_step.rs	rust/crates/erase-ledger	kernel+test	23	20	2	0	0	0	0	0	1	0	22	0	w22_c18_steps
 rust/crates/erase-ledger/src/purge_w31_step.rs	rust/crates/erase-ledger	kernel	5	5	0	0	0	0	0	0	0	0	5	0	w31_c05_steps
-rust/crates/erase-ledger/src/retirement.rs	rust/crates/erase-ledger	kernel+test	55	0	0	3	0	0	0	28	24	0	0	0	-
+rust/crates/erase-ledger/src/retirement.rs	rust/crates/erase-ledger	kernel+test	52	0	0	1	0	0	0	27	24	0	0	0	-
 rust/crates/erase-ledger/src/retirement/head_step.rs	rust/crates/erase-ledger	kernel+test	8	0	6	0	0	0	0	0	1	1	6	0	-
 rust/crates/erase-ledger/src/retirement/record.rs	rust/crates/erase-ledger	kernel	2	2	0	0	0	0	0	0	0	0	2	0	erase_relatives;ledger_marks
 rust/crates/erase-ledger/src/retirement/window.rs	rust/crates/erase-ledger	kernel	4	4	0	0	0	0	0	0	0	0	4	0	erase_relatives;retirement_window;settled_erases

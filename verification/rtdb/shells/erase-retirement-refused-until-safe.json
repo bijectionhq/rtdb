@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/erase-ledger/src/retirement.rs"
+        "rust/crates/domain/src/erase_retirement.rs"
       ],
       "require": {
         "retirement authority refuses while a condition is open": "pub fn authorize\\(windows: Windows\\) -> Result<Self> \\{\\s*match OPEN_CONDITIONS \\{\\s*\\[\\] => Ok\\(Self\\(windows\\)\\),\\s*open => Err\\(Anomaly::from_code\\(rtdb_value::errors::FORMAT_UNSUPPORTED, format!\\(\\s*\"[^\"\\n]+\",\\s*open\\.join\\(\"; \"\\)\\)\\)\\),\\s*\\}\\s*\\}"

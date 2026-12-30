@@ -5,13 +5,20 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/erase-ledger/src/retirement.rs"
+        "rust/crates/domain/src/erase_retirement.rs"
       ],
       "note": "REDESIGNED under Child-only units rev 2 \u00a72.4 and SHARD-v2 \u00a75. The required shells check the family scan, the placed POINT receiver, the witnessed birth bound and the durable retirement windows.",
       "require": {
         "authorize gives the authority only once no condition is open": "^impl EnabledRetirement \\{\\s*pub fn authorize\\(windows: Windows\\) -> Result<Self> \\{\\s*match OPEN_CONDITIONS \\{\\s*\\[\\] => Ok\\(Self\\(windows\\)\\),\\s*open => Err\\(Anomaly::from_code\\(rtdb_value::errors::FORMAT_UNSUPPORTED, format!\\(\\s*\"[^\"\\n]+\",\\s*open\\.join\\(\"; \"\\)\\)\\)\\),\\s*\\}\\s*\\}",
         "no erase retires while one of its three conditions is open": "^const OPEN_CONDITIONS: &\\[&str\\] = &\\[\\s*\"that the receipt is settled and the witness, decision and skew windows are over is not proved yet\",\\s*\"that older cursors, guards and restores are refused is not proved yet\",\\s*\"a recovery image is judged by its own closures and never by the runs of closed units\",\\s*\\];",
-        "only a test gets the authority without the check": "#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub fn for_test\\(windows: Windows\\) -> Self \\{ Self\\(windows\\) \\}",
+        "only a test gets the authority without the check": "#\\[cfg\\(any\\(test, feature = \"test-support\"\\)\\)\\]\\s*pub fn for_test\\(windows: Windows\\) -> Self \\{ Self\\(windows\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erase-ledger/src/retirement.rs"
+      ],
+      "require": {
         "only checked retirement authority can make an entry eligible to publish": "^pub fn retire_through\\(\\s*issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: Option<&ArchivedPurge>,\\s*enabled: EnabledRetirement, now: WitnessedLower, previous: Option<Retirement>,\\s*\\) -> Option<EligibleRetirement>",
         "the archive must pay for this exact entry and mask": "^fn settled_mask\\(\\s*issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,\\s*\\) -> Option<\\[u8; 32\\]> \\{\\s*let mask = ledger_storage::family_mask_digest\\(issuer, &entry\\.units, subjects\\);\\s*let ok = head_step::settled_mask_admitted\\(\\s*archive\\.erased\\.basis\\.database_id\\(\\) == \\*issuer\\.as_bytes\\(\\),\\s*archive\\.erased\\.basis\\.position\\(\\) == position,\\s*archive\\.is_settled\\(\\),\\s*archive\\.covers\\(entry\\),\\s*routers_settled\\(subjects, archive\\),\\s*archive\\.evidence\\.family_mask_digest == Some\\(mask\\),\\s*\\);\\s*ok\\.then_some\\(mask\\)\\s*\\}",
         "router evidence is compared against the erased models": "^fn routers_settled\\(subjects: &ErasedSubjects, archive: &ArchivedPurge\\) -> bool \\{\\s*(?://[^\\n]*\\s*)*let models = subjects\\.reach\\(&rtdb_index::generation::router_models_table\\(\\)\\);\\s*let routers = archive\\.evidence\\.surfaces\\.iter\\(\\)\\.find\\(\\|line\\| line\\.surface == StoreSurface::IndexRouters\\);\\s*let line_matches = match \\(&models, routers\\) \\{\\s*\\(Some\\(models\\), Some\\(line\\)\\) => \\*line == router_line\\(archive\\.erased, archive\\.evidence\\.audit, line\\.settled, models\\.keys\\(\\)\\.copied\\(\\)\\),\\s*_ => false,\\s*\\};\\s*head_step::router_evidence_matches\\(models\\.is_some\\(\\), routers\\.is_some\\(\\), line_matches\\)\\s*\\}"
@@ -22,7 +29,7 @@
         "rust/crates/erasure/src/domain_collection.rs"
       ],
       "require": {
-        "the domain collector setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
+        "the domain collector setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_domain::erase_retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
       }
     },
     {
@@ -30,7 +37,7 @@
         "rust/crates/erasure/src/storage.rs"
       ],
       "require": {
-        "the erasure storage setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
+        "the erasure storage setter stores only checked retirement authority": "^    pub fn with_retirement_windows\\(mut self, windows: Option<rtdb_domain::erase_retirement::EnabledRetirement>\\) -> Self \\{\\s*self\\.retirement_windows = windows;\\s*self\\s*\\}"
       }
     },
     {

@@ -76,7 +76,6 @@ verus = [
     "rtdb-domain/verus",
     "rtdb-effects/verus",
     "rtdb-engine/verus",
-    "rtdb-erase-ledger/verus",
     "rtdb-erasure/verus",
     "rtdb-flight-sql?/verus",
     "rtdb-fold-core/verus",
@@ -163,7 +162,6 @@ rtdb-log = { workspace = true, features = ["stream"] }
 rtdb-net = { workspace = true, features = ["tls"] }
 rtdb-fold-contract.workspace = true
 rtdb-fold-core.workspace = true
-rtdb-erase-ledger.workspace = true
 rtdb-catalog.workspace = true
 rtdb-fold-persisted = { workspace = true, features = ["key-home"] }
 rtdb-adapter-server = { workspace = true, optional = true }
@@ -204,6 +202,7 @@ rtdb-crypto = { workspace = true, optional = true }
 rustix = { version = "1", features = ["thread"] }
 
 [dev-dependencies]
+rtdb-erase-ledger.workspace = true
 bijection-object-store.workspace = true
 bytes.workspace = true
 http.workspace = true

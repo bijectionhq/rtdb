@@ -29,7 +29,7 @@ pub trait WriterReclaim: Send + Sync {
     /// Admit the exact catalog after installing its pending hold.
     async fn admit_pending(&self, db: Uuid, through: u64, digest: [u8; 32]) -> Result<()>;
 
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows>;
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows>;
 
     /// Deletes what the roots of `database` retired that nothing current in its lineage still reaches. The pass reads the state of
     /// `log` and the record of the cell itself.

@@ -273,7 +273,7 @@ The per-issuer timer register, provider calls, retries, ordered retirement, and 
 Erase retries skip rebuilding that position and join the same closure and image review as collection.
 Ordered retirement independently stops at the first held candidate.
 Each pass tells `PendingRetirements` which candidate that is, and the node exports how many databases wait and the oldest age.
-The age runs from `Windows::due`, the later of the policy's windows and the deadline of the erase, so an ordinary wait reads as none.
+The age runs from `rtdb_erase_ledger::retirement::due`, the later of the policy's windows and the deadline of the erase, so an ordinary wait reads as none.
 Each retirement commits the issuer, erase cut, family mask and sorted closed-unit digests to a SHA-256 chain.
 A create-only record and a compare-and-swap on the issuer's retirement head precede deletion of the ledger entry and its selector pages.
 Exact reads distinguish retirement from absence even before a retried collector finishes deletion.
@@ -347,7 +347,7 @@ The independent family ledger, markers and checkpointed retraction bits survive 
 
 ### The setting that shortens a ledger
 
-`domainStorage.eraseRetirement` is off, and it can't be switched on yet: a start whose configuration sets it is refused, and the refusal names the conditions that are open (`OPEN_CONDITIONS` in `rtdb_erase_ledger::retirement`). A condition leaves that list only by the commit that closes it. The rest of this section says what holds then.
+`domainStorage.eraseRetirement` is off, and it can't be switched on yet: a start whose configuration sets it is refused, and the refusal names the conditions that are open (`OPEN_CONDITIONS` in `rtdb_domain::erase_retirement`). A condition leaves that list only by the commit that closes it. The rest of this section says what holds then.
 The `domainStorage.eraseRetirement` policy supplies `witnessWindow`, `decisionLease` and `skew` as ISO 8601 durations.
 The conditions that a retirement rests on, each with its check, stand at `EnabledRetirement`.
 The units that an entry closed outlive it. It leaves only once the [runs of closed units](#closed-units-beside-the-ledger) hold it and each of its units is found there (`HeldBy::ClosedUnits`).

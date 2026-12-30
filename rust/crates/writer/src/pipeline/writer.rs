@@ -2944,7 +2944,7 @@ impl Reordering {
     }
 
     /// Whether `refusal` orders its submission again after it looked up the units that it lacked ([`WriterHandle::look_up`]).
-    pub(super) fn looks_up(refusal: &Anomaly) -> bool { refusal.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN }
+    pub(super) fn looks_up(refusal: &Anomaly) -> bool { refusal.code == rtdb_domain::errors::ERASES_NOT_KNOWN }
 
     fn deadline(&mut self, now: Tick, wall_micros: i64) -> Tick {
         let end = reorder_park_end(now, wall_micros, self.caller_end, self.deadline);

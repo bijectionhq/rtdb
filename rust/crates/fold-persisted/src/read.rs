@@ -670,7 +670,7 @@ mod tests {
         let read = read(&head.with_lineage_erasures(Arc::new(short)), None, head.cut()).unwrap();
         let (asked, memory) = (AskedLedger::default(), MemoryBudget::new(1 << 20));
         let refused = async |table: TableRef| explain_missing_page_remasked(read.snapshot(), &table, &page(5, 5, (10, 19)), &asked, &memory).await.unwrap_err().code;
-        assert_eq!(refused(docs()).await, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+        assert_eq!(refused(docs()).await, rtdb_domain::errors::ERASES_NOT_KNOWN);
         assert_eq!(refused(TableRef::new("public", "notes")).await.name, UNIT_UNREADABLE, "no erase of this table was left out");
     }
 }

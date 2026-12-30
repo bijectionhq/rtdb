@@ -49,7 +49,7 @@ impl DomainReclaim for ReadOnlyReclaim {
     /// A read follower holds no writer seat, so it keeps no segment.
     async fn page_kept_suspension(&self, _: &Arc<dyn DomainFloor>, _: &std::sync::Arc<dyn rtdb_log::RtdbLog>, _: Uuid, _: u64, _: Timestamp) {}
 
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows> { None }
 
     /// The standing only throttles writes, and a read follower admits none.
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }

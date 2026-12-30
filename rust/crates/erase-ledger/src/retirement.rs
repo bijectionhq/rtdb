@@ -8,6 +8,7 @@ use rtdb_unit_contract::key::ObjectKey;
 use rtdb_register_schema::register::{GrantClass, RegisterFamily, RegisterKey, WriteDiscipline};
 use rtdb_store::register::{CasOutcome, Expected};
 use rtdb_fold_core::erasure::ErasedSubjects;
+use rtdb_domain::erase_retirement::{EnabledRetirement, Windows};
 use rtdb_domain::lapse::WitnessedLower;
 use rtdb_reclaim::decide_retired_erase;
 use crate::purge::{StoreSurface, router_line};
@@ -86,82 +87,17 @@ impl RetirementWindows {
 
 }
 
-/// The service's maximum old-witness lifetime, maximum decision lease, and its skew allowance.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Windows {
-    pub witness: Duration,
-    pub decision: Duration,
-    pub skew: Duration,
+fn elapsed(windows: Windows, entry: &Entry, lower: Timestamp) -> bool {
+    entry.inflight().is_ok_and(|inflight| window::elapsed(entry.t_e.0, lower.0, windows.witness.as_micros(),
+        windows.decision.as_micros() + windows.skew.as_micros(), inflight.deadline(entry.t_e).0))
 }
 
-impl Windows {
-    fn elapsed(self, entry: &Entry, lower: Timestamp) -> bool {
-        entry.inflight().is_ok_and(|inflight| window::elapsed(entry.t_e.0, lower.0, self.witness.as_micros(),
-            self.decision.as_micros() + self.skew.as_micros(), inflight.deadline(entry.t_e).0))
-    }
-
-    /// From when an entry that still stands waits too long: every window is over, and so is the deadline of the erase, by
-    /// which its receipt has to settle.
-    pub fn due(self, entry: &Entry) -> Timestamp {
-        let inflight = entry.inflight().map_or(entry.t_e, |inflight| inflight.deadline(entry.t_e));
-        Timestamp(window::due(entry.t_e.0, self.witness.as_micros(), self.decision.saturating_add(self.skew).as_micros(),
-            inflight.0, entry.erase_by.0))
-    }
-}
-
-/// Checked startup authority for both retirement setters.
-///
-/// A retired entry takes its units and its rows out of every memory. That a unit stays refused and no erased row comes back then
-/// rests on these conditions, and each one has its check:
-/// - The receipt of the erase is settled, and the witness, decision and skew windows are over ([`retire_through`],
-///   `Windows::elapsed`).
-/// - Older cursors, guards and restores are refused, since the entry that they would need is gone ([`require_basis`],
-///   [`require_lineage_basis`], `ForkHistory::require_named_erases`).
-/// - Each unit of the entry is in the [runs](crate::closed_units) before the entry goes, and an answer comes only from runs that
-///   reach every retired entry (`HeldBy::ClosedUnits`, CLOSED-4, 8 and 12).
-/// - An opening leaves rows of settled erases out only for a root that is proved to hold nothing of them
-///   ([`RootPastErases`](crate::settled::RootPastErases)). An opening from a recovery point takes them for missing.
-/// - Whoever takes a new version asks [`closes_one`](crate::erase_ledger::closes_one). It never guesses: a unit is refused as
-///   not known until the page was read, and the repeat finds the answer (CLOSED-13 to 19).
-/// - `LineageErasures::closes_in_memory`, `closed_units` and `closes_dependency` are for readers of what stands, which each root
-///   reflects before the entry goes. A new caller of them, or of `closes`, is refused by the shell `retirement-gate` until
-///   somebody reads it.
-/// - The rights and the guards of a write are judged before it is told of a unit (shells `erased-units`, `staged-publication`).
-///
-/// A recovery image is judged by its own closures alone (`birth_closures`), never by the runs. An image from before a retired erase
-/// doesn't know of it. So whoever lets the erase of a family retire must bring that evidence to the image first.
-///
-/// Three of these are open (`OPEN_CONDITIONS`). Until each one is closed nothing gets this authority, and a start whose
-/// configuration sets `domainStorage.eraseRetirement` is refused.
-///
-/// ```compile_fail,E0616
-/// fn windows(enabled: rtdb_erase_ledger::retirement::EnabledRetirement) { let _ = enabled.0; }
-/// ```
-#[derive(Clone, Copy, Debug)]
-pub struct EnabledRetirement(Windows);
-
-/// What has to be closed before an erase may retire. A row leaves by the commit that closes it, and by nothing else.
-const OPEN_CONDITIONS: &[&str] = &[
-    "that the receipt is settled and the witness, decision and skew windows are over is not proved yet",
-    "that older cursors, guards and restores are refused is not proved yet",
-    "a recovery image is judged by its own closures and never by the runs of closed units",
-];
-
-impl EnabledRetirement {
-    pub fn authorize(windows: Windows) -> Result<Self> {
-        match OPEN_CONDITIONS {
-            [] => Ok(Self(windows)),
-            open => Err(Anomaly::from_code(rtdb_value::errors::FORMAT_UNSUPPORTED, format!(
-                "Erase retirement is not available yet. Remove domainStorage.eraseRetirement from the configuration. Still open: {}",
-                open.join("; ")))),
-        }
-    }
-
-    /// The authority for a test of the retirement itself, which [`Self::authorize`] does not give yet.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn for_test(windows: Windows) -> Self { Self(windows) }
-
-    pub fn windows(self) -> Windows { self.0 }
+/// From when an entry that still stands waits too long: every window is over, and so is the deadline of the erase, by
+/// which its receipt has to settle.
+pub fn due(windows: Windows, entry: &Entry) -> Timestamp {
+    let inflight = entry.inflight().map_or(entry.t_e, |inflight| inflight.deadline(entry.t_e));
+    Timestamp(window::due(entry.t_e.0, windows.witness.as_micros(), windows.decision.saturating_add(windows.skew).as_micros(),
+        inflight.0, entry.erase_by.0))
 }
 
 pub fn erase_retired() -> Anomaly {
@@ -318,7 +254,7 @@ fn eligible(
     issuer: Uuid, position: u64, entry: &Entry, digest: [u8; 32], windows: Windows, lower: Timestamp,
     previous: Option<Retirement>,
 ) -> Option<EligibleRetirement> {
-    if !windows.elapsed(entry, lower) { return None; }
+    if !elapsed(windows, entry, lower) { return None; }
     // An entry that is missing before this one keeps the count short, so every reader goes on refusing the ledger.
     let (floor, entries) = window::following(previous.map(|record| (record.through, record.entries)), position, entry.number)?;
     Some(EligibleRetirement {
@@ -400,11 +336,11 @@ pub(crate) mod tests {
         let windows = |witness, decision| Windows { witness: hours(witness), decision: hours(decision), skew: hours(1) };
         let after = |hours: i64| Timestamp(entry.t_e.0 + hours * 3_600_000_000);
         let [captures, witness, decision, deadline] = [1, 3, 5, 9].map(after);
-        assert_eq!(windows(0, 0).due(&entry), captures);
-        assert_eq!(windows(3, 0).due(&entry), witness);
-        assert_eq!(windows(3, 4).due(&entry), decision);
+        assert_eq!(due(windows(0, 0), &entry), captures);
+        assert_eq!(due(windows(3, 0), &entry), witness);
+        assert_eq!(due(windows(3, 4), &entry), decision);
         entry.erase_by = deadline;
-        assert_eq!(windows(3, 4).due(&entry), deadline);
+        assert_eq!(due(windows(3, 4), &entry), deadline);
     }
 
     fn archived(issuer: Uuid, position: u64) -> (Entry, ArchivedPurge) {
@@ -509,17 +445,17 @@ pub(crate) mod tests {
         let skew = Duration::from_micros(5);
         let fixed_expiry = entry.inflight_micros as i64 + entry.t_e.0;
         let windows = Windows { witness: window, decision: Duration::ZERO, skew };
-        assert!(!windows.elapsed(&entry, Timestamp(fixed_expiry)));
-        assert!(windows.elapsed(&entry, Timestamp(fixed_expiry + 1)));
+        assert!(!elapsed(windows, &entry, Timestamp(fixed_expiry)));
+        assert!(elapsed(windows, &entry, Timestamp(fixed_expiry + 1)));
         let long_lease = Windows { decision: window, ..windows };
-        assert!(!long_lease.elapsed(&entry, Timestamp(fixed_expiry + 4)));
-        assert!(long_lease.elapsed(&entry, Timestamp(fixed_expiry + 5)));
+        assert!(!elapsed(long_lease, &entry, Timestamp(fixed_expiry + 4)));
+        assert!(elapsed(long_lease, &entry, Timestamp(fixed_expiry + 5)));
         let inflight_only = Windows { witness: Duration::ZERO, ..windows };
-        assert!(!inflight_only.elapsed(&entry, Timestamp(fixed_expiry)));
-        assert!(inflight_only.elapsed(&entry, Timestamp(fixed_expiry + 1)));
+        assert!(!elapsed(inflight_only, &entry, Timestamp(fixed_expiry)));
+        assert!(elapsed(inflight_only, &entry, Timestamp(fixed_expiry + 1)));
         let witness_only = Windows { witness: window + Duration::from_secs(1), ..windows };
-        assert!(!witness_only.elapsed(&entry, Timestamp(fixed_expiry + 1_000_000)));
-        assert!(witness_only.elapsed(&entry, Timestamp(fixed_expiry + 1_000_001)));
+        assert!(!elapsed(witness_only, &entry, Timestamp(fixed_expiry + 1_000_000)));
+        assert!(elapsed(witness_only, &entry, Timestamp(fixed_expiry + 1_000_001)));
     }
 
     #[test]

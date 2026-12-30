@@ -6869,7 +6869,8 @@ async fn an_erase_names_the_labels_of_the_samples_that_it_removes() {
 /// Retires the entry of the erase at `position` of the root [`DATABASE`], as the collection does once the receipt has settled.
 async fn retire_erase(cell: &Cell, domain: &str, position: u64) {
     use std::{collections::BTreeMap, time::Duration};
-    use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement, Windows}};
+    use rtdb_domain::erase_retirement::{EnabledRetirement, Windows};
+    use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement};
     use rtdb_erase_ledger::purge::{
         DurableSettlement, MemberDischarge, PurgeEvidence, StoreSurface, SurfaceLine, SurfaceState,
         destroyed_log_line,
@@ -6979,7 +6980,7 @@ impl ClosedBehind {
     async fn repeat(&mut self, request: &adapter::Submit) -> Receipt {
         for _ in 0..1_000 {
             match self.attempt(request).await {
-                Err(refused) if refused.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => tokio::task::yield_now().await,
+                Err(refused) if refused.code == rtdb_domain::errors::ERASES_NOT_KNOWN => tokio::task::yield_now().await,
                 decided => return decided.unwrap(),
             }
         }
@@ -7002,7 +7003,7 @@ async fn a_write_whose_unit_is_looked_up_is_refused_once_and_its_repeat_is_decid
     let mistaken = behind.admitted_by_mistake().next().unwrap();
     let (late, free) = (behind.put(10, vec![], &closed), behind.put(11, vec![], &mistaken));
     let (first, other) = (behind.attempt(&late).await.unwrap_err(), behind.attempt(&free).await.unwrap_err());
-    assert_eq!(first.code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+    assert_eq!(first.code, rtdb_domain::errors::ERASES_NOT_KNOWN);
     assert_eq!((&first.code, first.to_string(), first.effect()), (&other.code, other.to_string(), OutcomeEffect::NotApplied));
 
     let refused = behind.repeat(&late).await;
@@ -7024,7 +7025,7 @@ async fn a_write_is_decided_although_the_runs_change_before_its_repeat() {
     let mistaken = behind.admitted_by_mistake().next().unwrap();
     let writes = [behind.put(10, vec![], &ClosedBehind::unit(0, 7)), behind.put(11, vec![], &mistaken)];
     for write in &writes {
-        assert_eq!(behind.attempt(write).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+        assert_eq!(behind.attempt(write).await.unwrap_err().code, rtdb_domain::errors::ERASES_NOT_KNOWN);
     }
 
     behind.retire(1).await;
@@ -7047,12 +7048,12 @@ async fn a_write_waits_its_turn_where_every_place_is_taken() {
     // The node of the test has 384 places.
     let others: Vec<_> = mistaken.by_ref().take(400).map(|unit| KeyId::of(&unit).0).collect();
     let ask = |behind: &ClosedBehind| rtdb_erase_ledger::erase_ledger::closes_one(&behind.masks(), None, others.iter().copied());
-    assert_eq!(ask(&behind).unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+    assert_eq!(ask(&behind).unwrap_err().code, rtdb_domain::errors::ERASES_NOT_KNOWN);
 
     let writes = [behind.put(10, vec![], &ClosedBehind::unit(0, 7)), behind.put(11, vec![], &mistaken.next().unwrap())];
     for _ in 0..50 {
         for write in &writes {
-            assert_eq!(behind.attempt(write).await.unwrap_err().code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+            assert_eq!(behind.attempt(write).await.unwrap_err().code, rtdb_domain::errors::ERASES_NOT_KNOWN);
         }
         tokio::task::yield_now().await;
     }

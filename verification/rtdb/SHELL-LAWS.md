@@ -115,7 +115,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`embedded-reservation`](shells/embedded-reservation.json) | 3 | 0 | - | `tx-contract`, `tx` |
 | [`embedded-wal`](shells/embedded-wal.json) | 21 | 0 | - | `embedded` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell`, `erasure`, `history`, `writer` |
-| [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
+| [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `domain` |
 | [`erase-retirement`](shells/erase-retirement.json) | 71 | 0 | - | `cell`, `database`, `erase-ledger`, `erasure`, `reclaim-ledger`, `tx`, `unit-store`, `writer` |
 | [`erase-shards`](shells/erase-shards.json) | 21 | 0 | - | `erasure`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 96 | 1 | - | `bounds`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `query`, `storage-encoding`, `tx-derive`, `tx`, `writer` |
@@ -325,7 +325,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`resumable-tokens`](shells/resumable-tokens.json) | 6 | 0 | - | `adapter-services`, `cell-registers` |
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `unit-store` |
 | [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 20 | 0 | - | `erasure`, `fold-persisted`, `reclaim-ledger`, `tx`, `writer` |
-| [`retirement-gate`](shells/retirement-gate.json) | 9 | 4 | - | `erase-ledger`, `erasure`, every crate |
+| [`retirement-gate`](shells/retirement-gate.json) | 9 | 4 | - | `domain`, `erase-ledger`, `erasure`, every crate |
 | [`reverse-birth`](shells/reverse-birth.json) | 80 | 4 | - | `erasure`, `fold-persisted`, `frame-evidence`, `gc`, `lineage`, `reclaim-ledger`, `reclaim`, `unit-contract`, `unit-store`, `writer` |
 | [`root-chain`](shells/root-chain.json) | 21 | 0 | - | `tx`, `writer` |
 | [`root-publication-exclusive`](shells/root-publication-exclusive.json) | 8 | 0 | - | `unit-store`, `writer` |
@@ -1860,9 +1860,9 @@ LOST under D4: Mail-only RPC authorization, message decoding, retries, bounded r
 ## Erase-record retirement (Child-only units rev 2 §2.4, SHARD-v2 §5)
 
 REDESIGNED: `retirement-gate` requires the existing `unit-binding-retirement` laws whenever it is checked.
-The gate binds the private authority, the readiness call and the producer declaration in `EnabledRetirement::authorize`, both typed setters, and the typed eligibility check.
-Mutation controls drop the producer, skip readiness, bypass the checked authority and remove or break each required shell.
-The existing readiness checks at configuration decode, domain assembly and database open remain bound.
+The gate binds the three open conditions and the test-only constructor in `rtdb_domain::erase_retirement`, the typed setters in `rtdb-erasure` and the eligibility check in `rtdb-erase-ledger`.
+Mutation controls remove a condition, bypass the checked authority and remove or break each required shell.
+The configuration calls `EnabledRetirement::authorize` before handing the authority to the collector.
 
 ### CU1 lineage attachment
 

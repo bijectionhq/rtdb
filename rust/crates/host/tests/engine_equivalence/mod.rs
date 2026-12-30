@@ -75,7 +75,7 @@ impl rtdb_fold_persisted::domain_reclaim::DomainReclaim for NoCollection {
     async fn page_kept_suspension(
         &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: Uuid, _: u64, _: rtdb_value::timestamp::Timestamp,
     ) {}
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
     async fn dispose_ended(
         &self, _: &Arc<dyn rtdb_fold_persisted::domain_reclaim::DomainFloor>, _: &Arc<dyn RtdbLog>, _: rtdb_fold_persisted::domain_reclaim::EndedDatabase,

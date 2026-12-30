@@ -277,7 +277,7 @@ mod read_tests {
 
 /// `None` where the answer needs a unit that only a page of the closed units knows.
 fn if_known<T>(read: Result<T>) -> Result<Option<T>> {
-    unless_it_waits(read, |error: &Anomaly| error.code.is(&rtdb_erase_ledger::errors::ERASES_NOT_KNOWN))
+    unless_it_waits(read, |error: &Anomaly| error.code.is(&rtdb_domain::errors::ERASES_NOT_KNOWN))
 }
 
 impl<'view, 'reads> ViewPredecessor<'view, 'reads> {

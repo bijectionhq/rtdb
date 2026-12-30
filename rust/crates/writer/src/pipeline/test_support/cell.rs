@@ -597,7 +597,7 @@ impl DomainReclaim for FixtureCollection {
     ) -> Result<DisposalProgress> {
         Ok(disposal_progress(self.reach.dispose(&self.passes, log, ended).await?))
     }
-    fn erase_retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::Windows> { None }
+    fn erase_retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::Windows> { None }
     fn erasure_behind(&self, _: Uuid) -> Arc<rtdb_catalog::ErasureBehind> { Arc::default() }
 }
 

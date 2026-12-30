@@ -83,7 +83,7 @@ pub struct ErasureStorage {
     units: UnitStore,
     reclaim_registers: rtdb_store::register::RegisterStore,
     masking_marks: Option<MaskingMarks>,
-    retirement_windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>,
+    retirement_windows: Option<rtdb_domain::erase_retirement::EnabledRetirement>,
     pending_retirements: Arc<PendingRetirements>,
     incidents: Arc<dyn IncidentSink>,
     parked_floor: Arc<dyn ParkedFloorReader>,
@@ -161,12 +161,12 @@ impl ErasureStorage {
         self
     }
 
-    pub fn with_retirement_windows(mut self, windows: Option<rtdb_erase_ledger::retirement::EnabledRetirement>) -> Self {
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_domain::erase_retirement::EnabledRetirement>) -> Self {
         self.retirement_windows = windows;
         self
     }
 
-    pub(crate) fn retirement_windows(&self) -> Option<rtdb_erase_ledger::retirement::EnabledRetirement> {
+    pub(crate) fn retirement_windows(&self) -> Option<rtdb_domain::erase_retirement::EnabledRetirement> {
         self.retirement_windows
     }
 

@@ -3620,7 +3620,7 @@ mod tests {
         left.leave_out(child, 7, Timestamp(30), [&table]);
         let short = CapturedHead::from(base.fold().with_lineage_erasures(Arc::new(left)));
         let refused = RangeErasures::new(&short, &meta, &table, 7).err().unwrap();
-        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+        assert_eq!(refused.code, rtdb_domain::errors::ERASES_NOT_KNOWN);
         assert!(RangeErasures::new(&short, &meta, &table, 8).is_ok());
         assert_eq!(short.fold().erases_named_from(|named| *named == table), Some(Version(7)));
         assert_eq!(short.fold().erases_named_from(|named| *named != table), None);

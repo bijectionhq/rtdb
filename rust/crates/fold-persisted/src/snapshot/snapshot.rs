@@ -341,11 +341,12 @@ impl Snapshot {
     /// caller keeps them, which is one question. A ledger that cannot be read refuses `rtdb.erasure/erases-not-known`.
     pub async fn left_rows(&self, tables: Option<&BTreeSet<TableRef>>, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Option<LeftRows>> {
         use futures::StreamExt as _;
-        use rtdb_erase_ledger::erase_ledger::{SUBJECT_BYTES, not_known};
+        use rtdb_domain::errors::erases_not_known;
+        use rtdb_erase_ledger::erase_ledger::SUBJECT_BYTES;
 
         let left = self.visible.erased.left_out(tables);
         if left.is_empty() { return Ok(None); }
-        let handle = self.visible.remask.as_ref().ok_or_else(|| not_known("this view has no reader of its ledgers"))?;
+        let handle = self.visible.remask.as_ref().ok_or_else(|| erases_not_known("this view has no reader of its ledgers"))?;
         let reads: Vec<_> = left.into_iter().map(|(issuer, position)| handle.reader.left_out_rows(issuer, position, tables)).collect();
         let mut reads = futures::stream::iter(reads).buffered(LEDGER_READS);
         let (mut rows, mut charges) = (LineageErasures::default(), Vec::new());
