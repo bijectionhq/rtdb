@@ -42,6 +42,21 @@
     "proof::laws::a_longer_beacon_is_refused": "verification/verus/idle_codec/laws.rs"
   },
   "controls": {
+    "sealed_beacon_refused": {
+      "defect": "Reject a beacon freshly sealed from its own body.",
+      "mutate": [{"file": "verification/verus/idle_codec/laws.rs", "find": "assert(read is Ok);", "replace": "assert(read is Err);"}],
+      "expect": [{"file": "verification/verus/idle_codec/laws.rs", "function": "a_beacon_reads_back", "category": "assertion failed"}]
+    },
+    "equal_width_identifies_beacon": {
+      "defect": "Identify two beacons by byte length alone, even when their votes differ.",
+      "mutate": [{"file": "verification/verus/idle_codec/laws.rs", "find": "assert(first@ == second@ ==> one.same(other));", "replace": "assert(first@.len() == second@.len() ==> one.same(other));"}],
+      "expect": [{"file": "verification/verus/idle_codec/laws.rs", "function": "one_image_is_of_one_beacon", "category": "assertion failed"}]
+    },
+    "allow_trailing_beacon_bytes": {
+      "defect": "Accept extra bytes after the last round.",
+      "mutate": [{"file": "verification/verus/idle_codec/laws.rs", "find": "assert(read is Err);", "replace": "assert(read is Ok);"}],
+      "expect": [{"file": "verification/verus/idle_codec/laws.rs", "function": "a_longer_beacon_is_refused", "category": "assertion failed"}]
+    },
     "a_count_of_one_byte_says_256": {
       "defect": "A chain of 256 certificates is written with the count 0, and the bytes of the vote are read as something else.",
       "mutate": [

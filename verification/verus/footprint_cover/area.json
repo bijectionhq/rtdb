@@ -30,6 +30,31 @@
     "proof::cover::in_member_range": "rust/crates/index-witness/src/cover.rs"
   },
   "controls": {
+    "merged_read_misses_key": {
+      "defect": "Lose a key held by an input range during merging.",
+      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&footprint, key);\n    assert(found);", "replace": "let found = contains(&footprint, key);\n    assert(!found);"}],
+      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_key_that_was_read_is_found", "category": "assertion failed"}]
+    },
+    "merge_invents_coverage": {
+      "defect": "Report a key outside every input range as covered.",
+      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&footprint, key);\n    assert(!found);", "replace": "let found = contains(&footprint, key);\n    assert(found);"}],
+      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_key_that_was_not_read_is_not_found", "category": "assertion failed"}]
+    },
+    "pairing_loses_coverage": {
+      "defect": "Drop an already covered key when pairing ranges.",
+      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "let found = contains(&smaller, key);\n    assert(found);", "replace": "let found = contains(&smaller, key);\n    assert(!found);"}],
+      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_smaller_footprint_finds_no_less", "category": "assertion failed"}]
+    },
+    "skip_first_registration": {
+      "defect": "Exclude the first registered range even when it holds the key.",
+      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "assert(first <= at@ < end);", "replace": "assert(first < at@ < end);"}],
+      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_held_key_of_a_place_is_registered", "category": "assertion failed"}]
+    },
+    "both_pages_must_cover_key": {
+      "defect": "Require each page to cover keys that occur only on the other page.",
+      "mutate": [{"file": "verification/verus/footprint_cover/laws.rs", "find": "assert(covers(first@, key@) || covers(rest@, key@));", "replace": "assert(covers(first@, key@) && covers(rest@, key@));"}],
+      "expect": [{"file": "verification/verus/footprint_cover/laws.rs", "function": "a_paused_answer_and_its_continuation_miss_no_key", "category": "assertion failed"}]
+    },
     "an_unordered_list_is_searched": {
       "defect": "A stored list of several ranges is searched although it is not in order.",
       "mutate": [

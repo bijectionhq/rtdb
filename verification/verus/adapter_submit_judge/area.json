@@ -207,6 +207,16 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "timeline_reads_previous_instant": {
+      "defect": "Compare the timeline with stored exposure one instant before a boundary.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "ensures stands(steps_of(slices), t) == stored(slices, t),", "replace": "ensures stands(steps_of(slices), t) == stored(slices, t - 1),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "timeline_is_stored", "category": "postcondition not satisfied"}]
+    },
+    "timeline_changes_one_tick_late": {
+      "defect": "Shift changes by one tick on one of two equal timelines.",
+      "mutate": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "find": "ensures forall|t: int| #[trigger] change_at(left, t) == change_at(right, t),", "replace": "ensures forall|t: int| #[trigger] change_at(left, t) == change_at(right, t + 1),"}],
+      "expect": [{"file": "verification/verus/adapter_submit_judge/laws.rs", "function": "one_timeline", "category": "postcondition not satisfied"}]
+    },
     "one_active_version_counts_as_two": {
       "defect": "Read a single active version as two, so the opening read should refuse it.",
       "mutate": [

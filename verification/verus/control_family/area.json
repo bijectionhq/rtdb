@@ -36,6 +36,21 @@
     "proof::laws::an_owner_keeps_its_segment": "verification/verus/control_family/laws.rs"
   },
   "controls": {
+    "create_only_allows_replacement": {
+      "defect": "Allow a create-only grant to replace an existing value.",
+      "mutate": [{"file": "verification/verus/control_family/laws.rs", "find": "assert(creates_only(class) ==> !replaces);", "replace": "assert(creates_only(class) ==> replaces);"}],
+      "expect": [{"file": "verification/verus/control_family/laws.rs", "function": "a_create_only_grant_never_replaces", "category": "assertion failed"}]
+    },
+    "declaration_resets_format": {
+      "defect": "Reset the stored format to one when reconstructing a family.",
+      "mutate": [{"file": "verification/verus/control_family/laws.rs", "find": "declared.family(), declared.format(),", "replace": "declared.family(), 1,"}],
+      "expect": [{"file": "verification/verus/control_family/laws.rs", "function": "a_declaration_reads_back", "category": "assertion failed"}]
+    },
+    "owner_segment_drops_suffix": {
+      "defect": "Drop the records suffix from the owner segment.",
+      "mutate": [{"file": "verification/verus/control_family/laws.rs", "find": "assert(word@ == \"rtdb-cell-records\"@);", "replace": "assert(word@ == \"rtdb-cell\"@);"}],
+      "expect": [{"file": "verification/verus/control_family/laws.rs", "function": "an_owner_keeps_its_segment", "category": "assertion failed"}]
+    },
     "two_classes_share_one_segment": {
       "defect": "The segment of one grant class is given to the other.",
       "mutate": [

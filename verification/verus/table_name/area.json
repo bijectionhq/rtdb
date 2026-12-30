@@ -61,6 +61,16 @@
     "proof::laws::two_artefacts_have_two_names": "verification/verus/table_name/laws.rs"
   },
   "controls": {
+    "owner_parser_leaves_suffix": {
+      "defect": "Leave an unread suffix after parsing a complete owner name.",
+      "mutate": [{"file": "verification/verus/table_name/laws.rs", "find": "assert((read->0).1 == name@.len());", "replace": "assert((read->0).1 < name@.len());"}],
+      "expect": [{"file": "verification/verus/table_name/laws.rs", "function": "an_owner_reads_back", "category": "assertion failed"}]
+    },
+    "artefact_loses_ordinal": {
+      "defect": "Read every artefact ordinal as zero while preserving its version.",
+      "mutate": [{"file": "verification/verus/table_name/laws.rs", "find": "read->0.ordinal == ordinal && read->0.version == version", "replace": "read->0.ordinal == 0 && read->0.version == version"}],
+      "expect": [{"file": "verification/verus/table_name/laws.rs", "function": "an_artefact_reads_back", "category": "assertion failed"}]
+    },
     "a_letter_digit_is_written_one_too_high": {
       "defect": "The digit after nine is written as b.",
       "mutate": [

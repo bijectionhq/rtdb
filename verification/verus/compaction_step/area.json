@@ -149,6 +149,41 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "first_position_cannot_be_written": {
+      "defect": "Exclude a retained row at the first merge position.",
+      "mutate": [{"file": "verification/verus/compaction_step/merge_order.rs", "find": "==> place <= #[trigger] written[i] && written[i] < place + kept.len()", "replace": "==> place < #[trigger] written[i] && written[i] < place + kept.len()"}],
+      "expect": [{"file": "verification/verus/compaction_step/merge_order.rs", "function": "what_is_written_was_kept_and_ascends", "category": "postcondition not satisfied"}]
+    },
+    "dropped_row_increases_count": {
+      "defect": "Count the next row as retained even when the merge drops it.",
+      "mutate": [{"file": "verification/verus/compaction_step/merge_order.rs", "find": "kept_count(kept.push(goes)) == kept_count(kept) + if goes { 1int } else { 0 },", "replace": "kept_count(kept.push(goes)) == kept_count(kept) + 1,"}],
+      "expect": [{"file": "verification/verus/compaction_step/merge_order.rs", "function": "the_next_row_keeps_the_order", "category": "postcondition not satisfied"}]
+    },
+    "merged_row_stays_undecided": {
+      "defect": "Leave a row undecided after the merge reaches it.",
+      "mutate": [{"file": "verification/verus/compaction_step/merge_order.rs", "find": "ensures !fits(Fate::Stays, Found::Merged { behind, erase, until }),", "replace": "ensures fits(Fate::Stays, Found::Merged { behind, erase, until }),"}],
+      "expect": [{"file": "verification/verus/compaction_step/merge_order.rs", "function": "the_merge_decides_every_row_it_reaches", "category": "postcondition not satisfied"}]
+    },
+    "dealt_prefix_omits_current_row": {
+      "defect": "Keep the old prefix length after assigning a retained row to its output.",
+      "mutate": [{"file": "verification/verus/compaction_step/merge_order.rs", "find": "ensures holds_exactly_the_kept(after, fates.push(out), outputs, row + 1),", "replace": "ensures holds_exactly_the_kept(after, fates.push(out), outputs, row as int),"}],
+      "expect": [{"file": "verification/verus/compaction_step/merge_order.rs", "function": "one_more_row_is_dealt", "category": "postcondition not satisfied"}]
+    },
+    "last_event_cannot_close": {
+      "defect": "Exclude the most recently visited event from the witnesses for a finite end.",
+      "mutate": [{"file": "verification/verus/compaction_step/visit_cells.rs", "find": "ensures closed_by(versions, times, met, at, ended_at(versions, times, met, at)),", "replace": "ensures closed_by(versions, times, met - 1, at, ended_at(versions, times, met, at)),"}],
+      "expect": [{"file": "verification/verus/compaction_step/visit_cells.rs", "function": "an_end_is_the_time_of_a_newer_event", "category": "postcondition not satisfied"}]
+    },
+    "parts_discard_initial_cells": {
+      "defect": "Discard the starting cells when collecting the visited parts.",
+      "mutate": [{"file": "verification/verus/compaction_step/visit_cells.rs", "find": "ensures end@ == start@ + Seq::new(parts.len(), |k: int| plain(parts[k])),", "replace": "ensures end@ == Seq::new(parts.len(), |k: int| plain(parts[k])),"}],
+      "expect": [{"file": "verification/verus/compaction_step/visit_cells.rs", "function": "a_list_has_each_part", "category": "postcondition not satisfied"}]
+    },
+    "keep_even_superseded_erases": {
+      "defect": "Require retention of an erase even when a newer erase hides it.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "(#[trigger] versions[i]).2 && !behind(versions, i) ==> kept(i),", "replace": "(#[trigger] versions[i]).2 ==> kept(i),"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "a_merge_loses_only_what_an_erase_hides", "category": "postcondition not satisfied"}]
+    },
     "a_kept_row_is_never_written": {
       "defect": "Claim that a merge writes fewer rows than it keeps, also when it keeps none.",
       "mutate": [

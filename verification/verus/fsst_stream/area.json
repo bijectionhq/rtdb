@@ -21,6 +21,36 @@
     "proof::laws::token_reads_back": "verification/verus/fsst_stream/laws.rs"
   },
   "controls": {
+    "lookup_leaves_one_byte": {
+      "defect": "Leave one byte unread after probing the complete trained symbol.",
+      "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "assert(trained == probe && rest@.len() == 0);", "replace": "assert(trained == probe && rest@.len() == 1);"}],
+      "expect": [{"file": "verification/verus/fsst_stream/laws.rs", "function": "dictionary_key_reads_back", "category": "assertion failed"}]
+    },
+    "suffix_forgets_prefix_mode": {
+      "defect": "Require an exact suffix match during a prefix comparison.",
+      "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "assert(accepts(key, row, prefix) <==> accepts(rest@, tail, prefix));", "replace": "assert(accepts(key, row, prefix) <==> accepts(rest@, tail, false));"}],
+      "expect": [{"file": "verification/verus/fsst_stream/laws.rs", "function": "comparison_step", "category": "assertion failed"}]
+    },
+    "mismatch_finishes_as_match": {
+      "defect": "Turn a previous mismatch into a match at end of input.",
+      "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "None => { assert(!answer); },", "replace": "None => { assert(answer); },"}],
+      "expect": [{"file": "verification/verus/fsst_stream/laws.rs", "function": "comparison_end", "category": "assertion failed"}]
+    },
+    "miss_omits_escape": {
+      "defect": "Emit a literal without its escape byte on a dictionary miss.",
+      "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "assert(literal@ =~= seq![255u8, first]);", "replace": "assert(literal@ =~= seq![first]);"}],
+      "expect": [{"file": "verification/verus/fsst_stream/laws.rs", "function": "probe_restores_input", "category": "assertion failed"}]
+    },
+    "reference_expands_as_literal": {
+      "defect": "Expand a dictionary reference as the literal byte supplied to the writer.",
+      "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "assert(piece@ == symbols@[code as int].contents());", "replace": "assert(piece@ == seq![first]);"}],
+      "expect": [{"file": "verification/verus/fsst_stream/laws.rs", "function": "emitted_bytes_use_the_row_dictionary", "category": "assertion failed"}]
+    },
+    "literal_reads_escape": {
+      "defect": "Return the escape code in place of its quoted byte.",
+      "mutate": [{"file": "verification/verus/fsst_stream/laws.rs", "find": "assert(code == 255 && data@.len() == 1 && data@[0] == first);", "replace": "assert(code == 255 && data@.len() == 1 && data@[0] == code);"}],
+      "expect": [{"file": "verification/verus/fsst_stream/laws.rs", "function": "token_reads_back", "category": "assertion failed"}]
+    },
     "every_code_uses_first_slot": {
       "defect": "A valid reference expands to the first symbol regardless of the emitted slot.",
       "mutate": [{"file":"rust/crates/format/src/fsst/stream.rs","find":"Some((symbols[slot].slice(), rest))","replace":"Some((symbols[0].slice(), rest))"}],
