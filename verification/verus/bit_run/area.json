@@ -7,6 +7,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::bit_run::marked_byte": "rust/crates/columnar/src/bit_run.rs",
+    "proof::bit_run::full_byte": "rust/crates/columnar/src/bit_run.rs",
+    "proof::bit_run::joined_byte": "rust/crates/columnar/src/bit_run.rs",
+    "proof::bit_run::one_more": "rust/crates/columnar/src/bit_run.rs",
     "proof::bit_run::packed": "rust/crates/columnar/src/bit_run.rs",
     "proof::bit_run::Filled::none": "rust/crates/columnar/src/bit_run.rs",
     "proof::bit_run::Filled::len": "rust/crates/columnar/src/bit_run.rs",

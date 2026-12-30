@@ -14312,6 +14312,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A throwaway text search counted each edit once in its source and found it in the function that must fail.
   The counts of these areas in `TRACE.md` were set from their registers by script, not by its renderer. The control count of `truth_rows` was three behind and is corrected.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `adapter_submit_judge`, `arrow_allocation`, `batch_frames`, `bit_run`, `budget_level`, `column_page`, `decimal_row`, `due_director`, `footprint_cover`, `join_order`, `ledger_mark`, `mask_join`, `named_numbers`, `node_walk`, `packed_bits`, `packed_cells`, `page_skip`, `page_step`, `paging`, `probe_rows`, `retraction_cut`, `temporal`, `test_stages`, `timeline_tree`, `truth_rows`, `visible_slices`, `w15_c08_steps`, `w22_c04_steps`, `w27_c01_steps`, `write_rights`.
+- [ ] Confirm the 17 columnar proof bindings added on 2026-12-30.
+  Run the bindings gate and the controls for `bit_run`, `cell_ranges`, `column_page`, `picked_rows`, `probe_rows`, `row_runs` and `value_columns`.
+  Verify `rust/crates/columnar` in place and confirm the 17 new controls fail their named postconditions.
+  The area control for `found` challenges the recursive call's precondition while the in-place control excludes run zero from the result.
 - [ ] test(bindings): bind nine time-zone proofs in both verification registers (unverified)
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py temporal_fields` with all controls.
   Run `python3 -B verification/in_place.py rust/crates/storage-encoding --verify` and `python3 -B verification/in_place.py rust/crates/storage-encoding --controls new_year_day_excluded year_end_excluded no_change_on_february_first single_yearly_rule_ignored single_listed_change_ignored yearly_handoff_resets_to_utc calendar_starts_at_unix_epoch skipped_reading_is_representable zero_months_moves_the_date`.

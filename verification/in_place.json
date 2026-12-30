@@ -34984,6 +34984,10 @@
         "rtdb_columnar::bit_run::Filled::len": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::bit_run::Filled::none": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::bit_run::bytes_for": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::marked_byte": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::full_byte": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::joined_byte": "rust/crates/columnar/src/bit_run.rs",
+        "rtdb_columnar::bit_run::one_more": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::bit_run::packed": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::bit_run::set": "rust/crates/columnar/src/bit_run.rs",
         "rtdb_columnar::bit_run::set_flags": "rust/crates/columnar/src/bit_run.rs",
@@ -35007,6 +35011,7 @@
         "rtdb_columnar::cell_ranges::CellRanges::new": "rust/crates/columnar/src/cell_ranges.rs",
         "rtdb_columnar::cell_ranges::CellRanges::push": "rust/crates/columnar/src/cell_ranges.rs",
         "rtdb_columnar::cell_ranges::CellRanges::spans": "rust/crates/columnar/src/cell_ranges.rs",
+        "rtdb_columnar::cell_ranges::one_more": "rust/crates/columnar/src/cell_ranges.rs",
         "rtdb_columnar::cell_ranges::joined": "rust/crates/columnar/src/cell_ranges.rs",
         "rtdb_columnar::cell_step::cell_is_null_value": "rust/crates/columnar/src/cell_step.rs",
         "rtdb_columnar::cell_step::cell_is_plain_integer_readable": "rust/crates/columnar/src/cell_step.rs",
@@ -35323,6 +35328,8 @@
         "rtdb_columnar::page::fixed_span": "rust/crates/columnar/src/page.rs",
         "rtdb_columnar::page::leg_row": "rust/crates/columnar/src/page.rs",
         "rtdb_columnar::page::long_row_span": "rust/crates/columnar/src/page.rs",
+        "rtdb_columnar::page::one_more": "rust/crates/columnar/src/page.rs",
+        "rtdb_columnar::page::none_missing": "rust/crates/columnar/src/page.rs",
         "rtdb_columnar::page::row_span": "rust/crates/columnar/src/page.rs",
         "rtdb_columnar::parts::parts_step::count_through": "rust/crates/columnar/src/parts_step.rs",
         "rtdb_columnar::parts::parts_step::end_of_row": "rust/crates/columnar/src/parts_step.rs",
@@ -35340,11 +35347,19 @@
         "rtdb_columnar::picks::by_page": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::columns_fit": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::laid_out": "rust/crates/columnar/src/picks.rs",
+        "rtdb_columnar::picks::pages_are_ordered": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::place_of": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::run_of": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::picks::whole_source": "rust/crates/columnar/src/picks.rs",
         "rtdb_columnar::probe_rows::ProbeRows::contiguous": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::end_row": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::named": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::ProbeRows::held": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::ProbeRows::steps": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::found": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::ends_apart": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::run_within": "rust/crates/columnar/src/probe_rows.rs",
+        "rtdb_columnar::probe_rows::items_apart": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::first_run": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::input_row": "rust/crates/columnar/src/probe_rows.rs",
         "rtdb_columnar::probe_rows::ProbeRows::new": "rust/crates/columnar/src/probe_rows.rs",
@@ -35406,6 +35421,7 @@
         "rtdb_columnar::row_runs::RowRuns::stepping": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::RowRuns::with_capacity": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::additional_runs": "rust/crates/columnar/src/row_runs.rs",
+        "rtdb_columnar::row_runs::one_run": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::filled_runs": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_runs::offset": "rust/crates/columnar/src/row_runs.rs",
         "rtdb_columnar::row_window::repeated_rows": "rust/crates/columnar/src/row_window.rs",
@@ -35431,6 +35447,7 @@
         "rtdb_columnar::run_ends::RunEnds::default": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::RunEnds::row": "rust/crates/columnar/src/run_ends.rs",
+        "rtdb_columnar::run_ends::opened_of_prefix": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::run_end16": "rust/crates/columnar/src/run_ends.rs",
         "rtdb_columnar::run_ends::run_end32": "rust/crates/columnar/src/run_ends.rs",
@@ -35542,6 +35559,125 @@
         "rtdb_columnar::values_step::union_struct_count_valid": "rust/crates/columnar/src/values_step.rs"
       },
       "controls": {
+        "columnar_bit_run_marked_byte": {
+          "function": "rtdb_columnar::bit_run::marked_byte",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "<==> (i == j || (byte >> j) & 1u8 == 1u8),",
+          "replace": "<==> i == j,",
+          "defect": "Forget the bits that the byte held before one more was set."
+        },
+        "columnar_bit_run_full_byte": {
+          "function": "rtdb_columnar::bit_run::full_byte",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "ensures (0xffu8 >> j) & 1u8 == 1u8,",
+          "replace": "ensures (0xffu8 >> j) & 1u8 == 1u8, (0xffu8 >> j) & 2u8 == 2u8,",
+          "defect": "Promise a second set bit above every place of a full byte."
+        },
+        "columnar_bit_run_joined_byte": {
+          "function": "rtdb_columnar::bit_run::joined_byte",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "<==> ((byte >> j) & 1u8 == 1u8 || (more >> j) & 1u8 == 1u8),",
+          "replace": "<==> (byte >> j) & 1u8 == 1u8,",
+          "defect": "Drop the bits of the second byte from the joined one."
+        },
+        "columnar_bit_run_one_more": {
+          "function": "rtdb_columnar::bit_run::one_more",
+          "file": "rust/crates/columnar/src/bit_run.rs",
+          "find": "if flags[done] { 0nat } else { 1nat },",
+          "replace": "if flags[done] { 1nat } else { 0nat },",
+          "defect": "Count a set flag as cleared, and a cleared one not at all."
+        },
+        "columnar_cell_ranges_one_more": {
+          "function": "rtdb_columnar::cell_ranges::one_more",
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "    ensures gathered(ranges.push(range)) == gathered(ranges) + cells_of(range),\n",
+          "replace": "    ensures gathered(ranges.push(range)) == gathered(ranges) + cells_of(range), gathered(ranges).len() > 0,\n",
+          "defect": "Promise that a range never comes first."
+        },
+        "columnar_page_one_more": {
+          "function": "rtdb_columnar::page::one_more",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if rows[done] is Some { 0nat } else { 1nat },",
+          "replace": "if rows[done] is Some { 1nat } else { 0nat },",
+          "defect": "Count a present row as missing, and a missing one not at all."
+        },
+        "columnar_page_none_missing": {
+          "function": "rtdb_columnar::page::none_missing",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "    ensures missing(rows) == 0,",
+          "replace": "    ensures missing(rows) == 1,",
+          "defect": "Count one null even on an empty page with no missing rows."
+        },
+        "columnar_picks_pages_are_ordered": {
+          "function": "rtdb_columnar::picks::pages_are_ordered",
+          "file": "rust/crates/columnar/src/picks.rs",
+          "find": "    ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(),",
+          "replace": "    ensures obeys_cmp::<usize>(), !obeys_cmp_concrete_eq::<usize>(),",
+          "defect": "Deny that page index comparison agrees with equality."
+        },
+        "columnar_probe_rows_named": {
+          "function": "rtdb_columnar::probe_rows::named",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "ensures run_of(runs, tail) == run,",
+          "replace": "ensures run_of(runs, tail) == run, run == tail,",
+          "defect": "Take the number of a tail row for the number of its run."
+        },
+        "columnar_probe_rows_held": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::held",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "run_of(self.runs, output - self.identity) <= output - self.identity,",
+          "replace": "run_of(self.runs, output - self.identity) < output - self.identity,",
+          "defect": "Promise that the first tail row lies behind its own run."
+        },
+        "columnar_probe_rows_steps": {
+          "function": "rtdb_columnar::probe_rows::ProbeRows::steps",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "0 <= self.place(b) - self.place(a) <= b - a,",
+          "replace": "0 < self.place(b) - self.place(a) <= b - a,",
+          "defect": "Promise that output rows of one probe row have different places."
+        },
+        "columnar_probe_rows_found": {
+          "function": "rtdb_columnar::probe_rows::found",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "    ensures runs.holds(run_of(runs, tail), tail),",
+          "replace": "    ensures runs.holds(run_of(runs, tail), tail), run_of(runs, tail) > 0,",
+          "defect": "Exclude the first run from the search result even when it contains the tail row."
+        },
+        "columnar_probe_rows_ends_apart": {
+          "function": "rtdb_columnar::probe_rows::ends_apart",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "    ensures b - a <= runs.ends(b) - runs.ends(a),\n",
+          "replace": "    ensures b - a < runs.ends(b) - runs.ends(a),\n",
+          "defect": "Promise a distance between the end of a run and itself."
+        },
+        "columnar_probe_rows_run_within": {
+          "function": "rtdb_columnar::probe_rows::run_within",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "    ensures run <= tail,\n",
+          "replace": "    ensures run < tail,\n",
+          "defect": "Promise that the first row lies in no run of its own number."
+        },
+        "columnar_probe_rows_items_apart": {
+          "function": "rtdb_columnar::probe_rows::items_apart",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "    ensures b - a <= items[b] - items[a],\n",
+          "replace": "    ensures b - a < items[b] - items[a],\n",
+          "defect": "Promise a distance between an item and itself."
+        },
+        "columnar_row_runs_one_run": {
+          "function": "rtdb_columnar::row_runs::one_run",
+          "file": "rust/crates/columnar/src/row_runs.rs",
+          "find": "    ensures a == b,",
+          "replace": "    ensures a == b, a == 0,",
+          "defect": "Require every row to belong to the first run, even after a run boundary."
+        },
+        "columnar_run_ends_opened_of_prefix": {
+          "function": "rtdb_columnar::run_ends::opened_of_prefix",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "    ensures opened(joins.push(next), count) == opened(joins, count),",
+          "replace": "    ensures opened(joins.push(next), count) == opened(joins, count) + 1,",
+          "defect": "Count an appended row as a new run inside the unchanged prefix."
+        },
         "row_runs_start_with_row": {
           "function": "rtdb_columnar::row_runs::RowRuns::new",
           "file": "rust/crates/columnar/src/row_runs.rs",

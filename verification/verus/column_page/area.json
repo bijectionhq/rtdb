@@ -20,6 +20,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::page::one_more": "rust/crates/columnar/src/page.rs",
+    "proof::page::none_missing": "rust/crates/columnar/src/page.rs",
     "proof::page::Bits::check": "rust/crates/columnar/src/page.rs",
     "proof::page::Bits::get": "rust/crates/columnar/src/page.rs",
     "proof::page::Page::check": "rust/crates/columnar/src/page.rs",
@@ -41,6 +43,11 @@
     "proof::laws::both_widths_name_the_same_children": "verification/verus/column_page/laws.rs"
   },
   "controls": {
+    "empty_page_counts_a_null": {
+      "defect": "Count one null even on an empty page with no missing rows.",
+      "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "    ensures missing(rows) == 0,", "replace": "    ensures missing(rows) == 1,"}],
+      "expect": [{"file": "rust/crates/columnar/src/page.rs", "function": "none_missing", "category": "postcondition not satisfied"}]
+    },
     "a_present_row_counts_as_missing": {
       "defect": "Count a present row as missing, and a missing one not at all.",
       "mutate": [{"file": "rust/crates/columnar/src/page.rs", "find": "if rows[done] is Some { 0nat } else { 1nat },", "replace": "if rows[done] is Some { 1nat } else { 0nat },"}],

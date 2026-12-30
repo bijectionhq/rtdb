@@ -22,6 +22,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::picks::pages_are_ordered": "rust/crates/columnar/src/picks.rs",
     "proof::picks::whole_source": "rust/crates/columnar/src/picks.rs",
     "proof::picks::columns_fit": "rust/crates/columnar/src/picks.rs",
     "proof::selection_step::mask_fits": "rust/crates/columnar/src/selection_step.rs",
@@ -48,6 +49,11 @@
     "proof::laws::absent_rows_read_as_null": "verification/verus/picked_rows/laws.rs"
   },
   "controls": {
+    "page_order_disagrees_with_equality": {
+      "defect": "Deny that page index comparison agrees with equality.",
+      "mutate": [{"file": "rust/crates/columnar/src/picks.rs", "find": "    ensures obeys_cmp::<usize>(), obeys_cmp_concrete_eq::<usize>(),", "replace": "    ensures obeys_cmp::<usize>(), !obeys_cmp_concrete_eq::<usize>(),"}],
+      "expect": [{"file": "rust/crates/columnar/src/picks.rs", "function": "pages_are_ordered", "category": "postcondition not satisfied"}]
+    },
     "a_span_ends_past_every_page": {
       "defect": "Say that a span ends past the greatest length of a page.",
       "mutate": [{"file": "verification/verus/picked_rows/laws.rs", "find": "assert(span.start + reach(span) <= usize::MAX);", "replace": "assert(span.start + reach(span) > usize::MAX);"}],

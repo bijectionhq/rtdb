@@ -9,6 +9,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_runs::one_run": "rust/crates/columnar/src/row_runs.rs",
     "proof::spans_step::source_row": "rust/crates/columnar/src/spans_step.rs",
     "proof::spans_step::covered": "rust/crates/columnar/src/spans_step.rs",
     "proof::access::span_position": "rust/crates/columnar/src/spans/access.rs",
@@ -38,6 +39,11 @@
     "proof::laws::an_added_run_moves_no_row": "verification/verus/row_runs/laws.rs"
   },
   "controls": {
+    "only_first_run_holds_rows": {
+      "defect": "Require every row to belong to the first run, even after a run boundary.",
+      "mutate": [{"file": "rust/crates/columnar/src/row_runs.rs", "find": "    ensures a == b,", "replace": "    ensures a == b, a == 0,"}],
+      "expect": [{"file": "rust/crates/columnar/src/row_runs.rs", "function": "one_run", "category": "postcondition not satisfied"}]
+    },
     "an_exact_request_misses_the_target": {
       "defect": "Say that the exact request misses the target.",
       "mutate": [{"file": "verification/verus/row_runs/laws.rs", "find": "(ask <= proposed)", "replace": "(ask < proposed)"}],

@@ -14,6 +14,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::run_ends::opened_of_prefix": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::opened_grows": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::default": "rust/crates/columnar/src/run_ends.rs",
     "proof::run_ends::RunEnds::new": "rust/crates/columnar/src/run_ends.rs",
@@ -34,6 +35,11 @@
     "proof::laws::the_ends_written_separate_the_runs": "verification/verus/value_columns/laws.rs"
   },
   "controls": {
+    "append_opens_run_in_prefix": {
+      "defect": "Count an appended row as a new run inside the unchanged prefix.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "    ensures opened(joins.push(next), count) == opened(joins, count),", "replace": "    ensures opened(joins.push(next), count) == opened(joins, count) + 1,"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "opened_of_prefix", "category": "postcondition not satisfied"}]
+    },
     "forget_leg_when_padded": {
       "defect": "Forget the explicit null leg when the first float is 32 bits.",
       "mutate": [{"file": "verification/verus/value_columns/laws.rs", "find": "let first = float_null(Some(id), true);", "replace": "let first = float_null(None, true);"}],

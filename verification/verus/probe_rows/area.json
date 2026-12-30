@@ -9,6 +9,13 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::probe_rows::named": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::held": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ProbeRows::steps": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::found": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::ends_apart": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::run_within": "rust/crates/columnar/src/probe_rows.rs",
+    "proof::probe_rows::items_apart": "rust/crates/columnar/src/probe_rows.rs",
     "proof::probe_rows::ProbeRows::new": "rust/crates/columnar/src/probe_rows.rs",
     "proof::probe_rows::ProbeRows::rows": "rust/crates/columnar/src/probe_rows.rs",
     "proof::probe_rows::ProbeRows::end_row": "rust/crates/columnar/src/probe_rows.rs",
