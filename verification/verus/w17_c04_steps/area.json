@@ -236,8 +236,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/restore_step.rs",
-          "find": "    edit.charged == 0 && !edit.decided && edit.released && !edit.same_ledger\n}\n\n/// What a restore",
-          "replace": "    edit.charged == 0 && edit.released && !edit.same_ledger\n}\n\n/// What a restore"
+          "find": "pub(super) fn releases_all(edit: StagingEdit) -> bool {\n    edit.charged == 0 && !edit.decided && edit.released && !edit.same_ledger\n}",
+          "replace": "pub(super) fn releases_all(edit: StagingEdit) -> bool {\n    edit.charged == 0 && edit.released && !edit.same_ledger\n}"
         }
       ],
       "expect": [

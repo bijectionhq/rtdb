@@ -242,8 +242,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
-          "find": "    } else if width == 3 {\n        (first & 0x0fu8) as u32\n    } else {\n        (first & 0x07u8) as u32\n    }\n}\n\n/// The least",
-          "replace": "    } else if width == 3 {\n        (first & 0x1fu8) as u32\n    } else {\n        (first & 0x07u8) as u32\n    }\n}\n\n/// The least"
+          "find": "pub(super) fn lead_bits(first: u8, width: usize) -> u32 {\n    if width == 1 {\n        first as u32\n    } else if width == 2 {\n        (first & 0x1fu8) as u32\n    } else if width == 3 {\n        (first & 0x0fu8) as u32\n    } else {\n        (first & 0x07u8) as u32\n    }\n}",
+          "replace": "pub(super) fn lead_bits(first: u8, width: usize) -> u32 {\n    if width == 1 {\n        first as u32\n    } else if width == 2 {\n        (first & 0x1fu8) as u32\n    } else if width == 3 {\n        (first & 0x1fu8) as u32\n    } else {\n        (first & 0x07u8) as u32\n    }\n}"
         }
       ],
       "expect": [
@@ -310,8 +310,8 @@
       "mutate": [
         {
           "file": "rust/crates/scalar/src/utf8/utf8_step.rs",
-          "find": "    (code << 6u32) | ((next & 0x3fu8) as u32)\n}\n\n/// Whether the group",
-          "replace": "    code << 6u32\n}\n\n/// Whether the group"
+          "find": "pub(super) fn extended(code: u32, next: u8) -> u32 {\n    (code << 6u32) | ((next & 0x3fu8) as u32)\n}",
+          "replace": "pub(super) fn extended(code: u32, next: u8) -> u32 {\n    code << 6u32\n}"
         }
       ],
       "expect": [

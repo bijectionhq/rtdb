@@ -197,8 +197,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/control_members/control_members_step.rs",
-          "find": "        None => None,\n    }\n}\n\n/// What a withdrawal removes.",
-          "replace": "        None => Some(None),\n    }\n}\n\n/// What a withdrawal removes."
+          "find": "pub(crate) fn record_expectation<T>(names_one: bool, record: Option<T>) -> Option<Option<T>> {\n    if !names_one {\n        return Some(None);\n    }\n    match record {\n        Some(tag) => Some(Some(tag)),\n        None => None,\n    }\n}",
+          "replace": "pub(crate) fn record_expectation<T>(names_one: bool, record: Option<T>) -> Option<Option<T>> {\n    if !names_one {\n        return Some(None);\n    }\n    match record {\n        Some(tag) => Some(Some(tag)),\n        None => Some(None),\n    }\n}"
         }
       ],
       "expect": [
@@ -418,8 +418,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/scalar_list/scalar_list_step.rs",
-          "find": "        JudgedRows::Legs\n    } else {\n        JudgedRows::Nothing\n    }\n}\n\n/// A missing",
-          "replace": "        JudgedRows::Nothing\n    } else {\n        JudgedRows::Nothing\n    }\n}\n\n/// A missing"
+          "find": "pub(crate) fn judged_rows(own: bool, legs: bool) -> JudgedRows {\n    if own {\n        JudgedRows::Own\n    } else if legs {\n        JudgedRows::Legs\n    } else {\n        JudgedRows::Nothing\n    }\n}",
+          "replace": "pub(crate) fn judged_rows(own: bool, legs: bool) -> JudgedRows {\n    if own {\n        JudgedRows::Own\n    } else if legs {\n        JudgedRows::Nothing\n    } else {\n        JudgedRows::Nothing\n    }\n}"
         }
       ],
       "expect": [
@@ -503,8 +503,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/section_read/paged/paged_step.rs",
-          "find": "        FrontPlan::WholeWithRoom\n    } else {\n        FrontPlan::ByPages\n    }\n}\n\n/// Whether the reads",
-          "replace": "        FrontPlan::Whole\n    } else {\n        FrontPlan::ByPages\n    }\n}\n\n/// Whether the reads"
+          "find": "pub(crate) fn front_plan(length: u64, searches: u64) -> FrontPlan {\n    if length <= SMALL_RUN {\n        FrontPlan::Whole\n    } else if searches >= length {\n        FrontPlan::WholeWithRoom\n    } else {\n        FrontPlan::ByPages\n    }\n}",
+          "replace": "pub(crate) fn front_plan(length: u64, searches: u64) -> FrontPlan {\n    if length <= SMALL_RUN {\n        FrontPlan::Whole\n    } else if searches >= length {\n        FrontPlan::Whole\n    } else {\n        FrontPlan::ByPages\n    }\n}"
         }
       ],
       "expect": [
@@ -724,8 +724,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/turns/turns_step.rs",
-          "find": "        (Some(turn), Some(submitter)) => Some((turn, submitter)),\n        _ => None,\n    }\n}\n\n/// A request",
-          "replace": "        (Some(turn), Some(submitter)) => None,\n        _ => None,\n    }\n}\n\n/// A request"
+          "find": "pub(crate) fn submitted_turn<T, P>(turn: Option<T>, submitter: Option<P>) -> Option<(T, P)> {\n    match (turn, submitter) {\n        (Some(turn), Some(submitter)) => Some((turn, submitter)),\n        _ => None,\n    }\n}",
+          "replace": "pub(crate) fn submitted_turn<T, P>(turn: Option<T>, submitter: Option<P>) -> Option<(T, P)> {\n    match (turn, submitter) {\n        (Some(turn), Some(submitter)) => None,\n        _ => None,\n    }\n}"
         }
       ],
       "expect": [
@@ -904,8 +904,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/metadata/metadata_step.rs",
-          "find": "        None => true,\n    }\n}\n\n/// Whether a page tells",
-          "replace": "        None => false,\n    }\n}\n\n/// Whether a page tells"
+          "find": "pub(crate) fn not_ruled_out(answer: Option<bool>) -> bool {\n    match answer {\n        Some(passed) => passed,\n        None => true,\n    }\n}",
+          "replace": "pub(crate) fn not_ruled_out(answer: Option<bool>) -> bool {\n    match answer {\n        Some(passed) => passed,\n        None => false,\n    }\n}"
         }
       ],
       "expect": [
@@ -972,8 +972,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/unnest/unnest_step.rs",
-          "find": "        RowOutput::Absent\n    } else {\n        RowOutput::Nothing\n    }\n}\n\n/// The first",
-          "replace": "        RowOutput::Nothing\n    } else {\n        RowOutput::Nothing\n    }\n}\n\n/// The first"
+          "find": "pub(crate) fn row_output(count: usize, outer: bool) -> RowOutput {\n    if count > 0 {\n        RowOutput::Elements\n    } else if outer {\n        RowOutput::Absent\n    } else {\n        RowOutput::Nothing\n    }\n}",
+          "replace": "pub(crate) fn row_output(count: usize, outer: bool) -> RowOutput {\n    if count > 0 {\n        RowOutput::Elements\n    } else if outer {\n        RowOutput::Nothing\n    } else {\n        RowOutput::Nothing\n    }\n}"
         }
       ],
       "expect": [

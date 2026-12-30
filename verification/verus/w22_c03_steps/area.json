@@ -108,8 +108,8 @@
       "mutate": [
         {
           "file": "rust/crates/wire/src/basis_step.rs",
-          "find": "seconds <= 31_556_889_864_403_199\n}\n\n/// The nanoseconds",
-          "replace": "seconds < 31_556_889_864_403_199\n}\n\n/// The nanoseconds"
+          "find": "pub(super) fn is_supported(seconds: i64) -> bool {\n    -31_557_014_167_219_200 <= seconds && seconds <= 31_556_889_864_403_199\n}",
+          "replace": "pub(super) fn is_supported(seconds: i64) -> bool {\n    -31_557_014_167_219_200 <= seconds && seconds < 31_556_889_864_403_199\n}"
         }
       ],
       "expect": [
@@ -550,8 +550,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/instant_text/iso_step.rs",
-          "find": "(hour == 24 && minute == 0 && second == 0 && nanos == 0))\n}\n\n/// The seconds",
-          "replace": "(hour == 24 && minute == 0))\n}\n\n/// The seconds"
+          "find": "pub(super) fn is_clock(hour: u32, minute: u32, second: u32, nanos: u32) -> bool {\n    minute <= 59 && second <= 59 && (hour <= 23 || (hour == 24 && minute == 0 && second == 0 && nanos == 0))\n}",
+          "replace": "pub(super) fn is_clock(hour: u32, minute: u32, second: u32, nanos: u32) -> bool {\n    minute <= 59 && second <= 59 && (hour <= 23 || (hour == 24 && minute == 0))\n}"
         }
       ],
       "expect": [

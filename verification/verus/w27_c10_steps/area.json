@@ -72,8 +72,8 @@
       "mutate": [
         {
           "file": "rust/crates/telemetry/src/otlp_step.rs",
-          "find": "    code == 429 || code == 502 || code == 503 || code == 504\n}\n\n/// What a status",
-          "replace": "    code == 429 || code == 502 || code == 503\n}\n\n/// What a status"
+          "find": "pub(crate) fn is_retried(code: u16) -> bool {\n    code == 429 || code == 502 || code == 503 || code == 504\n}",
+          "replace": "pub(crate) fn is_retried(code: u16) -> bool {\n    code == 429 || code == 502 || code == 503\n}"
         }
       ],
       "expect": [
@@ -208,8 +208,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/removed_label_step.rs",
-          "find": "        Some(generation) => generation,\n        None => 0,\n    }\n}\n\n/// Whether a version hides",
-          "replace": "        Some(_) => 0,\n        None => 0,\n    }\n}\n\n/// Whether a version hides"
+          "find": "pub(super) fn generation_of(defined: Option<u64>) -> u64 {\n    match defined {\n        Some(generation) => generation,\n        None => 0,\n    }\n}",
+          "replace": "pub(super) fn generation_of(defined: Option<u64>) -> u64 {\n    match defined {\n        Some(_) => 0,\n        None => 0,\n    }\n}"
         }
       ],
       "expect": [

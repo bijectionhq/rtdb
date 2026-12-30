@@ -190,8 +190,8 @@
       "mutate": [
         {
           "file": "rust/crates/resolve/src/lower/lower_step.rs",
-          "find": "bool) -> (bool, bool) {\n    (!home, !no_columns)\n}\n\n/// Whether a table was",
-          "replace": "bool) -> (bool, bool) {\n    (!home, true)\n}\n\n/// Whether a table was"
+          "find": "pub(super) fn declared(home: bool, no_columns: bool) -> (bool, bool) {\n    (!home, !no_columns)\n}",
+          "replace": "pub(super) fn declared(home: bool, no_columns: bool) -> (bool, bool) {\n    (!home, true)\n}"
         }
       ],
       "expect": [

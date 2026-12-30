@@ -234,8 +234,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/followers/followers_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// What becomes",
-          "replace": "        None => true,\n    }\n}\n\n/// What becomes"
+          "find": "pub(super) fn holds_slot(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => same,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn holds_slot(same: Option<bool>) -> bool {\n    match same {\n        Some(same) => same,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [

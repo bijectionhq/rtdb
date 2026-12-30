@@ -456,8 +456,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/peer/control_client_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// Whether Control knows",
-          "replace": "        None => true,\n    }\n}\n\n/// Whether Control knows"
+          "find": "pub(super) fn is_registered(covers: Option<bool>) -> bool {\n    match covers {\n        Some(covers) => covers,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn is_registered(covers: Option<bool>) -> bool {\n    match covers {\n        Some(covers) => covers,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [

@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/pool/roster/roster_step.rs",
-          "find": "if live { Absence::Lost } else { Absence::Kept }\n}\n\n/// Whether a comm",
-          "replace": "if live { Absence::Lost } else { Absence::Lost }\n}\n\n/// Whether a comm"
+          "find": "pub(super) fn absence(listed: bool, live: bool) -> Absence {\n    if listed { return Absence::Listed; }\n    if live { Absence::Lost } else { Absence::Kept }\n}",
+          "replace": "pub(super) fn absence(listed: bool, live: bool) -> Absence {\n    if listed { return Absence::Listed; }\n    if live { Absence::Lost } else { Absence::Lost }\n}"
         }
       ],
       "expect": [

@@ -151,8 +151,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/evidence/verifier/verifier_w40_step.rs",
-          "find": "    cell && pool\n}\n\n/// Whether a statement",
-          "replace": "    cell || pool\n}\n\n/// Whether a statement"
+          "find": "pub(super) fn is_in_scope(cell: bool, pool: bool) -> bool {\n    cell && pool\n}",
+          "replace": "pub(super) fn is_in_scope(cell: bool, pool: bool) -> bool {\n    cell || pool\n}"
         }
       ],
       "expect": [
@@ -253,8 +253,8 @@
       "mutate": [
         {
           "file": "rust/crates/series/src/series_query/numeric/numeric_w40_step.rs",
-          "find": "        Stored::Decimal => 3,\n    }\n}\n\n/// The value that",
-          "replace": "        Stored::Decimal => 2,\n    }\n}\n\n/// The value that"
+          "find": "pub(super) fn value_tag(stored: Stored) -> u8 {\n    match stored {\n        Stored::Null => 0,\n        Stored::Int64 => 1,\n        Stored::Float64 => 2,\n        Stored::Decimal => 3,\n    }\n}",
+          "replace": "pub(super) fn value_tag(stored: Stored) -> u8 {\n    match stored {\n        Stored::Null => 0,\n        Stored::Int64 => 1,\n        Stored::Float64 => 2,\n        Stored::Decimal => 2,\n    }\n}"
         }
       ],
       "expect": [

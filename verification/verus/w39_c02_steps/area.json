@@ -270,8 +270,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/interests/state/state_step.rs",
-          "find": "{ amount - taken } else { 0 }\n}\n\n/// How",
-          "replace": "{ amount - taken } else { amount }\n}\n\n/// How"
+          "find": "pub(super) fn less(amount: usize, taken: usize) -> usize {\n    if amount > taken { amount - taken } else { 0 }\n}",
+          "replace": "pub(super) fn less(amount: usize, taken: usize) -> usize {\n    if amount > taken { amount - taken } else { amount }\n}"
         }
       ],
       "expect": [

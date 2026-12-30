@@ -96,8 +96,8 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/serving/observations/observations_step.rs",
-          "find": "    at == asked && same_database\n}\n\n/// Whether a reader",
-          "replace": "    at >= asked && same_database\n}\n\n/// Whether a reader"
+          "find": "pub(crate) fn stamps(at: u64, asked: u64, same_database: bool) -> bool {\n    at == asked && same_database\n}",
+          "replace": "pub(crate) fn stamps(at: u64, asked: u64, same_database: bool) -> bool {\n    at >= asked && same_database\n}"
         }
       ],
       "expect": [
@@ -130,8 +130,8 @@
       "mutate": [
         {
           "file": "rust/crates/database/src/serving/observations/observations_step.rs",
-          "find": "-> u64 {\n    if own < in_force { in_force } else { own }\n}\n\n/// The incarnation",
-          "replace": "-> u64 {\n    if own < in_force { own } else { in_force }\n}\n\n/// The incarnation"
+          "find": "pub(crate) fn frontier_floor(own: u64, in_force: u64) -> u64 {\n    if own < in_force { in_force } else { own }\n}",
+          "replace": "pub(crate) fn frontier_floor(own: u64, in_force: u64) -> u64 {\n    if own < in_force { own } else { in_force }\n}"
         }
       ],
       "expect": [

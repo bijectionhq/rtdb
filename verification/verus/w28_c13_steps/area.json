@@ -156,8 +156,8 @@
       "mutate": [
         {
           "file": "rust/crates/pool-feed/src/ring_step.rs",
-          "find": "        Until::At(end) => db <= end,\n    }\n}\n\n/// What the ring owes",
-          "replace": "        Until::At(end) => db < end,\n    }\n}\n\n/// What the ring owes"
+          "find": "pub(crate) fn takes(ring: Ring, db: u128) -> bool {\n    match ring.until {\n        Until::End | Until::Wrap(_) => true,\n        Until::At(end) => db <= end,\n    }\n}",
+          "replace": "pub(crate) fn takes(ring: Ring, db: u128) -> bool {\n    match ring.until {\n        Until::End | Until::Wrap(_) => true,\n        Until::At(end) => db < end,\n    }\n}"
         }
       ],
       "expect": [

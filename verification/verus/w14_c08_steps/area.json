@@ -671,8 +671,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    number % shards\n}\n\n/// The shard that",
-          "replace": "    let _ = (number, shards); 0\n}\n\n/// The shard that"
+          "find": "pub(crate) fn shard_slot(number: usize, shards: usize) -> usize {\n    number % shards\n}",
+          "replace": "pub(crate) fn shard_slot(number: usize, shards: usize) -> usize {\n    let _ = (number, shards); 0\n}"
         }
       ],
       "expect": [
@@ -892,8 +892,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "    section || addresses || retired_receipt || retired_effect\n}\n\n/// An ended",
-          "replace": "    let _ = retired_effect; section || addresses || retired_receipt\n}\n\n/// An ended"
+          "find": "pub(crate) fn extends_record(section: bool, addresses: bool, retired_receipt: bool, retired_effect: bool) -> bool {\n    section || addresses || retired_receipt || retired_effect\n}",
+          "replace": "pub(crate) fn extends_record(section: bool, addresses: bool, retired_receipt: bool, retired_effect: bool) -> bool {\n    let _ = retired_effect; section || addresses || retired_receipt\n}"
         }
       ],
       "expect": [
@@ -909,8 +909,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/outcome/outcome_step.rs",
-          "find": "    len == 0 || len == 32\n}\n\n/// A Submit records both clocks",
-          "replace": "    len <= 32\n}\n\n/// A Submit records both clocks"
+          "find": "pub(crate) fn label_length(len: usize) -> bool {\n    len == 0 || len == 32\n}",
+          "replace": "pub(crate) fn label_length(len: usize) -> bool {\n    len <= 32\n}"
         }
       ],
       "expect": [
@@ -1130,8 +1130,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/merge/layout/layout_step.rs",
-          "find": "        Some(cell) => if cell <= found { cell } else { found },\n        None => found,\n    }\n}\n\n/// The rows",
-          "replace": "        Some(cell) => if cell <= found { found } else { cell },\n        None => found,\n    }\n}\n\n/// The rows"
+          "find": "pub(crate) fn earlier(known: Option<i64>, found: i64) -> i64 {\n    match known {\n        Some(cell) => if cell <= found { cell } else { found },\n        None => found,\n    }\n}",
+          "replace": "pub(crate) fn earlier(known: Option<i64>, found: i64) -> i64 {\n    match known {\n        Some(cell) => if cell <= found { found } else { cell },\n        None => found,\n    }\n}"
         }
       ],
       "expect": [

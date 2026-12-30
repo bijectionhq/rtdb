@@ -103,8 +103,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/text_sample/text_sample_step.rs",
-          "find": "one.1 < other.1)\n}\n\n/// Whether the field",
-          "replace": "one.1 <= other.1)\n}\n\n/// Whether the field"
+          "find": "pub(super) fn precedes(one: (u64, u32), other: (u64, u32)) -> bool {\n    one.0 < other.0 || (one.0 == other.0 && one.1 < other.1)\n}",
+          "replace": "pub(super) fn precedes(one: (u64, u32), other: (u64, u32)) -> bool {\n    one.0 < other.0 || (one.0 == other.0 && one.1 <= other.1)\n}"
         }
       ],
       "expect": [

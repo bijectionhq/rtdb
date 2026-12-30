@@ -63,8 +63,8 @@
       "mutate": [
         {
           "file": "rust/crates/telemetry/src/metric_export/otlp/kind_step.rs",
-          "find": "        Kind::Counter => None,\n        Kind::Timer => Some(false),\n    }\n}\n\n/// Whether a point",
-          "replace": "        Kind::Counter => Some(false),\n        Kind::Timer => Some(false),\n    }\n}\n\n/// Whether a point"
+          "find": "pub(super) fn declared(kind: Kind, stated: Option<bool>) -> Option<bool> {\n    match kind {\n        Kind::Gauge | Kind::Summary => stated,\n        Kind::Counter => None,\n        Kind::Timer => Some(false),\n    }\n}",
+          "replace": "pub(super) fn declared(kind: Kind, stated: Option<bool>) -> Option<bool> {\n    match kind {\n        Kind::Gauge | Kind::Summary => stated,\n        Kind::Counter => Some(false),\n        Kind::Timer => Some(false),\n    }\n}"
         }
       ],
       "expect": [

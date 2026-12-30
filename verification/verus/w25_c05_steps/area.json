@@ -171,8 +171,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/last_word_step.rs",
-          "find": "-> Open {\n    Open { issuer: false, pass: false, elsewhere: false }\n}\n\n/// One more",
-          "replace": "-> Open {\n    Open { issuer: false, pass: true, elsewhere: false }\n}\n\n/// One more"
+          "find": "pub fn nothing_open() -> Open {\n    Open { issuer: false, pass: false, elsewhere: false }\n}",
+          "replace": "pub fn nothing_open() -> Open {\n    Open { issuer: false, pass: true, elsewhere: false }\n}"
         }
       ],
       "expect": [
@@ -222,8 +222,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/last_word_step.rs",
-          "find": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n    }\n}\n\n/// A lost",
-          "replace": "        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Err(error) } else { Ok(None) },\n    }\n}\n\n/// A lost"
+          "find": "pub fn unless_absent<T, E>(read: Result<T, E>, absent: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Ok(None) } else { Err(error) },\n    }\n}",
+          "replace": "pub fn unless_absent<T, E>(read: Result<T, E>, absent: bool) -> Result<Option<T>, E> {\n    match read {\n        Ok(value) => Ok(Some(value)),\n        Err(error) => if absent { Err(error) } else { Ok(None) },\n    }\n}"
         }
       ],
       "expect": [

@@ -120,8 +120,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/archive_step.rs",
-          "find": "    one_instant && (linked || own_cut)\n}\n\n/// Whether an epoch continues",
-          "replace": "    one_instant\n}\n\n/// Whether an epoch continues"
+          "find": "pub(super) fn is_rooted(one_instant: bool, linked: bool, own_cut: bool) -> bool {\n    one_instant && (linked || own_cut)\n}",
+          "replace": "pub(super) fn is_rooted(one_instant: bool, linked: bool, own_cut: bool) -> bool {\n    one_instant\n}"
         }
       ],
       "expect": [

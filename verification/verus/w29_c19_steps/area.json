@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/settings/settings_w29_step.rs",
-          "find": "        Some(value) => value,\n        None => stands,\n    }\n}\n\n/// The value that was given, or else the one that stands, if",
-          "replace": "        Some(_) => stands,\n        None => stands,\n    }\n}\n\n/// The value that was given, or else the one that stands, if"
+          "find": "pub(super) fn stated<T>(given: Option<T>, stands: T) -> T {\n    match given {\n        Some(value) => value,\n        None => stands,\n    }\n}",
+          "replace": "pub(super) fn stated<T>(given: Option<T>, stands: T) -> T {\n    match given {\n        Some(_) => stands,\n        None => stands,\n    }\n}"
         }
       ],
       "expect": [
@@ -58,8 +58,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/settings/settings_w29_step.rs",
-          "find": "        Some(value) => Some(value),\n        None => stands,\n    }\n}\n\n/// The default access that a Boolean",
-          "replace": "        Some(value) => Some(value),\n        None => None,\n    }\n}\n\n/// The default access that a Boolean"
+          "find": "pub(super) fn stated_or<T>(given: Option<T>, stands: Option<T>) -> Option<T> {\n    match given {\n        Some(value) => Some(value),\n        None => stands,\n    }\n}",
+          "replace": "pub(super) fn stated_or<T>(given: Option<T>, stands: Option<T>) -> Option<T> {\n    match given {\n        Some(value) => Some(value),\n        None => None,\n    }\n}"
         }
       ],
       "expect": [

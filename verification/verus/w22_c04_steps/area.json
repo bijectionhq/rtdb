@@ -179,8 +179,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/table_schema/schema_step.rs",
-          "find": "            Some(false) => Field::Changed,\n        }\n    }\n}\n\n/// Whether what",
-          "replace": "            Some(false) => Field::Kept,\n        }\n    }\n}\n\n/// Whether what"
+          "find": "pub(crate) fn declared_field(key: bool, temporal: bool, prior: Option<bool>) -> Field {\n    if key {\n        Field::Key\n    } else if temporal {\n        Field::Reserved\n    } else {\n        match prior {\n            None => Field::Added,\n            Some(true) => Field::Kept,\n            Some(false) => Field::Changed,\n        }\n    }\n}",
+          "replace": "pub(crate) fn declared_field(key: bool, temporal: bool, prior: Option<bool>) -> Field {\n    if key {\n        Field::Key\n    } else if temporal {\n        Field::Reserved\n    } else {\n        match prior {\n            None => Field::Added,\n            Some(true) => Field::Kept,\n            Some(false) => Field::Kept,\n        }\n    }\n}"
         }
       ],
       "expect": [
@@ -400,8 +400,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/backup_step.rs",
-          "find": "        (Some(newest), Some(judged)) => newest <= judged,\n    }\n}\n\n/// Whether the bound",
-          "replace": "        (Some(newest), Some(judged)) => newest < judged,\n    }\n}\n\n/// Whether the bound"
+          "find": "pub(crate) fn is_judged_again_in_vain(newest: Option<i64>, judged: Option<i64>) -> bool {\n    match (newest, judged) {\n        (None, _) => true,\n        (Some(_), None) => false,\n        (Some(newest), Some(judged)) => newest <= judged,\n    }\n}",
+          "replace": "pub(crate) fn is_judged_again_in_vain(newest: Option<i64>, judged: Option<i64>) -> bool {\n    match (newest, judged) {\n        (None, _) => true,\n        (Some(_), None) => false,\n        (Some(newest), Some(judged)) => newest < judged,\n    }\n}"
         }
       ],
       "expect": [

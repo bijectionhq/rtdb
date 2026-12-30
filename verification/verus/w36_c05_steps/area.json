@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/pg-codec/src/argument_step.rs",
-          "find": "        PgType::Int8 => Some(Fixed::Int8),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}\n\n/// What fills the row",
-          "replace": "        PgType::Int8 => Some(Fixed::Int4),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}\n\n/// What fills the row"
+          "find": "pub(crate) fn fixed_of(ty: PgType) -> Option<Fixed> {\n    match ty {\n        PgType::Int2 => Some(Fixed::Int2),\n        PgType::Int4 => Some(Fixed::Int4),\n        PgType::Int8 => Some(Fixed::Int8),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}",
+          "replace": "pub(crate) fn fixed_of(ty: PgType) -> Option<Fixed> {\n    match ty {\n        PgType::Int2 => Some(Fixed::Int2),\n        PgType::Int4 => Some(Fixed::Int4),\n        PgType::Int8 => Some(Fixed::Int4),\n        PgType::Float4 => Some(Fixed::Float4),\n        PgType::Float8 => Some(Fixed::Float8),\n        PgType::Bool => Some(Fixed::Bool),\n        _ => None,\n    }\n}"
         }
       ],
       "expect": [

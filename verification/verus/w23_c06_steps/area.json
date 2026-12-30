@@ -807,8 +807,8 @@
       "mutate": [
         {
           "file": "rust/crates/host/src/read_demand_step.rs",
-          "find": "    held == limit && !known\n}\n\n/// `(minute",
-          "replace": "    held == limit\n}\n\n/// `(minute"
+          "find": "pub(super) fn needs_room(held: usize, limit: usize, known: bool) -> bool {\n    held == limit && !known\n}",
+          "replace": "pub(super) fn needs_room(held: usize, limit: usize, known: bool) -> bool {\n    held == limit\n}"
         }
       ],
       "expect": [
@@ -943,8 +943,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/evidence_step.rs",
-          "find": "    owned && through < at\n}\n\n/// Whether",
-          "replace": "    through < at\n}\n\n/// Whether"
+          "find": "pub(super) fn ends_before(owned: bool, through: u64, at: u64) -> bool {\n    owned && through < at\n}",
+          "replace": "pub(super) fn ends_before(owned: bool, through: u64, at: u64) -> bool {\n    through < at\n}"
         }
       ],
       "expect": [
@@ -994,8 +994,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim/src/evidence_step.rs",
-          "find": "    if known { Coverage::Known } else { Coverage::Unknown }\n}\n\n/// The recorded",
-          "replace": "    Coverage::Known\n}\n\n/// The recorded"
+          "find": "pub(super) fn coverage_of(known: bool) -> Coverage {\n    if known { Coverage::Known } else { Coverage::Unknown }\n}",
+          "replace": "pub(super) fn coverage_of(known: bool) -> Coverage {\n    Coverage::Known\n}"
         }
       ],
       "expect": [

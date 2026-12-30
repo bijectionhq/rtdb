@@ -147,8 +147,8 @@
       "mutate": [
         {
           "file": "rust/crates/frame-evidence/src/historical_cut/historical_cut_step.rs",
-          "find": "    if version == 0 { !timed } else { !genesis }\n}\n\n/// Whether a segment",
-          "replace": "    if version == 0 { true } else { !genesis }\n}\n\n/// Whether a segment"
+          "find": "pub(crate) fn cut_is_formed(version: u64, timed: bool, genesis: bool) -> bool {\n    if version == 0 { !timed } else { !genesis }\n}",
+          "replace": "pub(crate) fn cut_is_formed(version: u64, timed: bool, genesis: bool) -> bool {\n    if version == 0 { true } else { !genesis }\n}"
         }
       ],
       "expect": [

@@ -512,8 +512,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/ended/ended_step.rs",
-          "find": "MemberForm::CapabilityKey => 2,\n    }\n}\n\n/// The word",
-          "replace": "MemberForm::CapabilityKey => 1,\n    }\n}\n\n/// The word"
+          "find": "pub(super) fn member_byte(form: MemberForm) -> u8 {\n    match form {\n        MemberForm::Local => 0,\n        MemberForm::Oidc => 1,\n        MemberForm::CapabilityKey => 2,\n    }\n}",
+          "replace": "pub(super) fn member_byte(form: MemberForm) -> u8 {\n    match form {\n        MemberForm::Local => 0,\n        MemberForm::Oidc => 1,\n        MemberForm::CapabilityKey => 1,\n    }\n}"
         }
       ],
       "expect": [

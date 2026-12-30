@@ -510,8 +510,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/members/members_step.rs",
-          "find": "        Role::Control | Role::Follower | Role::AnalyticalReader => false,\n    }\n}\n\n/// Whether placement",
-          "replace": "        Role::Control | Role::Follower | Role::AnalyticalReader => true,\n    }\n}\n\n/// Whether placement"
+          "find": "pub(super) fn serves_cache(stated: Stated) -> bool {\n    match stated.role {\n        Role::Node | Role::Worker => stated.serves_cache,\n        Role::Control | Role::Follower | Role::AnalyticalReader => false,\n    }\n}",
+          "replace": "pub(super) fn serves_cache(stated: Stated) -> bool {\n    match stated.role {\n        Role::Node | Role::Worker => stated.serves_cache,\n        Role::Control | Role::Follower | Role::AnalyticalReader => true,\n    }\n}"
         }
       ],
       "expect": [

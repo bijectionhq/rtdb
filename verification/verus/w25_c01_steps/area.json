@@ -129,8 +129,8 @@
       "mutate": [
         {
           "file": "rust/crates/telemetry/src/metrics/sample_step.rs",
-          "find": "previous: turn.previous, position: turn.position }\n}\n\n/// The meter once a value",
-          "replace": "previous: turn.previous, position: 0 }\n}\n\n/// The meter once a value"
+          "find": "pub(super) fn started<T: Copy>(now: i64, zero: T) -> Meter<T> {\n    let turn = opened(now, zero);\n    Meter { total: zero, current: turn.current, previous: turn.previous, position: turn.position }\n}",
+          "replace": "pub(super) fn started<T: Copy>(now: i64, zero: T) -> Meter<T> {\n    let turn = opened(now, zero);\n    Meter { total: zero, current: turn.current, previous: turn.previous, position: 0 }\n}"
         }
       ],
       "expect": [
@@ -316,8 +316,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/expiry_entries_step.rs",
-          "find": "None => Err(()),\n    }\n}\n\n/// What a version",
-          "replace": "None => Ok(None),\n    }\n}\n\n/// What a version"
+          "find": "pub(super) fn stated_end(instant: Option<i64>) -> Result<Option<i64>, ()> {\n    match instant {\n        Some(at) => Ok(Some(at)),\n        None => Err(()),\n    }\n}",
+          "replace": "pub(super) fn stated_end(instant: Option<i64>) -> Result<Option<i64>, ()> {\n    match instant {\n        Some(at) => Ok(Some(at)),\n        None => Ok(None),\n    }\n}"
         }
       ],
       "expect": [

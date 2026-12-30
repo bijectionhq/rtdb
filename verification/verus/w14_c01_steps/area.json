@@ -863,8 +863,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/fold_step.rs",
-          "find": "if at < held { held } else { at }\n}\n\n/// Whether the next",
-          "replace": "if at < held { at } else { held }\n}\n\n/// Whether the next"
+          "find": "pub(super) fn later(at: i64, held: i64) -> i64 {\n    if at < held { held } else { at }\n}",
+          "replace": "pub(super) fn later(at: i64, held: i64) -> i64 {\n    if at < held { at } else { held }\n}"
         }
       ],
       "expect": [
@@ -1237,8 +1237,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/agent/mover_step.rs",
-          "find": "bytes > other_bytes || (bytes == other_bytes && id < other)\n}\n\n/// Why",
-          "replace": "bytes > other_bytes\n}\n\n/// Why"
+          "find": "pub(super) fn moves_before(bytes: u64, id: u128, other_bytes: u64, other: u128) -> bool {\n    bytes > other_bytes || (bytes == other_bytes && id < other)\n}",
+          "replace": "pub(super) fn moves_before(bytes: u64, id: u128, other_bytes: u64, other: u128) -> bool {\n    bytes > other_bytes\n}"
         }
       ],
       "expect": [

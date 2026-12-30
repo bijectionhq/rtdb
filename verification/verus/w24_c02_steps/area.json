@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/taint/taint_step.rs",
-          "find": "    if subjects > 0 { Some(rows) } else { None }\n}\n\n/// Whether",
-          "replace": "    if subjects > 1 { Some(rows) } else { None }\n}\n\n/// Whether"
+          "find": "pub(crate) fn owed_where<T>(subjects: usize, rows: T) -> Option<T> {\n    if subjects > 0 { Some(rows) } else { None }\n}",
+          "replace": "pub(crate) fn owed_where<T>(subjects: usize, rows: T) -> Option<T> {\n    if subjects > 1 { Some(rows) } else { None }\n}"
         }
       ],
       "expect": [
@@ -365,8 +365,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-custody/src/pools/served_watch/served_watch_step.rs",
-          "find": "    if told { Some((number, lasted)) } else { None }\n}\n\n/// What the gauge",
-          "replace": "    if told { None } else { Some((number, lasted)) }\n}\n\n/// What the gauge"
+          "find": "pub(crate) fn break_told<T>(told: bool, number: u64, lasted: T) -> Option<(u64, T)> {\n    if told { Some((number, lasted)) } else { None }\n}",
+          "replace": "pub(crate) fn break_told<T>(told: bool, number: u64, lasted: T) -> Option<(u64, T)> {\n    if told { None } else { Some((number, lasted)) }\n}"
         }
       ],
       "expect": [

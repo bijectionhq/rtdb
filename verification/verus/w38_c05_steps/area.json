@@ -66,8 +66,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/footprint/reach_step.rs",
-          "find": "    } else if identified {\n        Reach::Row\n    } else {\n        Reach::Table\n    }\n}\n\n/// `shared`",
-          "replace": "    } else {\n        Reach::Row\n    }\n}\n\n/// `shared`"
+          "find": "pub(super) fn read_reach(single: bool, identified: bool) -> Reach {\n    if !single {\n        Reach::Selection\n    } else if identified {\n        Reach::Row\n    } else {\n        Reach::Table\n    }\n}",
+          "replace": "pub(super) fn read_reach(single: bool, identified: bool) -> Reach {\n    if !single {\n        Reach::Selection\n    } else {\n        Reach::Row\n    }\n}"
         }
       ],
       "expect": [
@@ -151,8 +151,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/mask/mask_w38_step.rs",
-          "find": "-> u8 {\n    if opened { 1 } else { 0 }\n}\n\n/// Whether",
-          "replace": "-> u8 {\n    if opened { 0 } else { 0 }\n}\n\n/// Whether"
+          "find": "pub(super) fn run_marker(opened: bool) -> u8 {\n    if opened { 1 } else { 0 }\n}",
+          "replace": "pub(super) fn run_marker(opened: bool) -> u8 {\n    if opened { 0 } else { 0 }\n}"
         }
       ],
       "expect": [

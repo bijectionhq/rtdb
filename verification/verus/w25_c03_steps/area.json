@@ -206,8 +206,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/visit_step.rs",
-          "find": "    match answer {\n        None => (true, erase, None),\n        Some(until) => (false, erase, until),\n    }\n}\n\n/// Whether an event",
-          "replace": "    match answer {\n        None => (false, erase, None),\n        Some(until) => (false, erase, until),\n    }\n}\n\n/// Whether an event"
+          "find": "pub(crate) fn merged(erase: bool, answer: Option<Option<i64>>) -> (bool, bool, Option<i64>) {\n    match answer {\n        None => (true, erase, None),\n        Some(until) => (false, erase, until),\n    }\n}",
+          "replace": "pub(crate) fn merged(erase: bool, answer: Option<Option<i64>>) -> (bool, bool, Option<i64>) {\n    match answer {\n        None => (false, erase, None),\n        Some(until) => (false, erase, until),\n    }\n}"
         }
       ],
       "expect": [

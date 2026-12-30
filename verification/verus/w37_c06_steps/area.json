@@ -94,8 +94,8 @@
       "mutate": [
         {
           "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
-          "find": "        Some(highest) => highest < position,\n        None => true,\n    }\n}\n\n/// Whether a surviving",
-          "replace": "        Some(highest) => highest <= position,\n        None => true,\n    }\n}\n\n/// Whether a surviving"
+          "find": "pub(super) fn owes(standing: Option<u64>, revoked: bool, position: u64) -> bool {\n    if revoked {\n        return false;\n    }\n    match standing {\n        Some(highest) => highest < position,\n        None => true,\n    }\n}",
+          "replace": "pub(super) fn owes(standing: Option<u64>, revoked: bool, position: u64) -> bool {\n    if revoked {\n        return false;\n    }\n    match standing {\n        Some(highest) => highest <= position,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [
@@ -145,8 +145,8 @@
       "mutate": [
         {
           "file": "rust/crates/served/src/served/ledger/rows/rows_step.rs",
-          "find": "        (None, Some(frontier)) => Cell::BeforeClaim(frontier),\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail",
-          "replace": "        (None, Some(_)) => Cell::Absent,\n        (None, None) => Cell::Absent,\n    }\n}\n\n/// Whether the tail"
+          "find": "pub(super) fn cell<T: Copy>(base: Option<T>, frontier: Option<T>) -> Cell<T> {\n    match (base, frontier) {\n        (Some(base), _) => Cell::Claimed(base),\n        (None, Some(frontier)) => Cell::BeforeClaim(frontier),\n        (None, None) => Cell::Absent,\n    }\n}",
+          "replace": "pub(super) fn cell<T: Copy>(base: Option<T>, frontier: Option<T>) -> Cell<T> {\n    match (base, frontier) {\n        (Some(base), _) => Cell::Claimed(base),\n        (None, Some(_)) => Cell::Absent,\n        (None, None) => Cell::Absent,\n    }\n}"
         }
       ],
       "expect": [

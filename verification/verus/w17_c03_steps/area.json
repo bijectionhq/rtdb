@@ -556,8 +556,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/barrier/barrier_step.rs",
-          "find": "    start <= now && now < expires\n}\n\n/// Whether a bucket takes the place",
-          "replace": "    start <= now && now <= expires\n}\n\n/// Whether a bucket takes the place"
+          "find": "fn is_open(start: i64, now: i64, expires: i64) -> bool {\n    start <= now && now < expires\n}",
+          "replace": "fn is_open(start: i64, now: i64, expires: i64) -> bool {\n    start <= now && now <= expires\n}"
         }
       ],
       "expect": [
@@ -930,8 +930,8 @@
       "mutate": [
         {
           "file": "rust/crates/session/src/shared_plans/shared_plans_step.rs",
-          "find": "        None => false,\n    }\n}\n\n/// Whether the budget",
-          "replace": "        None => true,\n    }\n}\n\n/// Whether the budget"
+          "find": "pub(super) fn may_keep(bytes: Option<usize>, limit: usize) -> bool {\n    match bytes {\n        Some(bytes) => bytes <= limit,\n        None => false,\n    }\n}",
+          "replace": "pub(super) fn may_keep(bytes: Option<usize>, limit: usize) -> bool {\n    match bytes {\n        Some(bytes) => bytes <= limit,\n        None => true,\n    }\n}"
         }
       ],
       "expect": [

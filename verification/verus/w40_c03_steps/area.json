@@ -187,8 +187,8 @@
       "mutate": [
         {
           "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
-          "find": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry",
-          "replace": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Directory(Directory::Lineages),\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry"
+          "find": "pub(crate) fn area_of(keys: Keys) -> Area {\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}",
+          "replace": "pub(crate) fn area_of(keys: Keys) -> Area {\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Directory(Directory::Lineages),\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}"
         }
       ],
       "expect": [
@@ -510,8 +510,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
-          "find": "{\n    position > 0 && (foreign || position <= cut)\n}\n\n/// Whether a row",
-          "replace": "{\n    position > 0\n}\n\n/// Whether a row"
+          "find": "pub(super) fn is_committed(foreign: bool, position: u64, cut: u64) -> bool {\n    position > 0 && (foreign || position <= cut)\n}",
+          "replace": "pub(super) fn is_committed(foreign: bool, position: u64, cut: u64) -> bool {\n    position > 0\n}"
         }
       ],
       "expect": [

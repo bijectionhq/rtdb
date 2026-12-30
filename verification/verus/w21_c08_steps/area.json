@@ -393,8 +393,8 @@
       "mutate": [
         {
           "file": "rust/crates/index-witness/src/footprint/footprint_step.rs",
-          "find": "        Some(total) => total,\n        None => held,\n    }\n}\n\n/// Whether every",
-          "replace": "        Some(_) => held,\n        None => held,\n    }\n}\n\n/// Whether every"
+          "find": "pub(crate) fn tallied(held: i128, sum: Option<i128>) -> i128 {\n    match sum {\n        Some(total) => total,\n        None => held,\n    }\n}",
+          "replace": "pub(crate) fn tallied(held: i128, sum: Option<i128>) -> i128 {\n    match sum {\n        Some(_) => held,\n        None => held,\n    }\n}"
         }
       ],
       "expect": [
@@ -534,8 +534,8 @@
       "mutate": [
         {
           "file": "rust/crates/plan/src/rules/equalities/equality_step.rs",
-          "find": "        (Some(a), Some(b)) => Some((a, b)),\n        _ => None,\n    }\n}\n\n/// Columns have",
-          "replace": "        (Some(a), Some(_)) => Some((a, a)),\n        _ => None,\n    }\n}\n\n/// Columns have"
+          "find": "pub(crate) fn equation(one: Option<usize>, other: Option<usize>) -> Option<(usize, usize)> {\n    match (one, other) {\n        (Some(a), Some(b)) => Some((a, b)),\n        _ => None,\n    }\n}",
+          "replace": "pub(crate) fn equation(one: Option<usize>, other: Option<usize>) -> Option<(usize, usize)> {\n    match (one, other) {\n        (Some(a), Some(_)) => Some((a, a)),\n        _ => None,\n    }\n}"
         }
       ],
       "expect": [

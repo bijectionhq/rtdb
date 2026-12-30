@@ -74,8 +74,8 @@
       "mutate": [
         {
           "file": "rust/crates/text-epochs/src/epochs/partials/partials_step.rs",
-          "find": "        Some(count) => if count >= 0 { Some(count) } else { None },\n        None => None,\n    }\n}\n\n/// Whether a partial folded up to `through` has seen nothing after `cut`.\n#[cfg",
-          "replace": "        Some(count) => Some(count),\n        None => None,\n    }\n}\n\n/// Whether a partial folded up to `through` has seen nothing after `cut`.\n#[cfg"
+          "find": "pub(super) fn whole_count(sum: Option<i128>) -> Option<i128> {\n    match sum {\n        Some(count) => if count >= 0 { Some(count) } else { None },\n        None => None,\n    }\n}",
+          "replace": "pub(super) fn whole_count(sum: Option<i128>) -> Option<i128> {\n    match sum {\n        Some(count) => Some(count),\n        None => None,\n    }\n}"
         }
       ],
       "expect": [

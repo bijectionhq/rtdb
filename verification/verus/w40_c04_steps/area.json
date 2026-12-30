@@ -157,8 +157,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs",
-          "find": "        None => 0,\n    }\n}\n\n/// Whether a birth",
-          "replace": "        None => 1,\n    }\n}\n\n/// Whether a birth"
+          "find": "pub(super) fn last_masked(own: Option<u64>) -> u64 {\n    match own {\n        Some(position) => position,\n        None => 0,\n    }\n}",
+          "replace": "pub(super) fn last_masked(own: Option<u64>) -> u64 {\n    match own {\n        Some(position) => position,\n        None => 1,\n    }\n}"
         }
       ],
       "expect": [

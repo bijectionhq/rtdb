@@ -90,8 +90,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
-          "find": "        Some((start, empty)) => start == position && !empty,\n    }\n}\n\n/// Whether a page may",
-          "replace": "        Some((_, empty)) => !empty,\n    }\n}\n\n/// Whether a page may"
+          "find": "pub(super) fn resumes_listing(cursor: Option<(u64, bool)>, position: u64) -> bool {\n    match cursor {\n        None => true,\n        Some((start, empty)) => start == position && !empty,\n    }\n}",
+          "replace": "pub(super) fn resumes_listing(cursor: Option<(u64, bool)>, position: u64) -> bool {\n    match cursor {\n        None => true,\n        Some((_, empty)) => !empty,\n    }\n}"
         }
       ],
       "expect": [

@@ -170,8 +170,8 @@
       "mutate": [
         {
           "file": "rust/crates/storage-encoding/src/decimal_arrow_step.rs",
-          "find": "    !narrow && stored == 1 && canonical\n}\n\n/// Whether a field stores",
-          "replace": "    !narrow && canonical\n}\n\n/// Whether a field stores"
+          "find": "pub(crate) fn settles(narrow: bool, stored: i32, canonical: bool) -> bool {\n    !narrow && stored == 1 && canonical\n}",
+          "replace": "pub(crate) fn settles(narrow: bool, stored: i32, canonical: bool) -> bool {\n    !narrow && canonical\n}"
         }
       ],
       "expect": [
@@ -423,8 +423,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/peer_cache_step.rs",
-          "find": "if configured <= ceiling { configured } else { ceiling }\n}\n\n/// The largest",
-          "replace": "configured\n}\n\n/// The largest"
+          "find": "pub(crate) fn byte_permits(configured: usize, ceiling: usize) -> usize {\n    if configured <= ceiling { configured } else { ceiling }\n}",
+          "replace": "pub(crate) fn byte_permits(configured: usize, ceiling: usize) -> usize {\n    configured\n}"
         }
       ],
       "expect": [

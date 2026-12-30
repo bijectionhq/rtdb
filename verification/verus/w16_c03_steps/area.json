@@ -1111,8 +1111,8 @@
       "mutate": [
         {
           "file": "rust/crates/xtql/src/ast_step.rs",
-          "find": "        Choice::Unknown => None,\n    }\n}\n\n/// Where an order",
-          "replace": "        Choice::Unknown => Some(false),\n    }\n}\n\n/// Where an order"
+          "find": "pub(crate) fn descends(direction: Choice) -> Option<bool> {\n    match direction {\n        Choice::Unstated | Choice::First => Some(false),\n        Choice::Second => Some(true),\n        Choice::Unknown => None,\n    }\n}",
+          "replace": "pub(crate) fn descends(direction: Choice) -> Option<bool> {\n    match direction {\n        Choice::Unstated | Choice::First => Some(false),\n        Choice::Second => Some(true),\n        Choice::Unknown => Some(false),\n    }\n}"
         }
       ],
       "expect": [
