@@ -184,7 +184,7 @@ impl Local {
         let tip = Tip::birth(db.cut().basis.version());
         let mut incarnation = [0u8; 16];
         ports.entropy().fill_bytes(&mut incarnation).map_err(|error| io::Error::other(format!("{error:?}")))?;
-        let bound = ImageBound::measure(&db, tip).ok().flatten();
+        let bound = Self::initial_bound(&db, tip);
         let log = Box::new(crate::decision_log::VolatileLog::new(incarnation, tip, VOLATILE_APPEND_LIMIT));
         Ok(Self::new(db, bound, ports.clone(), log, limit))
     }
@@ -227,7 +227,7 @@ impl Local {
         Ok(Self::new(db, bound, ports.clone(), replayed.activate()?, limit))
     }
 
-    /// An installed image needs no admission.
+    /// The current engine at birth or after installation needs no admission.
     /// If capture fails, leave the cache empty so the next append must measure its successor exactly.
     fn initial_bound(db: &Engine, tip: Tip) -> Option<ImageBound> {
         match ImageBound::measure(db, tip) {

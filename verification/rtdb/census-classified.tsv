@@ -10444,7 +10444,7 @@ rust/crates/embedded/src/local.rs	checkpoint_due	shell	Checks log compaction, un
 rust/crates/embedded/src/local.rs	control	shell	Applies an entry to a clone, publishes it and takes the answer guard.
 rust/crates/embedded/src/local.rs	corrupt	shell	Constructs the journal invalid-data I/O error.
 rust/crates/embedded/src/local.rs	create	shell	Seeds the bound with the length of the initial image supplied to the log.
-rust/crates/embedded/src/local.rs	create_volatile	shell	Opens the simulation engine, draws a log incarnation from the entropy port and seeds the volatile log at the birth tip with an optional image bound.
+rust/crates/embedded/src/local.rs	create_volatile	shell	Opens the simulation engine, draws a log incarnation and seeds the volatile log at the birth tip with the cache from initial_bound.
 rust/crates/embedded/src/local.rs	current_cut	shell	Reads the engine cut under the journal guard.
 rust/crates/embedded/src/local.rs	decide	shell	Publishes prepared records under removal_only limits and updates activation_due only after successful publication.
 rust/crates/embedded/src/local.rs	decode	shell	Decodes a bounded journal slice with trailing bytes refused by the codec.
@@ -10458,7 +10458,7 @@ rust/crates/embedded/src/local.rs	fork_volatile	shell	Under the answer guard, dr
 rust/crates/embedded/src/local.rs	from_log	shell	Installs the root, checks replay_follows, applies each record and measures the engine at the validated replay tip.
 rust/crates/embedded/src/local.rs	guard	shell	Obtains a log guard and retains the local answer reference on a running writer.
 rust/crates/embedded/src/local.rs	guard_cut	shell	Pairs the local cut with its answer guard.
-rust/crates/embedded/src/local.rs	initial_bound	shell	Caches only a successful measurement of the installed engine, leaving exact successor admission mandatory on capture failure.
+rust/crates/embedded/src/local.rs	initial_bound	shell	Caches a successful measurement at birth or after installation and leaves exact successor admission mandatory on capture failure.
 rust/crates/embedded/src/local.rs	install_after_barrier	shell	Installs the fold and its size bound together only on a matching publication barrier.
 rust/crates/embedded/src/local.rs	kind	shell	Projects the entry tag into the corresponding journal kind.
 rust/crates/embedded/src/local.rs	last_erase	shell	Folds the positions of resident erase stamps with fold_step::latest_erase.
