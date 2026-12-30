@@ -14591,6 +14591,20 @@
           "replace": "ensures *out != self.names()",
           "defect": "Return names different from those collected by the walk."
         },
+        "walked_edit_lends_other_names": {
+          "function": "rtdb_blob::object::walked::Walked::seen_mut",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "*out == old(self).names(),",
+          "replace": "*out != old(self).names(),",
+          "defect": "Lend names other than the collected ones for editing."
+        },
+        "walked_edit_is_lost": {
+          "function": "rtdb_blob::object::walked::Walked::seen_mut",
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "final(self).names() == *final(out),",
+          "replace": "final(self).names() != *final(out),",
+          "defect": "Lose the edit of the collected names."
+        },
         "walked_edit_changes_gap": {
           "function": "rtdb_blob::object::walked::Walked::seen_mut",
           "file": "rust/crates/blob/src/object/walked.rs",
@@ -82655,6 +82669,13 @@
           "replace": "ensures out.well(), out.list().len() == 1",
           "defect": "Give the default delta list a phantom entry."
         },
+        "new_deltas_malformed": {
+          "function": "rtdb_format::timeseries::retraction_cut::Deltas::new",
+          "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
+          "find": "ensures out.well(), out.list() == Seq::<(Version, T)>::empty()",
+          "replace": "ensures !out.well(), out.list() == Seq::<(Version, T)>::empty()",
+          "defect": "Claim that an empty list of deltas is malformed."
+        },
         "new_deltas_nonempty": {
           "function": "rtdb_format::timeseries::retraction_cut::Deltas::new",
           "file": "rust/crates/format/src/timeseries/retraction_cut.rs",
@@ -113571,6 +113592,13 @@
           "find": "Some(cursor) => cursor,",
           "replace": "Some(_) => return false,"
         },
+        "an_exhausted_input_needs_literals": {
+          "function": "rtdb_lang::regex_step::exhausted",
+          "file": "rust/crates/lang/src/regex_step.rs",
+          "find": "(forall|i: int| next <= i < pattern.len() ==> percent_spec(#[trigger] pattern[i])),\n    decreases pattern.len() - next,",
+          "replace": "(forall|i: int| next <= i < pattern.len() ==> !percent_spec(#[trigger] pattern[i])),\n    decreases pattern.len() - next,",
+          "defect": "Let an exhausted input match exactly the patterns whose rest has no percent sign."
+        },
         "binary_like_refuses_empty_pattern": {
           "function": "rtdb_lang::regex_step::exhausted",
           "file": "rust/crates/lang/src/regex_step.rs",
@@ -124346,6 +124374,13 @@
           "file": "rust/crates/plan/src/relation/relation_node.rs",
           "find": "        rows.push(Vec::new());",
           "replace": "        rows.clear();"
+        },
+        "an_input_outweighs_its_relation": {
+          "function": "rtdb_plan::relation::relation_node::Relation::edge_decreases",
+          "file": "rust/crates/plan/src/relation/relation_node.rs",
+          "find": "ensures self.node.inputs()[at].weight() < self.weight(),",
+          "replace": "ensures self.node.inputs()[at].weight() > self.weight(),",
+          "defect": "Claim that every input weighs more than the relation that reads it."
         },
         "plan_level_unary_edge": {
           "function": "rtdb_plan::relation::relation_node::Relation::edge_decreases",
@@ -154323,6 +154358,13 @@
           "find": "{ <P as Law<Q, A, E>>::awaits(&self.0, request.0) }",
           "replace": "{ true }"
         },
+        "a_lent_plan_has_other_turns_left": {
+          "function": "rtdb_run_plan::lent::lent",
+          "file": "rust/crates/run-plan/src/lent.rs",
+          "find": "::left(&lent) == <P as Law<Q, A, E>>::left(&plan)",
+          "replace": "::left(&lent) != <P as Law<Q, A, E>>::left(&plan)",
+          "defect": "Change how many turns a plan has left when its owner is lent."
+        },
         "a_plan_that_is_done_goes_on": {
           "function": "rtdb_run_plan::lent::lent",
           "file": "rust/crates/run-plan/src/lent.rs",
@@ -164676,6 +164718,13 @@
           "find": "ensures out is Live",
           "replace": "ensures out is Fixed",
           "defect": "Pin the default session clock to a fixed instant."
+        },
+        "submission_changes_session_key": {
+          "function": "rtdb_session::txn::submission_key::SubmissionKey::identity",
+          "file": "rust/crates/session/src/txn/submission_key.rs",
+          "find": "SubmissionKey::Session(key) => *out == key",
+          "replace": "SubmissionKey::Session(key) => *out != key",
+          "defect": "Commit a keyless write under a key other than the one minted for it."
         },
         "submission_changes_client_key": {
           "function": "rtdb_session::txn::submission_key::SubmissionKey::identity",
@@ -192812,6 +192861,13 @@
           "find": "add_limbs(&mut result, &right);",
           "replace": "add_limbs(&mut result, &left);"
         },
+        "empty_part_claims_a_row": {
+          "function": "rtdb_storage_encoding::page_merge::Part::default",
+          "file": "rust/crates/storage-encoding/src/page_merge.rs",
+          "find": "ensures out.rows@.len() == 0, out.stop is None",
+          "replace": "ensures out.rows@.len() == 1, out.stop is None",
+          "defect": "Claim that the default page part has a row."
+        },
         "empty_part_claims_a_stop": {
           "function": "rtdb_storage_encoding::page_merge::Part::default",
           "file": "rust/crates/storage-encoding/src/page_merge.rs",
@@ -193686,6 +193742,13 @@
           "file": "rust/crates/storage-encoding/src/order/node.rs",
           "find": "_ => Some(truth::compared(Relation::Eq, Some(place(a, b)))),",
           "replace": "_ => Some(truth::compared(Relation::Eq, Some(place(b, a)))),"
+        },
+        "equal_trees_gather_apart": {
+          "function": "rtdb_storage_encoding::gather::equal_values_gather_the_same",
+          "file": "rust/crates/storage-encoding/src/gather.rs",
+          "find": "truth(rule, a, b) == Some(true),\n    ensures gathered(by, a) == gathered(by, b),",
+          "replace": "truth(rule, a, b) == Some(true),\n    ensures gathered(by, a) != gathered(by, b),",
+          "defect": "Claim that two equal values gather to different hashes."
         },
         "equal_heads_may_hash_apart": {
           "function": "rtdb_storage_encoding::gather::equal_values_gather_the_same",
@@ -196562,6 +196625,13 @@
           "find": "date_from(bytes, year, month, day, end) ==> end == at + 6,",
           "replace": "date_from(bytes, year, month, day, end) ==> end == at + 5,"
         },
+        "the_span_before_a_yearly_change_keeps_the_earlier_offset": {
+          "function": "rtdb_storage_encoding::zone::yearly::between_yearly_changes",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures told(yearly, year, second, from) == yearly[from + 1].before,",
+          "replace": "ensures told(yearly, year, second, from) == yearly[from].before,",
+          "defect": "Give the span between two yearly changes the offset that held before the first of them."
+        },
         "a_yearly_change_takes_effect_one_second_late": {
           "function": "rtdb_storage_encoding::zone::yearly::between_yearly_changes",
           "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
@@ -196883,6 +196953,13 @@
           "replace": "    ensures a == b, months == 0 ==> a != from,",
           "defect": "Require even a zero-month shift to land on a different day."
         },
+        "a_listed_change_takes_effect_before_its_instant": {
+          "function": "rtdb_storage_encoding::zone::yearly::between_listed_changes",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "ensures listed_at(initial, listed, second) == listed[listed.len() - 2].1,",
+          "replace": "ensures listed_at(initial, listed, second) == listed.last().1,",
+          "defect": "Give the span before the last listed change the offset that this change starts."
+        },
         "a_listed_change_takes_effect_one_second_late": {
           "function": "rtdb_storage_encoding::zone::yearly::between_listed_changes",
           "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
@@ -196949,6 +197026,13 @@
           "find": "Some(stop) => Some(stop.as_slice())",
           "replace": "Some(stop) => None",
           "defect": "Erases a present upper endpoint."
+        },
+        "instant_wire_drops_nanos": {
+          "function": "rtdb_storage_encoding::instant_text::instant::InstantParts::from",
+          "file": "rust/crates/storage-encoding/src/instant_text/instant.rs",
+          "find": "Self { seconds: value.seconds, nanos: value.nanos }",
+          "replace": "Self { seconds: value.seconds, nanos: 0 }",
+          "defect": "Truncate every stored instant to a whole second."
         },
         "instant_wire_drops_seconds": {
           "function": "rtdb_storage_encoding::instant_text::instant::InstantParts::from",
@@ -205317,6 +205401,13 @@
           "replace": "    let mut runs = Vec::new();\n    runs.push(Run { base: 1, bytes: Vec::new() });\n    Index { runs }\n",
           "defect": "A new index holds a run without a digest."
         },
+        "shown_substitutes_standing": {
+          "function": "rtdb_tx::replay::standing::Shown::standing",
+          "file": "rust/crates/tx/src/replay/standing.rs",
+          "find": "ensures out == self.whole(), out.exact()",
+          "replace": "ensures out != self.whole(), out.exact()",
+          "defect": "Release a standing other than the one shown."
+        },
         "shown_loses_exactness": {
           "function": "rtdb_tx::replay::standing::Shown::standing",
           "file": "rust/crates/tx/src/replay/standing.rs",
@@ -205365,6 +205456,13 @@
           "find": "ensures out == self.parts()",
           "replace": "ensures out != self.parts()",
           "defect": "Change the record and row pair when consuming the judgment."
+        },
+        "publication_substitutes_refusal": {
+          "function": "rtdb_tx::transact::publication::publish",
+          "file": "rust/crates/tx/src/transact/publication.rs",
+          "find": "out matches Err(error) ==> call_ensures(",
+          "replace": "out matches Err(error) ==> !call_ensures(",
+          "defect": "Report an error that the consumer of the record did not return."
         },
         "publication_substitutes_record": {
           "function": "rtdb_tx::transact::publication::publish",
@@ -210406,6 +210504,13 @@
           "find": "Judged { record: hold(self.record), rows: self.rows, own: self.own }",
           "replace": "Judged { record: hold(self.record), rows: self.rows, own: false }",
           "defect": "Invalidate current rows when changing record holders."
+        },
+        "judged_settles_with_the_old_record": {
+          "function": "rtdb_tx::transact::judged::Judged::settle",
+          "file": "rust/crates/tx/src/transact/judged.rs",
+          "find": "        self.record = record;\n",
+          "replace": "",
+          "defect": "Keep the unsettled record beside its rows."
         },
         "settlement_revives_stale_rows": {
           "function": "rtdb_tx::transact::judged::Judged::settle",
@@ -223983,6 +224088,13 @@
           "replace": "ensures out.group() != self.group(),",
           "defect": "Mark a different group installed from the one owned."
         },
+        "pending_substitutes_meta": {
+          "function": "rtdb_writer::speculation::order::Pending::contents",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "*out.0 == self.parts().1, *out.1 == self.parts().2",
+          "replace": "*out.0 == self.parts().1, *out.1 != self.parts().2",
+          "defect": "Lend metadata other than that of the staged decision."
+        },
         "pending_substitutes_batch": {
           "function": "rtdb_writer::speculation::order::Pending::contents",
           "file": "rust/crates/writer/src/speculation/order.rs",
@@ -230440,6 +230552,13 @@
           "file": "rust/crates/writer/src/token_keys_step.rs",
           "find": "    first < reached\n",
           "replace": "    first <= reached\n"
+        },
+        "a_removed_name_leaves_duplicates": {
+          "function": "rtdb_writer::speculation::order::remove_name",
+          "file": "rust/crates/writer/src/speculation/order.rs",
+          "find": "xs.remove(i).no_duplicates(),",
+          "replace": "!xs.remove(i).no_duplicates(),",
+          "defect": "Claim that removing a name from a list without duplicates leaves a duplicate."
         },
         "writer_removed_name_stays": {
           "function": "rtdb_writer::speculation::order::remove_name",

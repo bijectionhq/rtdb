@@ -74,6 +74,31 @@
     "proof::value_bytes::room_for_the_next_name": "rust/crates/read/src/count_contributors/value_bytes.rs"
   },
   "controls": {
+    "only_the_first_name_has_room": {
+      "defect": "Claim that the next name of a row is always its first.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "    ensures\n        room(\n            used + 8 + fields_code(parts, parts.len()).len()", "replace": "    ensures\n        parts.len() == 0,\n        room(\n            used + 8 + fields_code(parts, parts.len()).len()"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "room_for_the_next_name", "category": "postcondition not satisfied"}]
+    },
+    "a_walked_row_has_a_field": {
+      "defect": "Claim that every row has a field.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures parts.len() == all.len(), forall|i: int| 0 <= i < parts.len() ==> read_at(", "replace": "ensures parts.len() > 0, parts.len() == all.len(), forall|i: int| 0 <= i < parts.len() ==> read_at("}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "fields_are_walked", "category": "postcondition not satisfied"}]
+    },
+    "the_fields_have_a_byte_to_spare": {
+      "defect": "Claim that the fields of a row which fits always leave one byte unused.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures room_fields(used + 1, of, nesting, one_nan),\n{", "replace": "ensures room_fields(used + 1, of, nesting, one_nan), room_fields(used + 2, of, nesting, one_nan),\n{"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "room_for_the_fields", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_list_needs_two_levels": {
+      "defect": "Refuse a list or row at the last level that it may use.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "nesting == 0 && (value is List || value is Struct) ==> !room(used, value, nesting, one_nan),\n{", "replace": "nesting <= 1 && (value is List || value is Struct) ==> !room(used, value, nesting, one_nan),\n{"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "no_room_below_the_least", "category": "postcondition not satisfied"}]
+    },
+    "one_listing_of_names_is_shorter": {
+      "defect": "Claim that one listing of the names of a row is shorter than another.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures forall|i: int| 0 <= i < one.len() ==> holds(other, (#[trigger] one[i]).0),\n{", "replace": "ensures one.len() < other.len(), forall|i: int| 0 <= i < one.len() ==> holds(other, (#[trigger] one[i]).0),\n{"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "function": "names_listed", "category": "postcondition not satisfied"}]
+    },
     "first_field_only": {
       "defect": "Every requested column must appear first.",
       "mutate": [{"file": "rust/crates/read/src/count_contributors/value_bytes.rs", "find": "ensures exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@),", "replace": "ensures exists|i: int| 0 <= i < parts.len() && i == 0 && (#[trigger] parts[i]).0 == encode_utf8(name@), exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@),"}],

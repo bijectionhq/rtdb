@@ -135,6 +135,11 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "only_the_last_term_is_present": {
+      "defect": "Claim that a term which selects places is always the last of its prefix.",
+      "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "ensures keyed_prefix(terms, n),\n    decreases n,\n{\n    reveal(keyed_prefix);\n    if i < n - 1", "replace": "ensures keyed_prefix(terms, n), n == i + 1,\n    decreases n,\n{\n    reveal(keyed_prefix);\n    if i < n - 1"}],
+      "expect": [{"file": "rust/crates/read/src/filter/meaning.rs", "function": "keyed_term_is_present", "category": "postcondition not satisfied"}]
+    },
     "live_at_expiry": {
       "defect": "Keep a row live at its expiry instant.",
       "mutate": [{"file": "verification/verus/filter_meaning/expiry.rs", "find": "(end matches Some(end) ==> at < end),", "replace": "(end matches Some(end) ==> at <= end),"}],

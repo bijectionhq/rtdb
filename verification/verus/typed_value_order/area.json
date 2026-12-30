@@ -51,6 +51,11 @@
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
+    "every_two_integers_are_equal": {
+      "defect": "Claim that any two integers compared as decimals are equal.",
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/alike.rs", "find": "== compared(Key::Int64(a), Key::Int64(b)),\n{", "replace": "== compared(Key::Int64(a), Key::Int64(b)), a == b,\n{"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/alike.rs", "function": "integers_are_decimals", "category": "postcondition not satisfied"}]
+    },
     "reverse_key_chain": {
       "defect": "Place the last key before the first in an increasing chain.",
       "mutate": [{"file": "verification/verus/typed_value_order/laws.rs", "find": "ensures key_before(a, c),", "replace": "ensures key_before(c, a),"}],

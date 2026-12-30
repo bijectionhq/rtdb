@@ -37,6 +37,11 @@
     "proof::laws::a_tie_is_written_alike": "verification/verus/every_value_order/laws.rs"
   },
   "controls": {
+    "a_written_value_is_one_byte": {
+      "defect": "Claim that the bytes of every written value are its tag alone.",
+      "mutate": [{"file": "rust/crates/read/src/filter/tuple_expr/unkeyed_order.rs", "find": "ensures shown(value) == Some(bytes),\n{", "replace": "ensures shown(value) == Some(bytes), bytes.len() == 1,\n{"}],
+      "expect": [{"file": "rust/crates/read/src/filter/tuple_expr/unkeyed_order.rs", "function": "what_was_written_is_shown", "category": "postcondition not satisfied"}]
+    },
     "one_byte_tie_equalizes_chain": {
       "defect": "Treat one adjacent tie as equality of both endpoints.",
       "mutate": [{"file": "verification/verus/every_value_order/laws.rs", "find": "(by_bytes(a, b) == Ordering::Equal && by_bytes(b, c) == Ordering::Equal),", "replace": "(by_bytes(a, b) == Ordering::Equal || by_bytes(b, c) == Ordering::Equal),"}],

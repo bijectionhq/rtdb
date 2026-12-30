@@ -14,6 +14,11 @@
     "proof::hosted::HostedCase::probe": "rust/crates/conformance/src/hosted.rs"
   },
   "controls": {
+    "the_roster_has_one_case": {
+      "defect": "Claim that every hosted case is the first of the roster.",
+      "mutate": [{"file": "rust/crates/conformance/src/hosted.rs", "find": "ensures HostedCase::ALL@.contains(case),", "replace": "ensures HostedCase::ALL@.contains(case), case == HostedCase::ReadRequestBytes,"}],
+      "expect": [{"file": "rust/crates/conformance/src/hosted.rs", "function": "roster_complete", "category": "postcondition not satisfied"}]
+    },
     "hosted_case_scope_keys": {
       "defect": "The family scope key case runs without a family.",
       "mutate": [
