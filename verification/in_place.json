@@ -130591,6 +130591,13 @@
           "find": "out.count() == 0",
           "replace": "out.count() == 1"
         },
+        "new_histories_hold_a_phantom_group": {
+          "function": "rtdb_query::judge::bounds::debits::Histories::new",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "        proof! { reveal(history); }\n        Self(Vec::new())\n",
+          "replace": "        proof! { reveal(history); }\n        let mut groups = Vec::new();\n        groups.push(Prefix::new());\n        Self(groups)\n",
+          "defect": "Start with a group that no row opened, so the first opened group takes index one."
+        },
         "no_parent_is_held": {
           "function": "rtdb_query::judge::bounds::moved::Moved::parent",
           "file": "rust/crates/query/src/judge/bounds/moved.rs",
