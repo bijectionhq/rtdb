@@ -307,6 +307,19 @@ fn a_cloud_deployment_keeps_its_keys_under_kms() {
 }
 
 #[test]
+fn bucket_refusals_report_the_first_conflict_in_role_order() {
+    let document = CLOUD.replace("bucket: log-registers", "bucket: registers")
+        .replace("primaryBucket: log-keys", "primaryBucket: ''");
+    let shared = ResolvedConfig::decode(&document).unwrap_err();
+    assert_eq!(shared.code, crate::errors::INVALID_DEPLOYMENT);
+    assert_eq!(shared.message.as_deref(), Some("registers.bucket and log.registers.bucket both name the bucket registers. Each needs its own"));
+
+    let empty = ResolvedConfig::decode(&document.replace("bucket: registers", "bucket: ''")).unwrap_err();
+    assert_eq!(empty.code, crate::errors::INVALID_DEPLOYMENT);
+    assert_eq!(empty.message.as_deref(), Some("registers.bucket names no bucket"));
+}
+
+#[test]
 fn no_two_roles_of_a_cell_share_a_bucket() {
     let shipping = format!("    recoveryShipping: {{pool: recovery, class: standard, widthSeconds: 3600, windowSeconds: 14400, \
         shipperPeriodSeconds: 600, bucketPeriodSeconds: 300, servingBucket: serving, historyRoot: recovery, \

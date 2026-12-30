@@ -9581,7 +9581,7 @@ rust/crates/deploy/src/deployment.rs	binding	shell	writes the names of the media
 rust/crates/deploy/src/deployment.rs	bucket_roles	shell	lists the buckets of the document with their fields
 rust/crates/deploy/src/deployment.rs	domain	shell	gives the domain of either deployment
 rust/crates/deploy/src/deployment.rs	keepers	shell	gives the keepers of either deployment
-rust/crates/deploy/src/deployment.rs	own_buckets	shell	looks for an empty or a repeated name in a list of at most six buckets
+rust/crates/deploy/src/deployment.rs	own_buckets	shell	renders the first empty or shared bucket reported by deployment_step::bucket_issue
 rust/crates/deploy/src/deployment.rs	pool_signer_keys	shell	reads each key as an Ed25519 key and refuses one that is named twice
 rust/crates/deploy/src/deployment.rs	prefix	shell	gives the prefix of the objects, if it has one
 rust/crates/deploy/src/deployment.rs	reached	shell	passes the fields of each provider to provider_reached, which decides
@@ -9595,7 +9595,7 @@ rust/crates/deploy/src/deployment.rs	same_registers	shell	compares the registers
 rust/crates/deploy/src/deployment.rs	to_bounds	shell	passes the three bounds to ClockBounds::new, which decides
 rust/crates/deploy/src/deployment.rs	trust	shell	gives the trust of either deployment
 rust/crates/deploy/src/deployment.rs	try_from	shell	parses a field of the document; epoch_millis, names_key, custom_namespace and spells decide
-rust/crates/deploy/src/deployment.rs	validate	shell	asks each part of the document in turn; shipping_named, periods_hold, source_named, another_cell and spells decide
+rust/crates/deploy/src/deployment.rs	validate	shell	checks document sections in order using shipping_named, periods_hold, source_named, another_cell, spells and separate_keys
 rust/crates/deploy/src/deployment.rs	validate_log_policy	shell	asks each part of the keeper settings in turn; QuietWindow and ClockBounds admit the times, least_zones and zones_suffice of the verified deployment_step decide the zones
 rust/crates/deploy/src/operator.rs	activate_due_signing_key	shell	opens the stores; confirm_pool_domain judges the domain before the key is stored and once it is
 rust/crates/deploy/src/operator.rs	asked	shell	parses the database id; AskedHead::new judges the names

@@ -20,7 +20,7 @@ use rtdb_deploy_config::{CertificateFiles, ClockBoundsConfig, Keepers, Local};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deployment_step;
-use deployment_step::{self as step, Alphabet};
+use deployment_step::{self as step, Alphabet, BucketIssue};
 
 /// The media of one cell's processes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -102,15 +102,15 @@ impl RetiredAt {
     pub(crate) fn from_epoch_ms(epoch_ms: u64) -> Self { Self(epoch_ms) }
 }
 
-/// Refuses a document in which two of `roles` name one bucket. Each role has its own rights, versioning and deletion there.
+/// Each role needs its own bucket for its rights, versioning and deletion policy.
 fn own_buckets(roles: &[(&str, &str)]) -> Result<()> {
-    for (at, (role, bucket)) in roles.iter().enumerate() {
-        if bucket.is_empty() { return Err(invalid(format!("{role} names no bucket"))); }
-        if let Some((other, _)) = roles.iter().take(at).find(|(_, named)| named == bucket) {
-            return Err(invalid(format!("{other} and {role} both name the bucket {bucket}. Each needs its own")));
+    match step::bucket_issue(roles) {
+        None => Ok(()),
+        Some(BucketIssue::Empty(role)) => Err(invalid(format!("{role} names no bucket"))),
+        Some(BucketIssue::Shared { first, second, bucket }) => {
+            Err(invalid(format!("{first} and {second} both name the bucket {bucket}. Each needs its own")))
         }
     }
-    Ok(())
 }
 
 /// The anchors of each retired CA, with its retirement.
@@ -500,7 +500,10 @@ impl Cloud {
     fn validate(&self) -> Result<()> {
         self.objects.validate()?;
         own_buckets(&self.bucket_roles())?;
-        if self.log.keys.kms_key_arn == self.keys.kms_key_arn || self.log.keys.replica_kms_key_arn == self.keys.replica_kms_key_arn {
+        if !step::separate_keys(
+            self.log.keys.kms_key_arn == self.keys.kms_key_arn,
+            self.log.keys.replica_kms_key_arn == self.keys.replica_kms_key_arn,
+        ) {
             return Err(invalid("log.keys and keys both name one KMS key. Each needs its own"));
         }
         retired_anchors(&self.retired_trust)?;

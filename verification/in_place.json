@@ -47009,6 +47009,8 @@
         "rtdb_deploy::config::config_step::short_drain": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::config::config_step::takes_cache": "rust/crates/deploy/src/config/config_step.rs",
         "rtdb_deploy::deployment::deployment_step::another_cell": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::deployment::deployment_step::bucket_issue": "rust/crates/deploy/src/deployment/deployment_step.rs",
+        "rtdb_deploy::deployment::deployment_step::separate_keys": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::custom_namespace": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::epoch_millis": "rust/crates/deploy/src/deployment/deployment_step.rs",
         "rtdb_deploy::deployment::deployment_step::has_letter": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -47289,6 +47291,24 @@
           "file": "rust/crates/deploy/src/providers/providers_step.rs",
           "find": "holds_retirement(role) && cloud",
           "replace": "cloud"
+        },
+        "w15_c03_deployment_empty_bucket": {
+          "function": "rtdb_deploy::deployment::deployment_step::bucket_issue",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "return Some(BucketIssue::Empty(role));",
+          "replace": "return None;"
+        },
+        "w15_c03_deployment_shared_bucket": {
+          "function": "rtdb_deploy::deployment::deployment_step::bucket_issue",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "return Some(BucketIssue::Shared { first: roles[prior].0, second: role, bucket });",
+          "replace": "return None;"
+        },
+        "w15_c03_deployment_separate_keys": {
+          "function": "rtdb_deploy::deployment::deployment_step::separate_keys",
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    !same_primary && !same_replica\n",
+          "replace": "    !same_primary\n"
         },
         "w15_c03_deployment_another_cell": {
           "function": "rtdb_deploy::deployment::deployment_step::another_cell",

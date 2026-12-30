@@ -6,6 +6,11 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+pub(super) enum BucketIssue<'a> {
+    Empty(&'a str),
+    Shared { first: &'a str, second: &'a str, bucket: &'a str },
+}
+
 /// The letters that a provider admits in a name of its own.
 #[derive(Clone, Copy)]
 pub(super) enum Alphabet {
@@ -42,6 +47,62 @@ pub(super) open spec fn spelled(alphabet: Alphabet, name: Seq<u8>, least: usize,
     &&& least <= name.len() <= most
     &&& forall|i: int| 0 <= i < name.len() ==> has(alphabet, #[trigger] name[i])
 }
+
+pub(super) open spec fn buckets_owned(roles: Seq<(&str, &str)>, end: int) -> bool {
+    &&& forall|i: int| 0 <= i < end ==> (#[trigger] roles[i]).1@.len() > 0
+    &&& forall|i: int, j: int| 0 <= i < j < end ==> (#[trigger] roles[i]).1@ != (#[trigger] roles[j]).1@
+}
+}
+
+/// Report the first role without a bucket of its own, in document order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        None => buckets_owned(roles@, roles@.len() as int),
+        Some(BucketIssue::Empty(role)) => exists|i: int| 0 <= i < roles@.len()
+            && buckets_owned(roles@, i) && (#[trigger] roles@[i]).0 == role && roles@[i].1@.len() == 0,
+        Some(BucketIssue::Shared { first, second, bucket }) => exists|i: int, j: int| 0 <= i < j < roles@.len()
+            && buckets_owned(roles@, j) && (#[trigger] roles@[i]).0 == first && (#[trigger] roles@[j]).0 == second
+            && roles@[i].1@ == bucket@ && roles@[j].1@ == bucket@,
+    },
+))]
+pub(super) fn bucket_issue<'a>(roles: &[(&'a str, &'a str)]) -> Option<BucketIssue<'a>> {
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= roles@.len(),
+            buckets_owned(roles@, at as int),
+        decreases roles@.len() - at,
+    ))]
+    while at < roles.len() {
+        let (role, bucket) = roles[at];
+        if bucket.is_empty() {
+            return Some(BucketIssue::Empty(role));
+        }
+        let mut prior = 0usize;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                prior <= at < roles@.len(),
+                buckets_owned(roles@, at as int),
+                roles@[at as int] == (role, bucket),
+                bucket@.len() > 0,
+                forall|i: int| 0 <= i < prior ==> (#[trigger] roles@[i]).1@ != bucket@,
+            decreases at - prior,
+        ))]
+        while prior < at {
+            if roles[prior].1 == bucket {
+                return Some(BucketIssue::Shared { first: roles[prior].0, second: role, bucket });
+            }
+            prior += 1;
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Logkeeper needs its own key in both regions.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(same_primary || same_replica)))]
+pub(super) fn separate_keys(same_primary: bool, same_replica: bool) -> bool {
+    !same_primary && !same_replica
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> has(alphabet, byte)))]

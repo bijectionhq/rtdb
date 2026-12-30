@@ -78,6 +78,8 @@
     "proof::deployment_step::shipping_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::source_named": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::another_cell": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::bucket_issue": "rust/crates/deploy/src/deployment/deployment_step.rs",
+    "proof::deployment_step::separate_keys": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::provider_reached": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::least_zones": "rust/crates/deploy/src/deployment/deployment_step.rs",
     "proof::deployment_step::zones_suffice": "rust/crates/deploy/src/deployment/deployment_step.rs",
@@ -1118,6 +1120,57 @@
         {
           "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
           "function": "source_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_empty_bucket": {
+      "defect": "Accepts a role with no bucket name.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "return Some(BucketIssue::Empty(role));",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "bucket_issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_shared_bucket": {
+      "defect": "Accepts two roles that name the same bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "return Some(BucketIssue::Shared { first: roles[prior].0, second: role, bucket });",
+          "replace": "return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "bucket_issue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w15_c03_deployment_separate_keys": {
+      "defect": "Lets Logkeeper share the replica key of the storage domain.",
+      "mutate": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "find": "    !same_primary && !same_replica\n",
+          "replace": "    !same_primary\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/deploy/src/deployment/deployment_step.rs",
+          "function": "separate_keys",
           "category": "postcondition not satisfied"
         }
       ]
