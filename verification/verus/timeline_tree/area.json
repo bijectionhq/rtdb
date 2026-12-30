@@ -109,6 +109,16 @@
     "proof::laws::a_place_has_its_own_key": "verification/verus/timeline_tree/laws.rs"
   },
   "controls": {
+    "instant_reads_neighbor": {
+      "defect": "Read the second instant when checking the first round trip.",
+      "mutate": [{"file": "verification/verus/timeline_tree/laws.rs", "find": "let back = x.micros();", "replace": "let back = y.micros();"}],
+      "expect": [{"file": "verification/verus/timeline_tree/laws.rs", "function": "an_instant_reads_back", "category": "assertion failed"}]
+    },
+    "place_encodes_left_twice": {
+      "defect": "Encode the first place twice when comparing two keys.",
+      "mutate": [{"file": "verification/verus/timeline_tree/laws.rs", "find": "let (x, y) = (a.to_bytes(), b.to_bytes());", "replace": "let (x, y) = (a.to_bytes(), a.to_bytes());"}],
+      "expect": [{"file": "verification/verus/timeline_tree/laws.rs", "function": "a_place_has_its_own_key", "category": "assertion failed"}]
+    },
     "two_node_keys_tie": {
       "defect": "Claim that the node keys one and two compare equal.",
       "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/tree.rs", "find": "ensures obeys_cmp::<u128>(), obeys_cmp::<&u128>(), obeys_cmp_concrete_eq::<u128>(), key_obeys_cmp_spec::<u128>(),", "replace": "ensures obeys_cmp::<u128>(), obeys_cmp::<&u128>(), obeys_cmp_concrete_eq::<u128>(), key_obeys_cmp_spec::<u128>(), <u128 as vstd::std_specs::cmp::OrdSpec>::cmp_spec(&1, &2) is Equal,"}],

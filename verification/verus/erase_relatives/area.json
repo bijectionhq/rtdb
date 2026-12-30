@@ -30,6 +30,31 @@
     "proof::laws::an_end_keeps_it": "verification/verus/erase_relatives/laws.rs"
   },
   "controls": {
+    "older_record_uses_new_head": {
+      "defect": "Look up the new head when asked for the older retirement.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "let source = locate(Some(next), old.through);", "replace": "let source = locate(Some(next), next.through);"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "a_new_head_cannot_answer_for_an_older_record", "category": "assertion failed"}]
+    },
+    "advance_forgets_retirement": {
+      "defect": "Discard the advanced retirement head before checking the old position.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "let still = reached(Some(next), position);", "replace": "let still = reached(None, position);"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "a_retired_erase_stays_retired", "category": "assertion failed"}]
+    },
+    "router_assumes_exact": {
+      "defect": "Accept a router line without comparing its receipt.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "let routers = router_evidence_matches(models, line, exact);", "replace": "let routers = router_evidence_matches(models, line, true);"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "retirement_preserves_router_evidence", "category": "assertion failed"}]
+    },
+    "closed_parent_opens_edge": {
+      "defect": "Allow a new edge after the parent register closes.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "    parent.opens()", "replace": "    true"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "an_edge_that_opens_keeps_it", "category": "postcondition not satisfied"}]
+    },
+    "unsettled_edge_drops": {
+      "defect": "Remove the edge before the child birth settles.",
+      "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "    child.settles_edge(here)", "replace": "    true"}],
+      "expect": [{"file": "verification/verus/erase_relatives/laws.rs", "function": "an_edge_that_goes_keeps_it", "category": "postcondition not satisfied"}]
+    },
     "require_an_attempt_for_soundness": {
       "defect": "Declare a database unsound solely because it has no birth attempts.",
       "mutate": [{"file": "verification/verus/erase_relatives/laws.rs", "find": "ensures sound(w),", "replace": "ensures !sound(w),"}],

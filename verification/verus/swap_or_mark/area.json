@@ -40,6 +40,31 @@
   "proof::laws::one_more_closing_keeps_it": "verification/verus/swap_or_mark/laws.rs"
  },
  "controls": {
+  "attempt_starts_sending": {
+   "defect": "Send a fresh attempt before storing its intent.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures sound(World { attempts: put(w.attempts, n, attempt_after(turn)), ..w }),", "replace": "ensures sound(World { attempts: put(w.attempts, n, Attempt::Sends), ..w }),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "an_attempt_that_begins_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "pass_starts_marking": {
+   "defect": "Start marking before checking for readers.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures sound(World { passes: put(w.passes, d, pass_after(turn)), ..w }),", "replace": "ensures sound(World { passes: put(w.passes, d, Pass::Runs { stage: end_run::Stage::Marking, found: None }), ..w }),"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_pass_that_begins_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "pass_always_marks": {
+   "defect": "Claim that even a failed disposal step leaves the mark in place.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "ensures sound(pass_moves(w, d, told, landed)),", "replace": "ensures sound(pass_moves(w, d, told, landed)), pass_moves(w, d, told, landed).shared.mark,"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_step_of_a_pass_keeps_it", "category": "postcondition not satisfied"}]
+  },
+  "reader_reports_ended": {
+   "defect": "Report the erase as ended while a reader still needs the swap.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "let sends = attempt_moves(announced, n, send_run::Told::Ended(false), true);", "replace": "let sends = attempt_moves(announced, n, send_run::Told::Ended(true), true);"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "a_reader_keeps_the_swap_possible", "category": "postcondition not satisfied"}]
+  },
+  "closing_skips_last_ring": {
+   "defect": "Count the last keyring as closed without using its answer.",
+   "mutate": [{"file": "verification/verus/swap_or_mark/laws.rs", "find": "    closing_step::with(so_far, next)", "replace": "    so_far"}],
+   "expect": [{"file": "verification/verus/swap_or_mark/laws.rs", "function": "one_more_closing_keeps_it", "category": "postcondition not satisfied"}]
+  },
   "send_restarts_on_answer": {
    "defect": "The sender announces again on every answer and never decreases its remaining work.",
    "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/swap/send_run.rs", "find": "self.on(answer)", "replace": "begin::<F>()"}],

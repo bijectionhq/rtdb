@@ -285,6 +285,56 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "reply_invents_evidence": {
+      "defect": "Treat unrecorded or conflicting cut evidence as a silent refusal.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "reply_cut::named(stands, record, same)", "replace": "reply_cut::named(reply_cut::Stands::Silent, record, same)"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "a_reply_names_the_cut_that_its_evidence_states", "category": "postcondition not satisfied"}]
+    },
+    "publication_ignores_count": {
+      "defect": "Confirm against the published frame count instead of the requested count.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let confirmed = batch.confirms(epoch, through, count);", "replace": "let confirmed = batch.confirms(epoch, through, batch.frames().len());"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "publication", "category": "assertion failed"}]
+    },
+    "seat_always_occupied": {
+      "defect": "Require a serving writer even after withdrawal.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "ensures seat_owned(seat_step(s, ev)),", "replace": "ensures seat_owned(seat_step(s, ev)), seat_step(s, ev).1 is Some,"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "seat_owned_step", "category": "postcondition not satisfied"}]
+    },
+    "gone_epoch_empties_seat": {
+      "defect": "Treat one spent epoch as excluding every other serving writer.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "ensures seat_gone(seat_step(s, ev), epoch),", "replace": "ensures seat_gone(seat_step(s, ev), epoch), seat_step(s, ev).1 is None,"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "seat_gone_step", "category": "postcondition not satisfied"}]
+    },
+    "handoff_releases_seat": {
+      "defect": "Release a handed-off seat as soon as the old writer no longer holds it.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let releases = seat.releases(epoch);", "replace": "let releases = !holds;"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "residency_release", "category": "assertion failed"}]
+    },
+    "record_discards_charge": {
+      "defect": "Charge every record the minimum even when its byte cost is larger.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let frame = Frame::new(write, charge, identity);", "replace": "let frame = Frame::new(write, 0, identity);"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "one_record", "category": "assertion failed"}]
+    },
+    "drain_confirms_observed_end": {
+      "defect": "Confirm the observed end even when the drained writes end elsewhere.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let confirmed = batch.confirms(epoch, end, waiters.len());", "replace": "let confirmed = batch.confirms(epoch, observed, waiters.len());"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "drain_and_confirm", "category": "assertion failed"}]
+    },
+    "prefix_ignores_byte_limit": {
+      "defect": "Drain multiple writes beyond the supplied byte limit.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let result = queue::drain(staged, capacity, limit, stamp, cost);", "replace": "let result = queue::drain(staged, capacity, u64::MAX, stamp, cost);"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "take_prefix", "category": "assertion failed"}]
+    },
+    "serial_omits_offset": {
+      "defect": "Look for the serial receipt at the unadjusted position.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let selected = reply::unique(rows, database, offset, position, requested);", "replace": "let selected = reply::unique(rows, database, 0, position, requested);"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "serial_choice", "category": "assertion failed"}]
+    },
+    "sparse_uses_extra_identity": {
+      "defect": "Use the extra waiter identity for every sparse answer.",
+      "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "let answer = answers.answer(key);", "replace": "let answer = answers.answer(extra);"}],
+      "expect": [{"file": "verification/verus/retained_watch_ack/proof.rs", "function": "sparse_waiter", "category": "assertion failed"}]
+    },
     "ack_must_advance": {
       "defect": "Require strict acknowledgement progress even for the full prefix.",
       "mutate": [{"file": "verification/verus/retained_watch_ack/proof.rs", "find": "acked_end(start, epoch, run.take(k)) <= acked_end(start, epoch, run),", "replace": "acked_end(start, epoch, run.take(k)) < acked_end(start, epoch, run),"}],
