@@ -279,6 +279,18 @@ pub struct SubmittingMachine {
     last_retry_after: Option<Duration>,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl SubmissionKey {
+    pub open spec fn wire_deadline(&self) -> Option<Timestamp> {
+        match *self {
+            SubmissionKey::Client(key) => deadline(key.wire()),
+            SubmissionKey::Session(key) => deadline(key.wire()),
+        }
+    }
+}
+}
+
 impl SubmittingMachine {
     /// Initial backoff before the first retry wait.
     pub const INITIAL_BACKOFF: Duration = Duration::from_micros(budget::INITIAL_US);
@@ -293,22 +305,41 @@ impl SubmittingMachine {
             last_retry_after: None,
         }
     }
+}
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl SubmittingMachine {
+    pub closed spec fn submission(&self) -> SubmissionKey { self.key }
+    pub closed spec fn retry_standing(&self) -> Standing { self.standing }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl SubmittingMachine {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]
     pub fn key(&self) -> &SubmissionKey {
         &self.key
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.submission().wire_deadline() is Some,
+        ensures self.submission().wire_deadline() == Some(out), out.0 >= 0,
+    ))]
     pub fn not_after(&self) -> Timestamp {
         self.key.not_after()
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.retry_standing()))]
+    pub fn standing(&self) -> Standing {
+        self.standing
+    }
+}
+
+impl SubmittingMachine {
     #[cfg(test)]
     pub fn budget_end(&self) -> Timestamp {
         self.budget.end()
-    }
-
-    pub fn standing(&self) -> Standing {
-        self.standing
     }
 
     pub fn backoff(&self) -> Duration {
@@ -394,6 +425,7 @@ impl SubmittingMachine {
 /// the key never reaches `TxnState`, the image or a reply. The loop ends undecided in one `Interrupted` leaf:
 /// `Cancelled` or `DeadlineExceeded` from `Clean`, `CompletionUnknown` once any send's fate was unknown. Any other
 /// undecided end passes through [`Self::settle`].
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Submitting {
     machine: SubmittingMachine,
     sampled: Tick,
@@ -404,19 +436,44 @@ impl Submitting {
     pub fn new(key: SubmissionKey, now: Timestamp, statement_timeout: Option<Duration>, sampled: Tick) -> Self {
         Self { machine: SubmittingMachine::new(key, now, statement_timeout), sampled }
     }
+}
 
+#[cfg(verus_keep_ghost)]
+verus! {
+impl Submitting {
+    pub closed spec fn submission(&self) -> SubmissionKey { self.machine.key }
+    pub closed spec fn retry_standing(&self) -> Standing { self.machine.standing }
+    pub(crate) closed spec fn preserves_retry_context(&self, prior: &Self) -> bool {
+        self.machine.key == prior.machine.key
+            && self.machine.budget == prior.machine.budget
+            && self.machine.last_retry_after == prior.machine.last_retry_after
+            && self.sampled == prior.sampled
+    }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Submitting {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]
     pub fn key(&self) -> &SubmissionKey {
         self.machine.key()
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.submission().wire_deadline() is Some,
+        ensures self.submission().wire_deadline() == Some(out), out.0 >= 0,
+    ))]
     pub fn not_after(&self) -> Timestamp {
         self.machine.not_after()
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.retry_standing()))]
     pub fn standing(&self) -> Standing {
         self.machine.standing()
     }
+}
 
+impl Submitting {
     // One chain from key admission through binding, resolution, sends and
     // waits. A regressing sample exhausts the budget even after a lost send.
     fn sample(&mut self, now: Tick) -> Duration {
@@ -436,19 +493,33 @@ impl Submitting {
         let now = self.observe(wall, monotonic);
         self.machine.admit(now, cancellation.is_cancelled())
     }
+}
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Submitting {
     /// Puts a client key in doubt until a lookup answers for it, because an earlier commit call can have sent the write.
     /// Answers the standing before, which [`Self::missed`] restores. A receipt leaves the doubt: status did not compare
     /// the client's intent, and only the writer does.
+    #[cfg_attr(verus_keep_ghost, verus_spec(before => ensures
+        before == old(self).retry_standing(),
+        final(self).retry_standing() == Standing::InDoubt,
+        final(self).preserves_retry_context(old(self)),
+    ))]
     pub(crate) fn unasked(&mut self) -> Standing {
         undecided::begin_lookup(&mut self.machine.standing)
     }
 
     /// The lookup found no receipt, so only what this call sent is open.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
+        final(self).retry_standing() == before,
+        final(self).preserves_retry_context(old(self)),
+    ))]
     pub(crate) fn missed(&mut self, before: Standing) {
         undecided::lookup_missed(&mut self.machine.standing, before);
     }
+}
 
+impl Submitting {
     /// Construct the writer future only after the cancellation branch
     /// yields. Before then this turn cannot have handed off the request.
     pub(crate) async fn send<T, F: Future<Output = Result<T>>>(

@@ -149734,6 +149734,14 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::txn::SubmittingMachine::key": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::SubmittingMachine::not_after": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::SubmittingMachine::standing": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::Submitting::key": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::Submitting::not_after": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::Submitting::standing": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::Submitting::unasked": "rust/crates/session/src/txn.rs",
+        "rtdb_session::txn::Submitting::missed": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::ClientKey::from_decoded": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::submission_key::SubmissionKey::ledger_parts": "rust/crates/session/src/txn.rs",
         "rtdb_session::txn::submission_key::SubmissionKey::initial_budget": "rust/crates/session/src/txn.rs",
@@ -150211,6 +150219,62 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_machine_key": {
+          "function": "rtdb_session::txn::SubmittingMachine::key",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SubmittingMachine {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl SubmittingMachine {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission(), *out is Client))]",
+          "defect": "Claim that even a session-minted key belongs to a client."
+        },
+        "session_machine_not_after": {
+          "function": "rtdb_session::txn::SubmittingMachine::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.key.not_after()",
+          "replace": "        Timestamp(0)",
+          "defect": "Ignore the deadline encoded by the submission key."
+        },
+        "session_machine_standing": {
+          "function": "rtdb_session::txn::SubmittingMachine::standing",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.standing\n    }",
+          "replace": "        Standing::Clean\n    }",
+          "defect": "Forget an outstanding uncertain send."
+        },
+        "session_submitting_key": {
+          "function": "rtdb_session::txn::Submitting::key",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Submitting {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission()))]",
+          "replace": "#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl Submitting {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.submission(), *out is Client))]",
+          "defect": "Claim that even a session-minted key belongs to a client."
+        },
+        "session_submitting_not_after": {
+          "function": "rtdb_session::txn::Submitting::not_after",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.machine.not_after()",
+          "replace": "        Timestamp(0)",
+          "defect": "Ignore the deadline encoded by the submission key."
+        },
+        "session_submitting_standing": {
+          "function": "rtdb_session::txn::Submitting::standing",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "        self.machine.standing()\n    }",
+          "replace": "        Standing::Clean\n    }",
+          "defect": "Forget an outstanding uncertain send."
+        },
+        "session_submitting_unasked": {
+          "function": "rtdb_session::txn::Submitting::unasked",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "undecided::begin_lookup(&mut self.machine.standing)",
+          "replace": "self.machine.standing",
+          "defect": "Return the prior standing without arming lookup doubt."
+        },
+        "session_submitting_missed": {
+          "function": "rtdb_session::txn::Submitting::missed",
+          "file": "rust/crates/session/src/txn.rs",
+          "find": "undecided::lookup_missed(&mut self.machine.standing, before);",
+          "replace": "undecided::lookup_missed(&mut self.machine.standing, Standing::Clean);",
+          "defect": "Discard doubt from an earlier send after a lookup miss."
+        },
         "session_decode_drop_error": {
           "function": "rtdb_session::txn::ClientKey::from_decoded",
           "file": "rust/crates/session/src/txn.rs",

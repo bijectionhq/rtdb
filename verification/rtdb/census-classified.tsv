@@ -26559,6 +26559,7 @@ rust/crates/session/src/session/state.rs	check_capture_not_undone	shell	Reads th
 rust/crates/session/src/session/state.rs	check_characteristics_shape	shell	Renders the refusal chosen by characteristic_access from the transaction phase and declaration.
 rust/crates/session/src/session/state.rs	check_usable	shell	revalidate and require_usable_transaction decide; open callees: revalidate (this file), require_usable_transaction (this file)
 rust/crates/session/src/session/state.rs	classify_looked_up_key	shell	Projects the decision and writer effect into lookup_result.
+rust/crates/session/src/session/state.rs	clock	shell	Returns the clock held by the current SessionSettings.
 rust/crates/session/src/session/state.rs	clock_time	shell	Projects the fixed instant selected by SessionClock::fixed.
 rust/crates/session/src/session/state.rs	close	shell	passes the call on with its own arguments
 rust/crates/session/src/session/state.rs	commit	shell	Checks manual_end before applying the commit result.
@@ -26961,7 +26962,6 @@ rust/crates/session/src/txn.rs	finish_cancelled	shell	passes a cancellation to f
 rust/crates/session/src/txn.rs	for_commit	shell	Keeps supplied_key or mints a fresh identity under mint_deadline.
 rust/crates/session/src/txn.rs	in_doubt	shell	on_in_doubt decides; execute_action carries it out; open callees: execute_action (this file)
 rust/crates/session/src/txn.rs	ledger_key	shell	Hashes the identity and namespace paired by ledger_parts or the native caller under the key horizon.
-rust/crates/session/src/txn.rs	missed	shell	Restores the pre-lookup standing through lookup_missed.
 rust/crates/session/src/txn.rs	native_ledger_key	shell	passes the kind of a native call to ledger_key
 rust/crates/session/src/txn.rs	new	shell	Validates client bytes through from_decoded and starts the retry machine with initial_budget.
 rust/crates/session/src/txn.rs	not_decided	shell	on_not_decided decides; execute_action carries it out; open callees: execute_action (this file)
@@ -26974,7 +26974,7 @@ rust/crates/session/src/txn.rs	plan_pause	shell	Converts the hint and backoff to
 rust/crates/session/src/txn.rs	sample	shell	Replaces the clock sample and passes the checked interval to elapsed_or_max.
 rust/crates/session/src/txn.rs	send	shell	Arms doubt before polling, applies answered_send before yielding and reports cancellation through send_result.
 rust/crates/session/src/txn.rs	settle	shell	Submitting forwards to the machine, which gives Standing::settle the anomaly marker.
-rust/crates/session/src/txn.rs	unasked	shell	SubmissionKey delegates the error key to unasked_step and Submitting arms the lookup through begin_lookup.
+rust/crates/session/src/txn.rs	unasked	shell	SubmissionKey delegates the error key to unasked_step.
 rust/crates/session/src/txn.rs	until	shell	BoundedIdentity::new decides; constructs the refusal
 rust/crates/sim/src/clock.rs	advance	shell	Adds the supplied duration with the standard saturating clock operation and passes the target to advance_to.
 rust/crates/sim/src/clock.rs	advance_to	shell	Installs the time from step::wake_boundary, splits the ordered sleeper map at that key and wakes the due tasks after unlocking.
