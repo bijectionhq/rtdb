@@ -12,6 +12,11 @@
     "proof::laws::document_uses_the_member_covering_its_offset": "verification/verus/search_member/laws.rs"
   },
   "controls": {
+    "every_document_belongs_to_the_first_member": {
+      "defect": "The search result is dropped and the first member answers for every document.",
+      "mutate": [{"file": "verification/verus/search_member/model.rs", "find": "    lower - 1\n", "replace": "    0\n"}],
+      "expect": [{"file": "verification/verus/search_member/model.rs", "function": "document_member", "category": "postcondition not satisfied"}]
+    },
     "exclude_the_starting_ordinal": {
       "defect": "An exact boundary goes to a preceding member.",
       "mutate": [

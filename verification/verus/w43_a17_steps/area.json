@@ -17,6 +17,11 @@
     "proof::laws::reported_width_orders_the_signed_limits": "verification/verus/w43_a17_steps/laws.rs"
   },
   "controls": {
+    "w43-a17-client-input-widest-bits": {
+      "defect": "Reports a 64-bit input as 32 bits.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/client_input_w43_step.rs", "find": "        Width::W64 => 64,", "replace": "        Width::W64 => 32,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/client_input_w43_step.rs", "function": "unsigned_bits", "category": "postcondition not satisfied"}]
+    },
     "w43-a17-order-equal-widths": {
       "defect": "Treat equal widths as strictly ordered signed limits.",
       "mutate": [{"file": "verification/verus/w43_a17_steps/laws.rs", "find": "width_bits(a) < width_bits(b)", "replace": "width_bits(a) <= width_bits(b)"}],

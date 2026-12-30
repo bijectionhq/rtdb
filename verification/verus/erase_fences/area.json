@@ -13,6 +13,21 @@
     "proof::a_closed_mark_accepts_exactly_covered_erases": "verification/verus/erase_fences/proof.rs"
   },
   "controls": {
+    "an_absent_need_is_not_covered": {
+      "defect": "A mark does not cover the absence of a required position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "        (_, None) => true,\n", "replace": "        (_, None) => false,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "an_absent_mark_covers_an_erase": {
+      "defect": "A register without a mark covers every erase.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "find": "        (None, Some(_)) => false,\n", "replace": "        (None, Some(_)) => true,\n"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/algebra/join.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "a_covered_raise_lowers_the_mark": {
+      "defect": "A retry of a covered erase moves the mark back to its own position.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/mark_step.rs", "find": "{ return Some(erase); }", "replace": "{ return Some(to); }"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/mark_step.rs", "function": "raised", "category": "postcondition not satisfied"}]
+    },
     "lose_the_acknowledged_mark": {
       "defect": "The next publisher starts from the old mark and can undo the acknowledged raise.",
       "mutate": [

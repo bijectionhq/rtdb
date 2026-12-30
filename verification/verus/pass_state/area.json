@@ -13,6 +13,21 @@
     "proof::laws::finishing_a_copy_preserves_the_blocker": "verification/verus/pass_state/laws.rs"
   },
   "controls": {
+    "a_loaded_erase_loses_its_deadline": {
+      "defect": "A loaded erase is reported as owed without its deadline.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/pass_state.rs", "find": "Self::Loaded(deadline) => Some((position, Some(deadline), None)),", "replace": "Self::Loaded(_) => Some((position, None, None)),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/pass_state.rs", "function": "outstanding", "category": "postcondition not satisfied"}]
+    },
+    "a_blocked_erase_loses_its_reason": {
+      "defect": "A blocked erase is reported without what it waits for.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/pass_state.rs", "find": "Self::Blocked(deadline, reason) => Some((position, Some(deadline), Some(reason))),", "replace": "Self::Blocked(deadline, _) => Some((position, Some(deadline), None)),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/pass_state.rs", "function": "outstanding", "category": "postcondition not satisfied"}]
+    },
+    "a_complete_erase_is_owed_again": {
+      "defect": "An erase that the pass finished is reported as owed.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/pass_state.rs", "find": "Self::Complete => None,", "replace": "Self::Complete => Some((position, None, None)),"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/pass_state.rs", "function": "outstanding", "category": "postcondition not satisfied"}]
+    },
     "blocked_copy_loses_its_reason": {
       "defect": "The pass treats a blocked slot as loaded and clears it when finishing.",
       "mutate": [

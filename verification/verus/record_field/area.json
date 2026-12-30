@@ -12,6 +12,16 @@
     "proof::record_field::ascends": "rust/crates/value/src/record_field.rs"
   },
   "controls": {
+    "a_field_stays_zero": {
+      "defect": "Return a field of the right length without its bytes.",
+      "mutate": [{"file": "rust/crates/value/src/record_field.rs", "find": "    field.copy_from_slice(bytes);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/value/src/record_field.rs", "function": "fixed", "category": "postcondition not satisfied"}]
+    },
+    "an_unordered_pair_ascends": {
+      "defect": "Accept a list at its first pair out of order.",
+      "mutate": [{"file": "rust/crates/value/src/record_field.rs", "find": "            return false;\n", "replace": "            return true;\n"}],
+      "expect": [{"file": "rust/crates/value/src/record_field.rs", "function": "ascends", "category": "postcondition not satisfied"}]
+    },
     "a_longer_value_is_cut": {
       "defect": "Take the first bytes of a longer value.",
       "mutate": [

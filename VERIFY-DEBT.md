@@ -900,6 +900,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Challenge 27 unplanted arms and operands in 11 thinly controlled areas (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `term_walk`, `erase_fences`, `pass_state`, `w43_a20_steps`, `w33_c02_steps`, `w37_c01_steps`, `record_field`, `w43_a17_steps`, `w38_c02_steps`, `search_member` and `due_leave` centrally.
+  Each control changes one function body and expects a postcondition failure in that function alone.
+  The controls on `reaches` edit `algebra/join.rs`, which other areas also mount.
+
 - [ ] **test(bindings) Challenge ten decisions in seven thinly controlled areas (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `kept_page`, `label_projection`, `live_iid_contents`, `quiet_values`, `session_told`, `w28_c12_steps` and `w36_c02_steps` centrally.
   Eight new controls change production bodies, one swaps the calls of a harness law and one strengthens a law to a false claim.

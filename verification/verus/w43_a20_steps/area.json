@@ -16,6 +16,21 @@
     "proof::laws::distinct_root_inputs_remain_distinct": "verification/verus/w43_a20_steps/laws.rs"
   },
   "controls": {
+    "w43-a20-direct-page-needs-digest": {
+      "defect": "Refuses a page below the top for want of a digest.",
+      "mutate": [{"file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs", "find": "(false, None) => Key::Direct,", "replace": "(false, None) => Key::MissingDigest,"}],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
+    "w43-a20-digest-roots-lower-page": {
+      "defect": "Looks up a page below the top by a digest that it must not carry.",
+      "mutate": [{"file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs", "find": "(false, Some(_)) => Key::UnexpectedDigest,", "replace": "(false, Some(value)) => Key::Root(value),"}],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
+    "w43-a20-top-page-refuses-digest": {
+      "defect": "Refuses a top page that carries its digest.",
+      "mutate": [{"file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs", "find": "(true, Some(value)) => Key::Root(value),", "replace": "(true, Some(_)) => Key::UnexpectedDigest,"}],
+      "expect": [{"file": "rust/crates/catalog/src/page_names/page_names_w43_step.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
     "w43-a20-accept-both-lookups": {
       "defect": "Give direct and rooted page lookups the same success verdict.",
       "mutate": [{"file": "verification/verus/w43_a20_steps/laws.rs", "find": "Key::Direct) != (selected(top, Some(digest)) == Key::Root(digest))", "replace": "Key::Direct) == (selected(top, Some(digest)) == Key::Root(digest))"}],

@@ -17,6 +17,11 @@
     "proof::laws::counts_keep_their_order": "verification/verus/w38_c02_steps/laws.rs"
   },
   "controls": {
+    "w38_c02_left_counts_stand_still": {
+      "defect": "Leaves a count that has room where it was.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/left_counts/left_counts_step.rs", "find": "    if rows == u64::MAX { rows } else { rows + 1 }\n", "replace": "    rows\n"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/left_counts/left_counts_step.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
     "count_must_grow_at_capacity": {
       "defect": "Require the count to increase even at the maximum.",
       "mutate": [{"file": "verification/verus/w38_c02_steps/laws.rs", "find": "rows <= left::counted(rows) <= u64::MAX", "replace": "rows < left::counted(rows) <= u64::MAX"}],

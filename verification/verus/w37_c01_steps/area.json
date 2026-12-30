@@ -18,6 +18,16 @@
     "proof::submit_refusal_w37_step::is_pin_register": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs"
   },
   "controls": {
+    "w37_c01_registered_change_keeps_sequence": {
+      "defect": "Gives a changed clock sample the sequence number of the sample before it.",
+      "mutate": [{"file": "rust/crates/embedded/src/registered/registered_step.rs", "find": "if changed { sequence.checked_add(1) }", "replace": "if changed { Some(sequence) }"}],
+      "expect": [{"file": "rust/crates/embedded/src/registered/registered_step.rs", "function": "clock_work", "category": "postcondition not satisfied"}]
+    },
+    "w37_c01_refusal_ignores_class": {
+      "defect": "Decides on a pin register refusal without the class of the capacity.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs", "find": "    class != 0 || !unaccounted\n", "replace": "    !unaccounted\n"}],
+      "expect": [{"file": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w37_step.rs", "function": "is_pin_register", "category": "postcondition not satisfied"}]
+    },
     "w37_c01_registered_clock_work": {
       "defect": "Consumes a sequence number for a repeated or stale sample.",
       "mutate": [

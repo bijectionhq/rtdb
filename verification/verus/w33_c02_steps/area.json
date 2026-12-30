@@ -17,6 +17,26 @@
     "proof::durable_roots_w33_step::is_replay_base": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs"
   },
   "controls": {
+    "w33_c02_seed_whole_is_pending": {
+      "defect": "Goes on with a seed that is already whole.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs", "find": "    !(whole || stuck)\n", "replace": "    !stuck\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs", "function": "is_pending", "category": "postcondition not satisfied"}]
+    },
+    "w33_c02_seed_page_overrides_walk": {
+      "defect": "Calls a walk clean although the page does not let it read on.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs", "find": "    if found { false } else { read_on }\n", "replace": "    if found { false } else { true }\n"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/bound_seed_w33_step.rs", "function": "stays_clean", "category": "postcondition not satisfied"}]
+    },
+    "w33_c02_roots_other_winner": {
+      "defect": "Replays from a root that lost its cut to another published root.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs", "find": "(Some(same), _) => same,", "replace": "(Some(_), _) => true,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs", "function": "is_replay_base", "category": "postcondition not satisfied"}]
+    },
+    "w33_c02_roots_settled_root": {
+      "defect": "Refuses a settled root when no winner is published at its cut.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs", "find": "(None, None) => true,", "replace": "(None, None) => false,"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs", "function": "is_replay_base", "category": "postcondition not satisfied"}]
+    },
     "w33_c02_seed_is_pending": {
       "defect": "Goes on with a seed that is stuck.",
       "mutate": [

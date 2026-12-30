@@ -13,6 +13,31 @@
     "proof::laws::each_term_adds_once": "verification/verus/term_walk/laws.rs"
   },
   "controls": {
+    "a_met_term_is_not_counted": {
+      "defect": "A posting of the next term leaves the count of met terms where it was.",
+      "mutate": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "find": "Some(count) if count == offset => Some(count + 1),", "replace": "Some(count) if count == offset => Some(count),"}],
+      "expect": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "function": "terms_met", "category": "postcondition not satisfied"}]
+    },
+    "the_first_term_does_not_start_a_version": {
+      "defect": "A posting of the first term leaves its version out.",
+      "mutate": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "find": "None if offset == 0 => Some(1),", "replace": "None if offset == 0 => None,"}],
+      "expect": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "function": "terms_met", "category": "postcondition not satisfied"}]
+    },
+    "a_later_term_starts_a_version": {
+      "defect": "A version that misses the first term counts as having met it.",
+      "mutate": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "find": "        None => None,\n", "replace": "        None => Some(1),\n"}],
+      "expect": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "function": "terms_met", "category": "postcondition not satisfied"}]
+    },
+    "two_text_lengths_are_consistent": {
+      "defect": "Postings that tell of different text lengths are accepted.",
+      "mutate": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "find": "    if length != last_length {\n", "replace": "    if false {\n"}],
+      "expect": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "function": "posting_of", "category": "postcondition not satisfied"}]
+    },
+    "two_frequencies_are_a_repeat": {
+      "defect": "A slice with another frequency of the same term passes for a repeat.",
+      "mutate": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "find": "} else if frequency == last_frequency {", "replace": "} else if true {"}],
+      "expect": [{"file": "rust/crates/sql-indexes/src/search/term_walk.rs", "function": "posting_of", "category": "postcondition not satisfied"}]
+    },
     "a_version_with_every_term_is_passed_over": {
       "defect": "a version that has every term is told as one that has none",
       "mutate": [
