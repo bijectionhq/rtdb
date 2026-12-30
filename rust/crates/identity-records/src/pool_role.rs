@@ -21,8 +21,8 @@ use vstd::prelude::*;
 /// sends no cell act. The processes of the two reserved pools are kinds of their own, so no check that admits a member
 /// admits one of them. The issuance function decides the role from the caller's platform identity, so a process never
 /// takes it from its own configuration.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize))]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum PoolRole {
     /// The one role that may write customer data. Its certificate states writer access.
