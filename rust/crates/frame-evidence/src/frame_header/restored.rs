@@ -16,9 +16,8 @@ use rtdb_value::timestamp::Timestamp;
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
 /// `restore_time_micros` is the R127 commit instant assigned to the marker by the writer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoredControlFields {
     pub marker_position: Lsn,
     pub marker_version: Version,

@@ -174,8 +174,9 @@ impl DatabaseId {
 /// A place on a database's version line (SHARD-v1 §1): logical. Every transaction and control record has one, a
 /// transaction's id is its version, and bases, receipts and feed cursors are versions. A stream's map turns the log
 /// position of a record of the stream into its version.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename = "Pos"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Version(pub u64);

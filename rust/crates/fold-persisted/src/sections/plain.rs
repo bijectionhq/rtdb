@@ -79,9 +79,8 @@ impl HistoryWindow {
 /// Raises the database's history floor to its batch at `position`, whose system time is `time` (microseconds): reads
 /// below it are refused `CutRetired` from the record on, and the history below it becomes collectable. A raise is
 /// monotone: the head refuses one that does not lie above the floor it raised last (spec/history.allium `RaiseFloor`).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HistoryFloorRaised {
     pub position: Version,
     pub time: i64,

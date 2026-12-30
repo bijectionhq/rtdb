@@ -5,9 +5,8 @@ use rtdb_storage_encoding::coord::{Lsn, Version};
 use vstd::prelude::*;
 
 /// Freezes the live rows through `through_tx` for a flush cut, at the tip the cut's root covers.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FlushCut {
     /// A writer's cut of its own tip, the record after it.
     Own { through_tx: Version },

@@ -18,9 +18,8 @@ pub struct TerminalCut {
 
 /// Where a suspension stopped the database.
 /// The two numbers differ on a database that was imported from another region.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SuspensionFence {
     /// The last record of the log under the fence.
     pub at: Lsn,

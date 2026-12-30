@@ -10,9 +10,8 @@ use rtdb_storage_encoding::coord::Version;
 use vstd::prelude::*;
 
 /// A database that signed the line through a version. What lies above it is signed by the next one.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Continuation {
     pub(super) database: [u8; 16],
     pub(super) through: Version,

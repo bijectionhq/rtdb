@@ -11,9 +11,8 @@ use rtdb_storage_encoding::coord::Version;
 use vstd::prelude::*;
 
 /// The last decision of a log. `sequence` counts every decision, and `ordinal` those that left `version` as it was.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Tip {
     pub sequence: u64,
     pub version: Version,
@@ -30,9 +29,8 @@ impl Tip {
 }
 
 /// What a decision does to the version of its database.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Movement {
     /// No decision does this.
     Back,

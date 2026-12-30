@@ -16,9 +16,8 @@ use {rtdb_storage_encoding::coord::Version, rtdb_domain::cut_selection::cut_reti
 use vstd::prelude::*;
 
 /// A cut at or above the floor that admitted it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdmittedCut {
     at: Version,
     floor: Version,
