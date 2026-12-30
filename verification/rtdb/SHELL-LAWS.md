@@ -4390,3 +4390,12 @@ The mirror law of `log-progress-coordinates` requires a typed position in both t
 Previously the parameter of `VerifiedExactState::capture` could satisfy the rule even if the stored field lost its type.
 Separate mutations change each field to a raw integer.
 The writer's obligation to record a served claim before publication remains open.
+
+## Embedded journal admission
+
+The append law of `embedded-wal` used to start at `decision.next()`, after the journal limit check.
+It now follows the entry through `append_body` into the decision for the successor version.
+The transaction path supplies the removal flag to the image limit decision, while every entry must fit the journal limit.
+The checkpoint rules follow the base, write, table and stream comparisons into the four decisions contracted in `w32_c01_steps`.
+When a comparison fails, the incremental path returns `None` and publication measures the successor before appending.
+These checks do not prove that the byte bound covers every serialized image.
