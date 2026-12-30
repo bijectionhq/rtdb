@@ -24,6 +24,7 @@
     "proof::key_step::write_id_collides": "rust/crates/reclaim-ledger/src/collection/key_step.rs",
     "proof::drop_step::retirement_cas_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::admit_retirement_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+    "proof::drop_step::reservation_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::reservation_revision_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::drop_step::seal_write_step": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
     "proof::ring_step::saturating_micros": "rust/crates/gc/src/ring_step.rs",
@@ -180,6 +181,57 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
           "function": "admit_retirement_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_batch_refusal_is_success": {
+      "defect": "A refused batch lets collection proceed without reserving the objects.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "None => ReservationWrite::Complete(false),",
+          "replace": "None => ReservationWrite::Complete(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "reservation_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_retry_replaces_again": {
+      "defect": "A retry replaces an already reserved revision.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some(false) => ReservationWrite::Complete(true),",
+          "replace": "Some(false) => ReservationWrite::Replace(record, tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "reservation_write_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reservation_skips_new_write": {
+      "defect": "A new reservation reports success before writing the edited record.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "find": "Some(true) => ReservationWrite::Replace(record, tag),",
+          "replace": "Some(true) => ReservationWrite::Complete(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_step.rs",
+          "function": "reservation_write_step",
           "category": "postcondition not satisfied"
         }
       ]

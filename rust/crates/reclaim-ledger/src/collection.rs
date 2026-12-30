@@ -90,7 +90,7 @@ pub(crate) use register::{Coverage, CoveredRoot};
 pub use basis::TrimEvidence;
 pub use edit::{ParkAdmission, StagedRoot};
 pub use parked::ParkedObject;
-use drop_step::RecordAttempt;
+use drop_step::{RecordAttempt, ReservationWrite};
 use edit::{Edited, Refused, RootEdit};
 pub use trim::{RootReadBack, TrimBasis, TrimRefusal};
 
@@ -503,12 +503,14 @@ impl RetirementSettlement<'_> {
         let may_go: BTreeSet<&ObjectKey> =
             record.retired.iter().map(RetiredObject::key).chain(record.seals.iter().map(|(key, _)| key)).collect();
         let objects: Vec<&ObjectKey> = objects.iter().collect();
-        let Some(changed) = object_names::reserve(&objects, &may_go, &added, &mut record.reserved) else { return Ok(false) };
-        if changed {
-            match self.store.replace(&self.key, &tag, record.encode()?).await? {
-                ReplaceOutcome::Replaced(next) => self.tag = next,
-                ReplaceOutcome::Conflict => return Ok(false),
-            }
+        let changed = object_names::reserve(&objects, &may_go, &added, &mut record.reserved);
+        let (record, tag) = match drop_step::reservation_write_step(changed, record, tag) {
+            ReservationWrite::Complete(accepted) => return Ok(accepted),
+            ReservationWrite::Replace(record, tag) => (record, tag),
+        };
+        match self.store.replace(&self.key, &tag, record.encode()?).await? {
+            ReplaceOutcome::Replaced(next) => self.tag = next,
+            ReplaceOutcome::Conflict => return Ok(false),
         }
         Ok(true)
     }

@@ -29,6 +29,28 @@ pub(super) fn reservation_revision_step<R>(observed: Option<(bool, R)>) -> Optio
     }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ReservationWrite<R, T> {
+    Complete(bool),
+    Replace(R, T),
+}
+
+/// A refused batch fails and an already reserved batch succeeds without a write.
+/// Only a new reservation releases the edited record with the tag that supplied it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match changed {
+    None => out == ReservationWrite::<R, T>::Complete(false),
+    Some(false) => out == ReservationWrite::<R, T>::Complete(true),
+    Some(true) => out == ReservationWrite::Replace(record, tag),
+}))]
+pub(super) fn reservation_write_step<R, T>(changed: Option<bool>, record: R, tag: T) -> ReservationWrite<R, T> {
+    match changed {
+        None => ReservationWrite::Complete(false),
+        Some(false) => ReservationWrite::Complete(true),
+        Some(true) => ReservationWrite::Replace(record, tag),
+    }
+}
+
 /// Only a durable record supplies a count of retired objects.
 #[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,7 +99,14 @@ pub(super) fn seal_write_step(unique: bool, unchanged: bool) -> Result<bool, Rec
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
-    use super::reservation_revision_step;
+    use super::{ReservationWrite, reservation_revision_step, reservation_write_step};
+
+    #[test]
+    fn only_a_new_reservation_needs_the_tagged_edit() {
+        assert_eq!(reservation_write_step(None, 4, 9), ReservationWrite::Complete(false));
+        assert_eq!(reservation_write_step(Some(false), 4, 9), ReservationWrite::Complete(true));
+        assert_eq!(reservation_write_step(Some(true), 4, 9), ReservationWrite::Replace(4, 9));
+    }
 
     #[test]
     fn a_reservation_requires_the_captured_revision() {
