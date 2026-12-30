@@ -194,4 +194,69 @@ theorem second_wait_requires_delivered_batchable_head (e d t ok : Bool)
       e = true ∧ (d && t) = false ∧ batchable x = true ∧ ok = true := by
   cases e <;> cases d <;> cases t <;> simp [pairArmed, pairSplit]
 
+namespace HoldPoll
+
+inductive ReadStep where
+  | lease | state | tip
+  deriving DecidableEq
+
+inductive LogSample where
+  | failed | missing | closed | lost | parked (through : Nat) | writing
+  deriving DecidableEq
+
+inductive Outcome where
+  | failed | fenced | ended | read (through : Nat) | retry (live : Bool)
+  deriving DecidableEq
+
+/-- pipeline/erasure/hold.rs::poll_stream, projected onto attempted reads and result.
+The outer option records read failure, so an absent lease is a successful sample.
+Coverage and liveness use that same sample even if the lease changes during the log reads. -/
+def poll {L : Type} (covers : Option L → Nat → Bool) (live : L → Bool)
+    (sample : Option (Option L)) (log : LogSample) (tip : Option Nat) :
+    List ReadStep × Outcome :=
+  match sample with
+  | none => ([.lease], .failed)
+  | some lease =>
+    match log with
+    | .failed => ([.lease, .state], .failed)
+    | .missing => ([.lease, .state], .fenced)
+    | .closed | .lost => ([.lease, .state], .ended)
+    | .parked through => ([.lease, .state], .read through)
+    | .writing =>
+      let result : Outcome := match tip with
+        | none => .failed
+        | some n => if covers lease n then .read n else .retry (lease.any live)
+      ([.lease, .state, .tip], result)
+
+variable {L : Type} (covers : Option L → Nat → Bool) (live : L → Bool)
+
+theorem tip_only_after_lease_and_writing (s : Option (Option L)) (g : LogSample) (t : Option Nat) :
+    (poll covers live s g t).1 = [.lease, .state, .tip] ↔ s ≠ none ∧ g = .writing := by
+  cases s <;> cases g <;> simp [poll]
+
+theorem read_requires_rest_or_covered_tip (s : Option (Option L)) (g : LogSample)
+    (t : Option Nat) (n : Nat) :
+    (poll covers live s g t).2 = .read n ↔
+      ∃ lease, s = some lease ∧
+        (g = .parked n ∨ (g = .writing ∧ t = some n ∧ covers lease n = true)) := by
+  cases s with
+  | none => simp [poll]
+  | some lease =>
+    cases g <;> simp [poll]
+    cases t with
+    | none => simp
+    | some m =>
+      by_cases h : m = n
+      · subst m
+        cases hc : covers lease n <;> simp [hc]
+      · cases hc : covers lease m <;> simp [hc, h]
+
+theorem uncovered_retries_with_sampled_liveness (lease : Option L) (n : Nat)
+    (h : covers lease n = false) :
+    poll covers live (some lease) .writing (some n) =
+      ([.lease, .state, .tip], .retry (lease.any live)) := by
+  simp [poll, h]
+
+end HoldPoll
+
 end RTDB.Writer.Background

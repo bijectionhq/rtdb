@@ -58,7 +58,38 @@ PairOrder ==
        /\ (e /\ ~(d /\ t) /\ q # <<>> => Len(result.slot) = 1)
        /\ (armed <=> (e /\ ~(d /\ t) /\ delivered /\ q = <<"write","other">>))
 
+\* pipeline/erasure/hold.rs::poll_stream, RTDB.Writer.Background.HoldPoll.poll.
+\* covered and live refer to the lease sampled before the state read.
+HoldPoll(leaseOK, state, tipOK, covered, live) ==
+  IF ~leaseOK THEN [reads |-> <<"lease">>, answer |-> "failed"]
+  ELSE LET base == <<"lease","state">>
+       IN IF state = "writing"
+          THEN [reads |-> Append(base,"tip"),
+                answer |-> IF ~tipOK THEN "failed" ELSE IF covered THEN "read"
+                           ELSE IF live THEN "retryLive" ELSE "retryIdle"]
+          ELSE [reads |-> base,
+                answer |-> CASE state = "failed" -> "failed"
+                             [] state = "missing" -> "fenced"
+                             [] state = "parked" -> "read"
+                             [] OTHER -> "ended"]
+
+HoldPollOrder ==
+  \A ok,tipOK,covered,live \in BOOLEAN,
+     s \in {"failed","missing","parked","closed","lost","writing"} :
+    LET p == HoldPoll(ok,s,tipOK,covered,live)
+        sampled == ok /\ s = "writing" /\ tipOK
+    IN /\ (p.reads = <<"lease">> <=> ~ok)
+       /\ (p.reads = <<"lease","state">> <=> ok /\ s # "writing")
+       /\ (p.reads = <<"lease","state","tip">> <=> ok /\ s = "writing")
+       /\ (p.answer = "read" <=> (ok /\ s = "parked") \/ (sampled /\ covered))
+       /\ (p.answer = "ended" <=> ok /\ s \in {"closed","lost"})
+       /\ (p.answer = "fenced" <=> ok /\ s = "missing")
+       /\ (p.answer = "retryLive" <=> sampled /\ ~covered /\ live)
+       /\ (p.answer = "retryIdle" <=> sampled /\ ~covered /\ ~live)
+       /\ (p.answer = "failed" <=> ~ok \/ s = "failed" \/ (s = "writing" /\ ~tipOK))
+
 PollOrder ==
+  /\ HoldPollOrder
   /\ ReorderOrder
   /\ PairOrder
   /\ \A u,c,d \in BOOLEAN :

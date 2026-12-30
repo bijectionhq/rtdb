@@ -1542,6 +1542,10 @@
       "model": "WriterBackground",
       "test": "rust/crates/writer/src/pipeline/kept_packets.rs::frames_give_way_to_newer_ones_and_a_proof_stays_until_it_is_archived"
     },
+    "rust/crates/writer/src/pipeline/erasure/hold.rs::poll_stream": {
+      "model": "WriterBackground",
+      "test": "rust/crates/writer/src/pipeline/erasure/hold.rs::a_hold_reads_the_childs_own_tail_and_parked_root_but_refuses_a_foreign_family"
+    },
     "rust/crates/writer/src/pipeline/erasure/hold.rs::settle_stream": {
       "model": "WriterConcurrency",
       "test": "rust/crates/writer/src/pipeline/erasure/hold.rs::hold_arm_wait_is_two_leases_and_one_xact_bound"
