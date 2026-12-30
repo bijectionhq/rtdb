@@ -84,11 +84,28 @@ class ProtocolsShellTests(ShellCase):
         filters = "Typed predicates preserve keyset, logical structure and membership residuals"
         shape = "Typed queries check the continuation, bind both total coordinates and keep predicates local to fusion components"
         total = "A present total frame uses the checked pair without defaults"
+        join = "A ranked join validates the left limit before encoding the selected page"
+        standalone = "Standalone rankings forward the selected page through the same encoder"
+        page = "Ranked pages preserve index, projection, limit, cursor and search operands"
         for law, original, mutant in (
             (filters, "wire_keyset_step(keyset_to_wire(key), side)", "wire_keyset_step(keyset_to_wire(key), KeysetSide::After)"),
             ("Join and series encoders use the original typed selection and direction",
              "encode_step::join_selection_step(shape_step::join_source_step(shape),",
-             "encode_step::join_selection_step(shape_step::join_source_step(&query.shape),"),
+             "encode_step::join_selection_step(shape_step::join_source_step(&Shape::Count),"),
+            (join, "rank.join_left_limit().map_err(Status::invalid_argument)?;", ""),
+            (join, "shape_step::rank_page_step(rank)", "shape_step::rank_page_step(&Shape::Count)"),
+            (join, "left: Some(join_selection_to_wire(left)?),", "left: None,"),
+            (standalone, "shape_step::rank_page_step(shape)", "shape_step::rank_page_step(&Shape::Count)"),
+            (standalone, "Left::Vector(vector) => q::Shape::Vector(vector),", "Left::Vector(_) => return Ok(None),"),
+            (page, "let index = page.index.clone();", "let index = String::new();"),
+            (page, "let project = Some(projection_to_wire(page.project));", "let project = None;"),
+            (page, "let limit = page.limit;", "let limit = 0;"),
+            (page, "let after = page.after.as_ref().map(ranked_cursor_to_wire);", "let after = None;"),
+            (page, "query: query.clone(), project, limit, after", "query: String::new(), project, limit, after"),
+            (page, "probe.iter().map(|value| value.0).collect()", "probe.iter().rev().map(|value| value.0).collect()"),
+            (page, "nearness: near.map(nearness_to_wire), within:", "nearness: None, within:"),
+            (page, "within: within.map(|distance| distance.0),", "within: None,"),
+            (page, "area: Some(area_to_wire(area)?), project, limit, after", "area: None, project, limit, after"),
             ("Join and series encoders use the original typed selection and direction",
              "shape_step::series_direction_step(direction)", "shape_step::series_direction_step(&rtdb_read::query::SeriesDirection::Ascending)"),
             (filters, "Wire::Or(filters(terms))", "Wire::And(filters(terms))"),
