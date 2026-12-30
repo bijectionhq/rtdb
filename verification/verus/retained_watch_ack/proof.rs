@@ -296,9 +296,11 @@ fn bound_waiters<'a, F: Fn() -> Option<canonical::RecordedRequest>>(
             &&& tx.receipt.source.basis.database.0 == database && tx.receipt.source.basis.version.0 == tx.version
             &&& tx.receipt.source.key.wire() == waiter.request.source.wire()
             &&& tx.receipt.namespace == waiter.request.namespace
-            &&& tx.receipt.admission matches Some(a) ==> waiter.request.admission matches Some(b) && a@ == b@
             &&& tx.receipt.body.is_some() && waiter.encoded@.is_some()
             &&& tx.receipt.body.unwrap().wire() == waiter.encoded@.unwrap().wire()
+            &&& forall|result: Option<canonical::RecordedRequest>|
+                #[trigger] call_ensures(waiter.request.body, (), result) ==>
+                    result.is_some() && tx.receipt.body.unwrap().wire() == result.unwrap().wire()
         } by {}
     }
 }
@@ -1342,6 +1344,7 @@ fn residency_release(seat: occupancy::SeatOccupancy, epoch: u64) {
 
 /// A short pack accepts the next contiguous commit. Either resource limit, a gap or the end closes it.
 fn pack_rule() {
+    assert((16usize << 20) == 16_777_216usize) by (bit_vector);
     let fits = kept_packets_step::close_pack(10, Some(11), 255, (16 << 20) - 1);
     let records = kept_packets_step::close_pack(10, Some(11), 256, 1);
     let bytes = kept_packets_step::close_pack(10, Some(11), 1, 16 << 20);

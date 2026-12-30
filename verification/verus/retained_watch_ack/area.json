@@ -1966,7 +1966,19 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "same_length_admission": {
+    "waiter_encodes_different_bytes": {
+      "mutate": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "find": "tx.receipt.body.unwrap().wire() == result.unwrap().wire()",
+        "replace": "tx.receipt.body.unwrap().wire() != result.unwrap().wire()"
+      }],
+      "expect": [{
+        "file": "verification/verus/retained_watch_ack/proof.rs",
+        "function": "bound_waiters",
+        "category": "assertion failed"
+      }]
+    },
+    "same_length_recorded_request": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
         "find": "let same = a == b;",
@@ -2535,11 +2547,11 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "erase_retained_admission": {
+    "erase_retained_erasure_time": {
       "mutate": [{
         "file": "rust/crates/tx-contract/src/receipt.rs",
         "find": "self.replayed = true;",
-        "replace": "self.replayed = true;\n        self.admission = None;"
+        "replace": "self.replayed = true;\n        self.erasure = None;"
       }],
       "expect": [{
         "file": "rust/crates/tx-contract/src/receipt.rs",
