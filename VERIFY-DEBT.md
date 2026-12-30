@@ -14802,3 +14802,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The patterns were compared with their source by reading, and a text search found the text of each new planted error once. No gate, compiler, prover or test ran.
   Left open: `spec/writer.allium` still says that a newly claimed segment owes a boundary cut before it admits writes, which the writer no longer appends.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(in-place): 37 planted errors, in 36 functions of `adapter-api` and one of `session` (2026-12-30, by reading).** A text search found no contracted function with a verified body that lacks a control, here or in an area.
+  So each edit breaks another arm, argument or clause of the function's contract, and equals no single edit that a register held before.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `adapter-api` and `session`.

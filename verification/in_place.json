@@ -4634,6 +4634,258 @@
           "find": "None => same_effect,",
           "replace": "None => true,",
           "defect": "Call a refusal with another effect consistent when it has no witness."
+        },
+        "an_empty_tree_needs_the_wrong_root": {
+          "function": "rtdb_adapter_api::evidence::audit::audit_step::is_tree",
+          "file": "rust/crates/adapter-api/src/evidence/audit/audit_step.rs",
+          "find": "(size != 0 || empty_root)",
+          "replace": "(size != 0 || !empty_root)",
+          "defect": "Accept an empty tree only when its root is not the empty root."
+        },
+        "a_bare_tip_has_no_shape": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::signed_tip",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "(false, false) => Some(false),",
+          "replace": "(false, false) => None,",
+          "defect": "Refuse a tip that is neither sealed nor framed."
+        },
+        "an_erasure_receipt_of_another_pool_matches": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::receipt_matches",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "erasure && cell && pool",
+          "replace": "erasure && cell",
+          "defect": "Accept an erasure receipt of another pool."
+        },
+        "a_feed_of_another_cell_matches": {
+          "function": "rtdb_adapter_api::evidence::cut::cut_step::feed_matches",
+          "file": "rust/crates/adapter-api/src/evidence/cut/cut_step.rs",
+          "find": "registered && cell && pool",
+          "replace": "registered && pool",
+          "defect": "Accept a registered feed of another cell."
+        },
+        "a_timed_floor_stands_at_position_zero": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::floor_cut",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "same_database && (position != 0 || !timed)",
+          "replace": "same_database",
+          "defect": "Accept a floor with a time at position zero."
+        },
+        "an_inventory_without_incarnations_fits": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::inventory_fits",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "incarnations != 0 && incarnations <=",
+          "replace": "incarnations <=",
+          "defect": "Accept an inventory that names no incarnation."
+        },
+        "a_retired_incarnation_has_a_live_floor": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::live_floor",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "pub(super) fn live_floor(retired: bool, live: u64, own: u64, targets: usize) -> bool {\n    !retired && live <= own",
+          "replace": "pub(super) fn live_floor(retired: bool, live: u64, own: u64, targets: usize) -> bool {\n    live <= own",
+          "defect": "Accept the live floor of a retired incarnation."
+        },
+        "an_unmarked_successor_retires": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::retires",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Retire an incarnation whose successor names no opening marker."
+        },
+        "an_incarnation_opens_after_its_restore": {
+          "function": "rtdb_adapter_api::evidence::floors::admission_step::step_back",
+          "file": "rust/crates/adapter-api/src/evidence/floors/admission_step.rs",
+          "find": "        && opens_before(opened, marker)\n",
+          "replace": "",
+          "defect": "Accept an incarnation that opened after the restore that retired it."
+        },
+        "a_seal_binds_other_content": {
+          "function": "rtdb_adapter_api::evidence::floors::floors_step::seal_binds",
+          "file": "rust/crates/adapter-api/src/evidence/floors/floors_step.rs",
+          "find": "activation == version && same_digest(signed, content)",
+          "replace": "activation == version",
+          "defect": "Bind a seal to content that it did not sign."
+        },
+        "an_unsigned_digest_is_delegated": {
+          "function": "rtdb_adapter_api::evidence::pool_step::delegated",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "pub(super) fn delegated(signed_digest: bool, member: bool, request: bool) -> bool {\n    signed_digest && member && request",
+          "replace": "pub(super) fn delegated(signed_digest: bool, member: bool, request: bool) -> bool {\n    member && request",
+          "defect": "Accept a delegation whose digest is not signed."
+        },
+        "a_clock_without_a_reading_expires_evidence": {
+          "function": "rtdb_adapter_api::evidence::pool_step::live",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "now == i64::MIN || now as i128 <= end",
+          "replace": "now as i128 <= end",
+          "defect": "Expire evidence although the clock gave no reading."
+        },
+        "a_clock_binds_another_database": {
+          "function": "rtdb_adapter_api::evidence::pool_step::binds_clock",
+          "file": "rust/crates/adapter-api/src/evidence/pool_step.rs",
+          "find": "same_database && signed.0 == cut.0",
+          "replace": "signed.0 == cut.0",
+          "defect": "Accept the clock evidence of another database."
+        },
+        "an_unordered_selection_binds": {
+          "function": "rtdb_adapter_api::evidence::read_selection::selection_step::binds",
+          "file": "rust/crates/adapter-api/src/evidence/read_selection/selection_step.rs",
+          "find": "pub(super) fn binds(tables: bool, ordered: bool, row_cells: usize) -> bool {\n    tables && ordered && row_cells == 0",
+          "replace": "pub(super) fn binds(tables: bool, ordered: bool, row_cells: usize) -> bool {\n    tables && row_cells == 0",
+          "defect": "Bind a selection whose columns are not in order."
+        },
+        "an_undated_certificate_counts_as_too_old": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_step::stale_cause_ordinal",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "StaleCause::Undated => 2,",
+          "replace": "StaleCause::Undated => 3,",
+          "defect": "Give an undated certificate the ordinal of one that is too old."
+        },
+        "coverage_names_the_certificate_as_its_manifest": {
+          "function": "rtdb_adapter_api::evidence::recovery_certificate_step::coverage_fields",
+          "file": "rust/crates/adapter-api/src/evidence/recovery_certificate_step.rs",
+          "find": "manifest: manifest.as_slice()",
+          "replace": "manifest: certificate.as_slice()",
+          "defect": "Show the certificate digest in place of the manifest digest."
+        },
+        "a_first_page_does_not_resume": {
+          "function": "rtdb_adapter_api::evidence::routes::routes_w29_step::resumes_listing",
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "pub(super) fn resumes_listing(cursor: Option<(u64, bool)>, position: u64) -> bool {\n    match cursor {\n        None => true,",
+          "replace": "pub(super) fn resumes_listing(cursor: Option<(u64, bool)>, position: u64) -> bool {\n    match cursor {\n        None => false,",
+          "defect": "Refuse a listing that has no cursor yet."
+        },
+        "a_listing_with_a_gap_replaces": {
+          "function": "rtdb_adapter_api::evidence::routes::routes_w29_step::replaces",
+          "file": "rust/crates/adapter-api/src/evidence/routes/routes_w29_step.rs",
+          "find": "pub(super) fn replaces(named: bool, same_pool: bool, whole: bool, resumed: bool) -> bool {\n    named && same_pool && whole && resumed",
+          "replace": "pub(super) fn replaces(named: bool, same_pool: bool, whole: bool, resumed: bool) -> bool {\n    named && same_pool && whole",
+          "defect": "Replace the routes from a listing that did not resume at its cursor."
+        },
+        "a_pool_mark_stands_at_zero": {
+          "function": "rtdb_adapter_api::evidence::routes::step::pool_mark",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position > 0 && position <= covered",
+          "replace": "pub(super) fn pool_mark(same_pool: bool, position: u64, covered: u64) -> bool {\n    same_pool && position <= covered",
+          "defect": "Accept a pool mark at position zero."
+        },
+        "a_route_is_listed_at_zero": {
+          "function": "rtdb_adapter_api::evidence::routes::step::route_listed",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && position > 0 && generation > 0",
+          "replace": "pub(super) fn route_listed(same_pool: bool, position: u64, generation: u64) -> bool {\n    same_pool && generation > 0",
+          "defect": "List a route at position zero."
+        },
+        "an_expiry_of_another_pool_is_valid": {
+          "function": "rtdb_adapter_api::evidence::routes::step::expiry_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "same_pool && after < u64::MAX",
+          "replace": "after < u64::MAX",
+          "defect": "Accept the expiry of a cursor of another pool."
+        },
+        "a_pool_event_names_a_database": {
+          "function": "rtdb_adapter_api::evidence::routes::step::pool_event",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    unnamed && generation == 0 && same_pool",
+          "replace": "pub(super) fn pool_event(unnamed: bool, generation: u64, same_pool: bool) -> bool {\n    generation == 0 && same_pool",
+          "defect": "Accept a pool event that names a database."
+        },
+        "a_movement_in_another_journal_is_valid": {
+          "function": "rtdb_adapter_api::evidence::routes::step::movement_valid",
+          "file": "rust/crates/adapter-api/src/evidence/routes/step.rs",
+          "find": "pub(super) fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    distinct && from_pool && to_pool && own_side",
+          "replace": "pub(super) fn movement_valid(distinct: bool, from_pool: bool, to_pool: bool, own_side: bool) -> bool {\n    distinct && from_pool && to_pool",
+          "defect": "Accept a movement that stands in the journal of neither side."
+        },
+        "a_batch_identity_has_any_length": {
+          "function": "rtdb_adapter_api::proof::proof_w45_step::batch_fits",
+          "file": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+          "find": "id == 16 && genesis > 0",
+          "replace": "genesis > 0",
+          "defect": "Accept a batch identity that is not sixteen bytes."
+        },
+        "a_start_identity_has_any_length": {
+          "function": "rtdb_adapter_api::proof::proof_w45_step::start_fits",
+          "file": "rust/crates/adapter-api/src/proof/proof_w45_step.rs",
+          "find": "id == 16 && chain == 32",
+          "replace": "chain == 32",
+          "defect": "Accept a start identity that is not sixteen bytes."
+        },
+        "the_first_open_header_closes": {
+          "function": "rtdb_adapter_api::status::admission::step::select_header",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "None => Header::Keep(next),",
+          "replace": "None => Header::Closed(next),",
+          "defect": "Close the exchange on its first open header."
+        },
+        "a_closed_exchange_projects": {
+          "function": "rtdb_adapter_api::status::admission::step::projects_exchange",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "may_settle(closed, matches!",
+          "replace": "may_settle(false, matches!",
+          "defect": "Project an exchange whose evidence is closed."
+        },
+        "closed_detail_reads_as_metadata": {
+          "function": "rtdb_adapter_api::status::admission::step::priority",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn priority(metadata_closed: bool, detail_closed: bool, read: bool, deadline: bool) -> Priority {\n    if metadata_closed {\n        Priority::Metadata\n    } else if detail_closed {\n        Priority::Detail\n",
+          "replace": "pub(super) fn priority(metadata_closed: bool, detail_closed: bool, read: bool, deadline: bool) -> Priority {\n    if metadata_closed {\n        Priority::Metadata\n    } else if detail_closed {\n        Priority::Metadata\n",
+          "defect": "Blame the metadata where only the detail is closed."
+        },
+        "a_fork_body_needs_metadata": {
+          "function": "rtdb_adapter_api::status::admission::step::fork_body",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn fork_body(decides: bool, metadata: Option<bool>) -> bool {\n    decides && match metadata { None => true,",
+          "replace": "pub(super) fn fork_body(decides: bool, metadata: Option<bool>) -> bool {\n    decides && match metadata { None => false,",
+          "defect": "Refuse the fork verdict of a body that has no metadata beside it."
+        },
+        "a_closed_key_is_inspected": {
+          "function": "rtdb_adapter_api::status::admission::step::key_failure",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn key_failure(unverifiable: bool, elsewhere: bool, closed: bool) -> KeyFailure {\n    if unverifiable {\n        KeyFailure::Unverifiable\n    } else if elsewhere {\n        KeyFailure::Elsewhere\n    } else if closed {\n        KeyFailure::Expired\n",
+          "replace": "pub(super) fn key_failure(unverifiable: bool, elsewhere: bool, closed: bool) -> KeyFailure {\n    if unverifiable {\n        KeyFailure::Unverifiable\n    } else if elsewhere {\n        KeyFailure::Elsewhere\n    } else if closed {\n        KeyFailure::Inspect\n",
+          "defect": "Inspect a key whose evidence is closed."
+        },
+        "a_decided_fork_stays_unknown": {
+          "function": "rtdb_adapter_api::status::admission::step::effect",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "pub(super) fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> Effect {\n    if not_applied {\n        Effect::Admit\n    } else if discarded {\n        Effect::Ended\n    } else if decides_fork {\n        Effect::Admit",
+          "replace": "pub(super) fn effect(not_applied: bool, discarded: bool, decides_fork: bool) -> Effect {\n    if not_applied {\n        Effect::Admit\n    } else if discarded {\n        Effect::Ended\n    } else if decides_fork {\n        Effect::Unknown",
+          "defect": "Leave the effect unknown although the fork was decided."
+        },
+        "a_pin_refusal_loses_its_class": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::pin_fields_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "(class_number(class), bytes)",
+          "replace": "(class_number(None), bytes)",
+          "defect": "Drop the class of a full pin."
+        },
+        "every_field_of_a_read_is_limited": {
+          "function": "rtdb_adapter_api::status::retired_wire_step::query_limit",
+          "file": "rust/crates/adapter-api/src/status/retired_wire_step.rs",
+          "find": "read_message(message) && queries_field(field)",
+          "replace": "read_message(message)",
+          "defect": "Limit every field of the read message."
+        },
+        "a_request_without_a_repeat_is_not_final": {
+          "function": "rtdb_adapter_api::status::verdict::step::final_request",
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Refuse a final request that says nothing on repetition."
+        },
+        "an_answer_without_a_stream_is_streamed": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::streamed",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "pub(super) fn streamed(stream: usize, repeated: usize) -> Option<bool> {\n    if stream == 0 {\n        Some(false)\n",
+          "replace": "pub(super) fn streamed(stream: usize, repeated: usize) -> Option<bool> {\n    if stream == 0 {\n        Some(true)\n",
+          "defect": "Call an answer without stream frames streamed."
+        },
+        "a_corpus_counts_negative_documents": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::corpus_sound",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "documents >= 0 && length >= 0",
+          "replace": "length >= 0",
+          "defect": "Accept a corpus with a negative count of documents."
         }
       },
       "in_part": [
@@ -158286,6 +158538,13 @@
           "find": "WriteUse::unknown()",
           "replace": "WriteUse { erases: true, writes: true, reads: true }",
           "defect": "Demand the right to erase before any statement erases."
+        },
+        "returning_rows_need_no_schema": {
+          "function": "rtdb_session::session::state::transaction_step::returning_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "returning_access(schema, key.is_some(), missing, retry)",
+          "replace": "returning_access(true, key.is_some(), missing, retry)",
+          "defect": "Permit RETURNING without a schema."
         }
       }
     },
