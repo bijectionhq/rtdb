@@ -202,6 +202,66 @@ class InPlace(unittest.TestCase):
             in_place.os.environ["VERUS_Z3_PATH"] = "/custom"
             self.assertEqual(in_place.verus_env(), {"VERUS_Z3_PATH": "/custom"})
 
+    def test_solver_defaults_follow_cache_and_cpu_count(self):
+        solver = in_place.Solver()
+        with patch.object(in_place.os, "cpu_count", return_value=32):
+            self.assertEqual(solver.flags({"VERUS_Z3_PATH": "/bin/verus-z3-cache"}),
+                             ["-V", "spinoff-all", "--num-threads", "8"])
+            self.assertEqual(solver.flags({"VERUS_Z3_PATH": "/bin/z3"}), ["--num-threads", "8"])
+        with patch.object(in_place.os, "cpu_count", return_value=None):
+            self.assertEqual(solver.flags({}), ["--num-threads", "4"])
+
+    def test_solver_environment_and_invalid_values(self):
+        solver = in_place.Solver()
+        env = {"BIJECTION_VERUS_THREADS": "12", "BIJECTION_VERUS_SPINOFF_ALL": "1"}
+        self.assertEqual(solver.flags(env), ["-V", "spinoff-all", "--num-threads", "12"])
+        env.update(VERUS_Z3_PATH="verus-z3-cache", BIJECTION_VERUS_SPINOFF_ALL="0")
+        self.assertEqual(solver.flags(env), ["--num-threads", "12"])
+        for value in ("0", "-1", "many"):
+            with self.assertRaisesRegex(SystemExit, "BIJECTION_VERUS_THREADS"):
+                solver.flags(dict(env, BIJECTION_VERUS_THREADS=value))
+        with self.assertRaisesRegex(SystemExit, "BIJECTION_VERUS_SPINOFF_ALL"):
+            solver.flags(dict(env, BIJECTION_VERUS_SPINOFF_ALL="2"))
+
+    def test_cli_overrides_solver_environment(self):
+        registry = self.root / "registry.json"
+        registry.write_text(in_place.json.dumps({"crates": {CRATE: self.entry}}))
+        for switch, setting, expected in (("--spinoff-all", "0", ["-V", "spinoff-all"]),
+                                          ("--no-spinoff-all", "1", [])):
+            argv = ["in_place.py", CRATE, "--verify", switch, "--num-threads", "3"]
+            with patch.object(sys, "argv", argv), patch.object(in_place, "REGISTRY", registry), \
+                    patch.object(in_place, "problems", return_value=[]), patch.object(in_place, "prove") as prove:
+                in_place.main()
+                solver = prove.call_args.kwargs["solver"]
+                env = {"BIJECTION_VERUS_THREADS": "7", "BIJECTION_VERUS_SPINOFF_ALL": setting}
+                self.assertEqual(solver.flags(env), [*expected, "--num-threads", "3"])
+
+    def test_focus_reuses_dependencies_and_wrapper(self):
+        env = {"RUSTC_WRAPPER": "sccache", "BIJECTION_VERUS_TARGET_DIR": "target/shared",
+               "BIJECTION_VERUS_THREADS": "2"}
+        tools = {"verus-z3-cache": "/bin/verus-z3-cache", "z3": "/bin/z3"}
+        with patch.object(in_place, "ROOT", self.root), patch.dict(in_place.os.environ, env, clear=True), \
+                patch.object(in_place.shutil, "which", side_effect=tools.get), patch.object(subprocess, "run") as run:
+            in_place.execute(self.root, CRATE, self.entry, *in_place.focus("rule"))
+            clean, focus = run.call_args_list
+            self.assertEqual(clean.args[0][2:], ["clean", "--locked", "--package", "rtdb-small",
+                                                "--target-dir", "target/shared/verus-partial"])
+            args = focus.args[0]
+            self.assertEqual(args[args.index("--target-dir"):],
+                             ["--target-dir", "target/shared", "--", "-V", "spinoff-all", "--num-threads", "2",
+                              "--verify-only-module", "rule"])
+            for call in (clean, focus):
+                self.assertEqual(call.kwargs["env"]["RUSTC_WRAPPER"], "sccache")
+                self.assertNotIn("CARGO_TARGET_DIR", call.kwargs["env"])
+
+    def test_default_targets_survive_workspace_refresh_and_datum_cleanup(self):
+        with patch.object(in_place, "ROOT", self.root), patch.dict(in_place.os.environ, {}, clear=True):
+            self.assertEqual(in_place.target_dir(self.root / in_place.verus_workspace.PLACE, CRATE), "target")
+            for tree in (self.root / "first", self.root / "second"):
+                target = in_place.target_dir(tree, str(in_place.datum_sources.CRATE))
+                self.assertFalse(Path(target).is_absolute())
+                self.assertEqual((tree / target).resolve(), (self.root / "target/verus-datum").resolve())
+
     def test_a_name_of_two_functions_records_neither(self):
         (self.root / FILE).write_text("""
 pub struct Pair(u8);

@@ -22,6 +22,9 @@ report of that run names every required function as verified. `require_verified_
     in_place.py CRATE --plan             list dirty modules without starting Verus
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
 
+BIJECTION_VERUS_TARGET_DIR selects a persistent build directory relative to the checkout.
+By default the workspace copy keeps its target/ and temporary Datum copies share target/verus-datum.
+
 A pass writes `in_place_verified.json`: what the run named, and the digest of the source that it read. The census counts a
 function of a whole crate by that record alone, and only while the interface and the function's module body are current.
 
@@ -33,6 +36,7 @@ function that must fail and no other. So it does not show what else its edit bre
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -56,7 +60,6 @@ REGISTRY = ROOT / "verification/in_place.json"
 VERIFIED = REGISTRY.with_name("in_place_verified.json")
 RUST = "1.100.0"  # the release that this Verus is built with
 GATED = re.compile(r'(?<!not\()\bfeature = "verus"')  # a condition that no area meets
-TARGET = "target"  # in the copy that `verus_workspace.py` makes
 # A loop with an invariant carries a macro attribute. The areas enable this for themselves.
 HYGIENE = "#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]"
 
@@ -166,23 +169,58 @@ def verus_env() -> dict[str, str]:
     return env
 
 
-def command(root: Path, crate: str, entry: dict, *arguments: str) -> list[str]:
-    name = manifest(root, crate)["package"]["name"]
+@dataclass(frozen=True)
+class Solver:
+    spinoff_all: bool | None = None
+    num_threads: int | None = None
+
+    def flags(self, env: dict[str, str]) -> list[str]:
+        isolate = self.spinoff_all
+        if isolate is None:
+            setting = env.get("BIJECTION_VERUS_SPINOFF_ALL")
+            if setting not in (None, "0", "1"):
+                raise SystemExit("BIJECTION_VERUS_SPINOFF_ALL must be 0 or 1")
+            isolate = (Path(env.get("VERUS_Z3_PATH", "")).name == "verus-z3-cache"
+                       if setting is None else setting == "1")
+        threads = self.num_threads
+        if threads is None:
+            try:
+                threads = int(env.get("BIJECTION_VERUS_THREADS", min(os.cpu_count() or 4, 8)))
+            except ValueError:
+                raise SystemExit("BIJECTION_VERUS_THREADS must be a positive integer") from None
+        if threads < 1:
+            raise SystemExit("--num-threads or BIJECTION_VERUS_THREADS must be a positive integer")
+        return (["-V", "spinoff-all"] if isolate else []) + ["--num-threads", str(threads)]
+
+
+def target_dir(root: Path, crate: str) -> str:
+    if configured := os.environ.get("BIJECTION_VERUS_TARGET_DIR"):
+        return os.path.relpath(ROOT / configured, root)
+    if Path(crate) == datum_sources.CRATE:
+        return os.path.relpath(ROOT / "target/verus-datum", root)
+    return "target"
+
+
+def command(name: str, entry: dict, target: str, *arguments: str) -> list[str]:
     # Never prefix with `name/`: Cargo resolves `name/feature` to a self-dev-dependency when one exists,
     # leaving the target crate's own `verus` feature off during `cargo check`.
     features = ",".join(["verus", *entry.get("features", [])])
     # `focus` proves this crate alone. Of the crates below it, it takes the exported contracts.
     return ["cargo", f"+{RUST}", "verus", "focus", "--locked", "--package", name,
-            "--features", features, "--target-dir", TARGET, "--", *arguments]
+            "--features", features, "--target-dir", target, "--", *arguments]
 
 
-def execute(root: Path, crate: str, entry: dict, *arguments: str) -> tuple[int, str]:
+def execute(root: Path, crate: str, entry: dict, *arguments: str, solver: Solver = Solver()) -> tuple[int, str]:
     """Cargo repeats no report of a crate that it holds built, so the crate itself is always built again."""
     name = manifest(root, crate)["package"]["name"]
+    env = verus_env()
+    target = target_dir(root, crate)
+    flags = [] if "--no-verify" in arguments else solver.flags(env)
+    invocation = command(name, entry, target, *flags, *arguments)
     subprocess.run(["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir",
-                    f"{TARGET}/verus-partial"],  # where `focus` puts what it builds
-                   cwd=root, check=True, capture_output=True)
-    result = subprocess.run(command(root, crate, entry, *arguments), cwd=root, text=True, check=False, env=verus_env(),
+                    f"{target}/verus-partial"],  # where `focus` puts what it builds
+                   cwd=root, check=True, capture_output=True, env=env)
+    result = subprocess.run(invocation, cwd=root, text=True, check=False, env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return result.returncode, result.stdout
 
@@ -201,8 +239,9 @@ def report_of(output: str) -> dict | None:
     return None
 
 
-def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str) -> None:
-    status, output = execute(root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5", *flags)
+def verify(root: Path, crate: str, entry: dict, required: dict, *flags: str, solver: Solver = Solver()) -> None:
+    status, output = execute(root, crate, entry, "--output-json", "--time-expanded", "--multiple-errors", "5",
+                             *flags, solver=solver)
     print(output, end="")
     report = report_of("\n" + output)
     if report is None:
@@ -606,7 +645,8 @@ def dirty_modules(required: dict, current: Snapshot, before: dict, version: str 
     return dirty
 
 
-def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, controls=None, path=VERIFIED) -> int:
+def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, controls=None, path=VERIFIED,
+          solver: Solver = Solver()) -> int:
     current = Snapshot(root, crate)
     before = records(path).get(crate, {})
     required = {}
@@ -630,7 +670,7 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
         if crate_source_digest(root, crate) != current.source:
             raise SystemExit(f"{crate} changed while copying the workspace")
         if len(dirty) == len(required):
-            verify(tree, crate, entry, entry["required"])
+            verify(tree, crate, entry, entry["required"], solver=solver)
         elif dirty:
             package = manifest(root, crate)["package"]["name"].replace("-", "_")
             whole = in_place_gates.Crate(root, crate, package, entry)
@@ -644,7 +684,7 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
                     home = homes[file].get(name, whole.module(file))
                     by_home.setdefault(home, {})[name] = file
                 for home, contracts in by_home.items():
-                    verify(tree, crate, entry, contracts, *focus(home))
+                    verify(tree, crate, entry, contracts, *focus(home), solver=solver)
         modules = {}
         named = places(root, crate, entry)
         for mod in sorted(required):
@@ -656,7 +696,7 @@ def prove(root: Path, crate: str, entry: dict, *, full=False, plan=False, contro
                 modules[mod] = before["modules"][mod]
         passed = True
         for name in pending:
-            if control(tree, crate, entry, name):
+            if control(tree, crate, entry, name, solver=solver):
                 cached[name] = keys[name]
             else:
                 passed = False
@@ -690,7 +730,7 @@ def judged(output: str, root: Path, function: str, file: str) -> bool:
                for where, line, category, _ in answer.failures or [])
 
 
-def control(root: Path, crate: str, entry: dict, name: str) -> bool:
+def control(root: Path, crate: str, entry: dict, name: str, *, solver: Solver) -> bool:
     edit = entry["controls"][name]
     file = entry["required"][edit["function"]]
     # The module is that of the file (following any `#[path = "..."]` declaration): the name follows the type, which may
@@ -702,7 +742,7 @@ def control(root: Path, crate: str, entry: dict, name: str) -> bool:
     original = path.read_text()
     path.write_text(original.replace(edit["find"], edit["replace"], 1))
     try:
-        _, output = execute(root, crate, entry, "--output-json", "--multiple-errors", "5", *focus(module))
+        _, output = execute(root, crate, entry, "--output-json", "--multiple-errors", "5", *focus(module), solver=solver)
         refused = judged(output, root, edit["function"], file)
     finally:
         path.write_text(original)
@@ -747,9 +787,10 @@ def check_datum(args, entry: dict) -> int:
             raise SystemExit(f"{crate}: unexpected dependency {name} {version} from {source}")
         if args.names:
             return check_names(tree, crate, entry)
-        verify(tree, crate, entry, entry["required"])
+        solver = Solver(args.spinoff_all, args.num_threads)
+        verify(tree, crate, entry, entry["required"], solver=solver)
         selected = args.controls or list(entry.get("controls", {}))
-        return 0 if args.verify or all([control(tree, crate, entry, name) for name in selected]) else 1
+        return 0 if args.verify or all([control(tree, crate, entry, name, solver=solver) for name in selected]) else 1
 
 
 def check_names(tree: Path, crate: str, entry: dict) -> int:
@@ -770,7 +811,13 @@ def main() -> int:
     mode.add_argument("--dirty-modules", "--plan", dest="plan", action="store_true",
                       help="show source changes without starting Verus or checking its installed version")
     parser.add_argument("--full", action="store_true", help="force a full crate proof")
+    parser.add_argument("--spinoff-all", action=argparse.BooleanOptionalAction,
+                        help="isolate each function in Z3 (BIJECTION_VERUS_SPINOFF_ALL=0/1, automatic with verus-z3-cache)")
+    parser.add_argument("--num-threads", type=int, metavar="N",
+                        help="Verus worker count (BIJECTION_VERUS_THREADS, default CPU count capped at 8)")
     args = parser.parse_args()
+    if args.num_threads is not None and args.num_threads < 1:
+        parser.error("--num-threads must be a positive integer")
     if args.full:
         if args.names or args.complete or args.plan:
             parser.error("--full requires proof mode")
@@ -809,7 +856,8 @@ def main() -> int:
         with verus_workspace.workspace(ROOT, RUST) as tree:
             return check_names(tree, args.crate, entry)
     selected = None if args.verify else args.controls or list(entry["controls"])
-    return prove(ROOT, args.crate, entry, full=args.full, controls=selected)
+    return prove(ROOT, args.crate, entry, full=args.full, controls=selected,
+                 solver=Solver(args.spinoff_all, args.num_threads))
 
 
 if __name__ == "__main__":
