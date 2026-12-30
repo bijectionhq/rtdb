@@ -38,6 +38,7 @@ RUNNERS = {
     "verification/control_scope.py": "verification/run.py --selftest-verus-coverage",
     "verification/mutants.py": "verification/run.py --selftest-verus-coverage",
     "verification/rtdb/run_area.py": "verification/run.py --selftest-verus-coverage",
+    "verification/rtdb/macro_sources.py": "verification/run.py --selftest-verus-coverage",
     "verification/rtdb/queue_estate.py": "verification/verify_queue_selftest.py",
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
     "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",

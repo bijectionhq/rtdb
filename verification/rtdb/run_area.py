@@ -28,7 +28,7 @@ DEPENDENCIES = ROOT / "verification/rtdb/dependencies"
 TOOLS = "verification/rtdb/tools.env"
 SHARED = {
     "verification/run.py", "verification/mutants.py", "verification/control_scope.py",
-    "verification/rtdb/run_area.py", "verification/rtdb/datum_sources.py",
+    "verification/rtdb/run_area.py", "verification/rtdb/datum_sources.py", "verification/rtdb/macro_sources.py",
     "verification/rtdb/gate.py", TOOLS,
 }
 # Cargo resolves the derives of an area with `macros`. All four files name the pinned Logkeeper commit.
@@ -74,9 +74,9 @@ def pinned_sources(objects, manifests):
     return revision, captured
 
 
-def area_inputs(manifest):
+def area_inputs(manifest, changed=()):
     config = json.loads(manifest.read_bytes())
-    paths = {*run.verus_paths(manifest), *run.macro_inputs(config), *config.get("caller_sources", []),
+    paths = {*run.verus_paths(manifest), *run.macro_sources.inputs(ROOT, config, changed), *config.get("caller_sources", []),
              *(CARGO if config.get("macros") else ()), *(PINS if "logkeeper_sources" in config else ())}
     if any(Path(path).is_relative_to(run.datum_sources.CRATE) for path in paths):
         paths.update(CARGO)
@@ -89,7 +89,7 @@ def affected_areas(paths, available):
     changed = {ROOT / path for path in paths}
     affected = set()
     for name, manifest in available.items():
-        if changed & area_inputs(manifest) or any(
+        if changed & area_inputs(manifest, changed) or any(
             path.is_relative_to(manifest.parent) or path.is_relative_to(FOREIGN) for path in changed
         ):
             affected.add(name)

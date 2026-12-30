@@ -34,7 +34,7 @@ import blame
 import control_scope
 import mutants
 from native_cases import CASES as NATIVE_CASES
-from rtdb import datum_sources
+from rtdb import datum_sources, macro_sources
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -257,15 +257,11 @@ def logkeeper_sources(config):
     return paths
 
 
-def macro_inputs(config):
-    """What the derives that an area names under `macros` are built from."""
-    return {Path("rust/crates") / crate / file for crate in config.get("macros", []) for file in ("Cargo.toml", "src/lib.rs")}
-
-
 def macro_flags(args, config, scratch):
     """The derives that an area expands. Each is built once in a run, with the repository's Rust, which is that of Verus."""
     flags = []
-    for crate in config.get("macros", []):
+    for path in macro_sources.crates(config):
+        crate = path.name
         package = f"rtdb-{crate}"
         library = package.replace("-", "_")
         directory = scratch / "macros" / crate
@@ -676,8 +672,37 @@ def verus_coverage_selftest():
                 with patch(__name__ + ".run_case_with_timeout", return_value=empty), \
                         self.assertRaisesRegex(ValueError, "not one procedural macro"):
                     macro_flags(options, config, scratch / "other")
-            self.assertEqual({str(path) for path in macro_inputs(config)},
-                             {"rust/crates/codec-derive/Cargo.toml", "rust/crates/codec-derive/src/lib.rs"})
+
+        def test_derive_modules_select_their_areas_and_change_evidence(self):
+            sys.path.insert(0, str(ROOT / "verification/rtdb"))
+            import run_area
+            with tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                area = root / self.area
+                area.mkdir(parents=True)
+                manifest = area / "area.json"
+                manifest.write_text(json.dumps({"macros": ["codec-derive"]}))
+                (area / "proof.rs").write_text("fn main() {}")
+                crate = root / "rust/crates/codec-derive"
+                module = crate / "src/codec/tag.rs"
+                module.parent.mkdir(parents=True)
+                (crate / "Cargo.toml").write_text('[package]\nname = "rtdb-codec-derive"\n[lib]\nproc-macro = true\n')
+                (crate / "src/lib.rs").write_text("mod codec;")
+                (crate / "src/codec.rs").write_text("mod tag;")
+                module.write_text("const TAG: u8 = 1;")
+                key = module.relative_to(root).as_posix()
+                with (patch.object(run_area, "ROOT", root), patch.object(run_area.run, "ROOT", root),
+                      patch.object(run_area, "FOREIGN", root / "verification/verus/foreign_contracts")):
+                    before = run_area.area_input_digests(manifest)
+                    self.assertIn((crate / "src/codec.rs").relative_to(root).as_posix(), before)
+                    self.assertIn("rust/crates/codec-derive/src/lib.rs", before)
+                    self.assertIn("rust/crates/codec-derive/Cargo.toml", before)
+                    module.write_text("const TAG: u8 = 2;")
+                    self.assertNotEqual(before[key], run_area.area_input_digests(manifest)[key])
+                    module.unlink()
+                    self.assertEqual(run_area.affected_areas({key}, {"fixture": manifest}), {"fixture"})
+                    manifest.write_text("{}")
+                    self.assertEqual(run_area.affected_areas({key}, {"fixture": manifest}), set())
 
         def test_required_function_needs_its_own_successful_solver_result(self):
             manifest = {"required_functions": {"proof::laws::required": str(self.area / "proof.rs")}}
@@ -1062,6 +1087,7 @@ def main():
         ROOT / "verification/native_cases.py",
         ROOT / "verification/mutants.py",
         ROOT / "verification/control_scope.py",
+        ROOT / "verification/rtdb/macro_sources.py",
         ROOT / "verification/cases/original-list.txt",
         ROOT / "verification/rtdb/lean-toolchain",
         ROOT / "verification/rtdb/lakefile.lean",
@@ -1076,7 +1102,7 @@ def main():
         source_paths.update(ROOT / relative for relative in verus_paths(manifest))
         config = json.loads(manifest.read_bytes())
         source_paths.update(ROOT / path for path in config.get("caller_sources", []))
-        source_paths.update(ROOT / path for path in macro_inputs(config))
+        source_paths.update(ROOT / path for path in macro_sources.inputs(ROOT, config))
         if config.get("foreign_contracts"):
             source_paths.add(ROOT / "verification/verus/foreign_contracts/leaves.json")
     source_paths.update(ROOT / path for path in (

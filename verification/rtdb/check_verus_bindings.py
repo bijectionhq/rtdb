@@ -8,6 +8,7 @@ and every control's `expect` entry names a staged file that still defines that f
 Expected diagnostics use the runner's file, bare function name and category.
 Each control must mutate at least one source and name at least one expected failure.
 Caller sources must resolve for the runner's input hashes but do not stage files for proof or mutation.
+Procedural macro inputs must resolve to the package and library that the runner builds.
 The runner needs a staged proof.rs and reserves the control names baseline and mutants.
 Selected foreign contracts must name staged models defining the registered functions.
 """
@@ -20,12 +21,14 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 
 # The landing gate uses -I, which omits the script directory from sys.path.
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import datum_sources
+import macro_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 PATH_ATTRIBUTE = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
@@ -112,11 +115,47 @@ def foreign_problems(root, area, names, sources):
     return problems
 
 
+def macro_problems(root, area, config):
+    try:
+        inputs = macro_sources.inputs(root, config)
+    except ValueError as error:
+        return [f"{area.name}: {error}"]
+    problems = []
+    for path in sorted(inputs):
+        source = root / path
+        if not source.resolve().is_relative_to(root) or not source.is_file():
+            problems.append(f"{area.name}: macro input {path} is not a repository file")
+            continue
+        if path.name == "Cargo.toml":
+            package = f"rtdb-{path.parent.name}"
+            try:
+                manifest = tomllib.loads(source.read_text())
+            except tomllib.TOMLDecodeError as error:
+                problems.append(f"{area.name}: cannot read {path}: {error}")
+                continue
+            declared = manifest.get("package")
+            if not isinstance(declared, dict) or declared.get("name") != package:
+                problems.append(f"{area.name}: {path} must declare package {package}")
+            library = manifest.get("lib", {})
+            target = package.replace("-", "_")
+            if not isinstance(library, dict) or library.get("proc-macro") is not True or library.get("name", target) != target:
+                problems.append(f"{area.name}: {path} must declare procedural macro {target}")
+            elif library.get("path", "src/lib.rs") != "src/lib.rs":
+                problems.append(f"{area.name}: {path} must build the registered src/lib.rs")
+        elif path.name == "lib.rs" and path.parent.name == "src":
+            for name in PLAIN_MOD.findall(PATH_MOD.sub("", source.read_text())):
+                candidates = (path.parent / f"{name}.rs", path.parent / name / "mod.rs")
+                if not any(candidate in inputs for candidate in candidates):
+                    problems.append(f"{area.name}: macro input {path} declares `mod {name};` without a source")
+    return problems
+
+
 def area_problems(root, manifest):
     root = root.resolve()
     area = manifest.parent
     config = json.loads(manifest.read_text())
     sources, problems = harness_sources(root, area)
+    problems.extend(macro_problems(root, area, config))
     if config.get("foreign_contracts"):
         problems.extend(foreign_problems(root, area, config["foreign_contracts"], sources))
 
@@ -335,6 +374,43 @@ class BindingTests(unittest.TestCase):
             self.assertEqual(check(root), [])
             caller.rename(caller.with_name("moved.rs"))
             self.assertEqual(check(root), [f"sample: caller source {relative} is not a file"])
+
+    def test_derive_inputs_are_required_but_do_not_stage_proof_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            self.rewrite_manifest(area, lambda manifest: manifest.update(macros=["demo-derive"]))
+            relative = Path("rust/crates") / "demo-derive"
+            crate = root / relative
+            self.assertEqual(check(root), [
+                f"sample: macro input {relative}/{path} is not a repository file"
+                for path in ("Cargo.toml", "src/lib.rs")
+            ])
+            (crate / "src").mkdir(parents=True)
+            cargo = crate / "Cargo.toml"
+            cargo.write_text('[package]\nname = "other"\n[lib]\nproc-macro = false\n')
+            (crate / "src/lib.rs").write_text("mod tag;\n")
+            self.assertEqual(check(root), [
+                f"sample: {relative}/Cargo.toml must declare package rtdb-demo-derive",
+                f"sample: {relative}/Cargo.toml must declare procedural macro rtdb_demo_derive",
+                f"sample: macro input {relative}/src/lib.rs declares `mod tag;` without a source",
+            ])
+            cargo.write_text('[package]\nname = "rtdb-demo-derive"\n[lib]\nproc-macro = true\n')
+            tag = crate / "src/tag.rs"
+            tag.write_text("fn tag() {}")
+            self.assertEqual(check(root), [])
+            self.rewrite_manifest(area, lambda manifest: manifest["required_functions"].update(
+                {"proof::tag": tag.relative_to(root).as_posix()},
+            ))
+            self.assertEqual(check(root), [
+                f"sample required proof::tag: {relative}/src/tag.rs is not staged by the harness",
+            ])
+
+    def test_derive_names_cannot_redirect_macro_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root, area, _ = self.fixture(directory)
+            for names in ("demo", [None], ["../demo"], ["/demo"]):
+                self.rewrite_manifest(area, lambda manifest: manifest.update(macros=names))
+                self.assertEqual(check(root), ["sample: macros must be a list of crate names"])
 
     def test_existing_unmounted_source_cannot_supply_evidence_or_controls(self):
         with tempfile.TemporaryDirectory() as directory:
