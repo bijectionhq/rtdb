@@ -780,12 +780,9 @@ impl SessionState {
         let (unresolved, report) = transaction_step::failed_lookup(scope.is_some(), found, recorded);
         if let Some(scope) = scope { scope.key_open = unresolved; }
         let told = told.with_key(unasked(unresolved));
-        if let Some(at) = report {
-            // The transaction that was committed under the key. It ends the client's question where this write can never be staged again.
-            told.with_context("recorded-tx-id", at.tx_id.0.into())
-        } else {
-            told
-        }
+        transaction_step::recorded_error(told, report, |error, at| {
+            error.with_context("recorded-tx-id", at.tx_id.0.into())
+        })
     }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
         use transaction_step::HeldSource;
@@ -911,7 +908,7 @@ impl SessionState {
         match dispatch {
             ReadBasisDispatch::ReadStaged => self.read_in_transaction().await,
             ReadBasisDispatch::ReusePinned => {
-                let retained = transaction_step::pinned_basis(self.txn.read_source()).ok_or_else(allocation_overflow)?;
+                let retained = transaction_step::require_pin(self.txn.read_source(), allocation_overflow)?;
                 self.at_pinned(&retained.basis, self.effective_timezone().to_owned())
             }
             ReadBasisDispatch::PinFresh => {
@@ -1028,8 +1025,9 @@ impl SessionState {
             let options = SubmitOptions { default_tz: self.settings().timezone().to_owned(), ..SubmitOptions::default() };
             let result = self.submit_to(self.database().to_owned(), operation.single(), options, CommitMode::Sync, None, self.commit_key(None)).await
                 .map_err(WriteEnd::into_anomaly)?.applied()?;
-            let Some(result) = transaction_step::executed_result(result) else { return Err(Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")); };
-            return Ok(Some(result));
+            return transaction_step::autocommit_result(result, || {
+                Anomaly::from_code(crate::errors::COMMIT_MODE, "Synchronous submission returned no transaction result")
+            });
         }
         self.stage_operation(operation, false).await?;
         Ok(None)
@@ -1046,18 +1044,21 @@ impl SessionState {
         &mut self, statement: &crate::PreparedSql, arguments: Option<crate::BoundSqlArguments>,
     ) -> Result<rtdb_tx_contract::returned_rows::ReturnedRows> {
         let has_schema = statement.prepared_schema().is_some();
-        let check = |keyed| transaction_step::returning_access(
-            has_schema, keyed, "Prepared statement has no RETURNING result",
+        let check = |key| transaction_step::returning_permission(
+            has_schema, key, "Prepared statement has no RETURNING result",
             "RETURNING requires a transaction without a client retry key",
         ).map_err(|message| Anomaly::from_code(crate::errors::STATEMENT_KIND, message));
-        check(false)?;
+        check(None)?;
         let operation = statement.scheduled_dml(arguments.map(crate::BoundSqlArguments::into_arguments), self.effective_timezone())?;
         self.revalidate().await?;
         self.service.require_writable()?;
         self.require_usable_transaction()?;
         self.require_write()?;
-        let has_key = matches!(&self.txn, TxnState::Writing(tx) if tx.key().is_some());
-        check(has_key)?;
+        let key = match &self.txn {
+            TxnState::Writing(tx) => tx.key(),
+            TxnState::Idle | TxnState::Reading(_) | TxnState::Failed(_) => None,
+        };
+        check(key)?;
         let rows = self.stage_operation(operation, true).await?;
         transaction_step::returning_rows(rows, "The write did not produce its RETURNING result")
             .map_err(|message| Anomaly::from_code(crate::errors::TRANSACTION_STATE, message))
@@ -1122,11 +1123,14 @@ impl SessionState {
         if transaction_step::retry_staged(self.txn.stands(), confirmed_first, applied.is_err(), self.work.is_cancelled()) {
             applied = self.retry_staged_linearizable(operation.operation()).await;
         }
-        let rows = applied?;
-        let TxnState::Writing(tx) = &mut self.txn else {
-            return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing"));
+        let buffer = match &mut self.txn {
+            TxnState::Writing(tx) => Some(&mut tx.buffer),
+            TxnState::Idle | TxnState::Reading(_) | TxnState::Failed(_) => None,
         };
-        tx.buffer.append(operation, &memory)?;
+        let (buffer, rows) = transaction_step::buffer_after_apply(applied, buffer, || {
+            Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A write transaction stopped writing")
+        })?;
+        buffer.append(operation, &memory)?;
         Ok(rows)
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
@@ -1263,13 +1267,13 @@ impl SessionState {
     }
     pub async fn submit_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<SubmittedTx> {
         let reply = self.autonomous(operations, options, CommitMode::Async).await?;
-        transaction_step::submitted_result(reply).ok_or_else(|| {
+        transaction_step::require_submission(reply, || {
             Anomaly::from_code(crate::errors::SUBMIT_RESULT, "Asynchronous submission returned no source position")
         })
     }
     pub async fn execute_tx(&mut self, operations: Vec<TxOp>, options: AutonomousTxOptions) -> Result<TransactionResult> {
         let reply = rtdb_budget::future::boxed_with(&mut *self, |this| this.autonomous(operations, options, CommitMode::Sync)).await?;
-        transaction_step::executed_result(reply).ok_or_else(|| {
+        transaction_step::require_execution(reply, || {
             Anomaly::from_code(crate::errors::EXECUTE_RESULT, "Synchronous execution returned no transaction result")
         })
     }

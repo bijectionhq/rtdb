@@ -152097,6 +152097,16 @@
         "rust/crates/session/src/txn.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::require_submission": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::require_execution": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::autocommit_result": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::require_pin": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::buffer_after_apply": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::recorded_error": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::returning_permission": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::admission::admission_step::authorized_replay": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::timeout::report_timeout": "rust/crates/session/src/statement_time/timeout.rs",
+        "rtdb_session::statement_time::settlement::statement_error": "rust/crates/session/src/statement_time/settlement.rs",
         "rtdb_session::session::state::transaction_step::settings_match": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::buffer_entry": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::session_default": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -152627,6 +152637,76 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_require_submission_defect": {
+          "function": "rtdb_session::session::state::transaction_step::require_submission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitResult::Submitted(sent) => out == Ok(sent),",
+          "replace": "CommitResult::Submitted(sent) => out is Err,",
+          "defect": "Require rejection of a submitted transaction with a source position."
+        },
+        "session_require_execution_defect": {
+          "function": "rtdb_session::session::state::transaction_step::require_execution",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitResult::Executed(result) => out == Ok(result),",
+          "replace": "CommitResult::Executed(result) => out is Err,",
+          "defect": "Require rejection of an executed transaction."
+        },
+        "session_autocommit_result_defect": {
+          "function": "rtdb_session::session::state::transaction_step::autocommit_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Ok(executed) => Ok(Some(executed)),",
+          "replace": "Ok(_) => Ok(None),",
+          "defect": "Report a completed autocommit write as merely staged."
+        },
+        "session_require_pin_defect": {
+          "function": "rtdb_session::session::state::transaction_step::require_pin",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "ReadSource::Pinned(basis) => out == Ok(basis),",
+          "replace": "ReadSource::Pinned(_) => out is Err,",
+          "defect": "Require rejection of a retained snapshot on reuse."
+        },
+        "session_buffer_after_apply_defect": {
+          "function": "rtdb_session::session::state::transaction_step::buffer_after_apply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(target) => out == Ok((target, rows)),",
+          "replace": "Some(_) => out is Err,",
+          "defect": "Require rejecting a successfully applied write with a live buffer."
+        },
+        "session_recorded_error_defect": {
+          "function": "rtdb_session::session::state::transaction_step::recorded_error",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Some(at) => attach(error, at),",
+          "replace": "Some(_) => error,",
+          "defect": "Drop the recorded transaction identifier from a failed write."
+        },
+        "session_returning_permission_defect": {
+          "function": "rtdb_session::session::state::transaction_step::returning_permission",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "returning_access(schema, key.is_some(), missing, retry)",
+          "replace": "returning_access(schema, false, missing, retry)",
+          "defect": "Permit RETURNING under a client retry key."
+        },
+        "session_authorized_replay_defect": {
+          "function": "rtdb_session::admission::admission_step::authorized_replay",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "replay_check(replay)",
+          "replace": "replay_check(None)",
+          "defect": "Skip comparison of an authorized repeated write."
+        },
+        "session_report_timeout_defect": {
+          "function": "rtdb_session::statement_time::timeout::report_timeout",
+          "file": "rust/crates/session/src/statement_time/timeout.rs",
+          "find": "!prior_use_unknown && cancelled",
+          "replace": "!prior_use_unknown || cancelled",
+          "defect": "Misreport an unrelated failure as a timeout."
+        },
+        "session_statement_error_defect": {
+          "function": "rtdb_session::statement_time::settlement::statement_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "retold_error(error, elapsed, timeout)",
+          "replace": "retold_error(error, false, timeout)",
+          "defect": "Preserve a settled cancellation even when the deadline owns it."
+        },
         "session_settings_match_defect": {
           "function": "rtdb_session::session::state::transaction_step::settings_match",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

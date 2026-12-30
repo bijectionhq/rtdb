@@ -306,8 +306,8 @@ impl Admitted<'_> {
     ) -> Result<rtdb_tx_contract::receipt::Receipt> {
         let ports = &self.ports;
         self.check_still_attached()?;
-        let replay = again.map(|write| (write, admission_step::grant_check(self.authorize_write(write))));
-        if let Some(write) = admission_step::replay_check(replay)? {
+        let replay = admission_step::authorized_replay(again, |write| admission_step::grant_check(self.authorize_write(write)))?;
+        if let Some(write) = replay {
             self.transaction_writer().require_recorded(key, write, ports.cancellation).await?;
         }
         let receipt = self.transaction_writer().receipt(key, anchor, ports.cancellation).await?;

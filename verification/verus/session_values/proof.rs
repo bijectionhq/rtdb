@@ -121,6 +121,8 @@ mod applied;
 mod named;
 #[path = "../../../rust/crates/session/src/statement_time/limit.rs"]
 mod limit;
+#[path = "../../../rust/crates/session/src/statement_time/timeout.rs"]
+mod timeout;
 #[path = "../../../rust/crates/session/src/capture/kind.rs"]
 mod capture_kind;
 

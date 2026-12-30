@@ -5,6 +5,8 @@ use std::{future::Future, sync::Arc, time::Duration};
 mod limit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settlement;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod timeout;
 
 use limit::Limit;
 use settlement::StepEnd;
@@ -81,8 +83,9 @@ impl StatementTime {
     /// What the client reads for `error`, with which a step ended after the time had run out. An error that leaves a
     /// write unsettled, or that has another reason than the cancelled work, is told as it is.
     pub fn retold(error: Anomaly) -> Anomaly {
-        let timeout = limit::report_timeout(error.prior_use_unknown(), error.is(&Kind::Interrupted(InterruptedKind::Cancelled)));
-        settlement::retold_error(error, timeout, timed_out)
+        let unknown = error.prior_use_unknown();
+        let cancelled = error.is(&Kind::Interrupted(InterruptedKind::Cancelled));
+        settlement::statement_error(error, unknown, cancelled, timed_out)
     }
 
     fn lapsed(&self) -> bool {

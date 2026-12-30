@@ -21,7 +21,7 @@
     "proof::statement_instant::StatementInstant::pinned": "rust/crates/lang/src/context/statement_instant.rs",
     "proof::statement_instant::StatementInstant::as_instant": "rust/crates/lang/src/context/statement_instant.rs",
     "proof::statement_instant::StatementInstant::is_pinned": "rust/crates/lang/src/context/statement_instant.rs",
-    "proof::limit::report_timeout": "rust/crates/session/src/statement_time/limit.rs",
+    "proof::timeout::report_timeout": "rust/crates/session/src/statement_time/timeout.rs",
     "proof::carried::Tick::saturating_duration_since": "verification/verus/session_values/proof.rs",
     "proof::carried::Tick::checked_add": "verification/verus/session_values/proof.rs",
     "proof::carried::Scope::clone": "verification/verus/session_values/proof.rs",
@@ -237,14 +237,14 @@
       "defect": "A timeout replaces a cancellation whose earlier write outcome is unknown.",
       "mutate": [
         {
-          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "file": "rust/crates/session/src/statement_time/timeout.rs",
           "find": "!prior_use_unknown && cancelled",
           "replace": "cancelled"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/session/src/statement_time/limit.rs",
+          "file": "rust/crates/session/src/statement_time/timeout.rs",
           "function": "report_timeout",
           "category": "postcondition not satisfied"
         }

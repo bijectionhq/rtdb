@@ -182,3 +182,15 @@ pub(super) fn race_end<T>(completed: Option<T>) -> Option<StepEnd<T>> {
 pub(super) fn cancelled_end<T>(value: T) -> StepEnd<T> {
     StepEnd::AfterCancellation(value)
 }
+
+/// Never replace a cancellation that leaves the outcome of an earlier write unknown.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires cancelled && !unknown ==> call_requires(timeout, ()),
+    ensures
+        unknown || !cancelled ==> out == error,
+        cancelled && !unknown ==> call_ensures(timeout, (), out),
+))]
+pub(super) fn statement_error<E, F: FnOnce() -> E>(error: E, unknown: bool, cancelled: bool, timeout: F) -> E {
+    let elapsed = super::timeout::report_timeout(unknown, cancelled);
+    retold_error(error, elapsed, timeout)
+}

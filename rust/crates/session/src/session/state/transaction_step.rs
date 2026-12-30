@@ -1066,3 +1066,108 @@ pub(super) fn renewed_work<T, F: FnOnce() -> T>(cancelled: bool, child: F) -> Op
 pub(super) fn restore_progress<E, F: FnOnce() -> Result<(), E>>(empty: bool, authorize: F) -> Result<(), E> {
     if empty { Ok(()) } else { authorize() }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(reply is Submitted) ==> call_requires(missing, ()),
+    ensures match reply {
+        CommitResult::Submitted(sent) => out == Ok(sent),
+        CommitResult::NoTransaction | CommitResult::Executed(_) =>
+            out matches Err(reason) && call_ensures(missing, (), reason),
+    },
+))]
+pub(super) fn require_submission<E, R, F: FnOnce() -> R>(reply: CommitResult<E>, missing: F) -> Result<SubmittedTx<E>, R> {
+    match submitted_result(reply) {
+        Some(sent) => Ok(sent),
+        None => Err(missing()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(reply is Executed) ==> call_requires(missing, ()),
+    ensures match reply {
+        CommitResult::Executed(result) => out == Ok(result),
+        CommitResult::NoTransaction | CommitResult::Submitted(_) =>
+            out matches Err(reason) && call_ensures(missing, (), reason),
+    },
+))]
+pub(super) fn require_execution<E, R, F: FnOnce() -> R>(reply: CommitResult<E>, missing: F) -> Result<TransactionResult<E>, R> {
+    match executed_result(reply) {
+        Some(executed) => Ok(executed),
+        None => Err(missing()),
+    }
+}
+
+/// A missing synchronous result cannot look like a successfully staged write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(reply is Executed) ==> call_requires(missing, ()),
+    ensures match reply {
+        CommitResult::Executed(result) => out == Ok(Some(result)),
+        CommitResult::NoTransaction | CommitResult::Submitted(_) =>
+            out matches Err(reason) && call_ensures(missing, (), reason),
+    },
+))]
+pub(super) fn autocommit_result<E, R, F: FnOnce() -> R>(
+    reply: CommitResult<E>, missing: F,
+) -> Result<Option<TransactionResult<E>>, R> {
+    match require_execution(reply, missing) {
+        Ok(executed) => Ok(Some(executed)),
+        Err(reason) => Err(reason),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !(source is Pinned) ==> call_requires(missing, ()),
+    ensures match source {
+        ReadSource::Pinned(basis) => out == Ok(basis),
+        ReadSource::Fresh | ReadSource::Declared(_) | ReadSource::Staged(_) =>
+            out matches Err(reason) && call_ensures(missing, (), reason),
+    },
+))]
+pub(super) fn require_pin<D, P, W, E, F: FnOnce() -> E>(source: ReadSource<D, P, W>, missing: F) -> Result<P, E> {
+    match pinned_basis(source) {
+        Some(retained) => Ok(retained),
+        None => Err(missing()),
+    }
+}
+
+/// Application failure takes precedence over losing the transaction's buffer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires applied is Ok && buffer is None ==> call_requires(stopped, ()),
+    ensures match applied {
+        Err(reason) => out == Err(reason),
+        Ok(rows) => match buffer {
+            Some(target) => out == Ok((target, rows)),
+            None => out matches Err(reason) && call_ensures(stopped, (), reason),
+        },
+    },
+))]
+pub(super) fn buffer_after_apply<B, T, E, F: FnOnce() -> E>(
+    applied: Result<T, E>, buffer: Option<B>, stopped: F,
+) -> Result<(B, T), E> {
+    match (applied, buffer) {
+        (Err(reason), _) => Err(reason),
+        (Ok(rows), Some(target)) => Ok((target, rows)),
+        (Ok(_), None) => Err(stopped()),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires recorded matches Some(at) ==> call_requires(attach, (error, at)),
+    ensures match recorded {
+        None => out == error,
+        Some(at) => call_ensures(attach, (error, at), out),
+    },
+))]
+pub(super) fn recorded_error<E, T, F: FnOnce(E, T) -> E>(error: E, recorded: Option<T>, attach: F) -> E {
+    match recorded {
+        Some(at) => attach(error, at),
+        None => error,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if !schema { Err(missing) } else if key is Some { Err(retry) } else { Ok(()) },
+))]
+pub(super) fn returning_permission<K, E>(schema: bool, key: Option<K>, missing: E, retry: E) -> Result<(), E> {
+    returning_access(schema, key.is_some(), missing, retry)
+}

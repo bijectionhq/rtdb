@@ -377,3 +377,25 @@ pub(super) fn replica_access<C, E, F: FnOnce() -> E>(scoped: Option<(C, bool)>, 
         Err(()) => Err(denied()),
     }
 }
+
+/// Only a repeated write needs a grant, and the comparison must use that very write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires again matches Some(write) ==> call_requires(authorize, (write,)),
+    ensures match again {
+        None => out == Ok(None),
+        Some(write) => match out {
+            Ok(Some(checked)) => checked == write && call_ensures(authorize, (write,), Ok::<(), E>(())),
+            Ok(None) => false,
+            Err(reason) => call_ensures(authorize, (write,), Err::<(), E>(reason)),
+        },
+    },
+))]
+pub(super) fn authorized_replay<T: Copy, E, F: FnOnce(T) -> Result<(), E>>(
+    again: Option<T>, authorize: F,
+) -> Result<Option<T>, E> {
+    let replay = match again {
+        Some(write) => Some((write, authorize(write))),
+        None => None,
+    };
+    replay_check(replay)
+}
