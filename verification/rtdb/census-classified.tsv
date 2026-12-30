@@ -693,7 +693,7 @@ rust/crates/adapter-api/src/typed/encode.rs	query_to_wire	shell	Checks the conti
 rust/crates/adapter-api/src/typed/encode.rs	rank_to_wire	shell	one wire form for each ranking
 rust/crates/adapter-api/src/typed/encode.rs	ranked_shape	shell	Copies ranking parameters and checks fusion before encoding its components.
 rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fields of a registry
-rust/crates/adapter-api/src/typed/encode.rs	row_shape	shell	Maps each ordered, primary, unit or strict page to the wire with its projection and continuation.
+rust/crates/adapter-api/src/typed/encode.rs	row_shape	shell	Renders the projection, limit and page source selected by row_page_step with the corresponding keyset or cell window.
 rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	Copies the selection and renders the ID flag and optional column list from change_fields.
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_code	shell	one wire enum code for each spatial relation

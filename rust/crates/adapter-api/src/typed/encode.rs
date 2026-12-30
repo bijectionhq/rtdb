@@ -489,45 +489,22 @@ pub fn query_to_wire(
 
 fn row_shape(shape: &Shape) -> Option<proto::query::Shape> {
     use proto::query as q;
-    let projected = |project: &Projection| Some(projection_to_wire(project));
-    Some(match shape {
-        Shape::Rows {
-            project,
-            order,
-            limit,
-            after,
-        } => q::Shape::Rows(q::Rows {
-            project: projected(project),
-            order: order_to_wire(order),
-            limit: *limit,
-            after: after.as_ref().map(keyset_to_wire),
+    use shape_step::RowSource;
+    let (project, limit, source) = shape_step::row_page_step(shape)?;
+    let project = Some(projection_to_wire(project));
+    Some(match source {
+        RowSource::Ordered(order, after) => q::Shape::Rows(q::Rows {
+            project, order: order_to_wire(order), limit, after: after.as_ref().map(keyset_to_wire),
         }),
-        Shape::UnitRows { project, limit, after } => q::Shape::UnitRows(q::UnitRows {
-            project: projected(project),
-            limit: *limit,
-            after: after.as_ref().map(keyset_to_wire),
+        RowSource::Unit(after) => q::Shape::UnitRows(q::UnitRows {
+            project, limit, after: after.as_ref().map(keyset_to_wire),
         }),
-        Shape::PrimaryRows {
-            project,
-            limit,
-            after,
-            include_system_from,
-        } => q::Shape::PrimaryRows(q::PrimaryRows {
-            project: projected(project),
-            limit: *limit,
-            after: after.as_ref().map(keyset_to_wire),
-            include_system_from: *include_system_from,
+        RowSource::Primary { after, include_system_from } => q::Shape::PrimaryRows(q::PrimaryRows {
+            project, limit, after: after.as_ref().map(keyset_to_wire), include_system_from,
         }),
-        Shape::StrictScan { cells, project, limit } => q::Shape::StrictScan(q::StrictScan {
-            cells: Some(proto::CellWindow { start: Some(cells.start), end: cells.end }),
-            project: projected(project),
-            limit: *limit,
+        RowSource::Strict { start, end } => q::Shape::StrictScan(q::StrictScan {
+            cells: Some(proto::CellWindow { start: Some(start), end }), project, limit,
         }),
-        Shape::Describe | Shape::InstantSeries { .. } | Shape::Count | Shape::CompleteCount
-        | Shape::CountContributors(_)
-        | Shape::Aggregate { .. } | Shape::CompleteGroups { .. } | Shape::Total { .. }
-        | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. } | Shape::Fuse { .. }
-        | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => return None,
     })
 }
 
@@ -685,6 +662,28 @@ mod tests {
         assert_eq!(nearest(""), Some(""));
         assert_eq!(join_name_step("", JoinName::SpatialOrigin), None);
         assert_eq!(join_name_step(&tagged, JoinName::SpatialOrigin), Some(tagged.as_str()));
+    }
+
+    #[test]
+    fn row_pages_keep_explicit_empty_cursors_and_open_cell_windows() {
+        use proto::query::Shape as Wire;
+
+        let primary = Shape::PrimaryRows {
+            project: Projection::Expiry, limit: 7, after: Some(Keyset(vec![])), include_system_from: true,
+        };
+        let Some(Wire::PrimaryRows(page)) = row_shape(&primary) else { panic!() };
+        assert_eq!(page.project, Some(projection_to_wire(&Projection::Expiry)));
+        assert_eq!(page.limit, 7);
+        assert!(page.include_system_from);
+        assert_eq!(page.after, Some(proto::Keyset { values: vec![] }));
+
+        let strict = Shape::StrictScan {
+            cells: rtdb_domain::cell::CellRange::new(0, None).unwrap(), project: Projection::All, limit: 1,
+        };
+        let Some(Wire::StrictScan(scan)) = row_shape(&strict) else { panic!() };
+        assert_eq!(scan.cells, Some(proto::CellWindow { start: Some(0), end: None }));
+        assert_eq!(scan.limit, 1);
+        assert!(row_shape(&Shape::Count).is_none());
     }
 
     #[test]

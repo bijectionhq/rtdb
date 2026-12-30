@@ -324,6 +324,7 @@
         "rtdb_adapter_api::typed::comparison_step::operator": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::predicate_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::row_page_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::join_source_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::series_direction_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::wire_keyset_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1157,6 +1158,27 @@
           "find": "matches!(shape, Shape::Fuse { .. })",
           "replace": "matches!(shape, Shape::Text { .. })",
           "defect": "Attach a request predicate to fusion and omit it from a text ranking."
+        },
+        "adapter_row_page_drops_stamp": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::row_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "include_system_from: *include_system_from",
+          "replace": "include_system_from: false",
+          "defect": "Drop the requested system timestamp from a primary page."
+        },
+        "adapter_row_page_loses_end": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::row_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "RowSource::Strict { start: cells.start, end: cells.end }",
+          "replace": "RowSource::Strict { start: cells.start, end: None }",
+          "defect": "Let a strict scan continue beyond its last cell."
+        },
+        "adapter_row_page_swaps_order": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::row_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "RowSource::Ordered(order.as_slice(), after)",
+          "replace": "RowSource::Unit(after)",
+          "defect": "Replace an explicitly ordered page with a unit index page."
         },
         "adapter_join_loses_left_cursor": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::join_source_step",

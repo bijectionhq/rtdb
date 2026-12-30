@@ -1,7 +1,7 @@
 //! Bind the wire decisions to the original typed query and filter variants.
 
 use rtdb_read::{
-    filter::{KeysetSide, OrderKey},
+    filter::{Keyset, KeysetSide, OrderKey},
     query::{Projection, SeriesDirection, Shape},
 };
 #[cfg(verus_keep_ghost)]
@@ -15,6 +15,49 @@ use super::encode_step::{self, JoinSource};
 ))]
 pub(super) fn predicate_step<P>(shape: &Shape, predicate: P) -> Option<P> {
     encode_step::outer_predicate(matches!(shape, Shape::Fuse { .. }), predicate)
+}
+
+/// A strict scan resumes by cell window. The other pages carry keysets.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RowSource<'a> {
+    Ordered(&'a [OrderKey], &'a Option<Keyset>),
+    Unit(&'a Option<Keyset>),
+    Primary { after: &'a Option<Keyset>, include_system_from: bool },
+    Strict { start: u64, end: Option<u64> },
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *shape {
+        Shape::Rows { project, order, limit, after } =>
+            out matches Some((p, n, RowSource::Ordered(keys, cursor)))
+                && *p == project && n == limit && keys@ == order@ && *cursor == after,
+        Shape::UnitRows { project, limit, after } =>
+            out matches Some((p, n, RowSource::Unit(cursor)))
+                && *p == project && n == limit && *cursor == after,
+        Shape::PrimaryRows { project, limit, after, include_system_from } =>
+            out matches Some((p, n, RowSource::Primary { after: cursor, include_system_from: stamp }))
+                && *p == project && n == limit && *cursor == after && stamp == include_system_from,
+        Shape::StrictScan { cells, project, limit } =>
+            out matches Some((p, n, RowSource::Strict { start, end }))
+                && *p == project && n == limit && start == cells.start && end == cells.end,
+        _ => out is None,
+    },
+))]
+pub(super) fn row_page_step(shape: &Shape) -> Option<(&Projection, u32, RowSource<'_>)> {
+    match shape {
+        Shape::Rows { project, order, limit, after } =>
+            Some((project, *limit, RowSource::Ordered(order.as_slice(), after))),
+        Shape::UnitRows { project, limit, after } => Some((project, *limit, RowSource::Unit(after))),
+        Shape::PrimaryRows { project, limit, after, include_system_from } =>
+            Some((project, *limit, RowSource::Primary { after, include_system_from: *include_system_from })),
+        Shape::StrictScan { cells, project, limit } =>
+            Some((project, *limit, RowSource::Strict { start: cells.start, end: cells.end })),
+        Shape::Describe | Shape::InstantSeries { .. } | Shape::Count | Shape::CompleteCount
+        | Shape::CountContributors(_) | Shape::Aggregate { .. } | Shape::CompleteGroups { .. }
+        | Shape::Total { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. }
+        | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. }
+        | Shape::NearestJoin { .. } => None,
+    }
 }
 
 /// A row cursor belongs to the left page, even when its key is empty.
