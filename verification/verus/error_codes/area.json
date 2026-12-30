@@ -1,6 +1,8 @@
 {
   "summary": "When two error codes are one: the same name, bound to the same kind; and the code that a kind has of its own holds that kind. Whether a code is one of several. Two kinds are one when they are of one variant and carry the same, and a clone of a kind is the same kind. Each kind binds its real wire spelling. Public details determine caller actions and only a non-overload Busy refusal can forward a producer name. Key ranges retain their endpoints or return the declared invalid range refusal. A failed write carries its reason through retries, preserving doubt whenever an earlier attempt may have applied.",
   "caller_sources": [
+    "rust/crates/cell/src/dues/ledger.rs",
+    "rust/crates/cell/src/lifecycle/serving.rs",
     "rust/crates/value/src/error.rs",
     "rust/crates/database/src/errors.rs",
     "rust/crates/tx-contract/src/reservation.rs"
@@ -9,6 +11,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::ledger_step::ledger_answer": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+    "proof::peer_identity::unauthenticated": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
     "proof::public::Detail::of_wire_injective": "rust/crates/value/src/error/public.rs",
     "proof::coercion::Refusal::code": "rust/crates/storage-encoding/src/coercion_refusal.rs",
     "proof::coercion::Refusal::message": "rust/crates/storage-encoding/src/coercion_refusal.rs",
@@ -81,6 +85,41 @@
     "proof::write_end::WriteEnd::into_anomaly": "rust/crates/value/src/error/write_end.rs"
   },
   "controls": {
+    "a_written_entry_reads_as_unshown": {
+      "defect": "Hide an entry that the ledger shows.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),", "replace": "Ok(Some(_)) => Ok(LedgerSays::Unshown),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+    },
+    "a_retired_ledger_reads_as_unshown": {
+      "defect": "Tell a settled erase as one that the ledger does not show.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "if error.code.is(retired) { Ok(LedgerSays::Retired) }", "replace": "if error.code.is(retired) { Ok(LedgerSays::Unshown) }"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+    },
+    "cell_unshown_retired": {
+      "defect": "Treats a missing ledger entry as proof of settlement.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "Ok(None) => Ok(LedgerSays::Unshown)", "replace": "Ok(None) => Ok(LedgerSays::Retired)"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+    },
+    "cell_ledger_accepts_any_error": {
+      "defect": "Treat every failed ledger read as retirement by comparing its code with itself.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "error.code.is(retired)", "replace": "error.code.is(&error.code)"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+    },
+    "cell_ledger_failure_hidden": {
+      "defect": "Hides a failed ledger read as a missing entry.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "find": "else { Err(error) }", "replace": "else { Ok(LedgerSays::Unshown) }"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/ledger/ledger_step.rs", "function": "ledger_answer", "category": "postcondition not satisfied"}]
+    },
+    "cell_peer_identity_permission": {
+      "defect": "Reports a missing peer certificate as a permission denial.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "find": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),\n", "replace": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),\n"}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "function": "unauthenticated", "category": "postcondition not satisfied"}]
+    },
+    "a_missing_certificate_has_another_code": {
+      "defect": "A peer without a certificate is refused under another code name.",
+      "mutate": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "find": "            \"rtdb.cell/peer-identity\",", "replace": "            \"rtdb.cell/peer\","}],
+      "expect": [{"file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs", "function": "unauthenticated", "category": "postcondition not satisfied"}]
+    },
     "an_equal_detail_is_zero": {
       "defect": "Claim that only the detail zero is equal to itself.",
       "mutate": [{"file": "rust/crates/value/src/error/public.rs", "find": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b,", "replace": "#[trigger] Detail::of_wire(a) == #[trigger] Detail::of_wire(b) ==> a == b && a == 0,"}],

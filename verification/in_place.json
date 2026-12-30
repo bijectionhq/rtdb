@@ -21333,10 +21333,6 @@
         "rust/crates/cell/src/lifecycle/seats/seat_run.rs",
         "rust/crates/cell/src/tenure.rs"
       ],
-      "in_part": [
-        "rust/crates/cell/src/dues/ledger.rs",
-        "rust/crates/cell/src/lifecycle/serving.rs"
-      ],
       "required": {
         "rtdb_cell::dues::due_runner::director::one_place": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::tally_of_none": "rust/crates/cell/src/dues/due_runner/director.rs",
@@ -21344,8 +21340,8 @@
         "rtdb_cell::dues::due_runner::director::tally_of_sum": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::dues::due_runner::director::tally_without": "rust/crates/cell/src/dues/due_runner/director.rs",
         "rtdb_cell::store_admission::store_admission_step::a_live_observation_is_within_its_term": "rust/crates/cell/src/store_admission_step.rs",
-        "rtdb_cell::dues::ledger::ledger_answer": "rust/crates/cell/src/dues/ledger.rs",
-        "rtdb_cell::lifecycle::serving::unauthenticated": "rust/crates/cell/src/lifecycle/serving.rs",
+        "rtdb_cell::dues::ledger::ledger_step::ledger_answer": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+        "rtdb_cell::lifecycle::serving::peer_identity::unauthenticated": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
         "rtdb_cell::lifecycle::seats::parking::parking_step::vacate_result": "rust/crates/cell/src/lifecycle/seats/parking/parking_step.rs",
         "rtdb_cell::lifecycle::seats::wake::seating_step::ledger_evidence": "rust/crates/cell/src/lifecycle/seats/wake/seating_step.rs",
         "rtdb_cell::observed::observation_step::position_source": "rust/crates/cell/src/observed/observation_step.rs",
@@ -22629,17 +22625,17 @@
           "defect": "Removing a time that was not the least refreshes the summary."
         },
         "a_written_entry_reads_as_unshown": {
-          "function": "rtdb_cell::dues::ledger::ledger_answer",
-          "file": "rust/crates/cell/src/dues/ledger.rs",
+          "function": "rtdb_cell::dues::ledger::ledger_step::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
           "find": "Ok(Some(entry)) => Ok(LedgerSays::Entry(entry)),",
           "replace": "Ok(Some(_)) => Ok(LedgerSays::Unshown),",
           "defect": "Hide an entry that the ledger shows."
         },
         "a_retired_ledger_reads_as_unshown": {
-          "function": "rtdb_cell::dues::ledger::ledger_answer",
-          "file": "rust/crates/cell/src/dues/ledger.rs",
-          "find": "Err((_, true)) => Ok(LedgerSays::Retired),",
-          "replace": "Err((_, true)) => Ok(LedgerSays::Unshown),",
+          "function": "rtdb_cell::dues::ledger::ledger_step::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "if error.code.is(retired) { Ok(LedgerSays::Retired) }",
+          "replace": "if error.code.is(retired) { Ok(LedgerSays::Unshown) }",
           "defect": "Tell a settled erase as one that the ledger does not show."
         },
         "restore_walk_starts_with_less_room": {
@@ -24429,22 +24425,29 @@
           "defect": "Reschedules a deferred act in the past."
         },
         "cell_unshown_retired": {
-          "function": "rtdb_cell::dues::ledger::ledger_answer",
-          "file": "rust/crates/cell/src/dues/ledger.rs",
+          "function": "rtdb_cell::dues::ledger::ledger_step::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
           "find": "Ok(None) => Ok(LedgerSays::Unshown)",
           "replace": "Ok(None) => Ok(LedgerSays::Retired)",
           "defect": "Treats a missing ledger entry as proof of settlement."
         },
+        "cell_ledger_accepts_any_error": {
+          "function": "rtdb_cell::dues::ledger::ledger_step::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "error.code.is(retired)",
+          "replace": "error.code.is(&error.code)",
+          "defect": "Treat every failed ledger read as retirement by comparing its code with itself."
+        },
         "cell_ledger_failure_hidden": {
-          "function": "rtdb_cell::dues::ledger::ledger_answer",
-          "file": "rust/crates/cell/src/dues/ledger.rs",
-          "find": "Err((error, false)) => Err(error)",
-          "replace": "Err((_, false)) => Ok(LedgerSays::Unshown)",
+          "function": "rtdb_cell::dues::ledger::ledger_step::ledger_answer",
+          "file": "rust/crates/cell/src/dues/ledger/ledger_step.rs",
+          "find": "else { Err(error) }",
+          "replace": "else { Ok(LedgerSays::Unshown) }",
           "defect": "Hides a failed ledger read as a missing entry."
         },
         "cell_peer_identity_permission": {
-          "function": "rtdb_cell::lifecycle::serving::unauthenticated",
-          "file": "rust/crates/cell/src/lifecycle/serving.rs",
+          "function": "rtdb_cell::lifecycle::serving::peer_identity::unauthenticated",
+          "file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
           "find": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),\n",
           "replace": "            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),\n",
           "defect": "Reports a missing peer certificate as a permission denial."
@@ -31208,8 +31211,8 @@
           "defect": "A walk with room left asks for more, and one without room reads on."
         },
         "a_missing_certificate_has_another_code": {
-          "function": "rtdb_cell::lifecycle::serving::unauthenticated",
-          "file": "rust/crates/cell/src/lifecycle/serving.rs",
+          "function": "rtdb_cell::lifecycle::serving::peer_identity::unauthenticated",
+          "file": "rust/crates/cell/src/lifecycle/serving/peer_identity.rs",
           "find": "            \"rtdb.cell/peer-identity\",",
           "replace": "            \"rtdb.cell/peer\",",
           "defect": "A peer without a certificate is refused under another code name."

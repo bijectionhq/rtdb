@@ -181,6 +181,8 @@ fn only_a_retired_erase_says_that_nothing_is_owed() {
     assert_eq!(ledger_says::<u8>(Ok(None)).unwrap(), LedgerSays::Unshown);
     assert_eq!(ledger_says::<u8>(Err(rtdb_erase_ledger::retirement::erase_retired())).unwrap(), LedgerSays::Retired);
     assert_eq!(ledger_says::<u8>(Err(router_retirement_pending())).unwrap_err().code, router_retirement_pending().code);
+    let closed = Anomaly::from_code(rtdb_erase_ledger::errors::MASKING_MARK_CLOSED, "The database has ended");
+    assert_eq!(ledger_says::<u8>(Err(closed.clone())), Err(closed));
 }
 
 #[test]

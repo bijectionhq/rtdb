@@ -6792,7 +6792,7 @@ rust/crates/cell/src/dues/due_store.rs	in_memory	shell	builds the store over reg
 rust/crates/cell/src/dues/due_store.rs	memory_over	shell	passes the system entropy and the secrets of memory media to on
 rust/crates/cell/src/dues/due_store.rs	new	shell	builds the store over the given registers with the secrets of memory media
 rust/crates/cell/src/dues/due_store.rs	on	shell	builds the store with empty timer state and no peers
-rust/crates/cell/src/dues/ledger.rs	ledger_says	shell	Tags the ERASE_RETIRED code on a failed read and delegates the result to ledger_answer.
+rust/crates/cell/src/dues/ledger.rs	ledger_says	shell	Passes the read and the declared ERASE_RETIRED code to ledger_step::ledger_answer.
 rust/crates/cell/src/dues/selected_move.rs	check	shell	Checks the route guard before asking MoveHead::selects and maps a negative answer to MOVE_CONFLICT.
 rust/crates/cell/src/dues/selected_move.rs	selects	shell	reads the head, and in the destination its control record, whose move the proved rule compares
 rust/crates/cell/src/dues/succession.rs	arm_newborn	shell	Passes the inherited expiry and index timers from history to the newborn queue.

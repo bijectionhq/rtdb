@@ -21,7 +21,7 @@ mod same_kind;
 #[path = "../../../rust/crates/value/src/error/public.rs"]
 pub mod public;
 pub mod error {
-    pub use crate::{anomaly::{Anomaly, Result}, code::Code};
+    pub use crate::{anomaly::{Anomaly, Result}, code::{Code, one_code}};
     pub use crate::public;
     pub use crate::kind::*;
     pub(crate) use crate::same_kind;
@@ -96,6 +96,11 @@ mod coercion_errors;
 
 #[path = "../../../rust/crates/tx-contract/src/reservation/order.rs"]
 mod reservation_order;
+
+#[path = "../../../rust/crates/cell/src/dues/ledger/ledger_step.rs"]
+mod ledger_step;
+#[path = "../../../rust/crates/cell/src/lifecycle/serving/peer_identity.rs"]
+mod peer_identity;
 
 mod laws;
 

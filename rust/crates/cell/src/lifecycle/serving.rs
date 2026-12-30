@@ -1,14 +1,13 @@
 //! Serving operations shared by peer dispatch and replacement writer recovery.
 
-#![allow(unexpected_cfgs)]
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod peer_identity;
+pub use peer_identity::unauthenticated;
 
 use std::sync::Arc;
 use rtdb_storage_encoding::coord::DatabaseId;
 use rtdb_store::register::Db;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
 /// What one proof of a successor's keys is for. The answer repeats it whole.
@@ -64,20 +63,4 @@ pub trait NodeServingPort: Send + Sync {
     async fn seal_handoff(&self, db: DatabaseId, version: u64, last_writer: [u8; 32]) -> Result<HeldVerdict>;
     async fn prove_keys(&self, asked: &ProbeKeys, asker: [u8; 32]) -> Result<()>;
     async fn refresh_park_recovery(&self, db: rtdb_store::register::Db, version: u64) -> Result<()>;
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.raised_by(out.code), out.message is Some,
-    out.code.name@ == "rtdb.cell/peer-identity"@,
-    out.code.kind == rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),
-    out.code.detail is None,
-))]
-pub fn unauthenticated() -> Anomaly {
-    Anomaly::from_code(
-        rtdb_value::error::Code::new(
-            "rtdb.cell/peer-identity",
-            rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::AuthenticationFailed),
-        ),
-        "The peer presented no certificate of this cell",
-    )
 }
