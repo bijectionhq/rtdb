@@ -71,6 +71,23 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "physical_slots_suffice": {
+      "defect": "Claim that ordered slots make a history ready whether or not its restores are legal.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "find": "ensures ready(h, slots, 0) == (physical(slots) && legal(h)),",
+          "replace": "ensures ready(h, slots, 0) == physical(slots), ready(h, slots, 0) == (physical(slots) && legal(h)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_spans/pages.rs",
+          "function": "directions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_recorded_time_is_dropped": {
       "defect": "A recorded time is read as an absent one.",
       "mutate": [

@@ -303,6 +303,91 @@
     "proof::boundary::kept_by_cuts": "rust/crates/reclaim-ledger/src/collection/boundary.rs"
   },
   "controls": {
+    "word_starts_with_its_low_byte": {
+      "defect": "Claim that the first byte of an eight-byte word is the least significant one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "ensures value(bytes(n)) == n,",
+          "replace": "ensures bytes(n)[0] == n as u8, value(bytes(n)) == n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "function": "value_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_covers_the_whole_input": {
+      "defect": "Claim that an eight-byte word gives back every input byte, including those after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "ensures bytes(value(data)) == data.take(8),",
+          "replace": "ensures bytes(value(data)) == data, bytes(value(data)) == data.take(8),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "function": "bytes_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_word_starts_with_its_low_byte": {
+      "defect": "Claim that the first byte of a four-byte word is the least significant one.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "ensures value32(bytes32(n)) == n,",
+          "replace": "ensures bytes32(n)[0] == n as u8, value32(bytes32(n)) == n,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "function": "value_bytes32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_word_covers_the_whole_input": {
+      "defect": "Claim that a four-byte word gives back every input byte, including those after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "ensures bytes32(value32(data)) == data.take(4),",
+          "replace": "ensures bytes32(value32(data)) == data, bytes32(value32(data)) == data.take(4),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "function": "bytes_value32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_follows_a_word": {
+      "defect": "Claim that no byte follows a word whose end is known.",
+      "mutate": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "find": "requires bytes(a) + x == bytes(b) + y,\n    ensures a == b, x == y,",
+          "replace": "requires bytes(a) + x == bytes(b) + y,\n    ensures x.len() == 0, a == b, x == y,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/scalar/src/big_endian.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_history_version_is_certified_twice": {
       "defect": "The version that was certified before is certified again.",
       "mutate": [{"file": "rust/crates/reclaim/src/history.rs", "find": "settled_lsn >= archive_bound && candidate > previous", "replace": "settled_lsn >= archive_bound && candidate >= previous"}],

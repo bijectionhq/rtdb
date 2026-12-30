@@ -15016,3 +15016,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Text search found each edit once in its source file.
   The baseline and expected postcondition failures remain unverified.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py receipt_lifetime --full-controls`.
+- **test(bindings): challenge the last 11 dependency proofs that take an input (2026-12-30, by reading).** After the `receipt_lifetime` batch, 12 required proofs of the dependency areas had no control in their own area: 6 in `segment_collection`, 5 in `own_cut` and 1 in `restore_pages`.
+  Each new control adds a false conclusion to one of them. `projection::key_order` still has none: it takes no input, so no false case of it could be shown by reading.
+  `TRACE.md` also gets the current control count of `receipt_lifetime`, which that batch left at 301.
+  A text search found each edit once, in the proof that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for `own_cut`, `restore_pages` and `segment_collection`.

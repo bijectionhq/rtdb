@@ -135,6 +135,91 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "prefix_needs_two_frames": {
+      "defect": "Claim that only a sequence of two or more frames has a last frame to drop.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "ensures same(a.drop_last(), b.drop_last()), a.last().fields() == b.last().fields(),",
+          "replace": "ensures a.len() > 1, same(a.drop_last(), b.drop_last()), a.last().fields() == b.last().fields(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_entry_answers_a_key": {
+      "defect": "Claim that an entry without frames answers a key.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "ensures answer(a, key) == answer(b, key),",
+          "replace": "ensures a.len() == 0 ==> (answer(a, key) is Some), answer(a, key) == answer(b, key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "same_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_entry_is_refused": {
+      "defect": "Claim that an entry without frames is not admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "ensures admitted(a, accepts()) == admitted(b, accepts()),",
+          "replace": "ensures a.len() == 0 ==> !admitted(a, accepts()), admitted(a, accepts()) == admitted(b, accepts()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "same_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reread_frames_change_side": {
+      "defect": "Claim that frames read back belong to the opposite page.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "ensures placed(b, names, side),",
+          "replace": "ensures placed(b, names, !side), placed(b, names, side),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "same_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "insertion_never_appends": {
+      "defect": "Claim that a frame is inserted only before an existing frame.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "ensures\n        admitted(xs.insert(i, frame), accepts()),",
+          "replace": "ensures\n        i < xs.len(),\n        admitted(xs.insert(i, frame), accepts()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "inserted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_single_section_reads_back_empty": {
       "defect": "A checkpoint of one section reads back with none.",
       "mutate": [
