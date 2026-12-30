@@ -6608,8 +6608,12 @@
       "status": "unproved"
     },
     {
+      "id": "verus/local_installation",
+      "status": "pass"
+    },
+    {
       "id": "verus/local_payload",
-      "status": "unproved"
+      "status": "pass"
     },
     {
       "id": "verus/log_adapter_steps",
@@ -10037,7 +10041,7 @@
     },
     {
       "id": "verus/w33_c08_steps",
-      "status": "unproved"
+      "status": "pass"
     },
     {
       "id": "verus/w33_c09_steps",

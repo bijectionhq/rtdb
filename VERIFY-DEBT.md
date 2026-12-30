@@ -13884,7 +13884,15 @@ Verify directory create and restart, independent wall and monotonic clock overri
   `network_caps::cell::tests::only_a_pool_member_yields_a_relay` fails in about 2 of 100 runs, before and after. It reads the clock before the certificates are issued.
 - **refactor(local-log): what a refusal of the payload custody says of the bytes and of their key is decided under contract (2026-12-28, by reading).** `payload/payload_step.rs` decides which refusals last and whether the directory still has a key. `custody` and `holds_key` are meant to answer as before.
   The functions of `payload.rs` and `disk.rs`, and `Client::{backend, execute}`, have reviews now, and the reviews of three functions of `lib.rs` that are gone went. The reviews of `images.rs`, `log.rs`, `record.rs`, `simulation.rs` and `site.rs` still name `rust/crates/local-log`, but these files are in `rust/crates/embedded` now. They wait for a reading beside that code.
-  Nothing was compiled, tested or proved, and the row of `local_payload` in `TRACE.md` was written by hand. Owes `python3 verification/rtdb/run_area.py local_payload` with its three controls, `cargo test --locked -p rtdb-local-log payload::tests`, `cargo test --locked -p rtdb-embedded a_checkpoint_and_an_opening_leave_no_key_of_another_image`, `python3 verification/rtdb/proof_index.py --write` and `python3 verification/rtdb/census.py`.
+  On 2026-12-30 Verus proved all five requirements of `local_payload` and rejected all six controls.
+  The generated trace lists the same five requirements and six controls.
+  Owes `cargo test --locked -p rtdb-local-log payload::tests`, `cargo test --locked -p rtdb-embedded a_checkpoint_and_an_opening_leave_no_key_of_another_image` and `python3 verification/rtdb/census.py`.
+- **test(local-log): installation digits, payload refusals and stopwatch readings (2026-12-30).**
+  Verus proved `digit`, `hex_pair`, the lowercase hexadecimal range and byte uniqueness in `local_installation`, and rejected all four controls.
+  It also proved all four requirements of `w33_c08_steps` and rejected all four controls.
+  Together with `local_payload`, these areas cover all five functions required by the in-place registry.
+  Cargo Verus stopped before reaching `rtdb-local-log` because Logkeeper `7adab900279a` lacks parentheses around struct literals in `src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`.
+  Once the pin includes the fixes, run `python3 -B verification/in_place.py rust/crates/local-log --controls --num-threads 1` to record the whole-crate proof and its registered controls.
 - **fix(verification): three Verus areas no longer name modules that nothing mounts (2026-12-28, by reading).** `canonical_codec` and `seat_ownership` passed `--verify-module` for seven modules whose sources are deleted.
   `canonical_codec` kept the laws of the layout witness (`6708965777`) and of the restored arming (`a4d32cee03`), and `w42_a01_steps` the law of an inherited reservation (`a4d32cee03`). Each used a type or function that no longer exists, so its area could not compile. The three laws are gone with their code, and no law of shipped code is.
   `w29_c13_steps` loses a stand-in that nothing reads.

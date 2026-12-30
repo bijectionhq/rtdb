@@ -1,0 +1,41 @@
+{
+  "summary": "The lowercase hexadecimal digits in a local installation name identify each database identifier byte.",
+  "caller_sources": [
+    "rust/crates/local-log/src/lib.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::installation_step::digit": "rust/crates/local-log/src/installation_step.rs",
+    "proof::installation_step::hex_pair": "rust/crates/local-log/src/installation_step.rs",
+    "proof::laws::a_digit_is_lowercase_hex": "verification/verus/local_installation/laws.rs",
+    "proof::laws::the_two_digits_identify_the_byte": "verification/verus/local_installation/laws.rs"
+  },
+  "controls": {
+    "nine_is_a_letter": {
+      "defect": "Apply the letter offset to the decimal digit nine.",
+      "mutate": [{"file": "rust/crates/local-log/src/installation_step.rs", "find": "if n < 10 { 48 + n } else { 87 + n }", "replace": "if n < 9 { 48 + n } else { 87 + n }"}],
+      "expect": [{"file": "rust/crates/local-log/src/installation_step.rs", "function": "digit", "category": "postcondition not satisfied"}]
+    },
+    "lose_the_top_bit": {
+      "defect": "Discard the top bit of the high digit.",
+      "mutate": [{"file": "rust/crates/local-log/src/installation_step.rs", "find": "digit(byte / 16)", "replace": "digit((byte / 16) % 8)"}],
+      "expect": [{"file": "rust/crates/local-log/src/installation_step.rs", "function": "hex_pair", "category": "postcondition not satisfied"}]
+    },
+    "sixteen_is_a_digit": {
+      "defect": "Extend the digit range to include sixteen.",
+      "mutate": [{"file": "verification/verus/local_installation/laws.rs", "find": "0 <= n < 16", "replace": "0 <= n <= 16"}],
+      "expect": [{"file": "verification/verus/local_installation/laws.rs", "function": "a_digit_is_lowercase_hex", "category": "postcondition not satisfied"}]
+    },
+    "only_compare_low_digits": {
+      "defect": "Conclude byte equality from the low digit alone.",
+      "mutate": [{"file": "verification/verus/local_installation/laws.rs", "find": "ascii(a as int / 16) == ascii(b as int / 16),", "replace": ""}],
+      "expect": [{"file": "verification/verus/local_installation/laws.rs", "function": "the_two_digits_identify_the_byte", "category": "postcondition not satisfied"}]
+    }
+  }
+}

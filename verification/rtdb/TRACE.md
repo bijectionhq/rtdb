@@ -1252,6 +1252,7 @@ The table says what is registered. A run record says what passed.
 | [`live_install`](../verus/live_install/area.json) | 39 | 50 | `rust/crates/fold-persisted/src/live/install.rs`, `rust/crates/fold-persisted/src/live/relation.rs` |
 | [`live_row_address`](../verus/live_row_address/area.json) | 4 | 5 | `rust/crates/fold-persisted/src/row_address.rs` |
 | [`live_verdict`](../verus/live_verdict/area.json) | 6 | 10 | `rust/crates/tx/src/transact/adapter_resolve/live_verdict.rs` |
+| [`local_installation`](../verus/local_installation/area.json) | 4 | 4 | `rust/crates/local-log/src/installation_step.rs` |
 | [`local_payload`](../verus/local_payload/area.json) | 5 | 6 | `rust/crates/local-log/src/payload/payload_step.rs` |
 | [`log_adapter_steps`](../verus/log_adapter_steps/area.json) | 19 | 19 | `rust/crates/log/src/adapter_step.rs` |
 | [`log_extent`](../verus/log_extent/area.json) | 7 | 13 | `rust/crates/erasure/src/passes/erasure/extent.rs` |
