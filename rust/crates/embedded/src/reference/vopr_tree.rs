@@ -3575,3 +3575,54 @@ fn antithesis_tree_beats_linear_search_on_rare_states() {
         tree.median_fork_us
     );
 }
+
+#[test]
+fn embedded_fork_cow_isolates_writes_and_retains_historical_reads() {
+    use crate::{Database, EmbeddedConfig, EmbeddedDatabase, EmbeddedFork};
+    use rtdb_client_api::Decision;
+
+    let dir = tempfile::tempdir().unwrap();
+    let id = make_db_id(1);
+    let config = EmbeddedConfig::new(id, [9; 32], rtdb_effects::system::effects());
+    let parent = EmbeddedDatabase::open_local(dir.path().join("db"), config, [4; 32], ScopeFilter::Database).unwrap();
+    let request = |seq, ops| Submit {
+        blinding: None, database_id: LogId::of(DatabaseId(id)).bytes(), retry_key: retry_key(1, seq),
+        guards: Vec::new(), within: None, ops,
+    };
+    let put = |seq, body: &str| request(seq, vec![Mutation::Put {
+        table: notes_table().clone(),
+        row: PutRow {
+            key: rtdb_schema::model::PrimaryKey { prefix: PLACES[0].to_vec(), suffix: vec![1] },
+            units: BTreeSet::from([UNITS[0].to_vec()]),
+            valid_from: None, valid_to: None, expires: None,
+            columns: BTreeMap::from([("body".into(), Term::Value(Value::Utf8(body.into())))]),
+        },
+    }]);
+    let read = |fork: &EmbeddedFork, at| {
+        let query = Universe::build_query(false, ValidSelect::All);
+        let (cut, result) = complete(fork.read(&[query], at)).unwrap();
+        let Answer::Rows { rows, .. } = result.answers.into_iter().next().unwrap().answer else { panic!() };
+        assert_eq!(rows.len(), 1);
+        (cut, canonicalize_row(rows.into_iter().next().unwrap().0).4)
+    };
+    for submit in [request(1, define_tables()), put(2, "earlier")] {
+        assert!(matches!(complete(parent.submit(&submit)).unwrap(), Decision::Applied(_)));
+    }
+    let earlier = parent.head().unwrap();
+    assert!(matches!(complete(parent.submit(&put(3, "shared"))).unwrap(), Decision::Applied(_)));
+    let shared = parent.head().unwrap();
+    let mut child = parent.fork_cow().unwrap();
+    assert_eq!(child.head(), shared);
+    assert!(matches!(child.submit(&put(4, "child"), Timestamp(shared.system_time.0 + 1)).unwrap(), Decision::Applied(_)));
+    assert_eq!(parent.head().unwrap(), shared);
+    assert_eq!(read(&parent.fork_cow().unwrap(), None).1, "shared");
+    assert!(matches!(complete(parent.submit(&put(4, "parent"))).unwrap(), Decision::Applied(_)));
+    let current = parent.fork_cow().unwrap();
+    assert_eq!(read(&current, None).1, "parent");
+    assert_eq!(read(&child, None).1, "child");
+    drop(parent);
+    for branch in [&current, &child] {
+        assert_eq!(read(branch, Some(earlier.basis.version())), (earlier, "earlier".into()));
+        assert_eq!(read(branch, Some(shared.basis.version())), (shared, "shared".into()));
+    }
+}

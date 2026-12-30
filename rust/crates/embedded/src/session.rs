@@ -43,6 +43,37 @@ pub struct EmbeddedDatabase {
     scope: ScopeFilter,
 }
 
+/// A volatile transaction fold with its own head over shared immutable pages.
+/// Cloning branches again at the current cut. The caller supplies simulation time.
+/// A decision here has no durability or settlement authority over the source database.
+#[derive(Clone)]
+pub struct EmbeddedFork {
+    engine: Engine,
+    principal: Digest,
+    scope: ScopeFilter,
+    budget: usize,
+}
+
+impl EmbeddedFork {
+    pub fn head(&self) -> TimedCut { self.engine.cut() }
+
+    pub fn submit(&mut self, request: &Submit, now: Timestamp) -> Result<Decision, SubmitError> {
+        require_log(self.engine.id(), request)?;
+        let evidence = self.engine.decide(request, self.principal, &self.scope.clone().for_decision(), now)
+            .map_err(SubmitError::NotApplied)?;
+        Decision::of(Ok(evidence))
+    }
+
+    /// Read the head or a retained position without recording a witness in the source.
+    pub async fn read(
+        &self, queries: &[Query], at: Option<Version>,
+    ) -> Result<(TimedCut, rtdb_query::sections::read::ReadResult), Anomaly> {
+        let page = self.engine.read(queries, at.map(|version| version.0), &self.scope, self.budget, self.head().system_time, None)
+            .await.map_err(|refusal| refusal.reason)?;
+        Ok((page.cut, page.result))
+    }
+}
+
 struct Shared {
     /// Before the database, so that the thread has let go of it when it closes.
     upkeep: Option<Upkeep>,
@@ -102,6 +133,14 @@ impl EmbeddedDatabase {
         };
         let shared = Shared { upkeep, id: DatabaseId(id), image_limit, core };
         Ok(Self { shared: Arc::new(shared), principal, scope })
+    }
+
+    /// Branch the current transaction state for in-memory simulation.
+    /// The branch inherits the handle's authority and retained history. It has no journal,
+    /// upkeep, or followers. A stopped writer must recover before it can supply a snapshot.
+    pub fn fork_cow(&self) -> io::Result<EmbeddedFork> {
+        let engine = self.shared.core.database.lock().snapshot()?;
+        Ok(EmbeddedFork { engine, principal: self.principal, scope: self.scope.clone(), budget: self.shared.image_limit })
     }
 
     /// The same database for another caller.

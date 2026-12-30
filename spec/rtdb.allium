@@ -16,6 +16,8 @@
 -- Host simulation replay preserves the ordered observations between each pair of panic boundaries.
 -- Equal final diagnostics cannot replace a missing read cut, keyed attempt, uncertain outcome or keeper restart.
 -- Replay comparison supplies no settlement authority.
+-- A volatile embedded simulation fork starts at the guarded head with the caller's authority and retained cuts.
+-- Each side advances independently, and no decision in the fork appends to or settles the source log.
 -- A cut in decoded events lifts to an action prefix on the same line, including hidden steps.
 -- An event count is neither an action index nor proof that a waiter received an answer.
 -- Directory answers at that historical cut include unavailable and behind outcomes.

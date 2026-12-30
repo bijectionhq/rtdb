@@ -58,6 +58,6 @@ pub use rtdb_local_log::{ClockReading, InstallationId};
 pub use rtdb_local_log::{DiskFaults, Idle};
 #[cfg(feature = "sim")]
 pub use simulation::{FaultDisk, Simulation};
-pub use session::{DriveError, DriveReport, EmbeddedDatabase};
+pub use session::{DriveError, DriveReport, EmbeddedDatabase, EmbeddedFork};
 
 pub use rtdb_client_api::{Database, Pin, PinClass, PinLease, RetryKey, STORAGE_CONTRACT_VERSION, storage_fingerprint};

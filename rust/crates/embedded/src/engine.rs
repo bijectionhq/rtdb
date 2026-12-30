@@ -189,6 +189,18 @@ impl Engine {
         }).await.map(|(found, _)| found)
     }
 
+    pub(crate) fn decide(
+        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
+    ) -> Result<Evidence> {
+        match inline(self.prepare(request, principal, scope, now))? {
+            Decision::Answer(evidence) => Ok(evidence),
+            Decision::Append { next, evidence, .. } => {
+                *self = *next;
+                Ok(evidence)
+            }
+        }
+    }
+
     pub(crate) async fn prepare(
         &self, submit: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
     ) -> Result<Decision> {
@@ -448,18 +460,6 @@ impl Engine {
         masks.extend_inherited(told);
         for (issuer, through) in told.applied_ledger_mark(ancestor.id().0).0 { masks.read_through(issuer, through); }
         self.state.rebase(self.head().with_lineage_erasures(Arc::new(masks)))
-    }
-
-    pub(crate) fn decide(
-        &mut self, request: &Submit, principal: Digest, scope: &DecisionScope, now: Timestamp,
-    ) -> Result<Evidence> {
-        match inline(self.prepare(request, principal, scope, now))? {
-            Decision::Answer(evidence) => Ok(evidence),
-            Decision::Append { next, evidence, .. } => {
-                *self = *next;
-                Ok(evidence)
-            }
-        }
     }
 
     pub(crate) async fn verdict(
