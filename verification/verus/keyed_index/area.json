@@ -496,6 +496,12 @@
     "proof::keyed::oracle::prefix_right_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_join": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::adjacent_back_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::adjacent_back_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::mirrored_row_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::mirrored_member_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::mirrored_threshold_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::mirrored_instant_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_page_at": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::prefix_ranked": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -3733,6 +3739,111 @@
       "defect": "Compare only hit presence and miss a changed row.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "lower && upper && prefix_join(left, right) == whole", "replace": "lower && upper && prefix_join(left, right).is_some() == whole.is_some()"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_partition", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_back_skip_uses_forward_rank": {
+      "defect": "Skip from the back by the forward rank.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(size - rank) - 2", "replace": "rank"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacent_back_skip", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_back_skip_ignores_rank": {
+      "defect": "Always select the first two rows in forward order.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(size - rank) - 2", "replace": "size - 2"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacent_back_skip", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_back_residue_allows_short_prefix": {
+      "defect": "Accept a prefix that lost rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "left == rank && has_prior == (left != 0)", "replace": "left <= rank && has_prior == (left != 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacent_back_residue", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_back_residue_allows_extra_rows": {
+      "defect": "Accept extra rows before the pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "left == rank && has_prior == (left != 0)", "replace": "left >= rank && has_prior == (left != 0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacent_back_residue", "category": "postcondition not satisfied"}]
+    },
+    "adjacent_back_residue_misses_only_predecessor": {
+      "defect": "Require two remaining rows before reporting a predecessor.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "left == rank && has_prior == (left != 0)", "replace": "left == rank && has_prior == (left > 1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "adjacent_back_residue", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_row_pair_allows_ties": {
+      "defect": "Accept equal row keys in adjacent positions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_lo.0 < row_hi.0", "replace": "row_lo.0 <= row_hi.0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_row_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_row_pair_ignores_lower": {
+      "defect": "Accept a changed value for the same lower key in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.0 == Some(row_lo)", "replace": "(match forward.0 { Some((key, _)) => key == row_lo.0, None => false })"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_row_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_row_pair_ignores_upper": {
+      "defect": "Accept a different upper row in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(row_hi)", "replace": "forward.1.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_row_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_row_pair_accepts_incomplete_reverse": {
+      "defect": "Accept a reverse scan missing either row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(row_hi),\n        _ => false,", "replace": "forward.1 == Some(row_hi),\n        _ => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_row_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_member_pair_allows_ties": {
+      "defect": "Accept equal members in adjacent positions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "member_lo < member_hi", "replace": "member_lo <= member_hi"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_member_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_member_pair_ignores_lower": {
+      "defect": "Accept a different lower member in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.0 == Some(member_lo)", "replace": "forward.0.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_member_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_member_pair_ignores_upper": {
+      "defect": "Accept a different upper member in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(member_hi)", "replace": "forward.1.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_member_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_member_pair_accepts_incomplete_reverse": {
+      "defect": "Accept a reverse scan missing either member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(member_hi),\n        _ => false,", "replace": "forward.1 == Some(member_hi),\n        _ => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_member_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_threshold_pair_allows_ties": {
+      "defect": "Accept equal thresholds in adjacent positions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "threshold_lo < threshold_hi", "replace": "threshold_lo <= threshold_hi"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_threshold_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_threshold_pair_ignores_lower": {
+      "defect": "Accept a different lower threshold in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.0 == Some(threshold_lo)", "replace": "forward.0.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_threshold_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_threshold_pair_ignores_upper": {
+      "defect": "Accept a different upper threshold in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(threshold_hi)", "replace": "forward.1.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_threshold_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_threshold_pair_accepts_incomplete_reverse": {
+      "defect": "Accept a reverse scan missing either threshold.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(threshold_hi),\n        _ => false,", "replace": "forward.1 == Some(threshold_hi),\n        _ => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_threshold_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_instant_pair_allows_ties": {
+      "defect": "Accept equal instants in adjacent positions.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "instant_lo < instant_hi", "replace": "instant_lo <= instant_hi"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_instant_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_instant_pair_ignores_lower": {
+      "defect": "Accept a different lower instant in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.0 == Some(instant_lo)", "replace": "forward.0.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_instant_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_instant_pair_ignores_upper": {
+      "defect": "Accept a different upper instant in the forward scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(instant_hi)", "replace": "forward.1.is_some()"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_instant_pair", "category": "postcondition not satisfied"}]
+    },
+    "mirrored_instant_pair_accepts_incomplete_reverse": {
+      "defect": "Accept a reverse scan missing either instant.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "forward.1 == Some(instant_hi),\n        _ => false,", "replace": "forward.1 == Some(instant_hi),\n        _ => true,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "mirrored_instant_pair", "category": "postcondition not satisfied"}]
     },
     "incorrect_prefix_span": {
       "defect": "Counts the first page twice.",
