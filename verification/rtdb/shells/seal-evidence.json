@@ -1,5 +1,6 @@
 {
   "requires": [
+    "frame-commitment",
     "frame-extension",
     "checkpoint-made",
     "seat-roll"
@@ -560,7 +561,79 @@
         "rust/crates/adapter-services/src/protocol/fields.rs"
       ],
       "require": {
-        "a stated version is compared with the version its frame states, never with a log position": "let at = cut\\.told\\(\\)[^;]*\\?\\.position;[\\s\\S]*?seal_evidence::exact_version_frame\\(&cut\\.database_id, Version\\(at\\), evidence, frame, facts\\)"
+        "a stated version is compared with the version its frame states, never with a log position": "pub fn sealed_at\\(\\s+evidence: Option<&proto::SealEvidence>, frame: Option<&proto::FrameEvidence>, cut: &proto::Cut,\\s+\\) -> Result<\\(\\), Status> \\{\\s+let invalid = \\|\\| internal\\(\"[^\"]+\"\\);\\s+let at = cut\\.told\\(\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?\\.position;\\s+let \\(evidence, frame\\) = match \\(evidence, frame\\) \\{\\s+\\(None, None\\) => return Ok\\(\\(\\)\\),\\s+\\(Some\\(evidence\\), Some\\(frame\\)\\) => \\(evidence, frame\\),\\s+\\(Some\\(_\\), None\\) \\| \\(None, Some\\(_\\)\\) => return Err\\(invalid\\(\\)\\),\\s+\\};\\s+let facts = &rtdb_frame_evidence::frame_facts::AlignedFacts;\\s+seal_evidence::exact_version_frame\\(&cut\\.database_id, Version\\(at\\), evidence, frame, facts\\)\\.map\\(\\|_\\| \\(\\)\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-services/src/protocol/seal_evidence.rs"
+      ],
+      "require": {
+        "a seal shown for a cut requires a verified frame of its database at exactly its version": "pub fn database\\(&self\\) -> \\[u8; 16\\] \\{ self\\.sealed\\.genesis\\.log_ref\\.log\\.0\\.to_be_bytes\\(\\) \\}[\\s\\S]*?pub fn verify_frame\\(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence\\) -> Result<OpenedEvidence> \\{\\s+let sealed = sealed_frame\\(sealed, frame\\)\\?;\\s+let opening = sealed\\.verified_opening\\(\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s+Ok\\(OpenedEvidence \\{ sealed, opening \\}\\)\\s+\\}[\\s\\S]*?pub fn exact_version_frame\\(\\s+database: &\\[u8\\], version: Version, sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, facts: &dyn FrameFacts,\\s+\\) -> Result<OpenedEvidence> \\{\\s+let opened = verify_frame\\(sealed, frame\\)\\?;\\s+if !same_evidence_bytes\\(opened\\.database\\(\\)\\.as_slice\\(\\), database\\) \\|\\| facts\\.home_version\\(&opened\\.opening\\)\\? != version \\{\\s+return Err\\(Invalid::SingleLog\\.anomaly\\(\\)\\);\\s+\\}\\s+Ok\\(opened\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "only an inline Exact batch can open a cut with the supplied payload, index and tags": "fn opens_frame\\(sealed: &proto::SealEvidence\\) -> bool \\{\\s+sealed\\.batch_fields\\(\\)\\.is_some_and\\(\\|\\[_, genesis, seal\\]\\| step::seal_inlined\\(sealed\\.kind\\(\\) == proto::SealKind::Exact, genesis\\.len\\(\\), seal\\.len\\(\\)\\)\\)\\s+\\}[\\s\\S]*?pub fn sealed_frame\\(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence\\) -> Result<SealedFrame> \\{\\s+if !opens_frame\\(sealed\\) \\{\\s+return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s+\\}\\s+let \\[id, genesis, seal\\] = sealed\\.batch_fields\\(\\)\\.ok_or_else\\(\\|\\| Invalid::Malformed\\.anomaly\\(\\)\\)\\?;\\s+SealedFrame::decode\\(\\s+id, genesis, seal, &frame\\.payload, frame\\.batch_index, &frame\\.tags,\\s+\\)\\.map_err\\(Invalid::anomaly\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/certificate_step.rs"
+      ],
+      "require": {
+        "a covering seal or an empty genesis or seal cannot open a cut": "pub\\(super\\) fn seal_inlined\\(exact: bool, genesis: usize, seal: usize\\) -> bool \\{\\s+exact && genesis > 0 && seal > 0\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/certificate.rs"
+      ],
+      "require": {
+        "the opening decodes the batch of the named segment and retains the supplied index and tags": "fn decode_opening<S: AsRef<\\[u8\\]>>\\(\\s+payload: &\\[u8\\], batch_index: u64, tags: &\\[S\\], birth_only: bool,\\s+\\) -> Result<\\(FrameOpening, bytes::Bytes, BatchOpening\\), Invalid> \\{\\s+let payload = bytes::Bytes::copy_from_slice\\(payload\\);\\s+let parsed = crate::stored_frame::AppendedPayload::decode\\(&payload\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)\\?;\\s+if !parsed\\.stored\\.opening\\.header\\.admits_opening\\(birth_only\\) \\{\\s+return Err\\(Invalid::Malformed\\);\\s+\\}\\s+Ok\\(\\(parsed\\.stored\\.opening, payload, BatchOpening::decode\\(batch_index, tags\\)\\?\\)\\)\\s+\\}[\\s\\S]*?pub fn decode<S: AsRef<\\[u8\\]>>\\(\\s+segment_id: &\\[u8\\], genesis: &\\[u8\\], seal: &\\[u8\\], payload: &\\[u8\\], batch_index: u64, tags: &\\[S\\],\\s+\\) -> Result<Self, Invalid> \\{\\s+Self::decode_with\\(segment_id, genesis, seal, payload, batch_index, tags, false\\)\\s+\\}[\\s\\S]*?fn decode_with<S: AsRef<\\[u8\\]>>\\(\\s+segment_id: &\\[u8\\], genesis: &\\[u8\\], seal: &\\[u8\\], payload: &\\[u8\\], batch_index: u64, tags: &\\[S\\],\\s+birth_only: bool,\\s+\\) -> Result<Self, Invalid> \\{\\s+let segment = SegmentId\\(u128::from_be_bytes\\(segment_id\\.try_into\\(\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)\\?\\)\\);\\s+if !crate::frame_header::commitment::certified_segment_fits\\(genesis\\.len\\(\\), MAX_GENESIS_BYTES\\) \\{\\s+return Err\\(Invalid::Malformed\\);\\s+\\}\\s+let genesis = SegmentGenesis::decode\\(genesis\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s+if !step::same_segment\\(genesis\\.id\\(\\)\\.0, segment\\.0\\) \\{\\s+return Err\\(Invalid::Malformed\\);\\s+\\}\\s+let seal = BatchSeal::decode\\(seal\\)\\.ok_or\\(Invalid::Malformed\\)\\?;\\s+let \\(opening, payload, path\\) = decode_opening\\(payload, batch_index, tags, birth_only\\)\\?;\\s+Ok\\(Self \\{ genesis, seal, opening, payload, path \\}\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/certificate.rs"
+      ],
+      "require": {
+        "the verified opening uses its own batch position, payload, genesis, seal and path": "pub fn verified_opening\\(&self\\) -> Result<crate::frame_facts::VerifiedOpening, Invalid> \\{\\s+let replication = crate::writer_evidence::segment_replication\\(&self\\.genesis\\)\\?;\\s+crate::frame_facts::VerifiedOpening::verify\\(self\\.position\\(\\)\\?, self\\.opening\\.clone\\(\\), &self\\.payload, &self\\.genesis, &self\\.seal, &self\\.path,\\s+replication\\)\\s+\\}[\\s\\S]*?fn position\\(&self\\) -> Result<Lsn, Invalid> \\{\\s+self\\.opening\\.batch_position\\(&self\\.genesis, &self\\.seal, self\\.path\\.index\\)\\.ok_or\\(Invalid::Seal\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/frame_facts.rs"
+      ],
+      "require": {
+        "authentication precedes construction of the opening at the checked position": "pub fn verify\\(\\s+at: Lsn, opening: FrameOpening, payload: &bytes::Bytes, genesis: &SegmentGenesis, seal: &BatchSeal, path: &BatchOpening,\\s+replication: Replication,\\s+\\) -> std::result::Result<Self, Invalid> \\{\\s+crate::writer_evidence::authenticate_frame\\(genesis, seal, &opening, payload, path, at, replication\\)\\?;\\s+Ok\\(Self \\{ at: HomeLsn\\(at\\.0\\), opening \\}\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/frame_facts.rs"
+      ],
+      "require": {
+        "the aligned version comes from the authenticated header at the verified position": "impl FrameFacts for AlignedFacts \\{\\s+fn home_version\\(&self, frame: &VerifiedOpening\\) -> Result<Version> \\{\\s+let header = &frame\\.opening\\(\\)\\.header;\\s+require_aligned\\(header\\)\\?;\\s+header\\.coordinates\\(\\)\\?\\.version\\(frame\\.at\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/frame_header/placement.rs"
+      ],
+      "require": {
+        "the selected index lies inside a nonempty batch within the segment bounds": "pub\\(super\\) fn position\\(base: u64, allowed: u64, previous: u64, last: u64, index: u64, birth: bool\\) -> Option<u64> \\{\\s+if base == 0 \\|\\| previous < base - 1 \\|\\| previous >= last \\|\\| last > allowed\\s+\\|\\| index >= last - previous \\|\\| \\(birth && last != base\\)\\s+\\{\\s+return None;\\s+\\}\\s+Some\\(previous \\+ 1 \\+ index\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/frame-evidence/src/writer_evidence/check.rs"
+      ],
+      "require": {
+        "the seal check requires a matching segment, exact position, valid shape and verified commitment": "pub\\(crate\\) fn sealed_at\\(\\s+named: u128, segment: u128, position: Option<u64>, at: u64, shaped: bool, commitment: &\\[u8; 32\\],\\s+verifies: impl FnOnce\\(&\\[u8; 32\\]\\) -> bool,\\s+\\) -> bool \\{\\s+let placed = match position \\{ Some\\(position\\) => position == at, None => false \\};\\s+if named != segment \\|\\| !placed \\|\\| !shaped \\{ return false; \\}\\s+verifies\\(commitment\\)\\s+\\}"
       }
     },
     {
@@ -584,7 +657,6 @@
         "rust/crates/adapter-services/src/protocol/fields.rs"
       ],
       "require": {
-        "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+VerifiedSeal::verify\\(&genesis, &seal\\)\\.is_err\\(\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(rtdb_storage_encoding::coord::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
         "an exact request requires an inline genesis with an exact seal": "let\\s+wants_exact\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+true,\\s+proto::SealKind::Covering\\s+=>\\s+false,\\s+\\};\\s+let\\s+form\\s+=\\s+match\\s+sealed\\s+\\{\\s+None\\s+=>\\s+step::SealForm::Absent,\\s+Some\\(seal\\)\\s+=>\\s+match\\s+seal\\.kind\\(\\)\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+step::SealForm::Exact\\(seal\\.batch_fields\\(\\)\\.map_or\\(0, \\|\\[_, genesis, _\\]\\| genesis\\.len\\(\\)\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+step::SealForm::Covering,\\s+\\},\\s+\\};\\s+match\\s+step::seal_kind_admitted\\(wants_exact,\\s+form\\)"
       }
     },

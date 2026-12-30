@@ -888,15 +888,70 @@ class ProtocolsShellTests(ShellCase):
              "let _chain = login::capability_chain(headers)?;\n        let seat = admission_step::seat(route);",
              "let seat = admission_step::seat(Route::Ordinary);"))
 
-    def test_exact_seal_cannot_cover_a_different_cut_or_omit_its_kind(self):
-        bound = 'Some(seal) if exact => seal.holds(rtdb_storage_encoding::coord::Lsn(covers)),'
-        span = "Some(seal) if VerifiedSeal::verify(&genesis, &seal).is_err() => false,"
+    def test_exact_seal_binds_the_cut_to_an_authenticated_batch_member(self):
+        for law, original, replacements in (
+            ("a stated version is compared with the version its frame states, never with a log position",
+             "(Some(_), None) | (None, Some(_)) => return Err(invalid()),",
+             ("(Some(_), None) | (None, Some(_)) => return Ok(()),",)),
+            ("a seal shown for a cut requires a verified frame of its database at exactly its version",
+             "!same_evidence_bytes(opened.database().as_slice(), database) || ",
+             ("",)),
+            ("a seal shown for a cut requires a verified frame of its database at exactly its version",
+             "facts.home_version(&opened.opening)? != version",
+             ("facts.home_version(&opened.opening)? < version", "Version(opened.at().0) != version", "false")),
+            ("only an inline Exact batch can open a cut with the supplied payload, index and tags",
+             "sealed.kind() == proto::SealKind::Exact, genesis.len(), seal.len()",
+             ("true, genesis.len(), seal.len()",)),
+            ("only an inline Exact batch can open a cut with the supplied payload, index and tags",
+             "&frame.payload, frame.batch_index, &frame.tags,",
+             ("&frame.payload, 0, &frame.tags,", "&frame.payload, frame.batch_index, &[] as &[bytes::Bytes],")),
+            ("a covering seal or an empty genesis or seal cannot open a cut",
+             "    exact && genesis > 0 && seal > 0\n}",
+             ("    genesis > 0 && seal > 0\n}", "    exact && seal > 0\n}", "    exact && genesis > 0\n}")),
+            ("the opening decodes the batch of the named segment and retains the supplied index and tags",
+             "step::same_segment(genesis.id().0, segment.0)",
+             ("step::same_segment(segment.0, segment.0)",)),
+            ("the opening decodes the batch of the named segment and retains the supplied index and tags",
+             "BatchOpening::decode(batch_index, tags)?",
+             ("BatchOpening::decode(0, tags)?",)),
+            ("the verified opening uses its own batch position, payload, genesis, seal and path",
+             "VerifiedOpening::verify(self.position()?, self.opening.clone(),",
+             ("VerifiedOpening::verify(self.seal.last, self.opening.clone(),",)),
+            ("the verified opening uses its own batch position, payload, genesis, seal and path",
+             "self.path.index).ok_or(Invalid::Seal)",
+             ("0).ok_or(Invalid::Seal)",)),
+            ("authentication precedes construction of the opening at the checked position",
+             "crate::writer_evidence::authenticate_frame(genesis, seal, &opening, payload, path, at, replication)?;",
+             ("",)),
+            ("authentication precedes construction of the opening at the checked position",
+             "Ok(Self { at: HomeLsn(at.0), opening })",
+             ("Ok(Self { at: HomeLsn(seal.last.0), opening })",)),
+            ("the aligned version comes from the authenticated header at the verified position",
+             "header.coordinates()?.version(frame.at())",
+             ("Ok(Version(frame.at().0))",)),
+            ("the selected index lies inside a nonempty batch within the segment bounds",
+             "previous < base - 1 || previous >= last || last > allowed",
+             ("previous >= last || last > allowed", "previous < base - 1 || last > allowed", "previous < base - 1 || previous >= last")),
+            ("the selected index lies inside a nonempty batch within the segment bounds",
+             "index >= last - previous",
+             ("index > last - previous",)),
+            ("the selected index lies inside a nonempty batch within the segment bounds",
+             "Some(previous + 1 + index)",
+             ("Some(last)", "Some(previous + index)")),
+            ("the seal check requires a matching segment, exact position, valid shape and verified commitment",
+             "Some(position) => position == at, None => false",
+             ("Some(position) => position >= at, None => false", "Some(position) => position == at, None => true")),
+            ("the seal check requires a matching segment, exact position, valid shape and verified commitment",
+             "if named != segment || !placed || !shaped",
+             ("if !placed || !shaped", "if named != segment || !shaped", "if named != segment || !placed")),
+            ("the seal check requires a matching segment, exact position, valid shape and verified commitment",
+             "    verifies(commitment)\n}",
+             ("    true\n}",)),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, replacements)
+
+    def test_exact_seal_cannot_omit_its_kind(self):
         kind = 'proto::SealKind::Exact => step::SealForm::Exact(seal.batch_fields().map_or(0, |[_, genesis, _]| genesis.len())),'
-        law = "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it"
-        self.check_rejected_replacements(
-            "seal-evidence", law, bound, ("Some(seal) if exact => seal.last.0 >= covers,", "Some(seal) if exact => seal.last.0 == covers,"),
-        )
-        self.check_rejected_replacements("seal-evidence", law, span, ("",))
         self.check_rejected_replacements(
             "seal-evidence", "an exact request requires an inline genesis with an exact seal",
             kind, (

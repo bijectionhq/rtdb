@@ -14510,3 +14510,6 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover `adapter-api`, `cell-registers`, `fold-core`, `lang`, `plan`, `query-operators`, `read` and `value`.
   A text search found each edit once, inside the body of the function that must fail, and equal to no edit registered before, here or in an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the eight crates.
+- **fix(preflight): bind exact cut evidence to the authenticated batch member (2026-12-30, by reading).** The replacement for the obsolete span comparison requires the frame of the stated version and rejects covering seals on this path.
+  The thirty mutation cases and the new shell bindings are unverified.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write` to refresh the generated shell index.

@@ -4240,3 +4240,16 @@ Publication applies the group to the existing prefix, where the reread law binds
 A new position must immediately follow the chain tip to extend it.
 The existing scan laws cover reconstruction from the newest root when a digest window is missing.
 A park computes the chain through its end, and publication requires the chain to cover the root's exact physical position.
+
+## Exact evidence for a stated cut
+
+The former `seal-evidence` span check treated the version of a cut as a physical log position.
+A covering seal could reach that position without opening the frame that states the version.
+Now `fields::sealed_at` accepts absent evidence when both fields are absent and rejects either field alone.
+When evidence is present, only an Exact seal with an inline genesis and a frame can pass.
+
+The replacement laws follow the payload, index and tags into the named segment.
+They require the index to select a member of a nonempty batch inside the segment and the opening to authenticate at that member's position.
+The `frame-commitment` dependency binds the payload, tag membership and signature check to that same batch.
+The service compares the database from the genesis and the version projected from the authenticated header with the requested cut.
+This check alone does not establish that the cell certified the writer.
