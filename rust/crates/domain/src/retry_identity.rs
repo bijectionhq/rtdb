@@ -250,6 +250,12 @@ impl RetryIdentity {
         F: FnOnce(&Self, &[u8], &Digest) -> std::result::Result<Self, ledger::Invalid>,
     {
         let result = derive(self, domain, principal);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if let Err(reason) = result {
+                assert(call_ensures(derive, (self, domain, principal), Err(reason)));
+            }
+        }
         identity_result(result)
     }
 
