@@ -705,8 +705,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/decoded_cache/decoded_cache_step.rs",
-          "find": "    limit > 0 && size <= limit\n}\n\n#[cfg_attr",
-          "replace": "    limit > 0 && size < limit\n}\n\n#[cfg_attr"
+          "find": "fn admits(limit: usize, size: usize) -> bool {\n    limit > 0 && size <= limit",
+          "replace": "fn admits(limit: usize, size: usize) -> bool {\n    limit > 0 && size < limit"
         }
       ],
       "expect": [

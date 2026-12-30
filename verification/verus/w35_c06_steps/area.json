@@ -150,8 +150,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/lowering/lowering_w35_step.rs",
-          "find": "    head || defined\n}\n\n#[",
-          "replace": "    head\n}\n\n#["
+          "find": "fn names_place(head: bool, defined: bool) -> bool {\n    head || defined",
+          "replace": "fn names_place(head: bool, defined: bool) -> bool {\n    head"
         }
       ],
       "expect": [

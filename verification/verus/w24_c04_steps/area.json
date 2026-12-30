@@ -583,8 +583,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/lru_step.rs",
-          "find": "    if weight == 0 { 1 } else { weight }\n}\n\n#[",
-          "replace": "    weight\n}\n\n#["
+          "find": "fn charged(weight: usize) -> usize {\n    if weight == 0 { 1 } else { weight }",
+          "replace": "fn charged(weight: usize) -> usize {\n    weight"
         }
       ],
       "expect": [

@@ -441,8 +441,8 @@
       "mutate": [
         {
           "file": "rust/crates/identity/src/port_step.rs",
-          "find": "        Issue::Renew(key) => (true, key),\n    }\n}\n\n#[cfg_attr",
-          "replace": "        Issue::Renew(key) => (false, key),\n    }\n}\n\n#[cfg_attr"
+          "find": "fn dispatch<K>(request: Issue<K>) -> (bool, K) {\n    match request {\n        Issue::Obtain(key) => (false, key),\n        Issue::Renew(key) => (true, key),",
+          "replace": "fn dispatch<K>(request: Issue<K>) -> (bool, K) {\n    match request {\n        Issue::Obtain(key) => (false, key),\n        Issue::Renew(key) => (false, key),"
         }
       ],
       "expect": [

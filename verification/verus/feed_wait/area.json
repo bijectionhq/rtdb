@@ -231,8 +231,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-feeds/src/read_progress/watched.rs",
-          "find": "        self.erased || self.restored || after < self.floor || !self.signed\n    }\n\n    #[cfg_attr",
-          "replace": "        self.erased || self.restored || after < self.floor\n    }\n\n    #[cfg_attr"
+          "find": "pub fn uncertain(self, after: u64) -> bool {\n        self.erased || self.restored || after < self.floor || !self.signed",
+          "replace": "pub fn uncertain(self, after: u64) -> bool {\n        self.erased || self.restored || after < self.floor"
         }
       ],
       "expect": [

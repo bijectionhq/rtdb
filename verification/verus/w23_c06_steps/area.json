@@ -382,8 +382,8 @@
       "mutate": [
         {
           "file": "rust/crates/catalog/src/erasure_behind_step.rs",
-          "find": "        ErasureStage::Throttled => 2,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        ErasureStage::Throttled => 1,\n    }\n}\n\n#[cfg_attr"
+          "find": "fn rank(stage: ErasureStage) -> u8 {\n    match stage {\n        ErasureStage::OnTrack => 0,\n        ErasureStage::Reprioritized => 1,\n        ErasureStage::Throttled => 2,",
+          "replace": "fn rank(stage: ErasureStage) -> u8 {\n    match stage {\n        ErasureStage::OnTrack => 0,\n        ErasureStage::Reprioritized => 1,\n        ErasureStage::Throttled => 1,"
         }
       ],
       "expect": [

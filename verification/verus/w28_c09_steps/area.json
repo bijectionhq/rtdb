@@ -558,8 +558,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/unread_cell_step.rs",
-          "find": "    if needed { mark } else { None }\n}\n\n#[cfg_attr",
-          "replace": "    mark\n}\n\n#[cfg_attr"
+          "find": "fn kept<M>(mark: Option<M>, needed: bool) -> Option<M> {\n    if needed { mark } else { None }",
+          "replace": "fn kept<M>(mark: Option<M>, needed: bool) -> Option<M> {\n    mark"
         }
       ],
       "expect": [

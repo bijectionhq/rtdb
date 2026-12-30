@@ -67,8 +67,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/counted.rs",
-          "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}\n\n#[cfg_attr",
-          "replace": "    generation > 0 && match written { Some(at) => at < generation, None => false }\n}\n\n#[cfg_attr"
+          "find": "fn predates_generation(generation: u64, written: Option<u64>) -> bool {\n    generation > 0 && match written { Some(at) => at < generation, None => true }",
+          "replace": "fn predates_generation(generation: u64, written: Option<u64>) -> bool {\n    generation > 0 && match written { Some(at) => at < generation, None => false }"
         }
       ],
       "expect": [
@@ -84,8 +84,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/census/counted.rs",
-          "find": "    generation > 0 && match written { Some(at) => at < generation, None => true }\n}\n\n#[cfg_attr",
-          "replace": "    generation > 0 && match written { Some(at) => at <= generation, None => true }\n}\n\n#[cfg_attr"
+          "find": "fn predates_generation(generation: u64, written: Option<u64>) -> bool {\n    generation > 0 && match written { Some(at) => at < generation, None => true }",
+          "replace": "fn predates_generation(generation: u64, written: Option<u64>) -> bool {\n    generation > 0 && match written { Some(at) => at <= generation, None => true }"
         }
       ],
       "expect": [

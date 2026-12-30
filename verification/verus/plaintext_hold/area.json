@@ -126,8 +126,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/plaintext_hold.rs",
-          "find": "        PlaintextPlace::WriterRows => 900,\n    }\n}\n\n#[cfg_attr",
-          "replace": "        PlaintextPlace::WriterRows => 86400,\n    }\n}\n\n#[cfg_attr"
+          "find": "        PlaintextPlace::CatalogPage | PlaintextPlace::Follower => 660,\n        PlaintextPlace::WriterRows => 900,",
+          "replace": "        PlaintextPlace::CatalogPage | PlaintextPlace::Follower => 660,\n        PlaintextPlace::WriterRows => 86400,"
         }
       ],
       "expect": [

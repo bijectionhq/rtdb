@@ -277,8 +277,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell-registers/src/records/store_admission/store_admission_step.rs",
-          "find": "    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out.generation == held",
-          "replace": "    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out.generation == held"
+          "find": "    let next = opening_floor(held);\n    Numbers { generation, floor: next.floor, closes_after_micros: next.closes_after_micros }",
+          "replace": "    let next = opening_floor(held);\n    Numbers { generation, floor: generation, closes_after_micros: next.closes_after_micros }"
         }
       ],
       "expect": [

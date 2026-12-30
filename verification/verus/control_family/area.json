@@ -277,8 +277,8 @@
       "mutate": [
         {
           "file": "rust/crates/register-schema/src/register/family.rs",
-          "find": "{ self.grant_class }\n    #[cfg_attr",
-          "replace": "{ GrantClass::CellAdmin }\n    #[cfg_attr"
+          "find": "fn grant_class(self) -> GrantClass { self.grant_class }",
+          "replace": "fn grant_class(self) -> GrantClass { GrantClass::CellAdmin }"
         }
       ],
       "expect": [
@@ -294,8 +294,8 @@
       "mutate": [
         {
           "file": "rust/crates/register-schema/src/register/family.rs",
-          "find": "-> WriteDiscipline { self.write_discipline }\n    #[cfg_attr",
-          "replace": "-> WriteDiscipline { WriteDiscipline::CasThenDelete }\n    #[cfg_attr"
+          "find": "fn write_discipline(self) -> WriteDiscipline { self.write_discipline }",
+          "replace": "fn write_discipline(self) -> WriteDiscipline { WriteDiscipline::CasThenDelete }"
         }
       ],
       "expect": [
@@ -311,8 +311,8 @@
       "mutate": [
         {
           "file": "rust/crates/register-schema/src/register/family.rs",
-          "find": "-> Owner { self.owner }\n    #[cfg_attr",
-          "replace": "-> Owner { Owner { segment: \"rtdb\" } }\n    #[cfg_attr"
+          "find": "fn owner(self) -> Owner { self.owner }",
+          "replace": "fn owner(self) -> Owner { Owner { segment: \"rtdb\" } }"
         }
       ],
       "expect": [

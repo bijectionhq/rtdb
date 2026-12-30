@@ -58,8 +58,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
-          "replace": "-> bool { found.here && found.asked && found.unrevoked }\n\n#[cfg_attr"
+          "find": "pub fn serves(found: Found) -> bool { found.live && found.here && found.asked && found.unrevoked }",
+          "replace": "pub fn serves(found: Found) -> bool { found.here && found.asked && found.unrevoked }"
         }
       ],
       "expect": [
@@ -75,8 +75,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
-          "replace": "-> bool { found.live && found.asked && found.unrevoked }\n\n#[cfg_attr"
+          "find": "pub fn serves(found: Found) -> bool { found.live && found.here && found.asked && found.unrevoked }",
+          "replace": "pub fn serves(found: Found) -> bool { found.live && found.asked && found.unrevoked }"
         }
       ],
       "expect": [
@@ -92,8 +92,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
-          "replace": "-> bool { found.live && found.here && found.unrevoked }\n\n#[cfg_attr"
+          "find": "pub fn serves(found: Found) -> bool { found.live && found.here && found.asked && found.unrevoked }",
+          "replace": "pub fn serves(found: Found) -> bool { found.live && found.here && found.unrevoked }"
         }
       ],
       "expect": [
@@ -109,8 +109,8 @@
       "mutate": [
         {
           "file": "rust/crates/read-tiers/src/cache_step.rs",
-          "find": "-> bool { found.live && found.here && found.asked && found.unrevoked }\n\n#[cfg_attr",
-          "replace": "-> bool { found.live && found.here && found.asked }\n\n#[cfg_attr"
+          "find": "pub fn serves(found: Found) -> bool { found.live && found.here && found.asked && found.unrevoked }",
+          "replace": "pub fn serves(found: Found) -> bool { found.live && found.here && found.asked }"
         }
       ],
       "expect": [
