@@ -124462,11 +124462,11 @@
       "_legacy_schema": 0
     },
     "rust/crates/text": {
-      "revision": "a41210fafeac6e5cd437d9e47369ef1fb05f0161",
+      "revision": "95260248e5da253edef8a5e94864953c5d2a4bac",
       "verus": "0.2026.11.20.9da409b",
-      "source": "735c0d935c8c4f98d0a409639d294046b6f12e0aeda2654e97d88058ff90bf5a",
-      "interface": "a88d490ee4969577d56df5e5a13fd660a3e59bf2bbb8532dad8458561e5a5d58",
-      "proof_interface": "1edb92eb17b3e852a57b7c55a8ecdbf9fc2c55ae352f916de7d405ca73f2e4a1",
+      "source": "7560faf181e8f89c4ea9418a2d924c40c79bda00acba32b355e1babe40db0cdf",
+      "interface": "0459ff74a4bb9cad4e7df430d463736e260ff1eb6a46c20ae527292692864e05",
+      "proof_interface": "07ae719d9dfa6b2cc4d336f01a22af5eb1df229a5d29f1ed0a91c28607723afe",
       "modules": {
         "letters::letters_step": {
           "body": "b120f63d48becf3d2646018a32acbfc6221ba8cd385d5ed8ff59ca4f483e1778",
