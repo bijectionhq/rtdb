@@ -17855,6 +17855,13 @@
           "replace": "ensures stands(level, after) == stands(level, before), after.held == before.held,",
           "defect": "Extend agreement through the current level to every descendant balance."
         },
+        "rest_cover_ignores_parent": {
+          "function": "rtdb_budget::memory::levels::at_rest_covers",
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "    if let Some(parent) = above(level) { at_rest_covers(parent, sheet); }\n}\n\npub proof fn ahead_covers<",
+          "replace": "}\n\npub proof fn ahead_covers<",
+          "defect": "Claim that a level at rest is covered without the levels above it."
+        },
         "rest_includes_a_pending_byte": {
           "function": "rtdb_budget::memory::levels::at_rest_covers",
           "file": "rust/crates/budget/src/memory/levels.rs",
@@ -19622,6 +19629,13 @@
           "find": "        && (tally.masked == 0 || grants.mask)\n",
           "replace": "",
           "defect": "Rows are counted as masked by a rewrite that may apply no mask."
+        },
+        "kept_count_skips_middle_sources": {
+          "function": "rtdb_catalog::account::more_sources_keep_no_fewer",
+          "file": "rust/crates/catalog/src/account.rs",
+          "find": "        more_sources_keep_no_fewer(tallies, few, many - 1);\n",
+          "replace": "",
+          "defect": "Order the kept counts of two prefixes without the sources between them."
         },
         "every_source_adds_rows": {
           "function": "rtdb_catalog::account::more_sources_keep_no_fewer",
@@ -23029,6 +23043,13 @@
           "find": "id.len() == 93,",
           "replace": "id.len() == 92,",
           "defect": "Shorten the scope identifier by one byte."
+        },
+        "doubling_loses_earlier_wait": {
+          "function": "rtdb_cell::agent::wait_step::twice_is_positive",
+          "file": "rust/crates/cell/src/agent/wait_step.rs",
+          "find": "{ twice_is_positive((times - 1) as nat); }",
+          "replace": "{}",
+          "defect": "Conclude that a doubled wait is positive without the wait before it."
         },
         "wait_doubles_at_zero": {
           "function": "rtdb_cell::agent::wait_step::twice_is_positive",
@@ -40659,6 +40680,13 @@
           "replace": "if rows[done] is Some { 1nat } else { 0nat },",
           "defect": "Count a present row as missing, and a missing one not at all."
         },
+        "missing_rows_checked_at_end_only": {
+          "function": "rtdb_columnar::page::none_missing",
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "{ none_missing(rows.drop_last()); }",
+          "replace": "{}",
+          "defect": "Claim that a page misses no row after looking at the last one alone."
+        },
         "columnar_page_none_missing": {
           "function": "rtdb_columnar::page::none_missing",
           "file": "rust/crates/columnar/src/page.rs",
@@ -40701,6 +40729,13 @@
           "replace": "    ensures runs.holds(run_of(runs, tail), tail), run_of(runs, tail) > 0,",
           "defect": "Exclude the first run from the search result even when it contains the tail row."
         },
+        "run_ends_skip_middle_runs": {
+          "function": "rtdb_columnar::probe_rows::ends_apart",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "        ends_apart(runs, a, b - 1);\n",
+          "replace": "",
+          "defect": "Separate two run ends without the runs between them."
+        },
         "columnar_probe_rows_ends_apart": {
           "function": "rtdb_columnar::probe_rows::ends_apart",
           "file": "rust/crates/columnar/src/probe_rows.rs",
@@ -40715,6 +40750,13 @@
           "replace": "    ensures run < tail,\n",
           "defect": "Promise that the first row lies in no run of its own number."
         },
+        "probe_items_skip_middle_items": {
+          "function": "rtdb_columnar::probe_rows::items_apart",
+          "file": "rust/crates/columnar/src/probe_rows.rs",
+          "find": "        items_apart(items, a, b - 1);\n",
+          "replace": "",
+          "defect": "Separate two items without the items between them."
+        },
         "columnar_probe_rows_items_apart": {
           "function": "rtdb_columnar::probe_rows::items_apart",
           "file": "rust/crates/columnar/src/probe_rows.rs",
@@ -40728,6 +40770,13 @@
           "find": "    ensures a == b,",
           "replace": "    ensures a == b, a == 0,",
           "defect": "Require every row to belong to the first run, even after a run boundary."
+        },
+        "opened_prefix_skips_earlier_joins": {
+          "function": "rtdb_columnar::run_ends::opened_of_prefix",
+          "file": "rust/crates/columnar/src/run_ends.rs",
+          "find": "{ opened_of_prefix(joins, next, count - 1); }",
+          "replace": "{}",
+          "defect": "Claim that a later row opens no earlier run without the joins before the last."
         },
         "columnar_run_ends_opened_of_prefix": {
           "function": "rtdb_columnar::run_ends::opened_of_prefix",
@@ -60939,6 +60988,13 @@
           "replace": "ensures none_before(bytes, name, limit + 2),",
           "defect": "Pass over the next cookie together with the one that was read."
         },
+        "ticket_sum_skips_middle_parts": {
+          "function": "rtdb_flight_sql::ticket::ticket_step::sums_grow",
+          "file": "rust/crates/flight-sql/src/ticket_step.rs",
+          "find": "        sums_grow(parts, some, more - 1);\n",
+          "replace": "",
+          "defect": "Order two partial sums without the parts between them."
+        },
         "flight_sql_equal_sums_grow": {
           "function": "rtdb_flight_sql::ticket::ticket_step::sums_grow",
           "file": "rust/crates/flight-sql/src/ticket_step.rs",
@@ -79898,6 +79954,13 @@
           "replace": "ensures id.len() >= 8, big_endian::value(id) == id.len(),",
           "defect": "Read the length word as the length of the whole string."
         },
+        "route_rows_skip_middle_leaves": {
+          "function": "rtdb_fold_persisted::persisted::page_routes::rows_grow",
+          "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
+          "find": "{ rows_grow(leaves, from, to - 1); }",
+          "replace": "{}",
+          "defect": "Order the rows of two places without the leaves between them."
+        },
         "no_leaves_hold_a_row": {
           "function": "rtdb_fold_persisted::persisted::page_routes::rows_grow",
           "file": "rust/crates/fold-persisted/src/persisted/page_routes.rs",
@@ -81403,6 +81466,13 @@
           "find": "input.rows.to_multiset().count(wanted)\n            } else { 0 },",
           "replace": "input.rows.to_multiset().count(wanted)\n            } else { 1 },",
           "defect": "Count a row once even when it belongs to a different bucket."
+        },
+        "leaf_counts_ignore_earlier_runs": {
+          "function": "rtdb_format::trie::leaf_split_step::counts_add",
+          "file": "rust/crates/format/src/trie/leaf_split_step.rs",
+          "find": "        counts_add(left, right.drop_last(), wanted);\n",
+          "replace": "",
+          "defect": "Add the counts of two leaves without the runs before the last."
         },
         "trie_count_omits_right": {
           "function": "rtdb_format::trie::leaf_split_step::counts_add",
@@ -83363,6 +83433,13 @@
           "replace": "ensures total(counts.take(at + 1)) == total(counts.take(at)) + 1,",
           "defect": "Counts each part as one regardless of its size."
         },
+        "page_part_ignores_later_counts": {
+          "function": "rtdb_format::ipc::pages::pages_step::a_part_is_no_more",
+          "file": "rust/crates/format/src/ipc/pages_step.rs",
+          "find": "        a_part_is_no_more(counts, at + 1);\n",
+          "replace": "",
+          "defect": "Bound a partial total by the next one and ignore the counts after it."
+        },
         "format_ipc_pages_step_a_part_is_no_more": {
           "function": "rtdb_format::ipc::pages::pages_step::a_part_is_no_more",
           "file": "rust/crates/format/src/ipc/pages_step.rs",
@@ -83432,6 +83509,13 @@
           "find": "ensures canonical(chunks.drop_last()),",
           "replace": "ensures !canonical(chunks.drop_last()),",
           "defect": "Claims that removing the last chunk breaks canonical order."
+        },
+        "chunk_order_skips_middle_chunks": {
+          "function": "rtdb_format::segment_bitmap::chunks::chunks_ascend",
+          "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
+          "find": "        chunks_ascend(chunks, i, j - 1);\n",
+          "replace": "",
+          "defect": "Order two chunks without the chunks between them."
         },
         "format_segment_bitmap_chunks_chunks_ascend": {
           "function": "rtdb_format::segment_bitmap::chunks::chunks_ascend",
@@ -84518,6 +84602,13 @@
           "replace": "last(before.push(next)) == last(before),",
           "defect": "Leaves the previous value as the reference for the next XOR."
         },
+        "value_stream_ignores_earlier_values": {
+          "function": "rtdb_format::float_xor::value_stream::a_value_takes_a_bit",
+          "file": "rust/crates/format/src/float_xor/value_stream.rs",
+          "find": "        a_value_takes_a_bit(before);\n",
+          "replace": "",
+          "defect": "Bound the length of a stream by its last value alone."
+        },
         "format_float_xor_value_stream_requires_two_bits": {
           "function": "rtdb_format::float_xor::value_stream::a_value_takes_a_bit",
           "file": "rust/crates/format/src/float_xor/value_stream.rs",
@@ -85487,6 +85578,13 @@
           "find": "ensures is_path(path.drop_last()), path.last() < 4,",
           "replace": "ensures is_path(path.drop_last()), path.last() < 3,",
           "defect": "Rules out the fourth bucket as the last digit of a path."
+        },
+        "path_number_ignores_leading_buckets": {
+          "function": "rtdb_format::iid_bounds::numbered_below",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "        numbered_below(path.drop_last());\n",
+          "replace": "",
+          "defect": "Bound the number of a path by its last bucket alone."
         },
         "format_iid_bounds_no_path_zero": {
           "function": "rtdb_format::iid_bounds::numbered_below",
@@ -91122,6 +91220,13 @@
           "find": "newer, next.projected(), next.named(), next.marker_position.0, caps(rows),\n        ) == edge(rows.push(next), rows.len() as int),",
           "replace": "newer, next.projected(), next.named(), next.marker_position.0, caps(rows),\n        ) == edge(rows.push(next), rows.len() as int),\n        rows.len() > 0,",
           "defect": "Claim that no first entry of a history is judged."
+        },
+        "commit_chain_ignores_earlier_links": {
+          "function": "rtdb_frame_evidence::writer_evidence::commit::advances",
+          "file": "rust/crates/frame-evidence/src/writer_evidence/commit.rs",
+          "find": "        advances(segment, seal, links, n - 1);\n",
+          "replace": "",
+          "defect": "Claim that a chain never moves back from its last link alone."
         },
         "commit_end_advances_without_link": {
           "function": "rtdb_frame_evidence::writer_evidence::commit::advances",
@@ -105857,6 +105962,13 @@
           "replace": "ensures count(spans, at) == (if held(spans, at) { 1int } else { 1 }),",
           "defect": "Counts a span at an instant that no span holds."
         },
+        "joined_count_ignores_earlier_changes": {
+          "function": "rtdb_index::derive::entry_changes::count_joined",
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "        count_joined(first, then.drop_last(), at);\n",
+          "replace": "",
+          "defect": "Add the counts of two change lists without the changes before the last."
+        },
         "index_joined_spans_lose_the_second_part": {
           "function": "rtdb_index::derive::entry_changes::count_joined",
           "file": "rust/crates/index/src/derive/entry_changes.rs",
@@ -105899,12 +106011,26 @@
           "replace": "ensures i < basis.len(), basis[i as int].0 < at < basis[i as int].1,",
           "defect": "Leaves the first instant out of a slice of the basis."
         },
+        "full_probe_counts_last_trial_only": {
+          "function": "rtdb_index::router_rules::all_cells_find_all",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "{ all_cells_find_all(trial.drop_last()); }",
+          "replace": "{}",
+          "defect": "Claim that every trial is found after looking at the last one alone."
+        },
         "index_full_search_finds_nothing": {
           "function": "rtdb_index::router_rules::all_cells_find_all",
           "file": "rust/crates/index/src/router_rules.rs",
           "find": "ensures found(trial, u16::MAX as int) == trial.len(),",
           "replace": "ensures found(trial, u16::MAX as int) == 0,",
           "defect": "Finds no neighbour when every cell is open."
+        },
+        "wider_probe_ignores_earlier_trials": {
+          "function": "rtdb_index::router_rules::more_cells_find_more",
+          "file": "rust/crates/index/src/router_rules.rs",
+          "find": "{ more_cells_find_more(trial.drop_last(), few, many); }",
+          "replace": "{}",
+          "defect": "Compare two probe widths on the last trial alone."
         },
         "index_equal_cells_find_more": {
           "function": "rtdb_index::router_rules::more_cells_find_more",
@@ -106999,6 +107125,13 @@
           "find": "ensures has_room(net),",
           "replace": "ensures !has_room(net),",
           "defect": "Says that a bounded sum has no room left."
+        },
+        "row_bound_skips_earlier_pages": {
+          "function": "rtdb_index_section::section::page_rows::each_row_has_an_entry",
+          "file": "rust/crates/index-section/src/section/page_rows.rs",
+          "find": "{ each_row_has_an_entry(kept.drop_last()); }",
+          "replace": "{}",
+          "defect": "Bound the rows by the entries of the last page alone."
         },
         "page_rows_no_keys_keep_an_entry": {
           "function": "rtdb_index_section::section::page_rows::each_row_has_an_entry",
@@ -111931,6 +112064,13 @@
           "replace": "seconds: 0, billionths: 1 }",
           "defect": "An integer interval acquires a fractional second even when its value is zero."
         },
+        "interval_refusal_forgets_prefix": {
+          "function": "rtdb_lang::interval_fields::refused_prefix",
+          "file": "rust/crates/lang/src/interval_fields.rs",
+          "find": "        refused_prefix(text, seen, (places - 1) as nat);\n",
+          "replace": "",
+          "defect": "Keep a refusal over more places without the refusal one place earlier."
+        },
         "interval_prefix_recovers": {
           "function": "rtdb_lang::interval_fields::refused_prefix",
           "file": "rust/crates/lang/src/interval_fields.rs",
@@ -113272,12 +113412,26 @@
           "replace": "worth(0) == 0, worth(1) == 0x100",
           "defect": "Give the least significant byte zero weight."
         },
+        "worth_product_loses_lower_factor": {
+          "function": "rtdb_lang::decimal_bytes::worth_product",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "        worth_product(a, before);\n",
+          "replace": "",
+          "defect": "Multiply the worths of two places without the product one place below."
+        },
         "decimal_weights_add": {
           "function": "rtdb_lang::decimal_bytes::worth_product",
           "file": "rust/crates/lang/src/decimal_bytes.rs",
           "find": "ensures worth(a + b) == worth(a) * worth(b),",
           "replace": "ensures worth(a + b) == worth(a) + worth(b),",
           "defect": "Add the two byte weights when composing shifts."
+        },
+        "byte_worth_skips_middle_places": {
+          "function": "rtdb_lang::decimal_bytes::worths_rise",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "        worths_rise(a, (b - 1) as nat);\n",
+          "replace": "",
+          "defect": "Order the worths of two places without the places between them."
         },
         "decimal_weights_strictly_rise": {
           "function": "rtdb_lang::decimal_bytes::worths_rise",
@@ -113286,12 +113440,26 @@
           "replace": "ensures 1 <= worth(a) < worth(b),",
           "defect": "Require a strict increase even for equal byte positions."
         },
+        "limb_worth_ignores_lower_limbs": {
+          "function": "rtdb_lang::decimal_bytes::a_limb_is_eight_digits",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "        a_limb_is_eight_digits(before);\n",
+          "replace": "",
+          "defect": "Equate the worth of a limb without that of the limb below."
+        },
         "decimal_limb_stride_seven": {
           "function": "rtdb_lang::decimal_bytes::a_limb_is_eight_digits",
           "file": "rust/crates/lang/src/decimal_bytes.rs",
           "find": "ensures worth(8 * n) == place(n),",
           "replace": "ensures worth(7 * n) == place(n),",
           "defect": "Advance seven bytes per limb."
+        },
+        "equal_digits_compare_last_only": {
+          "function": "rtdb_lang::decimal_bytes::one_total",
+          "file": "rust/crates/lang/src/decimal_bytes.rs",
+          "find": "        one_total(a, b, (n - 1) as nat);\n",
+          "replace": "",
+          "defect": "Equate two totals from their last digit alone."
         },
         "decimal_equal_digits_disagree": {
           "function": "rtdb_lang::decimal_bytes::one_total",
@@ -115144,6 +115312,13 @@
           "find": "finer_unit(TimeUnit::Microsecond, by), zoned: false }",
           "replace": "finer_unit(TimeUnit::Microsecond, by), zoned: true }",
           "defect": "Turns a date moved by a duration into an instant."
+        },
+        "aggregate_scale_skips_middle_powers": {
+          "function": "rtdb_lang::aggregate_inputs::tens_rise",
+          "file": "rust/crates/lang/src/aggregate_inputs.rs",
+          "find": "{ tens_rise(few, (many - 1) as nat); }",
+          "replace": "{}",
+          "defect": "Order two powers of ten without the powers between them."
         },
         "zero_digits_scale_past_one": {
           "function": "rtdb_lang::aggregate_inputs::tens_rise",
@@ -126604,6 +126779,13 @@
         "rtdb_query::trace::trace_step::start_span": "rust/crates/query/src/trace_step.rs"
       },
       "controls": {
+        "level_prefix_skips_earlier_operations": {
+          "function": "rtdb_query::judge::bounds::debits::level_prefix",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "{ level_prefix(ops, group, exposure, n - 1); }",
+          "replace": "{}",
+          "defect": "Relate the level of a prefix without the operations before its last."
+        },
         "shorter_log_starts_one_unit_higher": {
           "function": "rtdb_query::judge::bounds::debits::level_prefix",
           "file": "rust/crates/query/src/judge/bounds/debits.rs",
@@ -126611,12 +126793,26 @@
           "replace": "ensures level(ops, group, exposure, n) == level(ops.drop_last(), group, exposure + 1, n),",
           "defect": "Raise the opening exposure when dropping an operation beyond the prefix."
         },
+        "unreached_group_ignores_earlier_edits": {
+          "function": "rtdb_query::judge::bounds::debits::unreached",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "{ unreached(edits.drop_last(), group); }",
+          "replace": "{}",
+          "defect": "Claim that an unreached group nets to zero without the edits before the last."
+        },
         "untouched_group_accrues_a_debit": {
           "function": "rtdb_query::judge::bounds::debits::unreached",
           "file": "rust/crates/query/src/judge/bounds/debits.rs",
           "find": "ensures limit(edits, group) is None ==> net(edits, group) == 0,",
           "replace": "ensures limit(edits, group) is None ==> net(edits, group) == 1,",
           "defect": "Charge one unit to a group with no edits."
+        },
+        "debit_limit_ignores_earlier_edits": {
+          "function": "rtdb_query::judge::bounds::debits::reaches",
+          "file": "rust/crates/query/src/judge/bounds/debits.rs",
+          "find": "{ reaches(edits.drop_last(), group); }",
+          "replace": "{}",
+          "defect": "Bound the limit of a group without the edits before the last."
         },
         "edits_exclude_group_zero": {
           "function": "rtdb_query::judge::bounds::debits::reaches",
@@ -126631,6 +126827,13 @@
           "find": "ensures in_debits(taken.push(debit), group) == (in_debits(taken, group) || debit.group == group),",
           "replace": "ensures in_debits(taken.push(debit), group) == (in_debits(taken, group) && debit.group == group),",
           "defect": "Keep a group only if it occurs in both the prefix and the appended debit."
+        },
+        "balance_prefix_skips_earlier_steps": {
+          "function": "rtdb_query::judge::bounds::prefix::balance_prefix",
+          "file": "rust/crates/query/src/judge/bounds/prefix.rs",
+          "find": "{ balance_prefix(steps, step, n - 1); }",
+          "replace": "{}",
+          "defect": "Claim that a later step leaves a balance alone without the steps before the last."
         },
         "prefix_charges_future_delta": {
           "function": "rtdb_query::judge::bounds::prefix::balance_prefix",
@@ -139463,12 +139666,26 @@
           "replace": "ensures walk(rows, at).len() > 0, walk(rows, at)[0] != at,",
           "defect": "Starts a walk at another row than the one asked for."
         },
+        "slot_count_ignores_earlier_cells": {
+          "function": "rtdb_query_operators::slot_table::counted",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "        counted(cells, (to - 1) as nat);\n",
+          "replace": "",
+          "defect": "Bound the taken slots by the last cell alone."
+        },
         "query_operators_every_cell_count_leaves_room": {
           "function": "rtdb_query_operators::slot_table::counted",
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "find": "count(cells, to) <= to,\n",
           "replace": "count(cells, to) < to,\n",
           "defect": "Says that some cell is always vacant."
+        },
+        "empty_slots_checked_at_end_only": {
+          "function": "rtdb_query_operators::slot_table::counted_none",
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "counted_none(cells, (to - 1) as nat); ",
+          "replace": "",
+          "defect": "Claim that no slot is taken after looking at the last one alone."
         },
         "query_operators_vacant_cells_count_one": {
           "function": "rtdb_query_operators::slot_table::counted_none",
@@ -146748,6 +146965,13 @@
           "replace": "items.contains(kept),",
           "defect": "Finds the pushed id in the list before the push."
         },
+        "empty_walk_counts_one_object": {
+          "function": "rtdb_reclaim::reach_walk::remaining_empty",
+          "file": "rust/crates/reclaim/src/reach_walk.rs",
+          "find": "        remaining_empty((size - 1) as nat);\n",
+          "replace": "",
+          "defect": "Claim that all objects remain after counting the last one alone."
+        },
         "reclaim_fresh_walk_has_nothing_left": {
           "function": "rtdb_reclaim::reach_walk::remaining_empty",
           "file": "rust/crates/reclaim/src/reach_walk.rs",
@@ -149535,6 +149759,13 @@
           "find": "ensures a.len() <= b.len(), a.len() == b.len() ==> a == b,",
           "replace": "ensures a.len() <= b.len(), a.len() == b.len() ==> a != b,",
           "defect": "Require distinct ordered sequences under inclusion at equal lengths."
+        },
+        "probe_order_skips_halves": {
+          "function": "rtdb_reclaim_ledger::root_history::search::monotone",
+          "file": "rust/crates/reclaim-ledger/src/root_history/search.rs",
+          "find": "{ monotone(m / 2, n / 2); }",
+          "replace": "{}",
+          "defect": "Compare the probes of two lengths without comparing those of their halves."
         },
         "search_strict_probe_growth": {
           "function": "rtdb_reclaim_ledger::root_history::search::monotone",
@@ -153805,6 +154036,13 @@
           "replace": "== decimal_order(left, left_scale, right, right_scale),",
           "defect": "Keeps the original order when both decimals change sign."
         },
+        "scale_loses_smaller_exponent": {
+          "function": "rtdb_scalar::scalar_order::scale_positive",
+          "file": "rust/crates/scalar/src/scalar_order.rs",
+          "find": "        scale_positive((k - 1) as nat);\n",
+          "replace": "",
+          "defect": "Conclude that a power of two is positive without the case of the next smaller exponent."
+        },
         "scalar_numeric_excludes_unit_scale": {
           "function": "rtdb_scalar::scalar_order::scale_positive",
           "file": "rust/crates/scalar/src/scalar_order.rs",
@@ -153896,6 +154134,13 @@
           "replace": "ensures 2 <= text(value).len() <= 17, text(value).len() == size(value),",
           "defect": "Omits the length prefix from the encoded size."
         },
+        "hex_size_ignores_leading_digits": {
+          "function": "rtdb_scalar::ordered_hex::shortest::a_longer_number_is_greater",
+          "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
+          "find": "{ a_longer_number_is_greater(a / 16, b / 16); }",
+          "replace": "{}",
+          "defect": "Order the sizes of two numbers without their leading digits."
+        },
         "scalar_hex_forces_distinct_widths": {
           "function": "rtdb_scalar::ordered_hex::shortest::a_longer_number_is_greater",
           "file": "rust/crates/scalar/src/ordered_hex/shortest.rs",
@@ -153956,6 +154201,13 @@
           "find": "(_, false) => Some(Order::Less),",
           "replace": "(_, false) => Some(Order::Greater),"
         },
+        "half_power_ignores_smaller_power": {
+          "function": "rtdb_scalar::float_as_decimal::halves_are_decimals",
+          "file": "rust/crates/scalar/src/float_as_decimal.rs",
+          "find": "        halves_are_decimals((k - 1) as nat);\n",
+          "replace": "",
+          "defect": "Equate a power of ten without the next smaller power."
+        },
         "a_half_is_the_decimal_three_tenths": {
           "function": "rtdb_scalar::float_as_decimal::halves_are_decimals",
           "file": "rust/crates/scalar/src/float_as_decimal.rs",
@@ -153981,6 +154233,13 @@
           "find": "ensures low(limbs, 10) == low(limbs, n) + place(n) * above(limbs, n),",
           "replace": "ensures low(limbs, 10) == low(limbs, n) + place(n) * above(limbs, n), low(limbs, 10) == place(n) * above(limbs, n),",
           "defect": "Reconstruct the number from the high part alone."
+        },
+        "zero_limbs_checked_at_top_only": {
+          "function": "rtdb_scalar::wide::zeros_above",
+          "file": "rust/crates/scalar/src/wide.rs",
+          "find": "        zeros_above(limbs, from, (n - 1) as nat);\n",
+          "replace": "",
+          "defect": "Drop the high limbs after looking at the top one alone."
         },
         "wide_zero_extension_clears_prefix": {
           "function": "rtdb_scalar::wide::zeros_above",
@@ -154159,6 +154418,13 @@
           "file": "rust/crates/scalar/src/big_endian.rs",
           "find": "let encoded = [(n >> 24) as u8, (n >> 16) as u8,",
           "replace": "let encoded = [(n >> 16) as u8, (n >> 24) as u8,"
+        },
+        "zero_order_ignores_later_places": {
+          "function": "rtdb_scalar::extremum::zeros_change_no_order",
+          "file": "rust/crates/scalar/src/extremum.rs",
+          "find": "{ zeros_change_no_order(order, left.skip(1), right.skip(1)); }",
+          "replace": "{}",
+          "defect": "Keep a decided order without the places after the first."
         },
         "a_zero_goes_before_the_order": {
           "function": "rtdb_scalar::extremum::zeros_change_no_order",
@@ -173227,6 +173493,13 @@
           "replace": "    ensures meets_on(group_rule(rest), key_ways(rest, among), x, y, z), x == z,\n",
           "defect": "Require the first and last heads of an ordered triple to be identical."
         },
+        "decimal_refusal_forgets_prefix": {
+          "function": "rtdb_storage_encoding::decimal_text::decimal_text_w29_step::a_refusal_stays",
+          "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
+          "find": "{ a_refusal_stays(bytes, refused, count - 1); }",
+          "replace": "{}",
+          "defect": "Keep a refusal over more bytes without the refusal one byte earlier."
+        },
         "refusal_rejects_the_previous_prefix": {
           "function": "rtdb_storage_encoding::decimal_text::decimal_text_w29_step::a_refusal_stays",
           "file": "rust/crates/storage-encoding/src/decimal_text_w29_step.rs",
@@ -173359,6 +173632,13 @@
           "find": "ensures codes(a + b) == codes(a) + codes(b),",
           "replace": "ensures codes(a + b) == codes(a) + codes(a),",
           "defect": "Append the left encoding twice and discard the right encoding."
+        },
+        "rank_prefix_skips_earlier_items": {
+          "function": "rtdb_storage_encoding::sequence::rank_of_prefix",
+          "file": "rust/crates/storage-encoding/src/sequence.rs",
+          "find": "{ rank_of_prefix(items, next, item, count - 1); }",
+          "replace": "{}",
+          "defect": "Claim that an appended item leaves a rank alone without the items before the last."
         },
         "prefix_rank_counts_the_appended_value": {
           "function": "rtdb_storage_encoding::sequence::rank_of_prefix",
@@ -173576,6 +173856,13 @@
           "find": "ensures fits(hits, stop, more, Some(room), cursor_bytes),",
           "replace": "ensures fits(hits, stop, more, Some(room), cursor_bytes), total(hits) + taken == room,",
           "defect": "Require the hits and cursor to exhaust the page budget."
+        },
+        "hit_total_ignores_earlier_hits": {
+          "function": "rtdb_storage_encoding::algebra::page_hits::a_total_is_small",
+          "file": "rust/crates/storage-encoding/src/algebra/page_hits.rs",
+          "find": "        a_total_is_small(hits.drop_last());\n",
+          "replace": "",
+          "defect": "Bound the total of a page by its last hit alone."
         },
         "page_total_strict_bound": {
           "function": "rtdb_storage_encoding::algebra::page_hits::a_total_is_small",
@@ -175579,6 +175866,13 @@
           "replace": "no_later(a, b) && no_later(b, c) ==> no_later(c, a),",
           "defect": "Reverse the endpoints of a chronological row chain."
         },
+        "negative_sign_skips_leading_bytes": {
+          "function": "rtdb_storage_encoding::order::coefficient::stays_negative",
+          "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
+          "find": "{ stays_negative(bytes.drop_last()); }",
+          "replace": "{}",
+          "defect": "Keep a coefficient negative after its last byte without its leading bytes."
+        },
         "storage_order_coefficient_stays_negative": {
           "function": "rtdb_storage_encoding::order::coefficient::stays_negative",
           "file": "rust/crates/storage-encoding/src/order/coefficient.rs",
@@ -175676,6 +175970,13 @@
           "find": "== (extends(key, prefix) || lex::before(key, prefix)),",
           "replace": "== extends(key, prefix),",
           "defect": "Excludes keys preceding the prefix from the keys below its successor."
+        },
+        "successor_ignores_carried_byte": {
+          "function": "rtdb_storage_encoding::index_key::bound::has_successor",
+          "file": "rust/crates/storage-encoding/src/index_key/bound.rs",
+          "find": "{ has_successor(prefix.drop_last(), i); }",
+          "replace": "{}",
+          "defect": "Claim a successor for a prefix that ends in 255 without the bytes before it."
         },
         "storage_index_key_bound_has_successor": {
           "function": "rtdb_storage_encoding::index_key::bound::has_successor",
@@ -176146,6 +176447,13 @@
           "replace": "ensures lawful(joining::<R>()), joining::<R>().unit.len() == 1,",
           "defect": "Gives the concatenation identity one element."
         },
+        "fold_total_ignores_earlier_rows": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_total_is_no_debt",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "{ a_total_is_no_debt(total, of, rows.drop_last()); }",
+          "replace": "{}",
+          "defect": "Claim that a total is no debt from its last row alone."
+        },
         "storage_positive_total": {
           "function": "rtdb_storage_encoding::algebra::fold::a_total_is_no_debt",
           "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
@@ -176334,6 +176642,13 @@
           "find": "ensures slots_from(slots, fewer) <= slots_from(slots, entries),",
           "replace": "ensures slots_from(slots, fewer) >= slots_from(slots, entries),",
           "defect": "Claims a smaller load can never need fewer slots."
+        },
+        "slot_growth_skips_next_doubling": {
+          "function": "rtdb_storage_encoding::container_bytes::slots_never_fall",
+          "file": "rust/crates/storage-encoding/src/container_bytes.rs",
+          "find": "{ slots_never_fall(2 * slots, entries); }",
+          "replace": "{}",
+          "defect": "Claim that a container never shrinks without its next doubling."
         },
         "storage_slots_always_grow": {
           "function": "rtdb_storage_encoding::container_bytes::slots_never_fall",
@@ -194394,6 +194709,13 @@
           "replace": "ensures falls(yearly[a], one) + 31_622_400 <= falls(yearly[b], other),",
           "defect": "Demand a full leap year between any two recurring changes."
         },
+        "yearly_offset_ignores_later_rules": {
+          "function": "rtdb_storage_encoding::zone::yearly::a_told_offset_is_within",
+          "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
+          "find": "        a_told_offset_is_within(yearly, year, second, from + 1);\n",
+          "replace": "",
+          "defect": "Bound the told offset by one rule and ignore those after it."
+        },
         "zone_recurring_excludes_east_limit": {
           "function": "rtdb_storage_encoding::zone::yearly::a_told_offset_is_within",
           "file": "rust/crates/storage-encoding/src/zone/yearly.rs",
@@ -194524,6 +194846,13 @@
           "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
           "find": "in_gap(second, before, after, local) && offset == before && skipped == Some(second)",
           "replace": "in_gap(second, before, after, local) && offset == after && skipped == Some(second)"
+        },
+        "zone_offset_skips_middle_instants": {
+          "function": "rtdb_storage_encoding::zone::offsets::without_a_turn_one_offset",
+          "file": "rust/crates/storage-encoding/src/zone/offsets.rs",
+          "find": "        without_a_turn_one_offset(zone, from, to - 1);\n",
+          "replace": "",
+          "defect": "Claim one offset over a span without the instants before its last."
         },
         "the_first_instant_uses_the_preceding_offset": {
           "function": "rtdb_storage_encoding::zone::offsets::without_a_turn_one_offset",
@@ -218555,6 +218884,13 @@
           "replace": "            == (part_of(parts, index, at) && (more.0 as int == index && holds(more.1, at))),",
           "defect": "Lets an instant hold only where both the old parts and the new one hold."
         },
+        "field_chain_skips_middle_fields": {
+          "function": "rtdb_value::record_field::a_chain_repeats_nothing",
+          "file": "rust/crates/value/src/record_field.rs",
+          "find": "        a_chain_repeats_nothing(items, order, i, j - 1);\n",
+          "replace": "",
+          "defect": "Order two fields without the fields between them."
+        },
         "record_chain_repeats_an_item": {
           "function": "rtdb_value::record_field::a_chain_repeats_nothing",
           "file": "rust/crates/value/src/record_field.rs",
@@ -228005,6 +228341,13 @@
           "find": "ensures ordered(q.subrange(lo, hi)),",
           "replace": "ensures q.subrange(lo, hi).len() == q.len(),",
           "defect": "Takes a part of the queue for the whole queue."
+        },
+        "queue_bytes_skip_middle_items": {
+          "function": "rtdb_writer::pipeline::writer::stages::queue::shorter",
+          "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
+          "find": "            shorter(items, k, n - 1);\n",
+          "replace": "",
+          "defect": "Order the bytes of two prefixes without the items between them."
         },
         "writer_equal_prefix_has_fewer_bytes": {
           "function": "rtdb_writer::pipeline::writer::stages::queue::shorter",
