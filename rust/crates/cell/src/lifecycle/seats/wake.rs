@@ -46,13 +46,13 @@ pub(super) struct Admitted {
 }
 
 impl Admitted {
-    pub(super) fn under(standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Self> {
+    pub(super) fn under(db: Db, standing: &Standing, pool: &Pool, cell: &Cell) -> Result<Self> {
         let kind = seat_kind(standing);
         let selected = match standing {
             Standing::Live { service: Service::Resuming { selected, .. }, .. } => selected.successor_from,
             Standing::Live { .. } | Standing::Ended(_) => 0,
         };
-        Ok(Self { kind, grant: seat_grant(standing, kind, pool, cell)?, floor: seating_step::admission_floor(standing_floor(standing), selected) })
+        Ok(Self { kind, grant: seat_grant(db, standing, kind, pool, cell)?, floor: seating_step::admission_floor(standing_floor(standing), selected) })
     }
 }
 
@@ -181,7 +181,7 @@ impl Seats {
 
     async fn take_seat(&self, Below { observed, core }: Below) -> Result<SeatTold> {
         use seat_run::Told;
-        let admitted = Admitted::under(&observed.standing, &self.pool, &self.cell)?;
+        let admitted = Admitted::under(observed.db, &observed.standing, &self.pool, &self.cell)?;
         let writer = self.take(&observed).await?;
         let write = seating_step::seat_write(observed.standing.is_resuming());
         Ok(match SealedTenure::select(writer.generation().epoch().0, admitted.floor) {

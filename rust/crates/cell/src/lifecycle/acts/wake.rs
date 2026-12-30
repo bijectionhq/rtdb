@@ -97,7 +97,7 @@ impl LifecycleActs {
         }
         standing.require_not_resuming()?;
         let kind = seat_kind(&standing);
-        seat_grant(&standing, kind, &self.pool, &self.cell)?;
+        seat_grant(db, &standing, kind, &self.pool, &self.cell)?;
         match self.heads.apply_seal(db, SealOp::Seat { expected_version, permit: Permit::Own }).await? {
             SealOutcome::Sealed { lsn, writer_epoch, .. } => self.report_seat(db, &tenancy, kind, writer_epoch, lsn).await?,
             SealOutcome::Equivocated(incident) => {
@@ -290,7 +290,7 @@ impl LifecycleActs {
                 Told::Standing { resuming: standing.is_resuming(), standing }
             }
             Act::Seat { head: (version, place), standing } => {
-                seat_grant(&standing, kind, &self.pool, &self.cell)?;
+                seat_grant(db, &standing, kind, &self.pool, &self.cell)?;
                 // The seat opens what the standing admits: an erasure wake of a serving database seats a serving writer.
                 let seated = seat_kind(&standing);
                 let seat = SealOp::Seat {

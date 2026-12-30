@@ -34,10 +34,35 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/admission.rs"
+        "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "admission refuses the quarantined database with its own identity": "fn require_clear\\(state: &AdmissionState, db: Db\\) -> Result<\\(\\)> \\{\\s*if let Some\\(database\\) = admission_step::refused_database\\(state\\.quarantined, db\\) \\{\\s*return Err\\(Anomaly::from_code\\(\\s*crate::errors::WRITER_QUARANTINED,\\s*admission_step::quarantine_message\\(&database\\.to_string\\(\\)\\),\\s*\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "admission refuses the quarantined database with its own identity": "fn standing_grant_inputs\\(standing: &Standing\\) -> \\(Stood, Option<\\(&SuspensionId, &SuspensionCut\\)>\\) \\{\\s*match standing \\{\\s*Standing::Ended\\(_\\) => \\(Stood::Ended, None\\),\\s*Standing::Live \\{ quarantine: Some\\(_\\), \\.\\. \\} => \\(Stood::Quarantined, None\\),[\\s\\S]*?pub fn seat_grant\\(db: Db, standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell\\) -> Result<SeatGrant> \\{\\s*let \\(stood, suspension\\) = standing_grant_inputs\\(standing\\);\\s*match judge_grant\\(stood, kind == SeatKind::Erasure\\) \\{\\s*Granted::Ended => Err\\(Anomaly::from_code\\(rtdb_cell_registers::errors::SEAT_REFUSED, \"[^\"]+\"\\)\\),\\s*Granted::Quarantined => Err\\(rtdb_cell_registers::standing::quarantined\\(db\\)\\),",
+        "a held writer cannot serve under quarantine": "fn serves\\(&self, observed: &Observed, serving: &Seat\\) -> Option<Serving> \\{\\s*let found = self\\.names_tenure\\(observed, serving\\);\\s*if seats_step::serves_admitted\\(found\\.is_some\\(\\), observed\\.standing\\.is_quarantined\\(\\)\\) \\{ found \\} else \\{ None \\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/grant_step.rs"
+      ],
+      "require": {
+        "the seat judge refuses quarantine for either kind of seat": "fn judge_grant\\(stood: Stood, erasure: bool\\) -> Granted \\{\\s*match stood \\{\\s*Stood::Ended => Granted::Ended,\\s*Stood::Quarantined => Granted::Quarantined,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/wake.rs"
+      ],
+      "require": {
+        "recovery refresh checks the same database before taking its seat": "fn refresh_park_recovery\\(&self, db: Db, expected_version: u64\\) -> Result<\\(\\)> \\{\\s*let tenancy = self\\.residency\\.tenancy\\(db\\);\\s*let _permit = self\\.residency\\.admit_wake\\(db\\)\\?;\\s*let _turn = tenancy\\.lock_turn\\(\\)\\.await;\\s*let \\(version, standing\\) = self\\.heads\\.read_standing_version\\(db\\)\\.await\\?;\\s*if version != expected_version\\s*\\|\\| !turn_step::is_parked_at\\(parked_version\\(self\\.heads\\.locate\\(db\\)\\.await\\?\\), expected_version\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(HEAD_MOVED, \"[^\"]+\"\\)\\);\\s*\\}\\s*standing\\.require_not_resuming\\(\\)\\?;\\s*let kind = seat_kind\\(&standing\\);\\s*seat_grant\\(db, &standing, kind, &self\\.pool, &self\\.cell\\)\\?;\\s*match self\\.heads\\.apply_seal\\(db, SealOp::Seat \\{ expected_version, permit: Permit::Own \\}\\)\\.await\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-registers/src/standing/mod.rs"
+      ],
+      "require": {
+        "the quarantine refusal names the database": "pub fn quarantined\\(db: Db\\) -> Anomaly \\{\\s*Anomaly::from_code\\(rtdb_log::errors::WRITER_QUARANTINED, format!\\(\"Database \\{db\\} is quarantined after a writer equivocation\"\\)\\)\\s*\\}"
       }
     },
     {

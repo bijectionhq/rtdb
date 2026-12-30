@@ -147,11 +147,11 @@ fn standing_grant_inputs(standing: &Standing) -> (Stood, Option<(&SuspensionId, 
 /// An ended or quarantined database has no writer. A suspended one holds no idle seat: it admits only a
 /// transient erase-only seat. A database suspending or resuming retires every epoch through its
 /// `retired_through`.
-pub fn seat_grant(standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
+pub fn seat_grant(db: Db, standing: &Standing, kind: SeatKind, pool: &Pool, cell: &Cell) -> Result<SeatGrant> {
     let (stood, suspension) = standing_grant_inputs(standing);
     match judge_grant(stood, kind == SeatKind::Erasure) {
         Granted::Ended => Err(Anomaly::from_code(rtdb_cell_registers::errors::SEAT_REFUSED, "An ended database has no writer")),
-        Granted::Quarantined => Err(Anomaly::from_code(rtdb_writer::errors::WRITER_QUARANTINED, "A quarantined database has no writer until its quarantine is cleared")),
+        Granted::Quarantined => Err(rtdb_cell_registers::standing::quarantined(db)),
         // It holds no idle seat, and only a transient erase-only seat is admitted.
         Granted::Suspended => Err(suspension.map_or_else(
             || Anomaly::from_code(rtdb_writer::errors::SUSPENDED, "A suspended database holds no idle seat"),
@@ -538,7 +538,7 @@ mod tests {
     use rtdb_cell_registers::standing::{Quarantine, TerminalDecision};
 
     fn granted(standing: &Standing, kind: SeatKind) -> Result<SeatGrant> {
-        seat_grant(standing, kind, &Pool::new("pool"), &Cell::new("cell"))
+        seat_grant(Db(uuid::Uuid::from_u128(1)), standing, kind, &Pool::new("pool"), &Cell::new("cell"))
     }
 
     fn suspended() -> Standing {
@@ -594,8 +594,13 @@ mod tests {
             quarantine: Some(Quarantine { evidence_digest: [1; 32], verified_through: None }),
             retired_move: None, unbound: false,
         };
-        assert_eq!(granted(&quarantined, SeatKind::Serving).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
-        assert_eq!(granted(&quarantined, SeatKind::Erasure).unwrap_err().code.name, rtdb_value::error::WRITER_QUARANTINED);
+        let serving = granted(&quarantined, SeatKind::Serving).unwrap_err();
+        assert_eq!(serving.code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert!(serving.message.unwrap().contains(&Db(uuid::Uuid::from_u128(1)).to_string()));
+        let db = Db(uuid::Uuid::from_u128(2));
+        let erase = seat_grant(db, &quarantined, SeatKind::Erasure, &Pool::new("pool"), &Cell::new("cell")).unwrap_err();
+        assert_eq!(erase.code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert!(erase.message.unwrap().contains(&db.to_string()));
         let ended = Standing::Ended(TerminalDecision::Dropped { end_position: 3 });
         assert_eq!(granted(&ended, SeatKind::Serving).unwrap_err().code, rtdb_cell_registers::errors::SEAT_REFUSED);
         assert_eq!(standing_floor(&ended), u64::MAX);

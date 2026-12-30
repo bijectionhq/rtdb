@@ -675,6 +675,7 @@ rule HandoffConsumesExactPredecessor {
 
 rule SeatKeepsTheStandingItWasDecidedOn {
     -- A wake, takeover or resume reads the standing from the cell register for this database.
+    -- A quarantined standing refuses both serving and erasure seats with a writer quarantine refusal naming this database.
     -- Birth creates revision one and each conditional edit increments that revision without wrapping.
     -- A feed brackets its log observation with two reads of the same revision.
     -- A missing, foreign, malformed or changed record authorizes no lifecycle judgement.
