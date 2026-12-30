@@ -49,9 +49,8 @@ pub(super) fn unique<T>(first: Option<T>, another: bool) -> Option<T> {
     if one_value(first.is_some(), another) { first } else { None }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PoolRoute {
     WrongTarget,
     Local,
@@ -122,9 +121,8 @@ pub(super) fn read_key(bytes: &[u8]) -> Option<[u8; 32]> {
 pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
 /// The delegation mode declared by a gateway in [`super::DELEGATION_HEADER`].
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DelegationMode {
     /// The gateway routes the call's answers (`forward`).
     Forward,

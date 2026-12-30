@@ -9,9 +9,8 @@
 use vstd::prelude::*;
 
 /// Cookie and bearer header mutations emitted on a Flight SQL response.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResponseCookieAction {
     ClearCookie,
     SetCookieOnly,
@@ -20,9 +19,8 @@ pub(crate) enum ResponseCookieAction {
 }
 
 /// Next step of an action reply stream that terminates at the first refusal.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActionStreamStep {
     Stop,
     YieldContinue,
@@ -30,9 +28,8 @@ pub(crate) enum ActionStreamStep {
 }
 
 /// gRPC error status class for an expired/unknown/closed session token.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionErrorKind {
     Unauthenticated,
     NotFound,

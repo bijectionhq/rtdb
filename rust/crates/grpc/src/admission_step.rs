@@ -7,9 +7,8 @@
 use vstd::prelude::*;
 
 /// How admission treats one RPC path.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
     /// A call that needs no connection credential. Its handler either reads public material or forwards a statement
     /// that carries its own authority. It uses the ordinary concurrent-call limit.

@@ -10,9 +10,8 @@ use vstd::prelude::*;
 pub(crate) const CUT_DB_HEX_LEN: usize = 32;
 
 /// Pure decoded bulk-ingest table definition mode.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IngestDecision {
     AppendOnExists,
     CreateOnMissing,
@@ -20,9 +19,8 @@ pub(crate) enum IngestDecision {
 }
 
 /// Pure wire tag classification for sealed Flight SQL tickets.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TicketKind {
     Empty,
     Run,
@@ -32,9 +30,8 @@ pub(crate) enum TicketKind {
 }
 
 /// Pure session-routing decision for an incoming Flight SQL call.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RouteVerdict {
     SessionClosed,
     WrongDatabase,
@@ -42,9 +39,8 @@ pub(crate) enum RouteVerdict {
 }
 
 /// Pure classification of a `SetSessionOptions` key.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SessionOptionKind {
     Catalog,
     Schema,
@@ -52,9 +48,8 @@ pub(crate) enum SessionOptionKind {
 }
 
 /// Pure `EndTransaction` action tag (`1` = Commit, `2` = Rollback).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EndTxAction {
     Commit,
     Rollback,
@@ -172,9 +167,8 @@ pub(crate) fn ticket_has_announced_columns(kind: TicketKind) -> bool {
 }
 
 /// The statement that a ticket is redeemed under.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TicketStatement {
     /// The answer of an empty ticket reads nothing.
     Nothing,

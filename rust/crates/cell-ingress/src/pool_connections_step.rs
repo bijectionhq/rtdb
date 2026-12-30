@@ -6,8 +6,8 @@
 use vstd::prelude::*;
 
 /// A pending dial is shared just like a live channel. A closed connection cannot lend its handshake to a new dial.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Slot<T> {
     Reuse(T),
     Install,

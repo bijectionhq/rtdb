@@ -41,9 +41,8 @@ pub(super) fn waits_for_client<T>(ready: Option<&Option<T>>) -> bool {
 }
 
 /// Which observation the watcher needs before it can drop a body.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unread {
     Polling,
     WithinLimit,
