@@ -115,8 +115,8 @@
       "mutations": [
         {
           "file": "verification/rtdb/RTDB/Trust/ReceiptScope.lean",
-          "find": "      | current => current\n    else index each\n\ndef settle",
-          "replace": "      | .present ⟨_, none⟩ => .absent\n      | current => current\n    else index each\n\ndef settle"
+          "find": "        then .absent else index actor\n      | current => current",
+          "replace": "        then .absent else index actor\n      | .present ⟨_, none⟩ => .absent\n      | current => current"
         }
       ]
     },

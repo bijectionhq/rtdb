@@ -20,8 +20,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/page_age.rs",
-          "find": "-> bool { read_in < turn }\n\n}",
-          "replace": "-> bool { false }\n\n}"
+          "find": "spec fn stale(read_in: int, turn: int) -> bool { read_in < turn }",
+          "replace": "spec fn stale(read_in: int, turn: int) -> bool { false }"
         },
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/page_age.rs",
@@ -42,8 +42,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/catalog_image/pages/page_age.rs",
-          "find": "-> bool { read_in < turn }\n\n}",
-          "replace": "-> bool { read_in + 1 < turn }\n\n}"
+          "find": "spec fn stale(read_in: int, turn: int) -> bool { read_in < turn }",
+          "replace": "spec fn stale(read_in: int, turn: int) -> bool { read_in + 1 < turn }"
         }
       ],
       "expect": [

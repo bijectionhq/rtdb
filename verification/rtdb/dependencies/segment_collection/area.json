@@ -2458,8 +2458,8 @@
       "mutate": [
         {
           "file": "rust/crates/reclaim-ledger/src/collection/boundary.rs",
-          "find": "    winner\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>",
-          "replace": "    None\n    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>"
+          "find": "        self.hold(root);\n        winner",
+          "replace": "        self.hold(root);\n        None"
         }
       ],
       "expect": [
@@ -4282,8 +4282,8 @@
         },
         {
           "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
-          "find": "        ImageConstraint::Seal { object } => seq![1u8] + object@,\n    }\n}\n\n#[verifier::opaque]\nspec fn run<T>",
-          "replace": "        ImageConstraint::Seal { .. } => seq![1u8],\n    }\n}\n\n#[verifier::opaque]\nspec fn run<T>"
+          "find": "    root(e.root) + match e.evidence {\n        ImageConstraint::Catalog => seq![0u8],\n        ImageConstraint::Seal { object } => seq![1u8] + object@,",
+          "replace": "    root(e.root) + match e.evidence {\n        ImageConstraint::Catalog => seq![0u8],\n        ImageConstraint::Seal { .. } => seq![1u8],"
         }
       ],
       "expect": [
