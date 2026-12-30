@@ -146,8 +146,8 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/common_type.rs",
-          "find": "        Width::W32 => Number::Signed(Width::W64),",
-          "replace": "        Width::W32 => Number::Signed(Width::W32),"
+          "find": "\n        Width::W32 => Number::Signed(Width::W64),",
+          "replace": "\n        Width::W32 => Number::Signed(Width::W32),"
         }
       ],
       "expect": [

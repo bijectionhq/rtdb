@@ -14437,3 +14437,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search listed the names that a required law uses and no source holds. The rest of its hits are laws that earlier entries leave red, laws over the absent Datum checkout, and names that a law forbids or makes conditional.
   Nothing was compiled, tested or proved, and no gate ran. The pattern was built from the text of the two functions and was not matched by a gate.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
+- **fix(bindings): the `common_type` control on unsigned integers plants its defect in `mixed_signs` again (2026-12-30, by reading).** `de5b78e99c9` shortened its match until it also named the same arm of the specification `mixed`.
+  The 1894 edits reported as drifted at `3b389b20218` are all the edits over `datum/` sources. By a plain text count, each matches one place at the pinned Datum commit, so none of them changed.
+  Nothing was compiled, tested or proved, and no gate ran.
+  - [ ] Run the Verus area `common_type` with its controls.
