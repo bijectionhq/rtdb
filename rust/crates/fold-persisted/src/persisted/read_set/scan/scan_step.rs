@@ -154,3 +154,11 @@ pub(super) fn keeps_label(unknown: bool, of_row: bool, of_sample: bool) -> bool 
 pub(super) fn already_selected(selected: bool, weighs_versions: bool) -> bool {
     selected && !weighs_versions
 }
+
+/// A delete loses its image only when the full lineage marks it as a tombstone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures !out <==> !erase && !redacted && !tombstoned_delete,
+))]
+pub(super) fn image_emptied(erase: bool, redacted: bool, tombstoned_delete: bool) -> bool {
+    erase || redacted || tombstoned_delete
+}

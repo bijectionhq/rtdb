@@ -51,6 +51,7 @@
     "proof::believed_step::is_above": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
     "proof::believed_step::above_erased": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
     "proof::believed_step::count_new": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
+    "proof::scan_step::image_emptied": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
     "proof::scan_step::live_charge": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
     "proof::scan_step::counts_table": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
     "proof::scan_step::erased_above": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
@@ -576,6 +577,23 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/visible/believed/believed_step.rs",
           "function": "count_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold-scan-step-image-emptied": {
+      "defect": "Inverts the tombstone decision for a delete when rebuilding a fork census.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
+          "find": "erase || redacted || tombstoned_delete",
+          "replace": "erase || redacted || !tombstoned_delete"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/scan/scan_step.rs",
+          "function": "image_emptied",
           "category": "postcondition not satisfied"
         }
       ]

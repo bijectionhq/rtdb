@@ -152,9 +152,12 @@ impl HiddenRows<'_> {
         let Some((mut events, charge)) = self.returned(reader, table, iid, counted).await? else { return Ok(HiddenRow::Lost) };
         events.sort_unstable_by_key(|event| event.header().precedence());
         let Some(newest) = events.last() else { return Ok(HiddenRow::Uncounted) };
-        let emptied = matches!(newest.operation, StoredOperation::Erase | StoredOperation::Redacted)
-            || (matches!(newest.operation, StoredOperation::Delete(_))
-                && self.all_slot(table, newest) == Some(Slot::Tombstone));
+        let emptied = step::image_emptied(
+            matches!(newest.operation, StoredOperation::Erase),
+            matches!(newest.operation, StoredOperation::Redacted),
+            matches!(newest.operation, StoredOperation::Delete(_))
+                && self.all_slot(table, newest) == Some(Slot::Tombstone),
+        );
         Ok(match newest_image(emptied, self.slot(table, newest).is_some()) {
             NewestImage::Held => HiddenRow::Counted(events, charge),
             NewestImage::Ended => HiddenRow::Uncounted,

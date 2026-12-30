@@ -15660,6 +15660,7 @@ rust/crates/fold-persisted/src/persisted/read_set/reader.rs	whole	shell	thin rea
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	window	shell	one window for each kind of version
 rust/crates/fold-persisted/src/persisted/read_set/reader.rs	with_mask_columns	shell	Extends a projection by the columns that reader_step::extra_mask_column adds
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	above	shell	one answer for each answer of `placed`
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	all_slot	shell	Looks up the event version in all lineage masks, including parent erases above the cut.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	append_live_batches	shell	Accounts for every live batch via within and grows scratch by the encoded event charge before appending.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	at	shell	counts_table and survives_restore decide
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	count_in	shell	counted rows go to the census as the answer of row says
@@ -15680,7 +15681,7 @@ rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rebuild_event	shell	Fo
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rebuild_table	shell	Orders events by precedence and appends one typed batch per system time using batch or inferred columns.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	retained_histories	shell	passes the rows to row_histories
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	returned	shell	returned and grown decide for each version
-rust/crates/fold-persisted/src/persisted/read_set/scan.rs	row	shell	newest_image decides over the newest version that returned
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	row	shell	image_emptied and newest_image classify the newest returned version.
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	row_histories	shell	grown decides the charge of each version; orders each history
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rows	shell	names the rows of the selection for the page choice
 rust/crates/fold-persisted/src/persisted/read_set/scan.rs	rows_erased_above	shell	erased_above and without_rows_erased_above decide
