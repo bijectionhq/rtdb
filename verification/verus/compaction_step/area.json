@@ -149,6 +149,11 @@
     "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
+    "read_below_the_horizon": {
+      "defect": "Read a closed cell at a system time below the horizon.",
+      "mutate": [{"file": "verification/verus/compaction_step/laws.rs", "find": "system_to, horizon), horizon < system,", "replace": "system_to, horizon),"}],
+      "expect": [{"file": "verification/verus/compaction_step/laws.rs", "function": "a_closed_cell_is_never_read", "category": "postcondition not satisfied"}]
+    },
     "omission_witnesses_itself": {
       "defect": "Use the requested retry floor as its own witness when evidence is missing.",
       "mutate": [{"file":"verification/verus/compaction_step/laws.rs","find":"permits_reclaim(required, None)","replace":"permits_reclaim(required, required)"}],

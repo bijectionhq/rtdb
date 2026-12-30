@@ -18,6 +18,16 @@
     "proof::beacon_step::idle_mark": "rust/crates/writer/src/pipeline/writer/beacon_step.rs"
   },
   "controls": {
+    "future_horizon_kept": {
+      "defect": "Keep a horizon that lies above the whole clock interval.",
+      "mutate": [{"file": "verification/verus/beacon_step/laws.rs", "find": "lower <= upper, horizon <= upper,", "replace": "lower <= upper,"}],
+      "expect": [{"file": "verification/verus/beacon_step/laws.rs", "function": "a_horizon_that_may_have_passed_is_not_dropped", "category": "postcondition not satisfied"}]
+    },
+    "retry_taken_as_reached": {
+      "defect": "Take a retry as proof that the beacon reached its horizon.",
+      "mutate": [{"file": "verification/verus/beacon_step/laws.rs", "find": "== HorizonStep::Append", "replace": "== HorizonStep::RetrySoon"}],
+      "expect": [{"file": "verification/verus/beacon_step/laws.rs", "function": "a_beacon_reaches_its_horizon", "category": "postcondition not satisfied"}]
+    },
     "beacon_records_old_floor": {
       "defect": "Use the old floor as the bound recorded by the beacon.",
       "mutate": [

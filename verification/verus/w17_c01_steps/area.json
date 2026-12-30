@@ -57,6 +57,11 @@
     "proof::laws::an_internal_column_is_found_by_nothing": "verification/verus/w17_c01_steps/laws.rs"
   },
   "controls": {
+    "inner_scope_taken_as_skipped": {
+      "defect": "Count the inner scope itself among the skipped ones.",
+      "mutate": [{"file": "verification/verus/w17_c01_steps/laws.rs", "find": "outer < skipped < before, skipped != inner,", "replace": "outer < skipped < before,"}],
+      "expect": [{"file": "verification/verus/w17_c01_steps/laws.rs", "function": "no_scope_between_two_steps_shows", "category": "postcondition not satisfied"}]
+    },
     "w17_c01_parts_stated_type": {
       "defect": "Gives a cell of a leg the type of a run.",
       "mutate": [

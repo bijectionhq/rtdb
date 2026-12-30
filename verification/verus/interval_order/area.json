@@ -20,6 +20,11 @@
     "proof::laws::only_intervals_are_refused": "verification/verus/interval_order/laws.rs"
   },
   "controls": {
+    "two_intervals_never_refused": {
+      "defect": "Say that two intervals of different units are never refused.",
+      "mutate": [{"file": "verification/verus/interval_order/laws.rs", "find": "unit_of(left) is None || unit_of(right) is None", "replace": "unit_of(left) is None || unit_of(right) is Some"}],
+      "expect": [{"file": "verification/verus/interval_order/laws.rs", "function": "only_intervals_are_refused", "category": "postcondition not satisfied"}]
+    },
     "a_month_on_the_right_is_compared": {
       "defect": "A month in the second interval is not seen.",
       "mutate": [

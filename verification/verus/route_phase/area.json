@@ -33,6 +33,21 @@
     "proof::phase_step::page_position": "rust/crates/cell-registers/src/records/routes/phase_step.rs"
   },
   "controls": {
+    "any_act_taken_as_a_claim": {
+      "defect": "Take every admitted act as a claim of a vacancy.",
+      "mutate": [{"file": "verification/verus/route_phase/laws.rs", "find": "after(phase, act) is Some, act is Claim || act is ReserveBirth,", "replace": "after(phase, act) is Some,"}],
+      "expect": [{"file": "verification/verus/route_phase/laws.rs", "function": "only_a_vacancy_is_claimed", "category": "postcondition not satisfied"}]
+    },
+    "routed_database_taken_as_moving": {
+      "defect": "Say that a routed database cannot be vacated.",
+      "mutate": [{"file": "verification/verus/route_phase/laws.rs", "find": "phase is MoveAsked || phase is MoveAdmitted,", "replace": "phase is MoveAsked || phase is MoveAdmitted || phase is Routed,"}],
+      "expect": [{"file": "verification/verus/route_phase/laws.rs", "function": "a_moving_database_is_never_vacant", "category": "postcondition not satisfied"}]
+    },
+    "any_step_taken_as_publication": {
+      "defect": "Take every admitted step as the publication of a move.",
+      "mutate": [{"file": "verification/verus/route_phase/laws.rs", "find": "after(phase, act) == Some(Phase::MovePublished)", "replace": "after(phase, act) is Some"}],
+      "expect": [{"file": "verification/verus/route_phase/laws.rs", "function": "a_move_is_published_after_its_admission", "category": "postcondition not satisfied"}]
+    },
     "the_first_new_entry_is_taken_as_the_old_one": {
       "defect": "The entry at the cursor is replaced with the first one after it.",
       "mutate": [

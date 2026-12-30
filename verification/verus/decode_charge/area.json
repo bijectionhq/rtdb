@@ -15,6 +15,11 @@
     "proof::laws::a_charge_covers_each_of_its_columns": "verification/verus/decode_charge/laws.rs"
   },
   "controls": {
+    "data_beyond_the_raw_bytes": {
+      "defect": "Decode more data than the raw bytes that were charged.",
+      "mutate": [{"file": "verification/verus/decode_charge/laws.rs", "find": "requires data <= raw,", "replace": "requires rows <= raw,"}],
+      "expect": [{"file": "verification/verus/decode_charge/laws.rs", "function": "a_decoded_column_is_covered", "category": "postcondition not satisfied"}]
+    },
     "a_charge_forgets_its_second_column": {
       "defect": "A charge leaves out the second column.",
       "mutate": [

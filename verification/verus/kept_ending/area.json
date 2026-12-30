@@ -27,6 +27,11 @@
     "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
   },
   "controls": {
+    "earlier_cut_keeps_the_expiry": {
+      "defect": "Judge an expired row at a cut that need not follow the first.",
+      "mutate": [{"file": "verification/verus/kept_ending/laws.rs", "find": "        ending(version, deadline, first) == Ending::Expiry,\n        precedes(first, later),\n", "replace": "        ending(version, deadline, first) == Ending::Expiry,\n"}],
+      "expect": [{"file": "verification/verus/kept_ending/laws.rs", "function": "an_expired_row_is_never_erased", "category": "postcondition not satisfied"}]
+    },
     "compaction_drops_the_latest_admission": {
       "defect": "The last eligible admission is missing from the run represented by the compacted coordinate.",
       "mutate": [

@@ -16,6 +16,21 @@
     "proof::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs"
   },
   "controls": {
+    "second_challenge_unanswered": {
+      "defect": "Count an answer for a challenge that it does not echo.",
+      "mutate": [{"file": "verification/verus/fresh_observation/laws.rs", "find": "        answers(first, echoed, first_time),\n        answers(second, echoed, second_time),\n", "replace": "        answers(first, echoed, first_time),\n"}],
+      "expect": [{"file": "verification/verus/fresh_observation/laws.rs", "function": "an_answer_counts_for_one_challenge", "category": "postcondition not satisfied"}]
+    },
+    "reader_clock_unbounded": {
+      "defect": "Judge the age of an observation by a clock with an unbounded error.",
+      "mutate": [{"file": "verification/verus/fresh_observation/laws.rs", "find": "        answers(asked, echoed, Some(stated)),\n        observed - error <= stated.0 <= observed + error,\n        judged - error <= asked.now.0 <= judged + error,\n", "replace": "        answers(asked, echoed, Some(stated)),\n        observed - error <= stated.0 <= observed + error,\n"}],
+      "expect": [{"file": "verification/verus/fresh_observation/laws.rs", "function": "an_accepted_observation_is_truly_young", "category": "postcondition not satisfied"}]
+    },
+    "clock_lead_unbounded": {
+      "defect": "Accept an answer when two clock errors can exceed the allowed lead.",
+      "mutate": [{"file": "verification/verus/fresh_observation/laws.rs", "find": "        judged - observed + 2 * error <= asked.max_age_micros,\n        2 * error <= asked.max_ahead_micros,\n", "replace": "        judged - observed + 2 * error <= asked.max_age_micros,\n"}],
+      "expect": [{"file": "verification/verus/fresh_observation/laws.rs", "function": "a_young_answer_is_accepted", "category": "postcondition not satisfied"}]
+    },
     "missing_time_masks_a_wrong_challenge": {
       "defect": "An undated answer to another request is reported as a clock failure.",
       "mutate": [

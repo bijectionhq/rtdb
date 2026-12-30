@@ -28,6 +28,16 @@
     "proof::laws::an_expired_key_stays_expired": "verification/verus/record_replace/laws.rs"
   },
   "controls": {
+    "rebinding_keeps_the_database": {
+      "defect": "Expect a name that is bound again to keep its database.",
+      "mutate": [{"file": "verification/verus/record_replace/laws.rs", "find": "follows(Some(held), next), !(next is Bound),", "replace": "follows(Some(held), next),"}],
+      "expect": [{"file": "verification/verus/record_replace/laws.rs", "function": "no_other_database_is_ended", "category": "postcondition not satisfied"}]
+    },
+    "expiry_mark_goes_back": {
+      "defect": "Let the mark of expired keys go back.",
+      "mutate": [{"file": "verification/verus/record_replace/laws.rs", "find": "issued <= through, through <= raised,", "replace": "issued <= through,"}],
+      "expect": [{"file": "verification/verus/record_replace/laws.rs", "function": "an_expired_key_stays_expired", "category": "postcondition not satisfied"}]
+    },
     "the_kept_seal_is_not_read": {
       "defect": "The new seal is ruled over as if no seal was kept.",
       "mutate": [

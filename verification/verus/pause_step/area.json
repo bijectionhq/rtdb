@@ -18,6 +18,11 @@
     "proof::laws::a_step_never_spins": "verification/verus/pause_step/laws.rs"
   },
   "controls": {
+    "empty_pause_grows": {
+      "defect": "Expect a pause of zero to grow when it doubles.",
+      "mutate": [{"file": "verification/verus/pause_step/laws.rs", "find": "requires 0 < pause <= longest,", "replace": "requires pause <= longest,"}],
+      "expect": [{"file": "verification/verus/pause_step/laws.rs", "function": "a_pause_grows_to_the_longest", "category": "postcondition not satisfied"}]
+    },
     "a_pause_never_grows": {
       "defect": "A step that keeps failing runs again at the same pace.",
       "mutate": [

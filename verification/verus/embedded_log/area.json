@@ -27,6 +27,26 @@
     "proof::laws::a_comparison_reads_held_frames": "verification/verus/embedded_log/laws.rs"
   },
   "controls": {
+    "held_append_excluded": {
+      "defect": "Exclude an append whose frames are held and can be compared.",
+      "mutate": [{"file": "verification/verus/embedded_log/laws.rs", "find": "is Excluded", "replace": "is Compared"}],
+      "expect": [{"file": "verification/verus/embedded_log/laws.rs", "function": "only_a_successor_excludes_an_append", "category": "postcondition not satisfied"}]
+    },
+    "second_end_unchecked": {
+      "defect": "Accept a second end that the append does not fill.",
+      "mutate": [{"file": "verification/verus/embedded_log/laws.rs", "find": "fills(count, at, through), fills(count, at, other),", "replace": "fills(count, at, through),"}],
+      "expect": [{"file": "verification/verus/embedded_log/laws.rs", "function": "an_append_ends_at_one_place", "category": "postcondition not satisfied"}]
+    },
+    "batch_admitted_by_bytes_alone": {
+      "defect": "Admit a batch by its bytes and ignore how many records it holds.",
+      "mutate": [{"file": "verification/verus/embedded_log/laws.rs", "find": "requires admitted(true, follows, records, waiting, body, overhead, max_records, max_bytes),", "replace": "requires batch(waiting, overhead, body) <= max_bytes,"}],
+      "expect": [{"file": "verification/verus/embedded_log/laws.rs", "function": "an_admitted_batch_fits_one_append", "category": "postcondition not satisfied"}]
+    },
+    "compare_beyond_the_latest_frame": {
+      "defect": "Compare frames of an append that lies beyond the latest one.",
+      "mutate": [{"file": "verification/verus/embedded_log/laws.rs", "find": "is Compared", "replace": "is Excluded"}],
+      "expect": [{"file": "verification/verus/embedded_log/laws.rs", "function": "a_comparison_reads_held_frames", "category": "postcondition not satisfied"}]
+    },
     "embedded_log_admission_forgets_overhead": {
       "defect": "A batch counts no overhead, so it can pass the limit of one append.",
       "mutate": [

@@ -22,6 +22,21 @@
     "proof::laws::one_source_has_one_database": "verification/verus/exposure_slot/laws.rs"
   },
   "controls": {
+    "two_births_in_an_unsound_world": {
+      "defect": "Count births in a world where the slot named neither.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "fn one_source_has_one_database(world: World, one: int, two: int)\n    requires\n        sound(world),\n", "replace": "fn one_source_has_one_database(world: World, one: int, two: int)\n    requires\n"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "one_source_has_one_database", "category": "postcondition not satisfied"}]
+    },
+    "fence_a_born_database": {
+      "defect": "Fence a database that was already created.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "        sound(world),\n        !world.born.contains(n),\n", "replace": "        sound(world),\n"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "a_fence_ends_no_database", "category": "postcondition not satisfied"}]
+    },
+    "birth_without_a_name": {
+      "defect": "Create a database that the exposure slot does not name.",
+      "mutate": [{"file": "verification/verus/exposure_slot/laws.rs", "find": "        sound(world),\n        world.named == Some(n),\n", "replace": "        sound(world),\n"}],
+      "expect": [{"file": "verification/verus/exposure_slot/laws.rs", "function": "a_birth_is_of_the_named_one", "category": "postcondition not satisfied"}]
+    },
     "a_replacement_that_was_given_up_is_named_again": {
       "defect": "The contract and the step name a replacement again that gave its name up, so a late attempt takes the source from the next import.",
       "mutate": [

@@ -81,6 +81,16 @@
     "proof::laws::list_with_room_keeps_its_capacity": "verification/verus/w15_c10_steps/laws.rs"
   },
   "controls": {
+    "second_word_unchecked": {
+      "defect": "Compare a stated count with a word that states nothing.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "submit_step::narrowed(count, most, first), submit_step::narrowed(count, most, second),", "replace": "submit_step::narrowed(count, most, first),"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "one_word_states_a_count", "category": "postcondition not satisfied"}]
+    },
+    "second_count_unchecked": {
+      "defect": "Compare a budget count with one that counts nothing.",
+      "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "values_step::counted(first, total), values_step::counted(second, total),", "replace": "values_step::counted(first, total),"}],
+      "expect": [{"file": "verification/verus/w15_c10_steps/laws.rs", "function": "budget_counts_agree", "category": "postcondition not satisfied"}]
+    },
     "law_suffix_domain": {
       "defect": "Append the domain after the payload while requiring it as a prefix.",
       "mutate": [{"file": "verification/verus/w15_c10_steps/laws.rs", "find": "tokens_step::begins(domain + body, domain)", "replace": "tokens_step::begins(body + domain, domain)"}],

@@ -30,6 +30,16 @@
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
+    "split_outside_the_span": {
+      "defect": "Split a span at an instant after its end.",
+      "mutate": [{"file": "verification/verus/claim_step/laws.rs", "find": "start <= split <= end", "replace": "start <= split, start <= end"}],
+      "expect": [{"file": "verification/verus/claim_step/laws.rs", "function": "spans_compose", "category": "postcondition not satisfied"}]
+    },
+    "unjudged_claim_moves": {
+      "defect": "Move a claim that did not stand at its own time.",
+      "mutate": [{"file": "verification/verus/claim_step/laws.rs", "find": "    requires\n        stands(claim, version),\n", "replace": "    requires\n"}],
+      "expect": [{"file": "verification/verus/claim_step/laws.rs", "function": "a_claim_that_moves_with_its_decision_holds_at_the_new_time", "category": "postcondition not satisfied"}]
+    },
     "quiet_span_ends_at_start": {
       "defect": "Miss every boundary between the read and commit times.",
       "mutate": [

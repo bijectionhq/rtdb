@@ -24,6 +24,11 @@
     "proof::laws::unchecked_replay_diverges": "verification/verus/fold_encoder/laws.rs"
   },
   "controls": {
+    "own_log_taken_as_foreign": {
+      "defect": "Treat the own log as a foreign one.",
+      "mutate": [{"file": "verification/verus/fold_encoder/laws.rs", "find": "requires own != log.named,", "replace": "requires own == log.named,"}],
+      "expect": [{"file": "verification/verus/fold_encoder/laws.rs", "function": "foreign_opens_nothing", "category": "postcondition not satisfied"}]
+    },
     "a_refusal_names_the_reader": {
       "defect": "A build reports its own encoder in place of the foreign encoder stored in the base.",
       "mutate": [{

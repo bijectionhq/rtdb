@@ -15,6 +15,16 @@
     "proof::laws::no_older_point_claims_either": "verification/verus/point_announcement/laws.rs"
   },
   "controls": {
+    "newer_point_claims_nothing": {
+      "defect": "Deny the claim of a point that need not be older.",
+      "mutate": [{"file": "verification/verus/point_announcement/laws.rs", "find": "        !claims_beside(at, complete),\n        older <= at,\n", "replace": "        !claims_beside(at, complete),\n"}],
+      "expect": [{"file": "verification/verus/point_announcement/laws.rs", "function": "no_older_point_claims_either", "category": "postcondition not satisfied"}]
+    },
+    "answer_counts_for_any_root": {
+      "defect": "Count an answer for a root that need not be earlier.",
+      "mutate": [{"file": "verification/verus/point_announcement/laws.rs", "find": "        answer_covers(read_for, same, newest),\n        earlier < newest,\n", "replace": "        answer_covers(read_for, same, newest),\n"}],
+      "expect": [{"file": "verification/verus/point_announcement/laws.rs", "function": "an_answer_counts_for_every_earlier_root", "category": "postcondition not satisfied"}]
+    },
     "an_unread_point_releases_the_key": {
       "defect": "A damaged catalog is treated as a confirmed miss.",
       "mutate": [

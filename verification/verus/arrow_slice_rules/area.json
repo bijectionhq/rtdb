@@ -38,6 +38,16 @@
     "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
   },
   "controls": {
+    "first_run_taken_as_reused": {
+      "defect": "Treat the first run, which has no predecessor, as a reused one.",
+      "mutate": [{"file": "verification/verus/arrow_slice_rules/laws.rs", "find": "slice_step::reusable(start, end, Some(last))", "replace": "slice_step::reusable(start, end, None)"}],
+      "expect": [{"file": "verification/verus/arrow_slice_rules/laws.rs", "function": "a_nonempty_reused_run_starts_at_zero", "category": "postcondition not satisfied"}]
+    },
+    "parent_bounds_only_first_half": {
+      "defect": "Check the parent range only up to the cut, so the second half can leave the buffer.",
+      "mutate": [{"file": "verification/verus/arrow_slice_rules/laws.rs", "find": "slice_step::valid(a, c, len, depth)", "replace": "slice_step::valid(a, b, len, depth)"}],
+      "expect": [{"file": "verification/verus/arrow_slice_rules/laws.rs", "function": "a_child_range_stays_within_its_parent", "category": "postcondition not satisfied"}]
+    },
     "list_accepts_reversed_offsets": {
       "defect": "A decreasing pair of nonnegative offsets is accepted as a child range.",
       "mutate": [{"file": "rust/crates/format/src/batch_ipc/slice_step.rs", "find": "if start < 0 || end < start { return None; }", "replace": "if start < 0 || end < 0 { return None; }"}],

@@ -39,6 +39,21 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "serving_grant_commits_erasure_alone": {
+      "defect": "Expect a serving grant to refuse all but erasures.",
+      "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "requires grant is ErasureOnly,", "replace": "requires grant is Serving,"}],
+      "expect": [{"file": "verification/verus/scope_verdict/laws.rs", "function": "an_erase_only_grant_commits_erasure_alone", "category": "postcondition not satisfied"}]
+    },
+    "retired_call_taken_as_admitted": {
+      "defect": "Take every call that is not stale as an admitted one.",
+      "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "== ScopeVerdict::Admitted,\n    ensures named == current", "replace": "!= ScopeVerdict::Stale,\n    ensures named == current"}],
+      "expect": [{"file": "verification/verus/scope_verdict/laws.rs", "function": "an_admitted_call_names_the_live_epoch", "category": "postcondition not satisfied"}]
+    },
+    "zero_taken_as_a_retired_epoch": {
+      "defect": "Read the zero that stands before the first resume as a retired epoch.",
+      "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "requires retired != 0, named <= retired,", "replace": "requires named <= retired,"}],
+      "expect": [{"file": "verification/verus/scope_verdict/laws.rs", "function": "a_retired_epoch_is_told_before_the_suspension", "category": "postcondition not satisfied"}]
+    },
     "an_alternative_keeps_erasure_admission": {
       "defect": "A typed submit can bypass suspension even when its alternative writes.",
       "mutate": [{

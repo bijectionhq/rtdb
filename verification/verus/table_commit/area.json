@@ -14,6 +14,11 @@
     "proof::laws::a_root_is_committed_only_where_it_stands": "verification/verus/table_commit/laws.rs"
   },
   "controls": {
+    "overtaken_cut_appended": {
+      "defect": "Append for a cut that another one overtook.",
+      "mutate": [{"file": "verification/verus/table_commit/laws.rs", "find": "== TableStep::Append", "replace": "!= TableStep::Stale"}],
+      "expect": [{"file": "verification/verus/table_commit/laws.rs", "function": "an_append_is_for_the_pending_cut", "category": "postcondition not satisfied"}]
+    },
     "a_superseded_cut_is_retried": {
       "defect": "Work for a cut that is no longer pending is prepared again.",
       "mutate": [

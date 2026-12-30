@@ -39,6 +39,21 @@
     "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"
   },
   "controls": {
+    "clock_not_carried_between_rechecks": {
+      "defect": "Start the second recheck from a time that the first did not reach.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "first_cell, first, middle) is Stable", "replace": "first_cell, first, first) is Stable"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "two_rechecks_keep_the_same_cut", "category": "postcondition not satisfied"}]
+    },
+    "ended_interval_admitted": {
+      "defect": "Cover a request whose interval has already ended.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "may_request(now, requested), covers_request(", "replace": "covers_request("}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "fence_covers_the_admitted_interval", "category": "postcondition not satisfied"}]
+    },
+    "unfinished_birth_taken_as_settled": {
+      "defect": "Take the evidence of a birth that was not installed as a settled one.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "accepts_evidence(bucket, true, opened, same_root)", "replace": "accepts_evidence(bucket, opened, opened, same_root)"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "a_settled_birth_needs_the_checked_root", "category": "postcondition not satisfied"}]
+    },
     "loss_accepts_a_different_root": {
       "defect": "A settled installation is paired with an unrelated root.",
       "mutate": [

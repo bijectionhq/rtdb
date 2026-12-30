@@ -30,6 +30,11 @@
     "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
+    "middle_point_reaches_nothing": {
+      "defect": "Chain two feed points through one that need not reach the last.",
+      "mutate": [{"file": "verification/verus/feed_freshness/laws.rs", "find": "reaches(a, b), reaches(b, c),", "replace": "reaches(a, b),"}],
+      "expect": [{"file": "verification/verus/feed_freshness/laws.rs", "function": "reaches_is_transitive", "category": "postcondition not satisfied"}]
+    },
     "a_sweep_forgets_the_heads_it_follows": {
       "defect": "A sweep begins without counting the heads that it must read.",
       "mutate": [

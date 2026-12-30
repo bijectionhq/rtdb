@@ -26,6 +26,16 @@
     "proof::laws::a_forgotten_copy_stays_forgotten": "verification/verus/cache_step/laws.rs"
   },
   "controls": {
+    "unsound_cache_repaired": {
+      "defect": "Start from a cache that already holds an erased copy.",
+      "mutate": [{"file": "verification/verus/cache_step/laws.rs", "find": "requires sound(cache)", "replace": "requires cache.erased <= cache.erases"}],
+      "expect": [{"file": "verification/verus/cache_step/laws.rs", "function": "every_event_keeps_the_cache_sound", "category": "postcondition not satisfied"}]
+    },
+    "copy_after_the_erase_forgotten": {
+      "defect": "Forget a copy that was read after the erase.",
+      "mutate": [{"file": "verification/verus/cache_step/laws.rs", "find": "requires at <= forgotten, forgotten <= later", "replace": "requires forgotten <= later"}],
+      "expect": [{"file": "verification/verus/cache_step/laws.rs", "function": "a_forgotten_copy_stays_forgotten", "category": "postcondition not satisfied"}]
+    },
     "an_ended_lease_is_served": {
       "defect": "A page is served after the lease of its key ended.",
       "mutate": [

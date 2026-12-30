@@ -18,6 +18,21 @@
     "proof::laws::a_passing_refusal_tells_of_no_key": "verification/verus/local_payload/laws.rs"
   },
   "controls": {
+    "definite_answer_taken_as_opened": {
+      "defect": "Take a definite answer about an erased key as an opened payload.",
+      "mutate": [{"file": "verification/verus/local_payload/laws.rs", "find": "requires opened is Ok,", "replace": "requires told(opened) is Ok,"}],
+      "expect": [{"file": "verification/verus/local_payload/laws.rs", "function": "an_opened_payload_has_its_key", "category": "postcondition not satisfied"}]
+    },
+    "damage_taken_as_passing": {
+      "defect": "Take a damaged payload as a refusal that passes.",
+      "mutate": [{"file": "verification/verus/local_payload/laws.rs", "find": "requires !lasting(refusal),", "replace": "requires !(refusal is Erased),"}],
+      "expect": [{"file": "verification/verus/local_payload/laws.rs", "function": "a_passing_refusal_tells_of_no_key", "category": "postcondition not satisfied"}]
+    },
+    "present_key_told_as_gone": {
+      "defect": "Take any definite answer as an erased key.",
+      "mutate": [{"file": "verification/verus/local_payload/laws.rs", "find": "told(opened) == Ok::<bool, E>(false)", "replace": "told(opened) is Ok"}],
+      "expect": [{"file": "verification/verus/local_payload/laws.rs", "function": "a_key_told_as_gone_was_erased", "category": "postcondition not satisfied"}]
+    },
     "local_payload_full_keyring_told_as_damage": {
       "defect": "A keyring that is full or was not read is told as damaged bytes.",
       "mutate": [

@@ -29,6 +29,11 @@
     "proof::relief_step::first_pressure": "rust/crates/writer/src/pipeline/log_pressure/relief_step.rs"
   },
   "controls": {
+    "trim_taken_as_pending_cut": {
+      "defect": "Expect a publication when the log can be trimmed but no cut is pending.",
+      "mutate": [{"file": "verification/verus/log_relief/laws.rs", "find": "requires load.cut,", "replace": "requires load.trims,"}],
+      "expect": [{"file": "verification/verus/log_relief/laws.rs", "function": "a_pending_cut_is_published_first", "category": "postcondition not satisfied"}]
+    },
     "delay_outlives_the_step": {
       "defect": "A different step waits on a previous refusal.",
       "mutate": [

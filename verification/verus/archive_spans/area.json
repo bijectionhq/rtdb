@@ -27,6 +27,11 @@
     "proof::laws::an_index_overrides_archive_sizing": "verification/verus/archive_spans/laws.rs"
   },
   "controls": {
+    "unindexed_run_overrides_archive": {
+      "defect": "Apply the index override to a run without an index.",
+      "mutate": [{"file": "verification/verus/archive_spans/laws.rs", "find": "requires accelerated,", "replace": "requires !accelerated,"}],
+      "expect": [{"file": "verification/verus/archive_spans/laws.rs", "function": "an_index_overrides_archive_sizing", "category": "postcondition not satisfied"}]
+    },
     "a_run_leaves_on_the_edge_of_the_window": {
       "defect": "A run with a row that ended exactly at the start of the warm window is taken as old.",
       "mutate": [

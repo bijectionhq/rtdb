@@ -33,6 +33,11 @@
     "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
   },
   "controls": {
+    "cap_below_the_newest_run": {
+      "defect": "Let the cap of a fork lie below its newest run.",
+      "mutate": [{"file": "verification/verus/cold_skip/laws.rs", "find": " <= newest, newest <= cap.at,", "replace": " <= newest,"}],
+      "expect": [{"file": "verification/verus/cold_skip/laws.rs", "function": "a_cap_over_the_newest_run_holds_every_run", "category": "postcondition not satisfied"}]
+    },
     "a_summary_is_settled_for_every_erase": {
       "defect": "A summary counts as settled for every erase.",
       "mutate": [

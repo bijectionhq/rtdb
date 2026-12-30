@@ -14,6 +14,11 @@
     "proof::laws::admission_agrees_with_turn": "verification/verus/packet_turn/laws.rs"
   },
   "controls": {
+    "packet_behind_taken_as_due": {
+      "defect": "Fold a packet that lies behind what already stood.",
+      "mutate": [{"file": "verification/verus/packet_turn/laws.rs", "find": "== Turn::Due", "replace": "!= Turn::Later"}],
+      "expect": [{"file": "verification/verus/packet_turn/laws.rs", "function": "a_due_packet_moves_the_fold_forward", "category": "postcondition not satisfied"}]
+    },
     "retreat_accepted": {
       "defect": "An applied packet may move the cursor backwards.",
       "mutate": [{"file": "rust/crates/tx/src/replay/packet.rs", "find": "Some(nonretreating) => nonretreating,", "replace": "Some(_) => true,"}],

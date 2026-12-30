@@ -15,6 +15,16 @@
     "proof::laws::retained_entries_after_trim": "verification/verus/retained_rows/laws.rs"
   },
   "controls": {
+    "second_trim_goes_back": {
+      "defect": "Compose a trim with a second one at a lower base.",
+      "mutate": [{"file": "verification/verus/retained_rows/laws.rs", "find": "floor <= first <= second,", "replace": "floor <= first, floor <= second,"}],
+      "expect": [{"file": "verification/verus/retained_rows/laws.rs", "function": "trims_compose", "category": "postcondition not satisfied"}]
+    },
+    "trim_past_the_last_record": {
+      "defect": "Expect a trim to remove records that were never held.",
+      "mutate": [{"file": "verification/verus/retained_rows/laws.rs", "find": "requires floor <= at < floor + rows,", "replace": "requires floor <= at,"}],
+      "expect": [{"file": "verification/verus/retained_rows/laws.rs", "function": "a_trim_removes_exactly_the_records_below", "category": "postcondition not satisfied"}]
+    },
     "a_floor_that_stays_is_taken_as_risen": {
       "defect": "A floor that stays is judged as one that rose from zero.",
       "mutate": [

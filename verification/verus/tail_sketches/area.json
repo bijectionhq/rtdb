@@ -13,6 +13,16 @@
     "proof::laws::a_withheld_tail_can_hold_an_erased_row": "verification/verus/tail_sketches/laws.rs"
   },
   "controls": {
+    "settled_tail_withheld": {
+      "defect": "Say that a settled tail can hold an erased row.",
+      "mutate": [{"file": "verification/verus/tail_sketches/laws.rs", "find": "requires !settled(Some(erase), lo),", "replace": "requires settled(Some(erase), lo),"}],
+      "expect": [{"file": "verification/verus/tail_sketches/laws.rs", "function": "a_withheld_tail_can_hold_an_erased_row", "category": "postcondition not satisfied"}]
+    },
+    "unsettled_tail_joined": {
+      "defect": "Join a tail that an erase has not settled.",
+      "mutate": [{"file": "verification/verus/tail_sketches/laws.rs", "find": "requires settled(Some(erase), lo), lo.0 < row.0,", "replace": "requires lo.0 < row.0,"}],
+      "expect": [{"file": "verification/verus/tail_sketches/laws.rs", "function": "a_joined_row_is_newer_than_the_erase", "category": "postcondition not satisfied"}]
+    },
     "an_erase_inside_the_tail_is_passed": {
       "defect": "Rows from before an erase inside the tail reach a sketch.",
       "mutate": [
