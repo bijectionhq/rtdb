@@ -4348,10 +4348,17 @@ class WriterShellTests(ShellCase):
         shell = "multi-replay"
         law = "promotion derives the staged interval and reobserves authority after opening"
         for original, mutant in (
-            ("*id == self.ready.segment && *end >= self.ready.through", "*end >= self.ready.through"),
-            ("*end >= self.ready.through => *end", "true => *end"),
-            ("self.handle.matches_observed_head(&current, successor_epoch.0)", "true"),
+            ("writer.database() != self.ready.db_id", "false"),
+            ("!tenure::succeeds(predecessor, Some(won))", "false"),
+            ("current.segment() == generation.segment()", "true"),
+            ("self.require_successor(writer.generation()).await?;", ""),
+            ("!step::contains_prefix(end.0, self.ready.through.0)", "false"),
+            ("self.require_successor(opened.generation).await?;", ""),
+            ("opened.found != parked_cut", "false"),
+            ("status.role != Role::Writer(epoch)", "false"),
+            ("!status.occupancy.holds(epoch.0)", "false"),
             ("self.handle.watch_applied().position() < parked_cut", "false"),
+            ("delta_batches: parked_cut.0 - self.ready.through.0", "delta_batches: 0"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         settled = "crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()).then_some(epoch)"

@@ -725,6 +725,8 @@ rule PreWarmedHandoffPhaseTwoActivatesAfterFence {
     -- A synthetic publication at the opening cut supplies no journal evidence.
     -- A changed branch discards the pre-warmed prefix and rehydrates from the new branch's cold root.
     -- The end of the log that the target took is the predecessor's end, before the successor appends its own boundary.
+    -- The staged pool must report the successor's writing segment before the target samples that end and again after opening.
+    -- The end found by the opener must equal the sampled end.
     -- After opening, the standing must name the successor by its epoch, and the target must hold the seat and have applied the log through the predecessor's end.
     -- The delta measures that interval even when branch verification requires a longer replay.
     when: PreWarmPhaseTwoCutover(prewarm, fenced_predecessor, successor_epoch, target)

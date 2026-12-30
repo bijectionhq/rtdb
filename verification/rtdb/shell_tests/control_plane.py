@@ -5410,6 +5410,10 @@ class ControlPlaneShellTests(ShellCase):
     def test_prewarm_uses_the_observed_lag_and_configured_limit(self):
         law = "prewarm readiness compares the live head with the applied position at the configured batch limit"
         for original, replacement in (
+            ("step::same_head(current.version(), current.writer_epoch(), expected_version, predecessor_epoch)", "true"),
+            ("step::observation(!current.left(), unchanged)", "step::observation(true, unchanged)"),
+            ("handle.refresh().await.map_err(PreWarmAbort::Failed)?;", ""),
+            ("current.position(&self.log).await.map_err(PreWarmAbort::Failed)?", "through"),
             ("step::lag(live_head.0, through.0)", "step::lag(through.0, live_head.0)"),
             ("step::ready(lag_batches, config.max_lag_batches)", "step::ready(lag_batches, u64::MAX)"),
             ("head_at_ready: live_head,", "head_at_ready: through,"),

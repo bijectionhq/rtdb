@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, future::Future, sync::Arc, time::Duration};
 use bijection_effects::Monotonic;
 use parking_lot::Mutex;
 use rtdb_cell_registers::{pool_logs::ScopedLog, records::ControlRecords};
-use rtdb_log::{RtdbLog, StorageRefusal, Writer};
+use rtdb_log::{Generation, RtdbLog, State, StorageRefusal, Writer};
 use rtdb_store::register::{Cell, Db};
 use rtdb_storage_encoding::coord::{DatabaseId, Lsn, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
@@ -186,7 +186,14 @@ impl PreWarmedSeat {
         Ok((self.handle, opened, report))
     }
 
-    /// Where the source ended. `writer` holds the log, so nobody else can move that end.
+    async fn require_successor(&self, generation: Generation) -> Result<()> {
+        match self.log.state(self.ready.db_id).await.map_err(StorageRefusal::anomaly)? {
+            Some(State::Writing(current)) if current.segment() == generation.segment() => Ok(()),
+            _ => Err(StorageRefusal::Fenced.anomaly()),
+        }
+    }
+
+    /// Sample the predecessor's end on the staged pool before opening can append a boundary.
     async fn fenced_cut(&self, writer: &Writer) -> Result<Lsn> {
         let refused = |why: String| Anomaly::from_code(
             rtdb_cell_registers::errors::TAKEOVER, format!("Refused pre-warmed writer activation for {}: {why}", self.ready.db_id),
@@ -198,6 +205,7 @@ impl PreWarmedSeat {
         if !tenure::succeeds(predecessor, Some(won)) {
             return Err(refused(format!("successor epoch {won} is not above predecessor epoch {predecessor}")));
         }
+        self.require_successor(writer.generation()).await?;
         let end = self.log.tip(self.ready.db_id).await.map_err(StorageRefusal::anomaly)?;
         if !step::contains_prefix(end.0, self.ready.through.0) {
             return Err(refused(format!("the log ends at {}, below the staged prefix {}", end.0, self.ready.through.0)));
@@ -208,8 +216,12 @@ impl PreWarmedSeat {
     async fn activate_writer(&self, writer: Writer, grant: SeatGrant) -> Result<(Lsn, Opened)> {
         let parked_cut = self.fenced_cut(&writer).await?;
         let opened = self.handle.open_writer_with_grant(writer, grant).await?;
+        self.require_successor(opened.generation).await?;
         let epoch = opened.generation.epoch();
-        if self.handle.status().role != Role::Writer(epoch) || self.handle.watch_applied().position() < parked_cut {
+        let status = self.handle.status();
+        if opened.found != parked_cut || status.role != Role::Writer(epoch) || !status.occupancy.holds(epoch.0)
+            || self.handle.watch_applied().position() < parked_cut
+        {
             return Err(Anomaly::from_code(
                 rtdb_cell_registers::errors::TAKEOVER,
                 format!("Pre-warmed activation did not retain epoch {} through the fenced cut", epoch.0),
@@ -705,6 +717,27 @@ mod tests {
         assert_eq!(writer_a.status().role, initial_role);
         writer_a.transact(put_row(2)).await.unwrap();
         assert!(writer_a.watch_applied().position().0 >= 2);
+    }
+
+    #[tokio::test]
+    async fn prewarmed_seat_refuses_a_superseded_writer_before_sampling_the_cut() {
+        use rtdb_value::timestamp::Timestamp;
+        use uuid::Uuid;
+        use crate::test_support::hosted_cell::HostedCell;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(0x712);
+        let db_id = DatabaseId::from(id);
+        cell.create(id).await;
+        let writer_a = cell.writer(id, 1).await;
+        writer_a.transact(put_row(1)).await.unwrap();
+        let seat = target(&cell).pre_warm_seat(db_id, PreWarmConfig::default(), CancellationToken::new()).await.unwrap();
+        let displaced = taken(&cell, db_id).await;
+        let current = cell.logs().pool_log(1).log.open_writer(db_id).await.unwrap();
+
+        assert_eq!(seat.fenced_cut(&displaced).await.unwrap_err().code, StorageRefusal::Fenced.anomaly().code);
+        seat.require_successor(current.generation()).await.unwrap();
+        seat.handle.shutdown().await.unwrap();
     }
 
     #[tokio::test]
