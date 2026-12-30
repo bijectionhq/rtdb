@@ -97,6 +97,136 @@
     "proof::observation_step::visible_writer": "rust/crates/cell/src/observed/observation_step.rs"
   },
   "controls": {
+    "wake_reuses_retired_epoch": {
+      "defect": "Let the writer reopen at the last retired epoch.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let lowest = floor(retired);", "replace": "    let lowest = retired;"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "an_installed_wake_serves_above_every_retired_epoch", "category": "assertion failed"}]
+    },
+    "seal_as_foreign_writer": {
+      "defect": "Treat the current writer as the node attempting the takeover.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let over = SealOver::admit(&me, version, Some(hot), permit);", "replace": "    let over = SealOver::admit(&hot, version, Some(hot), permit);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "another_nodes_writer_needs_evidence_at_the_sealed_version", "category": "assertion failed"}]
+    },
+    "handoff_relabels_version": {
+      "defect": "Stamp the handoff with the current version regardless of its evidence.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    if let Some(over) = SealOver::admit(&me, version, hot, Permit::Handed { version: at, writer }) {", "replace": "    if let Some(over) = SealOver::admit(&me, version, hot, Permit::Handed { version, writer }) {"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_handoff_seals_exactly_its_own_version", "category": "assertion failed"}]
+    },
+    "install_superseded_writer": {
+      "defect": "Install a writer after a later epoch replaces it.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    assert(replaced is None);", "replace": "    assert(replaced is Some);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_replaced_writer_is_never_installed", "category": "assertion failed"}]
+    },
+    "park_checks_old_tenure_twice": {
+      "defect": "Authorize a park against the original tenure again.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let allowed = authorizes(decided, current);", "replace": "    let allowed = authorizes(decided, decided);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_later_tenure_refuses_an_earlier_park", "category": "assertion failed"}]
+    },
+    "park_reuses_old_standing": {
+      "defect": "Reuse the standing read before the park instead of checking the current one.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let allowed = authorizes(Decision { epoch, standing: read }, Decision { epoch, standing: now });", "replace": "    let allowed = authorizes(Decision { epoch, standing: read }, Decision { epoch, standing: read });"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_changed_standing_refuses_the_park", "category": "assertion failed"}]
+    },
+    "live_lease_includes_expiry": {
+      "defect": "Keep a lease live at the instant it expires.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    requires read_start < expires_at_millis,", "replace": "    requires read_start <= expires_at_millis,"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_lease_live_at_the_read_start_nominates_no_fence", "category": "assertion failed"}]
+    },
+    "expiry_is_a_miss": {
+      "defect": "Classify an expired advertisement as a missing record.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    assert(settled == Some(ExactNegative::Expired));", "replace": "    assert(settled == Some(ExactNegative::CertifiedMiss));"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "an_expired_lease_is_named_expired", "category": "assertion failed"}]
+    },
+    "absence_reuses_subject": {
+      "defect": "Check an absence against its own revision even after the head changes.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let covered = covers(subject, version, same_writer);", "replace": "    let covered = covers(subject, subject, same_writer);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "an_absence_covers_no_other_revision_or_writer", "category": "assertion failed"}]
+    },
+    "assume_local_pool": {
+      "defect": "Allow a local writer to act on a head outside its pool.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let left = stand(in_pool, stage, mine);", "replace": "    let left = stand(true, stage, mine);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "an_act_runs_here_only_on_its_own_hot_head", "category": "assertion failed"}]
+    },
+    "serving_head_claims_last": {
+      "defect": "Claim the last writer exception for a serving head.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let route = end_route(Stage::Hot, false, false);", "replace": "    let route = end_route(Stage::Hot, false, true);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_serving_head_is_never_ended_directly", "category": "assertion failed"}]
+    },
+    "end_again_as_cold": {
+      "defect": "Route an ended head as a parked head.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let route = end_route(Stage::End, quarantined, last);", "replace": "    let route = end_route(Stage::Cold, quarantined, last);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "an_ended_head_never_ends_again", "category": "assertion failed"}]
+    },
+    "drop_ignores_quarantine": {
+      "defect": "Discard the quarantine that permits dropping a hot head.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let route = end_route(stage, true, last);", "replace": "    let route = end_route(stage, false, last);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_quarantined_head_can_be_dropped", "category": "assertion failed"}]
+    },
+    "fork_forgets_route": {
+      "defect": "Treat a routed fork as unreachable.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let ends = ends_unplaced(quarantined, placed_elsewhere, routed);", "replace": "    let ends = ends_unplaced(quarantined, placed_elsewhere, false);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_reachable_or_unmarked_fork_never_ends_by_itself", "category": "assertion failed"}]
+    },
+    "loss_reuses_planned_version": {
+      "defect": "Act on a changed head using the version in the loss plan.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let later = loss_call(planned, LostHead::Open { version: found });", "replace": "    let later = loss_call(planned, LostHead::Open { version });"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_loss_acts_only_with_its_recorded_plan", "category": "assertion failed"}]
+    },
+    "loss_assumes_same_order": {
+      "defect": "Accept another loss order naming the same successor.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let judged = loss_call(LossRecord::Planned { successor, version }, LostHead::Lost { successor: named, same_order });", "replace": "    let judged = loss_call(LossRecord::Planned { successor, version }, LostHead::Lost { successor: named, same_order: true });"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "another_loss_never_answers_the_call", "category": "assertion failed"}]
+    },
+    "unrecorded_loss_assumes_zero": {
+      "defect": "Substitute version zero for a missing seal version.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let unrecorded = loss_can_land(Stage::Hot, version, None);", "replace": "    let unrecorded = loss_can_land(Stage::Hot, version, Some(0));"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_loss_that_can_land_keeps_its_successor", "category": "assertion failed"}]
+    },
+    "loss_requires_more_than_half": {
+      "defect": "Exclude a wait taking exactly half the call.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "        assert(call - waited >= waited);", "replace": "        assert(call - waited > waited);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "the_loss_wait_leaves_half_the_call", "category": "assertion failed"}]
+    },
+    "key_outage_includes_deadline": {
+      "defect": "Keep the database unconditionally when the outage reaches the wait threshold.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    requires unread < wait,", "replace": "    requires unread <= wait,"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_working_key_keeps_the_database", "category": "assertion failed"}]
+    },
+    "key_proof_resets_age": {
+      "defect": "Treat a stale key proof as freshly issued.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let asked = key_act(unread, KeyQuestion::Answered { proved, age_us: age }, wait, good);", "replace": "    let asked = key_act(unread, KeyQuestion::Answered { proved, age_us: 0 }, wait, good);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "no_database_moves_without_a_fresh_proof", "category": "assertion failed"}]
+    },
+    "repeat_question_forgets_start": {
+      "defect": "Forget the prior question and ask again before the period ends.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let act = key_act(unread, KeyQuestion::Idle { since_us: Some(since) }, wait, good);", "replace": "    let act = key_act(unread, KeyQuestion::Idle { since_us: None }, wait, good);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_second_question_waits_a_whole_period", "category": "assertion failed"}]
+    },
+    "move_swaps_proof_budgets": {
+      "defect": "Swap the outage threshold and proof lifetime when acting on the answer.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let answer = key_act(Some(second), KeyQuestion::Answered { proved: true, age_us: age }, wait, good);", "replace": "    let answer = key_act(Some(second), KeyQuestion::Answered { proved: true, age_us: age }, good, wait);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_due_question_and_fresh_proof_move", "category": "assertion failed"}]
+    },
+    "quarantine_marks_retirement": {
+      "defect": "Treat quarantine as a recorded retirement.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let read = move_refusal(false, false, quarantined, None);", "replace": "    let read = move_refusal(false, quarantined, quarantined, None);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_quarantine_alone_never_refuses_a_move", "category": "assertion failed"}]
+    },
+    "move_forgets_retirement": {
+      "defect": "Clear the retirement mark when checking a refused move.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let read = move_refusal(ended, true, quarantined, None);", "replace": "    let read = move_refusal(ended, false, quarantined, None);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_retired_move_stays_refused", "category": "assertion failed"}]
+    },
+    "adoption_read_as_fence": {
+      "defect": "Let the source reclaim a head already adopted by the destination.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let read = move_refusal(ended, retired, quarantined, Some(MoveStep::Adopted));", "replace": "    let read = move_refusal(ended, retired, quarantined, Some(MoveStep::Fenced));"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "an_adopted_head_is_never_taken_back", "category": "assertion failed"}]
+    },
+    "fence_loses_move_mark": {
+      "defect": "Ignore the fence when deciding whether to take the head back.",
+      "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "    let read = move_refusal(ended, retired, quarantined, Some(MoveStep::Fenced));", "replace": "    let read = move_refusal(ended, retired, quarantined, None);"}],
+      "expect": [{"file": "verification/verus/seat_ownership/laws.rs", "function": "a_fenced_head_is_taken_back_only_by_its_mark", "category": "assertion failed"}]
+    },
     "a_quiet_window_is_a_quarter": {
       "defect": "Bound a quiet window by a quarter of the range.",
       "mutate": [{"file": "verification/verus/seat_ownership/laws.rs", "find": "assert(wait <= u64::MAX / 2);", "replace": "assert(wait <= u64::MAX / 4);"}],

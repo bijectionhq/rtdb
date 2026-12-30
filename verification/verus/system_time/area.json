@@ -181,6 +181,51 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "clock_probe_reuses_left": {
+      "defect": "Probe the first clock twice when distinguishing clock codes.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    let probe_b = assign(None, b, TimeReq::Observed(i64::MIN));", "replace": "    let probe_b = assign(None, a, TimeReq::Observed(i64::MIN));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "clock_quotient", "category": "assertion failed"}]
+    },
+    "predecessor_roundtrip_drops_history": {
+      "defect": "Encode every decoded predecessor as an empty history.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    let encoded = earliest(decoded);", "replace": "    let encoded = earliest(None);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "predecessor_roundtrip", "category": "assertion failed"}]
+    },
+    "hint_ignores_lead": {
+      "defect": "Drop the lead limit before clamping a future hint.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    let clamped = assign(Some(10), Some(90), TimeReq::Hint { hint: 300, observed: 100 });", "replace": "    let clamped = assign(None, Some(90), TimeReq::Hint { hint: 300, observed: 100 });"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "hints_clamp_before_stepping_past_the_predecessor", "category": "assertion failed"}]
+    },
+    "tie_forgets_predecessor": {
+      "defect": "Assign a tied observation as the first timestamp.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    let tied = assign(None, Some(previous), TimeReq::Observed(previous));", "replace": "    let tied = assign(None, None, TimeReq::Observed(previous));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_tied_time_does_not_advance", "category": "assertion failed"}]
+    },
+    "automatic_skips_one_tick": {
+      "defect": "Require automatic assignments to advance by at least two ticks.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "        assert(previous < time);", "replace": "        assert(previous + 1 < time);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "every_automatic_assignment_advances", "category": "assertion failed"}]
+    },
+    "stalled_clock_uses_candidate": {
+      "defect": "Step past the stalled observation instead of the predecessor.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    assert(assigned == Ok((previous + 1) as i64));", "replace": "    assert(assigned == Ok((candidate + 1) as i64));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_stalled_clock_advances_one_tick", "category": "assertion failed"}]
+    },
+    "exhaustion_one_tick_early": {
+      "defect": "Expect exhaustion while one assignable timestamp remains.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    let last = assign(None, Some(i64::MAX - 1), TimeReq::Observed(candidate));", "replace": "    let last = assign(None, Some(i64::MAX - 2), TimeReq::Observed(candidate));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "the_maximum_cannot_be_advanced", "category": "assertion failed"}]
+    },
+    "witness_reuses_speculative_time": {
+      "defect": "Allow a lagging witness to reuse the speculative predecessor.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "    assert(behind == Ok(501));", "replace": "    assert(behind == Ok(500));"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_witness_behind_the_speculative_predecessor_steps_one_past_it", "category": "assertion failed"}]
+    },
+    "window_excludes_lower_edge": {
+      "defect": "Exclude assignments exactly at the inclusive window start.",
+      "mutate": [{"file": "verification/verus/system_time/laws.rs", "find": "            assert(not_before <= at.0);", "replace": "            assert(not_before < at.0);"}],
+      "expect": [{"file": "verification/verus/system_time/laws.rs", "function": "a_write_admitted_at_its_window_is_never_before_not_before", "category": "assertion failed"}]
+    },
     "every_ordinal_is_below_every_other": {
       "defect": "Claim that each ordinal comes before every ordinal, itself too.",
       "mutate": [{"file": "rust/crates/erase-ledger/src/operations.rs", "find": "        ensures obeys_cmp::<&u32>(), key_obeys_cmp_spec::<u32>(),", "replace": "        ensures obeys_cmp::<&u32>(), key_obeys_cmp_spec::<u32>(), forall|a: &u32, b: &u32| (#[trigger] <&u32 as OrdSpec>::cmp_spec(&a, &b)) is Less,"}],
