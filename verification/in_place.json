@@ -174750,6 +174750,13 @@
           "replace": "#[trigger] call_ensures(f, (&name,), out)",
           "defect": "Allows a membership probe or removal to use a name unrelated to the requested item."
         },
+        "keyed_lookup_unrelated_key": {
+          "function": "rtdb_storage_encoding::keyed::lookup_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "<Self as Lent<S>>::lent(*self, name) && #[trigger] call_ensures(f, (&name,), out)",
+          "replace": "#[trigger] call_ensures(f, (&name,), out)",
+          "defect": "Allows lookup or removal to return the callback result for an unrelated key."
+        },
         "keyed_lookup_unrelated_result": {
           "function": "rtdb_storage_encoding::keyed::lookup_named",
           "file": "rust/crates/storage-encoding/src/keyed.rs",

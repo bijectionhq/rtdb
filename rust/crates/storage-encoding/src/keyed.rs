@@ -729,7 +729,9 @@ mod believed {
     }
 
     impl<K: Ord + Clone, V: Clone> Rows<K, V> for imbl::OrdMap<K, V> {
-        fn take(&mut self, key: &K) -> Option<V> { self.remove(key) }
+        fn take(&mut self, key: &K) -> Option<V> {
+            super::lookup_named::<K, K, _, _>(key, |k| imbl::OrdMap::remove(self, k))
+        }
     }
 
     impl<S, T> Asked<T> for BTreeSet<S>
