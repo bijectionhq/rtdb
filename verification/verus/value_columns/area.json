@@ -255,6 +255,11 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "a_run_is_open_before_the_first_row": {
+      "defect": "A run claims to be open before the first row.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "i > 0 ==> opened(joins, i) >= 1,", "replace": "opened(joins, i) >= 1,"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "opened_grows", "category": "postcondition not satisfied"}]
     }
   }
 }

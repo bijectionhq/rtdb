@@ -267,6 +267,11 @@
       "defect": "The run can start with outstanding effects unrelated to the initial core.",
       "mutate": [{"file": "rust/crates/effects/src/actor/contract.rs", "find": "requires runs(cores, lives, turns), cores[0].holds(lives[0]), count <= turns.len(),", "replace": "requires runs(cores, lives, turns), count <= turns.len(),"}],
       "expect": [{"file": "rust/crates/effects/src/actor/contract.rs", "function": "every_run_keeps_the_invariant", "category": "postcondition not satisfied"}]
+    },
+    "no_directory_read_ever_runs": {
+      "defect": "The director claims that no read of its directory ever runs.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "tally(running, reads()) <= 1,", "replace": "tally(running, reads()) <= 0,"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "function": "one_of_each", "category": "postcondition not satisfied"}]
     }
   }
 }

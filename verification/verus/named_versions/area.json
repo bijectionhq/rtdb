@@ -192,6 +192,11 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_lowest_precedes_itself": {
+      "defect": "The lowest place claims to come before itself.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/named_walk.rs", "find": "ensures place == lowest() || precedes(lowest(), place),", "replace": "ensures precedes(lowest(), place),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/named_walk.rs", "function": "nothing_precedes_the_lowest", "category": "postcondition not satisfied"}]
     }
   }
 }

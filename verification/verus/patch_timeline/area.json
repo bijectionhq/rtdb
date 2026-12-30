@@ -98,6 +98,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_instant_already_passed_is_covered": {
+      "defect": "A patch claims to cover the instants that its identity has passed.",
+      "mutate": [{"file": "rust/crates/query-operators/src/patch/timeline.rs", "find": "line.reached(again) <= instant < earlier(to.0 as int, line.period().1),", "replace": "instant < earlier(to.0 as int, line.period().1),"}],
+      "expect": [{"file": "rust/crates/query-operators/src/patch/timeline.rs", "function": "a_patch_covers_each_instant_once", "category": "postcondition not satisfied"}]
     }
   }
 }

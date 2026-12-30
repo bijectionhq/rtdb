@@ -413,6 +413,21 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "one_entry_binds_the_whole_row": {
+      "defect": "One more entry claims to bind every entry of its row.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/bind_step.rs", "find": "ensures self.bound(row, upto + 1, found, iid, was, now),", "replace": "ensures self.bound(row, row.len() as int, found, iid, was, now),"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/bind_step.rs", "function": "one_more_entry", "category": "postcondition not satisfied"}]
+    },
+    "other_rows_take_nothing": {
+      "defect": "Work on other rows claims to leave the whole set as it was.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/bind_step.rs", "find": "ensures self.bound(row, row.len() as int, found, iid, first, last),", "replace": "ensures self.bound(row, row.len() as int, found, iid, first, last), last == now,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/bind_step.rs", "function": "other_rows_are_apart", "category": "postcondition not satisfied"}]
+    },
+    "a_second_binding_leaves_the_whole_set": {
+      "defect": "To bind a row again claims to leave every other row as it was.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/bind_step.rs", "find": "ensures self.bound(row, row.len() as int, found, iid, was, now),", "replace": "ensures self.bound(row, row.len() as int, found, iid, was, now), mid == now,"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/bind_step.rs", "function": "a_row_bound_twice", "category": "postcondition not satisfied"}]
     }
   }
 }

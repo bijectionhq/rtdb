@@ -153,6 +153,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_span_undoes_nothing": {
+      "defect": "The span that was just added claims to undo no version of its own.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/timeseries_store/undone.rs", "find": "            == (reached(before, from, to) || reaching(span, from, to)),", "replace": "            == reached(before, from, to),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/timeseries_store/undone.rs", "function": "raised_reaches", "category": "postcondition not satisfied"}]
     }
   }
 }

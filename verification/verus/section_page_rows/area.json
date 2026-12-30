@@ -117,6 +117,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "each_page_has_more_entries_than_rows": {
+      "defect": "A page claims to hold more entries than rows, even where it is empty.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/page_rows.rs", "find": "ensures 0 <= rows(kept) <= entries(kept),", "replace": "ensures 0 <= rows(kept) < entries(kept),"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/page_rows.rs", "function": "each_row_has_an_entry", "category": "postcondition not satisfied"}]
+    },
+    "an_open_page_lacks_two_rows": {
+      "defect": "A page that goes on claims to lack more than one row.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/page_rows.rs", "find": "ensures rows(kept) < self.asks(),", "replace": "ensures rows(kept) + 1 < self.asks(),"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/page_rows.rs", "function": "is_short", "category": "postcondition not satisfied"}]
     }
   }
 }

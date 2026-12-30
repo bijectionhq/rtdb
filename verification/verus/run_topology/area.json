@@ -271,6 +271,11 @@
       "defect": "The edge that was just added claims to name no child.",
       "mutate": [{"file": "rust/crates/format/src/run_index/topology.rs", "find": "== (edged(edges, child) || next.1 == child),", "replace": "== edged(edges, child),"}],
       "expect": [{"file": "rust/crates/format/src/run_index/topology.rs", "function": "one_more_edge", "category": "postcondition not satisfied"}]
+    },
+    "the_children_of_a_new_node_have_no_parent": {
+      "defect": "The children of the node just added claim to have no parent yet.",
+      "mutate": [{"file": "rust/crates/format/src/run_index/topology.rs", "find": "ensures grown(nodes.push(next), held_after, named_after),", "replace": "ensures grown(nodes.push(next), held, named_after),"}],
+      "expect": [{"file": "rust/crates/format/src/run_index/topology.rs", "function": "one_more_node", "category": "postcondition not satisfied"}]
     }
   }
 }

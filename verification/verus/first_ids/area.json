@@ -153,6 +153,16 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_ids_met_first_are_forgotten": {
+      "defect": "The least ids claim to stand among those that were passed over.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/first_ids.rs", "find": "ensures least_of(ids, wanted, met + more),", "replace": "ensures least_of(ids, wanted, more),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/first_ids.rs", "function": "passed_ids_change_nothing", "category": "postcondition not satisfied"}]
+    },
+    "a_taken_id_was_met_before": {
+      "defect": "The id that was just taken claims to be one of those met before it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/first_ids.rs", "find": "ensures least_of(after, wanted, met.push(id)),", "replace": "ensures least_of(after, wanted, met),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/first_ids.rs", "function": "a_taken_id_leaves_the_least", "category": "postcondition not satisfied"}]
     }
   }
 }

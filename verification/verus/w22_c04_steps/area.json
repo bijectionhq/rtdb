@@ -742,6 +742,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_next_count_adds_nothing": {
+      "defect": "The next count claims to add nothing to the total.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "find": "ensures total(counts.take(at + 1)) == total(counts.take(at)) + counts[at],", "replace": "ensures total(counts.take(at + 1)) == total(counts.take(at)),"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "function": "one_count_more", "category": "postcondition not satisfied"}]
+    },
+    "the_whole_is_more_than_itself": {
+      "defect": "All of the counts claim to total less than themselves.",
+      "mutate": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "find": "ensures total(counts.take(at)) <= total(counts),", "replace": "ensures total(counts.take(at)) < total(counts),"}],
+      "expect": [{"file": "rust/crates/format/src/ipc/pages_step.rs", "function": "a_part_is_no_more", "category": "postcondition not satisfied"}]
     }
   }
 }

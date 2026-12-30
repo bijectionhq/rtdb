@@ -1237,6 +1237,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_end_of_an_overwrite_is_an_old_boundary": {
+      "defect": "The end of an overwrite claims to be a boundary that stood before it.",
+      "mutate": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "find": "                && written[i].0 != upper ==> has_boundary(original, written[i].0)", "replace": "                ==> has_boundary(original, written[i].0)"}],
+      "expect": [{"file": "rust/crates/fold-core/src/temporal/ceiling_step.rs", "function": "overwrite_keeps_old_boundaries", "category": "postcondition not satisfied"}]
     }
   }
 }

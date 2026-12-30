@@ -612,6 +612,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "agreeing_rounds_have_one_segment": {
+      "defect": "Two rounds that agree claim to be of one segment.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs", "find": "ensures joined(other, one),", "replace": "ensures joined(other, one), one.stamps.segment == other.stamps.segment,"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/idle_bound.rs", "function": "joined_both_ways", "category": "postcondition not satisfied"}]
     }
   }
 }

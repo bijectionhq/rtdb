@@ -408,6 +408,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "interactive_work_uses_only_its_reserve": {
+      "defect": "Interactive work claims a limit of exactly its reserve.",
+      "mutate": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "find": "self.bounds().reserve() <= self.bounds().most(TrafficLane::Interactive),", "replace": "self.bounds().reserve() == self.bounds().most(TrafficLane::Interactive),"}],
+      "expect": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "function": "reserve_and_rest", "category": "postcondition not satisfied"}]
+    },
+    "any_counts_are_sound": {
+      "defect": "The lanes claim to be sound whatever they count.",
+      "mutate": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "find": "ensures self.counted() ==> self.sound(),", "replace": "ensures self.sound(),"}],
+      "expect": [{"file": "rust/crates/budget/src/traffic_lane/lanes.rs", "function": "counts_make_it_sound", "category": "postcondition not satisfied"}]
     }
   }
 }

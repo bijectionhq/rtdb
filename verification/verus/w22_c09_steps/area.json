@@ -549,6 +549,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "descriptors_always_weigh": {
+      "defect": "An array claims to weigh more than its allocations even without descriptors.",
+      "mutate": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "find": "before + part <= built_bytes_spec(before, array, buffers, part),", "replace": "before + part < built_bytes_spec(before, array, buffers, part),"}],
+      "expect": [{"file": "rust/crates/columnar/src/memory/memory_step.rs", "function": "a_part_weighs_no_more", "category": "postcondition not satisfied"}]
     }
   }
 }

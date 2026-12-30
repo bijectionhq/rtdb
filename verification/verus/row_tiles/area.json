@@ -272,6 +272,11 @@
       "defect": "The next tile claims to start past the end of the one before it.",
       "mutate": [{"file": "rust/crates/query-operators/src/row_tiles.rs", "find": "ensures ranges[before].end <= ranges[after].start,", "replace": "ensures ranges[before].end < ranges[after].start,"}],
       "expect": [{"file": "rust/crates/query-operators/src/row_tiles.rs", "function": "starts_after", "category": "postcondition not satisfied"}]
+    },
+    "a_tile_starts_before_each_of_its_rows": {
+      "defect": "A tile claims to start before the first row that it holds.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_tiles.rs", "find": "exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).start <= row < ranges[i].end,", "replace": "exists|i: int| 0 <= i < ranges.len() && (#[trigger] ranges[i]).start < row < ranges[i].end,"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_tiles.rs", "function": "a_row_has_one_tile", "category": "postcondition not satisfied"}]
     }
   }
 }

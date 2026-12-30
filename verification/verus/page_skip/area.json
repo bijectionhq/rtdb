@@ -247,6 +247,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_test_is_not_asked": {
+      "defect": "The test that was just added to a conjunction claims to decide nothing.",
+      "mutate": [{"file": "rust/crates/query-scan/src/page_skip.rs", "find": "== (each_holds(tests, accepts) && holds(last, accepts)),", "replace": "== each_holds(tests, accepts),"}],
+      "expect": [{"file": "rust/crates/query-scan/src/page_skip.rs", "function": "one_more", "category": "postcondition not satisfied"}]
     }
   }
 }

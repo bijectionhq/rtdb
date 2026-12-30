@@ -533,6 +533,16 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_part_holds_nowhere": {
+      "defect": "The part that was just added claims to hold at no instant.",
+      "mutate": [{"file": "rust/crates/value/src/valid_time.rs", "find": "== (part_of(parts, index, at) || (more.0 as int == index && holds(more.1, at))),", "replace": "== part_of(parts, index, at),"}],
+      "expect": [{"file": "rust/crates/value/src/valid_time.rs", "function": "one_more_part", "category": "postcondition not satisfied"}]
+    },
+    "an_overwrite_leaves_everything": {
+      "defect": "The parts left by an overwrite claim to hold wherever the version did.",
+      "mutate": [{"file": "rust/crates/value/src/valid_time.rs", "find": "== (holds(held, at) && !holds(edit, at)),", "replace": "== holds(held, at),"}],
+      "expect": [{"file": "rust/crates/value/src/valid_time.rs", "function": "an_overwrite_leaves_the_rest", "category": "postcondition not satisfied"}]
     }
   }
 }

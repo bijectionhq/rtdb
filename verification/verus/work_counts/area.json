@@ -193,6 +193,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_last_sum_never_saturates": {
+      "defect": "The last of the sums claims never to reach the greatest count.",
+      "mutate": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "find": "== saturated(first + saturated(second + third)),", "replace": "== first + saturated(second + third),"}],
+      "expect": [{"file": "rust/crates/query-scan/src/scan_counts.rs", "function": "parts_add_in_any_order", "category": "postcondition not satisfied"}]
     }
   }
 }

@@ -548,6 +548,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_sample_stands_after_itself": {
+      "defect": "A sample claims to stand strictly after itself.",
+      "mutate": [{"file": "rust/crates/series/src/series_axis.rs", "find": "low < high ==> offset_of(spacing, low) < offset_of(spacing, high),", "replace": "offset_of(spacing, low) < offset_of(spacing, high),"}],
+      "expect": [{"file": "rust/crates/series/src/series_axis.rs", "function": "offsets_rise", "category": "postcondition not satisfied"}]
     }
   }
 }

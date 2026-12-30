@@ -394,6 +394,16 @@
       "defect": "A walk claims to reach a second row from every place.",
       "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "ensures walk(rows, at).len() > 0, walk(rows, at)[0] == at,", "replace": "ensures walk(rows, at).len() > 1, walk(rows, at)[0] == at,"}],
       "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "a_walk_is_not_empty", "category": "postcondition not satisfied"}]
+    },
+    "a_new_row_joins_no_walk": {
+      "defect": "A walk whose last row leads to the new one claims to stay as it was.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "=~= after_append(walk(rows, at), behind, rows.len() as int),", "replace": "=~= walk(rows, at),"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "a_walk_grows_at_its_end", "category": "postcondition not satisfied"}]
+    },
+    "an_unmoved_link_keeps_its_item": {
+      "defect": "A row whose link did not move claims to have kept its item.",
+      "mutate": [{"file": "rust/crates/query-operators/src/row_chains.rs", "find": "ensures walk(now, at) == walk(before, at),", "replace": "ensures walk(now, at) == walk(before, at), now[at] == before[at],"}],
+      "expect": [{"file": "rust/crates/query-operators/src/row_chains.rs", "function": "an_item_moves_no_link", "category": "postcondition not satisfied"}]
     }
   }
 }

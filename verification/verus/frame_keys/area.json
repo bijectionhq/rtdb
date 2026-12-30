@@ -154,6 +154,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_key_is_not_written": {
+      "defect": "The key that was just added claims to add no bytes.",
+      "mutate": [{"file": "rust/crates/read/src/count_contributors/ascent.rs", "find": "ensures written(keys.push(next)) == written(keys) + key_bytes(next),", "replace": "ensures written(keys.push(next)) == written(keys),"}],
+      "expect": [{"file": "rust/crates/read/src/count_contributors/ascent.rs", "function": "one_more_key", "category": "postcondition not satisfied"}]
     }
   }
 }

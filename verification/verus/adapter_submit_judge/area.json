@@ -3389,6 +3389,31 @@
       "defect": "Bytes with a tail that is not zero count as the id of an erasure.",
       "mutate": [{"file": "rust/crates/submit/src/submit/erasure.rs", "find": "requires valid(id),\n        ensures wire(", "replace": "requires id.len() == 16,\n        ensures wire("}],
       "expect": [{"file": "rust/crates/submit/src/submit/erasure.rs", "function": "canonical", "category": "assertion failed"}]
+    },
+    "each_charged_bound_is_one_bound": {
+      "defect": "Any two charged bounds claim to be the same bound.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/charges.rs", "find": "ensures 0 <= g < self.groups@.len(), (g == h) == same(a, b),", "replace": "ensures 0 <= g < self.groups@.len(), same(a, b),"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/charges.rs", "function": "one_group_for_a_bound", "category": "postcondition not satisfied"}]
+    },
+    "each_grouped_row_has_one_key": {
+      "defect": "Any two grouped rows claim to have equal keys.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/rows.rs", "find": "ensures 0 <= g < count, (g == h) == same(a, b),", "replace": "ensures 0 <= g < count, same(a, b),"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/rows.rs", "function": "one_group", "category": "postcondition not satisfied"}]
+    },
+    "equal_keys_are_one_value": {
+      "defect": "Keys that compare equal claim to be one value.",
+      "mutate": [{"file": "rust/crates/query/src/judge/bounds/rows.rs", "find": "ensures self.opens(b, group),", "replace": "ensures self.opens(b, group), a == b,"}],
+      "expect": [{"file": "rust/crates/query/src/judge/bounds/rows.rs", "function": "respects", "category": "postcondition not satisfied"}]
+    },
+    "a_joined_run_adds_nothing": {
+      "defect": "The later of two adjacent runs claims to change nothing.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/span.rs", "find": "net(left + right) == net(left) + net(right),", "replace": "net(left + right) == net(left),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/span.rs", "function": "joined", "category": "postcondition not satisfied"}]
+    },
+    "no_prefix_reaches_the_highest": {
+      "defect": "Every prefix claims to stay below the highest one.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/span.rs", "find": "net(#[trigger] changes.take(n)) <= high(changes),", "replace": "net(#[trigger] changes.take(n)) < high(changes),"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/span.rs", "function": "highest", "category": "postcondition not satisfied"}]
     }
   }
 }

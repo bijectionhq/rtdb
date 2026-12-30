@@ -3188,6 +3188,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_extended_run_holds_no_new_frame": {
+      "defect": "A run that grew by a frame claims to hold only the frames it had.",
+      "mutate": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "find": "(if q == p { Some(data) } else { lookup(runs, q) }),", "replace": "lookup(runs, q),"}],
+      "expect": [{"file": "rust/crates/tx/src/replay/frame_index.rs", "function": "extended", "category": "postcondition not satisfied"}]
     }
   }
 }

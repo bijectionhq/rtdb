@@ -477,6 +477,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_range_holds_no_position": {
+      "defect": "The range that was just added claims to hold no position of its own.",
+      "mutate": [{"file": "rust/crates/gc/src/coverage/gaps.rs", "find": "ensures holds(ranges.push(range), at) == (holds(ranges, at) || within(range, at)),", "replace": "ensures holds(ranges.push(range), at) == holds(ranges, at),"}],
+      "expect": [{"file": "rust/crates/gc/src/coverage/gaps.rs", "function": "one_more", "category": "postcondition not satisfied"}]
     }
   }
 }

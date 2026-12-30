@@ -206,6 +206,11 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_new_fence_has_its_own_key": {
+      "defect": "A new fence claims a key strictly after that of the one before it.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/key_run.rs", "find": "ensures fenced(fences.insert(at, new)),", "replace": "ensures fenced(fences.insert(at, new)), at > 0 ==> lex::before(fences[at - 1].key@, new.key@),"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/key_run.rs", "function": "a_fence_between", "category": "postcondition not satisfied"}]
     }
   }
 }

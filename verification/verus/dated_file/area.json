@@ -414,6 +414,26 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_version_outside_the_asked_dates_is_read": {
+      "defect": "A page is read for a version that is not valid at any asked date.",
+      "mutate": [{"file": "rust/crates/format/src/trie/reach_step.rs", "find": "lo <= valid < hi, since <= system < till,", "replace": "since <= system < till,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/reach_step.rs", "function": "a_shown_version_is_read", "category": "postcondition not satisfied"}]
+    },
+    "a_version_current_past_the_bound_is_read": {
+      "defect": "A page is read for a version that stays current past the bound of the page.",
+      "mutate": [{"file": "rust/crates/format/src/trie/reach_step.rs", "find": "        (if valid + 1 < closed { valid + 1 } else { closed }) <= until,\n    ensures ends(page, of)", "replace": "    ensures ends(page, of)"}],
+      "expect": [{"file": "rust/crates/format/src/trie/reach_step.rs", "function": "a_version_that_ends_a_match_is_read", "category": "postcondition not satisfied"}]
+    },
+    "an_erase_that_ends_is_read": {
+      "defect": "A page is read for an erase whatever the bound of the page.",
+      "mutate": [{"file": "rust/crates/format/src/trie/reach_step.rs", "find": "first.1 <= match_start <= start, until == i64::MAX, read.least < i64::MAX,", "replace": "first.1 <= match_start <= start, read.least < i64::MAX,"}],
+      "expect": [{"file": "rust/crates/format/src/trie/reach_step.rs", "function": "an_erase_of_a_match_is_read", "category": "postcondition not satisfied"}]
+    },
+    "a_pushed_item_was_held_before": {
+      "defect": "The item that was just added claims to have stood there before.",
+      "mutate": [{"file": "rust/crates/format/src/trie/select_step.rs", "find": "s.push(x).contains(x),", "replace": "s.contains(x),"}],
+      "expect": [{"file": "rust/crates/format/src/trie/select_step.rs", "function": "pushed", "category": "postcondition not satisfied"}]
     }
   }
 }
