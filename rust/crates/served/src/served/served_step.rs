@@ -61,8 +61,7 @@ pub(super) fn accepts_receipt(journal: bool, same_cursor: bool) -> bool { !journ
 pub fn within_tip(position: u64, tip: u64) -> bool { position <= tip }
 
 /// Where the history of a database ends for a claim in it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum History {
     /// Nothing takes back what lies up to here. The log may go on.
@@ -72,8 +71,7 @@ pub enum History {
 }
 
 /// What a position needs before a reader shows it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Needs {
     Nothing,

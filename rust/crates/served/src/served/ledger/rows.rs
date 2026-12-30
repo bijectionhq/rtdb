@@ -27,8 +27,7 @@ use rows_step::{Cell, Phase};
 /// `(p, ())`: what the log holds at a position is fixed by the verified
 /// chain, so the position names the claim). By `covered_iff` the claim
 /// survives iff `position` is at or below the frontier.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ServedClaim {
     pub position: Lsn,
@@ -37,8 +36,7 @@ pub struct ServedClaim {
 /// One incident: the reader served `epoch` of `db` through
 /// `claim.position`, above the declared loss's frontier, so the positions
 /// `(frontier, claim.position]` it served rest on a revoked store.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RevocationIncident {
     pub db: DatabaseId,
@@ -48,8 +46,7 @@ pub struct RevocationIncident {
 }
 
 /// One record of a reader's served log.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ServedRecord {
     /// The reader serves `epoch` of `db`, whose first position is `base`,
@@ -84,8 +81,7 @@ impl ServedRecord {
 /// The residual of a single tail. The feed retains the crossed position
 /// after revocation. A keep below the current maximum can never cover a
 /// later raise, so it leaves exactly the open state.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum State {
     Empty,
@@ -292,8 +288,7 @@ pub enum TailEnd {
 }
 
 /// A reader's claim on one epoch. Only the first claim supplies its base.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ServedTail {
     epoch: WriterEpoch,
@@ -352,8 +347,7 @@ impl ServedTail {
 
 /// A loss has no epoch base of its own. Preserve it until the first
 /// claim supplies that metadata.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Row {
     BeforeClaim(Lsn),
@@ -362,8 +356,7 @@ pub enum Row {
 
 /// A reader's ordered log projected onto its independent tails. The feed
 /// preserves the interleaving across databases and epochs.
-#[derive(Clone)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Debug)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct ServedLedger {
