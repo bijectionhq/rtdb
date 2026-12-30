@@ -14567,3 +14567,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each new match once. Nothing was compiled, tested or proved, and no gate ran.
   Left open: ten matches in this repository still quote a comment (five in `domain/src/retry_identity/ledger.rs`, three in `fold-persisted/src/live/coverage.rs`, two in `tx-contract/src/reservation/ticket.rs`), because two functions with the same text are told apart only by it. Others match Datum sources and were not reviewed.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area>` for the seven areas.
+- **fix(preflight): follow scoped admission and resumed pool cursors into their decision steps (2026-12-30, by reading).**
+  Two stale requirements in `authz-deny-by-default` and `seal-evidence` now bind the callers, and five additional requirements bind the helpers.
+  The controls challenge refusal disclosure, scoped rights and the identity and validity of resumed cuts.
+  No gate or test ran.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.

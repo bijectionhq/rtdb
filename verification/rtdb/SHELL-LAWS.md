@@ -463,7 +463,19 @@ The certificate uses the first retained position and the standing's floor frame,
 `reclaim-wiring` requires a matching parked root and a witnessed lower bound before collection can raise the floor.
 The cell routes pruning by the observed stage, and `erase-follow-up-dues` checks the parked stage before waking a suspended database.
 
+## Native database preselection
+
+After `377eb6c0ce9`, `authz-deny-by-default` follows the scoped grant through `configured_answer` in the session admission steps.
+The configured branch discards the scope only on success and passes the reason for a refusal to the same disclosure decision as the role branch.
+The role branch requires a current capability and every requested right.
+Only a read-only grant refusal reaches the caller unchanged.
+
 ## Scoped pool watch progress
+
+After `632a1d2685a`, `seal-evidence` checks both the inputs assembled by `cursor_in_scope` and the decisions in `resume_scope` and `resume_cuts`.
+The head must name the serving cell, pool and cursor database.
+The head cut is required and the committed cut is optional.
+Each supplied cut must decode and name that database.
 
 After `78767b8ebc7`, a keeper hint prompts a fresh read of the database under one standing revision.
 The cursor no longer carries a predecessor batch or a genesis for the adapter to reopen.

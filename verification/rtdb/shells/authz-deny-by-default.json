@@ -197,7 +197,17 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native wire preselection permits scoped admission to enforce labels": "fn authorize_database_request\\([\\s\\S]+?principal\\.authorize_scoped\\(name, needed\\)\\.map\\(\\|_\\| \\(\\)\\)"
+        "native wire preselection permits scoped admission to enforce labels": "fn authorize_database_request\\(principal: &Principal, name: &str, needed: impl Into<RightSet>, now: Timestamp\\) -> Result<\\(\\)> \\{\\s*let needed = needed\\.into\\(\\);\\s*let result = if let Some\\(capability\\) = principal\\.role_session\\(\\) \\{\\s*(?://[^\\n]*\\s*)*admission_step::request_answer\\(\\s*capability\\.check\\(WallTime::from_micros\\(now\\.0\\)\\), needed\\.is_subset_of\\(capability\\.held_rights\\(\\)\\),\\s*\\)\\s*\\} else \\{\\s*admission_step::configured_answer\\(principal\\.authorize_scoped\\(name, needed\\)\\)\\s*\\};\\s*result\\.map_err\\(\\|refused\\| \\{\\s*let read_only = refused\\.as_ref\\(\\)\\.is_some_and\\(\\|refused\\| refused\\.code == rtdb_trust::principal::errors::READ_ONLY_GRANT\\);\\s*admission_step::told_refusal\\(refused, read_only\\)\\.unwrap_or_else\\(catalog_not_admitted\\)\\s*\\}\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission/admission_step.rs"
+      ],
+      "require": {
+        "configured preselection discards only a successful scope and preserves refusal": "pub\\(super\\) fn configured_answer<T, E>\\(grant: Result<T, E>\\) -> Result<\\(\\), Option<E>> \\{\\s*match grant \\{\\s*Ok\\(_\\) => Ok\\(\\(\\)\\),\\s*Err\\(reason\\) => Err\\(Some\\(reason\\)\\),\\s*\\}\\s*\\}",
+        "role preselection requires a current capability and all requested rights": "pub\\(crate\\) fn request_answer<E>\\(current: Result<\\(\\), E>, holds_rights: bool\\) -> Result<\\(\\), Option<E>> \\{\\s*match current \\{\\s*Err\\(refused\\) => Err\\(Some\\(refused\\)\\),\\s*Ok\\(\\(\\)\\) => if holds_rights \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(None\\) \\},\\s*\\}\\s*\\}",
+        "only a read-only grant refusal is disclosed during preselection": "pub\\(crate\\) fn told_refusal<E>\\(refused: Option<E>, read_only: bool\\) -> Option<E> \\{\\s*if read_only \\{ refused \\} else \\{ None \\}\\s*\\}"
       }
     },
     {
