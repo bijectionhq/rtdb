@@ -94,6 +94,86 @@
     "proof::laws::written_timeout_never_outlasts": "verification/verus/wire_rules/laws.rs"
   },
   "controls": {
+    "timeout_adds_a_second": {
+      "defect": "Encode a one-second base even for a subsecond timeout.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "timeout_parts(secs, nanos)", "replace": "timeout_parts(1, nanos)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "written_timeout_never_outlasts", "category": "assertion failed"}]
+    },
+    "identifier_rejects_own_bytes": {
+      "defect": "Reject the identifier just written to the wire.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "identifies(wire, id)", "replace": "!identifies(wire, id)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "identifier_round_trip", "category": "assertion failed"}]
+    },
+    "route_checks_bound_against_itself": {
+      "defect": "Compare the bound identifier with itself instead of the requested route.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "identifies(wire, bound)", "replace": "identifies(identifier_bytes(bound), bound)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "route_reencodes", "category": "assertion failed"}]
+    },
+    "authority_written_as_grant": {
+      "defect": "Write every authority as a configured grant.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "authority_form(arm, identifier)", "replace": "authority_form(AuthorityArm::ConfiguredGrant, identifier)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "authority_round_trip", "category": "assertion failed"}]
+    },
+    "authority_reissued_as_member": {
+      "defect": "Reissue every decoded authority as a chain member.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let encoded = authority_form(arm, &identifier);", "replace": "let encoded = authority_form(AuthorityArm::ChainMember, &identifier);"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "authority_reencodes", "category": "assertion failed"}]
+    },
+    "position_uses_epoch_as_version": {
+      "defect": "Write the epoch into the stream version field.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "position_form(epoch, source, incarnation, version)", "replace": "position_form(epoch, source, incarnation, epoch)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "position_round_trip", "category": "assertion failed"}]
+    },
+    "position_reissued_at_origin": {
+      "defect": "Reset the version to zero when reissuing a position.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let encoded = position_form(fields.epoch, &fields.source, &fields.incarnation, fields.version);", "replace": "let encoded = position_form(fields.epoch, &fields.source, &fields.incarnation, 0);"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "position_reencodes", "category": "assertion failed"}]
+    },
+    "child_decoded_from_remainder": {
+      "defect": "Decode the bytes following the child as its payload.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "crate::admission_rule::exact_bytes::<N>(child)", "replace": "crate::admission_rule::exact_bytes::<N>(rest)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "nested_frame_round_trip", "category": "assertion failed"}]
+    },
+    "second_frame_restarts_at_first": {
+      "defect": "Read the second frame from the start of the first.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "nested_frame(tail, second)", "replace": "nested_frame(input, second)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "two_frame_round_trip", "category": "assertion failed"}]
+    },
+    "rule_receives_following_fields": {
+      "defect": "Send following fields to the child admission rule.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "admission_input(true, Some(rule), body)", "replace": "admission_input(true, Some(rule), rest)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "child_admission_round_trip", "category": "assertion failed"}]
+    },
+    "unwitnessed_mode_skips_record_check": {
+      "defect": "Hide an existing record when admitting an unwitnessed request.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let without = permits_record(true, recorded)", "replace": "let without = permits_record(true, false)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "witness_modes_are_disjoint", "category": "assertion failed"}]
+    },
+    "depth_restarts_at_one": {
+      "defect": "Give every child a fresh level even at depth zero.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "descend_depth(depth)", "replace": "descend_depth(1)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "depth_zero_refuses_and_positive_decreases", "category": "assertion failed"}]
+    },
+    "byte_charge_drops_fixed_cost": {
+      "defect": "Discard the fixed occurrence charge before adding the byte charge.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "charge_bytes(after_each, per_byte, consumed)", "replace": "charge_bytes(memory, per_byte, consumed)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "charges_are_monotone", "category": "assertion failed"}]
+    },
+    "occurrence_limit_ignored": {
+      "defect": "Use the machine ceiling in place of the declared occurrence limit.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let (next, over) = count_step(prior, most);", "replace": "let (next, over) = count_step(prior, usize::MAX);"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "count_step_detects_limit", "category": "assertion failed"}]
+    },
+    "map_loses_descriptor_flag": {
+      "defect": "Treat a map descriptor as an ordinary message.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "let as_map = field_kind_of(11, true);", "replace": "let as_map = field_kind_of(11, false);"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "message_type_distinguishes_map", "category": "assertion failed"}]
+    },
+    "duplicate_header_discarded": {
+      "defect": "Hide the second header before checking for duplicates.",
+      "mutate": [{"file": "verification/verus/wire_rules/laws.rs", "find": "check_sole_header(first, second)", "replace": "check_sole_header(first, None)"}],
+      "expect": [{"file": "verification/verus/wire_rules/laws.rs", "function": "sole_header_requires_exactly_one", "category": "assertion failed"}]
+    },
     "a_database_identity_has_the_wrong_width": {
       "defect": "A database identity is read as 32 bytes.",
       "mutate": [

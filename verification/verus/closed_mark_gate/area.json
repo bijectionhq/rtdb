@@ -41,6 +41,36 @@
     "proof::laws::a_hold_placed_before_the_closing_is_seen": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
+    "gate_assumes_member_flagged": {
+      "defect": "Treat an unflagged member as flagged when checking the closed mark.",
+      "mutate": [{"file": "verification/verus/closed_mark_gate/laws.rs", "find": "drained(read, published, flagged)", "replace": "drained(read, published, true)"}],
+      "expect": [{"file": "verification/verus/closed_mark_gate/laws.rs", "function": "an_opened_gate_misses_no_later_raise", "category": "assertion failed"}]
+    },
+    "closure_fabricates_coverage": {
+      "defect": "Give a closing mark coverage of the pending publication.",
+      "mutate": [{"file": "verification/verus/closed_mark_gate/laws.rs", "find": "ReadMark { erase: closed.erase, closed: closed.closed }", "replace": "ReadMark { erase: Some(published), closed: closed.closed }"}],
+      "expect": [{"file": "verification/verus/closed_mark_gate/laws.rs", "function": "a_close_alone_opens_no_gate", "category": "assertion failed"}]
+    },
+    "handoff_ends_told_hold": {
+      "defect": "End a told hold as soon as it leaves the slot.",
+      "mutate": [{"file": "verification/verus/closed_mark_gate/laws.rs", "find": "let over = hold_over(closed, hold);", "replace": "let over = leaves_slot(closed, hold);"}],
+      "expect": [{"file": "verification/verus/closed_mark_gate/laws.rs", "function": "a_hold_that_somebody_was_told_of_waits_for_the_authority", "category": "assertion failed"}]
+    },
+    "lost_instance_forgets_hold": {
+      "defect": "Discard the undecided hold when computing which units to gate.",
+      "mutate": [{"file": "verification/verus/closed_mark_gate/laws.rs", "find": "gates(drained, Some(hold), named)", "replace": "gates(drained, None, named)"}],
+      "expect": [{"file": "verification/verus/closed_mark_gate/laws.rs", "function": "a_told_hold_gates_from_the_loss_to_the_decision", "category": "assertion failed"}]
+    },
+    "stale_decision_releases_hold": {
+      "defect": "Treat every ruling as a current decision.",
+      "mutate": [{"file": "verification/verus/closed_mark_gate/laws.rs", "find": "decided: releases(ruling)", "replace": "decided: releases(HoldRuling::Decided { current: true })"}],
+      "expect": [{"file": "verification/verus/closed_mark_gate/laws.rs", "function": "a_told_hold_is_released_only_by_a_current_decision", "category": "assertion failed"}]
+    },
+    "late_placement_uses_old_slot": {
+      "defect": "Check a late placement against the slot before settlement.",
+      "mutate": [{"file": "verification/verus/closed_mark_gate/laws.rs", "find": "let late = enters(closed);", "replace": "let late = enters(part);"}],
+      "expect": [{"file": "verification/verus/closed_mark_gate/laws.rs", "function": "no_hold_is_placed_after_the_closing", "category": "assertion failed"}]
+    },
     "a_close_leaves_the_mark_open": {
       "defect": "Close a mark that stands and leave it open.",
       "mutate": [{"file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs", "find": "entries: held.entries, closed: true", "replace": "entries: held.entries, closed: false"}],

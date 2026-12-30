@@ -33,6 +33,41 @@
     "proof::laws::an_erase_in_the_undone_interval_keeps_the_marker": "verification/verus/feed_end/laws.rs"
   },
   "controls": {
+    "history_checked_at_start": {
+      "defect": "Check retirement at the start of history instead of the reader's cursor.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "feed_end(whole, after, inside, head, why);\n    if let FeedEnd::Retired", "replace": "feed_end(whole, 0, inside, head, why);\n    if let FeedEnd::Retired"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "lost_history_is_said_only_below_the_floor", "category": "assertion failed"}]
+    },
+    "labels_expose_second_cause": {
+      "defect": "Expose the whole-row end to a label reader on the second lookup.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "feed_end(false, after, inside, head, other)", "replace": "feed_end(true, after, inside, head, other)"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "a_reader_of_labels_cannot_tell_the_causes", "category": "assertion failed"}]
+    },
+    "edit_loses_name_evidence": {
+      "defect": "Drop the name evidence that lets the reader see the edit.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "reads: true, may_read: false, starts_empty, named: true", "replace": "reads: true, may_read: false, starts_empty, named: false"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "an_edit_without_a_name_cuts_no_reader_of_every_row", "category": "assertion failed"}]
+    },
+    "completed_cursor_reopened_inside": {
+      "defect": "Allow a completed cursor to resume inside the same commit.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "feed_end(whole, after, inside, head, why);\n    assert(end.position() >= after);", "replace": "feed_end(whole, after, true, head, why);\n    assert(end.position() >= after);"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "each_end_lies_after_the_cursor", "category": "assertion failed"}]
+    },
+    "page_ignores_possible_reader": {
+      "defect": "Ignore a reader who may still hold the erased sample.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "ErasedRow { reads, may_read, starts_empty, named: false }", "replace": "ErasedRow { reads, may_read: false, starts_empty, named: false }"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "a_page_over_an_erase_that_its_reader_may_hold_ends", "category": "assertion failed"}]
+    },
+    "restore_search_stops_at_marker": {
+      "defect": "Stop the post-restore erase search at the marker itself.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "marks.newest_within(marker, false, through)", "replace": "marks.newest_within(marker, false, marker)"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it", "category": "assertion failed"}]
+    },
+    "undone_erase_loses_possible_reader": {
+      "defect": "Forget possible prior access when recording an erase in the undone interval.",
+      "mutate": [{"file": "verification/verus/feed_end/laws.rs", "find": "if at < marker { at } else { marker }, reads, may_read", "replace": "if at < marker { at } else { marker }, reads, may_read: false"}],
+      "expect": [{"file": "verification/verus/feed_end/laws.rs", "function": "an_erase_in_the_undone_interval_keeps_the_marker", "category": "assertion failed"}]
+    },
     "erase_spans_never_overlap": {
       "defect": "Promise that a new span meets no position of an earlier one.",
       "mutate": [{"file": "rust/crates/changes/src/changes/erase_marks.rs", "find": "spanned(spans, at) || span.first <= at <= span.last,\n", "replace": "spanned(spans, at) || span.first <= at <= span.last,\n        span.first <= at <= span.last ==> !spanned(spans, at),\n"}],
