@@ -18,7 +18,7 @@ use crate::{
 };
 
 #[cfg(test)]
-mod nvme;
+mod nvme_tests;
 
 /// The streams that the seed is split into, so that a change to one draw leaves the others as they were.
 const NODE: u64 = 1;
