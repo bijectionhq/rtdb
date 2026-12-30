@@ -17,7 +17,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`adapter-erase`](shells/adapter-erase.json) | 12 | 0 | - | `adapter-services`, `database`, `query`, `writer` |
 | [`adapter-evidence`](shells/adapter-evidence.json) | 45 | 0 | - | `adapter-api`, `client`, `frame-evidence` |
 | [`adapter-judge-step`](shells/adapter-judge-step.json) | 29 | 0 | - | `adapter-services`, `query`, `submit`, `tx` |
-| [`adapter-read-witness`](shells/adapter-read-witness.json) | 20 | 0 | - | `adapter-api`, `client-api`, `client` |
+| [`adapter-read-witness`](shells/adapter-read-witness.json) | 23 | 0 | - | `adapter-api`, `client-api`, `client` |
 | [`adapter-window`](shells/adapter-window.json) | 4 | 0 | - | `query`, `submit`, `tx` |
 | [`adopted-census`](shells/adopted-census.json) | 16 | 0 | - | `erase-ledger`, `fold-persisted`, `tx`, `writer` |
 | [`adopted-replay`](shells/adopted-replay.json) | 3 | 0 | - | `tx` |
