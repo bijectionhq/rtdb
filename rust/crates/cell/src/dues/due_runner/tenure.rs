@@ -37,7 +37,7 @@ pub(super) enum Phase {
     Ended,
 }
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Tenure<T> {
     phase: Phase,
@@ -76,8 +76,7 @@ pub(super) enum TenureSource {
 }
 
 /// `empty`: the tenure caches no invitation.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TenureNews<T> {
     Stop,

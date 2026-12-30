@@ -4,7 +4,7 @@
 use vstd::prelude::*;
 
 /// What the ledger says of the erase that a follow-up belongs to.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum LedgerSays<T> {
     Entry(T),
