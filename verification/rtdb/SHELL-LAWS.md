@@ -4372,3 +4372,4 @@ Three companion laws require recorded and live seats to ask for a claim and prop
 The capability law of `exact-replica-admission` follows both authorization paths into `release_step::replica_grant`.
 Only an absent capability selects the configured account.
 A capability for another cell and a refusal of either grant both reach the caller as `catalog_not_admitted`.
+The scoped right law of `authz-deny-by-default` follows the same step and holds that the admission carries the granted authority.
