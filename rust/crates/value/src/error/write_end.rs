@@ -11,9 +11,9 @@ use vstd::prelude::*;
 use super::{Anomaly, Key, MayStand, OutcomeEffect};
 
 /// The end of a write call that its caller hears in place of an answer.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[must_use]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Debug)]
 pub struct WriteEnd(Anomaly);
 
 #[cfg(verus_keep_ghost)]

@@ -20,7 +20,9 @@ pub type Result<T> = std::result::Result<T, Anomaly>;
 /// `code` is the declared code it was raised from, whose kind is `kind` (a route or overload code carries the route's
 /// payload or the dimension in it). A decoded anomaly holds the canonical [`Code::public_code`].
 /// The declared Busy code can travel as a diagnostic without becoming a local `Code`.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(into = "Carried", try_from = "Carried"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Anomaly {

@@ -21,8 +21,8 @@ fn same_detail(left: Option<Detail>, right: Option<Detail>) -> bool {
 /// An owner-declared error code bound to its `Kind` at declaration time.
 /// A decoded anomaly holds its canonical public code. A Busy refusal may also carry
 /// the producer's name for display and forwarding through another protocol.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Code {
     pub name: &'static str,
     pub kind: Kind,

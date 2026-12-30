@@ -1,2 +1,3 @@
 // Context entries cross this boundary without any inspection of JSON.
+#[derive(Debug, PartialEq, Eq)]
 pub struct Value(Vec<u8>);

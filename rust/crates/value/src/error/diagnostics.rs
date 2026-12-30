@@ -9,7 +9,9 @@ use vstd::prelude::*;
 /// `retry_after` sets the floor of a `Retry::Later` wait.
 /// Unknown prior use of a key requires resolution before retry.
 /// Limit and default outcome effect are facts of the kind.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Deserialize)))]
 pub struct Diagnostics {
     pub retry_after: Option<Duration>,
