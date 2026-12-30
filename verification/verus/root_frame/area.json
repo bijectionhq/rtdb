@@ -26,6 +26,21 @@
     "proof::root_layout::take": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs"
   },
   "controls": {
+    "the_basis_starts_inside_the_root": {
+      "defect": "Start the basis on the last byte before its place.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs", "find": "assert(left.skip(5 + root.len() as int) =~= basis);", "replace": "assert(left.skip(4 + root.len() as int) =~= basis);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/object_frame.rs", "function": "one_reading", "category": "assertion failed"}]
+    },
+    "the_root_starts_inside_its_mark": {
+      "defect": "Start the root on the last byte of the mark.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs", "find": "assert(a.skip(10) =~= root);", "replace": "assert(a.skip(9) =~= root);"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs", "function": "one_mark", "category": "assertion failed"}]
+    },
+    "the_floor_mark_is_not_compared": {
+      "defect": "Conclude that two sets of marks are the same without comparing the floor.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs", "find": "one_mark(WITNESSED_FLOOR, marks.witnessed_floor, root, others.witnessed_floor, other);", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/root_layout.rs", "function": "one_set_of_marks", "category": "postcondition not satisfied"}]
+    },
     "the_floor_loses_its_high_byte": {
       "defect": "The stored floor repeats the second byte in place of its most significant byte.",
       "mutate": [{

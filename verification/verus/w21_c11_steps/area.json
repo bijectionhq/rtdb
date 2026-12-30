@@ -73,6 +73,11 @@
     "proof::laws::the_default_ledger_also_fits_as_a_stated_budget": "verification/verus/w21_c11_steps/laws.rs"
   },
   "controls": {
+    "new_runs_hold_a_row": {
+      "defect": "Start the runs with a row that nobody offered.",
+      "mutate": [{"file": "rust/crates/columnar/src/run_ends.rs", "find": "RunEnds { closed: Vec::new(), rows: 0 }", "replace": "RunEnds { closed: Vec::new(), rows: 1 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/run_ends.rs", "function": "new", "category": "postcondition not satisfied"}]
+    },
     "w21_c11_read_rules_iid_values": {
       "defect": "Reads iids of any width when none is null.",
       "mutate": [{"file": "rust/crates/columnar/src/read_rules.rs", "find": "iid_width(width) && nulls == 0", "replace": "iid_width(width) || nulls == 0"}],

@@ -27,6 +27,36 @@
     "proof::laws::a_merged_count_answers_for_both": "verification/verus/group_steps/laws.rs"
   },
   "controls": {
+    "a_joined_total_forgets_the_earlier_steps": {
+      "defect": "Add only the last step of the second sequence to the total.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "find": "total_splits(a, b.drop_last(), at);", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "function": "total_splits", "category": "postcondition not satisfied"}]
+    },
+    "a_pushed_step_stays_behind": {
+      "defect": "Keep the pushed step in the sequence that remains without it.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "find": "assert(steps.push(step).drop_last() =~= steps);", "replace": "assert(steps.push(step).drop_last() =~= steps.push(step));"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "function": "total_pushes", "category": "assertion failed"}]
+    },
+    "an_insert_never_splits_the_old_steps": {
+      "defect": "Insert a step without splitting the old total at its place.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "find": "total_splits(front, back, at);", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "function": "total_inserts", "category": "postcondition not satisfied"}]
+    },
+    "an_update_keeps_the_old_share": {
+      "defect": "Replace a step without accounting for the share of the old one.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "find": "total_pushes(front, steps[i], at);", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "function": "total_updates", "category": "postcondition not satisfied"}]
+    },
+    "a_settled_total_reads_only_the_last_step": {
+      "defect": "Settle a total from the last step alone.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "find": "total_settles(steps.drop_last(), a, b);", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_steps.rs", "function": "total_settles", "category": "postcondition not satisfied"}]
+    },
+    "a_count_id_forgets_its_group": {
+      "defect": "Recover a count identifier without reading its group.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs", "find": "one_part(group, big_endian::bytes(epoch), g, big_endian::bytes(e));", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs", "function": "one_count_id", "category": "postcondition not satisfied"}]
+    },
     "schema_and_table_are_exchanged": {
       "defect": "A count row carries the table in the place of the schema.",
       "mutate": [

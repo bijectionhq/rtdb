@@ -32,6 +32,36 @@
     "proof::keyset::absent_last": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs"
   },
   "controls": {
+    "a_later_key_may_undo_a_difference": {
+      "defect": "Keep a difference without looking at the keys after it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "if at < len { a_difference_stays(steps, at, len - 1); }", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_difference_stays", "category": "postcondition not satisfied"}]
+    },
+    "a_mirror_compares_only_the_last_key": {
+      "defect": "Mirror a comparison from its last key alone.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "a_mirrored_comparison(keys, a, b, len - 1);", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_mirrored_comparison", "category": "postcondition not satisfied"}]
+    },
+    "a_chain_compares_only_the_last_key": {
+      "defect": "Chain two comparisons from their last keys alone.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "a_chained_comparison(keys, a, b, c, len - 1);", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "function": "a_chained_comparison", "category": "postcondition not satisfied"}]
+    },
+    "an_early_difference_may_be_undone": {
+      "defect": "Settle two positions by an early difference without carrying it to the end.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "a_difference_stays(beside(keys, a, b), at, shorter(a.len() as int, b.len() as int));", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "an_early_difference_stays", "category": "postcondition not satisfied"}]
+    },
+    "a_position_has_no_mirror": {
+      "defect": "Mirror two positions without mirroring their comparison.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "a_mirrored_comparison(keys, a, b, shorter(a.len() as int, b.len() as int));", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "a_mirrored_position", "category": "postcondition not satisfied"}]
+    },
+    "alike_steps_agree_only_at_the_last": {
+      "defect": "Settle two lists of steps alike from their last steps alone.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "alike_steps_settle_alike(one, other, len - 1);", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "alike_steps_settle_alike", "category": "postcondition not satisfied"}]
+    },
     "descending_preserves_less": {
       "defect": "A descending component keeps a smaller value first.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/page.rs", "find": "                Ordering::Less => Ordering::Greater,", "replace": "                Ordering::Less => Ordering::Less,"}],

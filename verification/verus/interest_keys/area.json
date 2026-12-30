@@ -57,6 +57,41 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "no_destination_has_no_listing": {
+      "defect": "List an interest without destinations nowhere.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "if destinations == 0 { 1 } else { destinations }", "replace": "if destinations == 0 { 0 } else { destinations }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "listed", "category": "postcondition not satisfied"}]
+    },
+    "five_ids_are_listed": {
+      "defect": "Share five listings among the destinations instead of four.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "4 / listed(destinations)", "replace": "5 / listed(destinations)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "id_limit", "category": "postcondition not satisfied"}]
+    },
+    "an_open_range_end_is_refused": {
+      "defect": "Refuse a range whose end was not given.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "return Some(None);", "replace": "return None;"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "range_end", "category": "postcondition not satisfied"}]
+    },
+    "a_range_with_both_ends_is_refused": {
+      "defect": "Refuse a range that has both of its ends.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "(Some(after), Some(through)) => Some((after, through)),", "replace": "(Some(_), Some(_)) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "range_ends", "category": "postcondition not satisfied"}]
+    },
+    "a_named_field_has_no_term": {
+      "defect": "Drop the term of a field that has a name.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "Some(name) => Some((name, value)),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "field_term", "category": "postcondition not satisfied"}]
+    },
+    "ids_are_pinned_beside_other_terms": {
+      "defect": "Pin the identifiers exactly when they are not the only terms.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "if only_ids { Some(ids) }", "replace": "if !only_ids { Some(ids) }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "pinned", "category": "postcondition not satisfied"}]
+    },
+    "a_shaped_interest_is_filed_as_residual": {
+      "defect": "File an interest that has a shape among the residual ones.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "Some(shape) => shape,", "replace": "Some(_) => residual,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "function": "filed", "category": "postcondition not satisfied"}]
+    },
     "every_two_positions_tie": {
       "defect": "Any two positions tie under every order.",
       "mutate": [{"file": "verification/verus/interest_keys/laws.rs", "find": "    ensures interval_tree::lawful::<OrderedKey, By>(by),", "replace": "    ensures\n        interval_tree::lawful::<OrderedKey, By>(by),\n        forall|a: OrderedKey, b: OrderedKey| #[trigger] by.rank(a, b) == Ordering::Equal,"}],

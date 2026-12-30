@@ -14223,3 +14223,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The law now binds the forbidden block, the element count, the single borrow and the slots handed to the initializer, and its mutants plant a defect in each of the first two and the last.
   No gate, shell test or compiler ran.
   - [ ] Run `python3 -B verification/preflight.py --all` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **test(bindings): 34 value, interest, count and order contracts of seven areas are challenged (2026-12-30, by reading).** Each was required by its area, and no control of that area expected it to fail.
+  Each edit changes the body of one function or proof and leaves its contract alone, so that its own check should fail and no caller's.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim read from the contracts.
+  A throwaway text search counted each edit once in its source and found it in the function that must fail.
+  The `verus-areas` index of `TRACE.md` is generated and was not edited by hand, so its control counts are owed a render.
+  - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `group_steps`, `interest_keys`, `keyset_order`, `root_frame`, `settled_keys`, `w21_c11_steps`, `w22_c14_steps`.
+  - [ ] Run `python3 verification/rtdb/proof_index.py --write`.

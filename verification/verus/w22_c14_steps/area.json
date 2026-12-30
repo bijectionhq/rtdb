@@ -71,6 +71,16 @@
     "proof::laws::a_longer_key_limit_keeps_the_first_key": "verification/verus/w22_c14_steps/laws.rs"
   },
   "controls": {
+    "equal_hex_compares_only_the_last_byte": {
+      "defect": "Conclude that two byte strings are equal from their last bytes.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "equal_bytes(left.drop_last(), right.drop_last());", "replace": ""}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "equal_bytes", "category": "postcondition not satisfied"}]
+    },
+    "hex_prefix_takes_a_digit_of_the_last_byte": {
+      "defect": "Count the high digit of the last byte among those of the bytes before it.",
+      "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "let n = 2 * bytes.len() - 2;", "replace": "let n = 2 * bytes.len() - 1;"}],
+      "expect": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "function": "width", "category": "assertion failed"}]
+    },
     "w22_c14_fixed_write_digit": {
       "defect": "Writes each decimal digit as zero.",
       "mutate": [{"file": "rust/crates/scalar/src/ordered_hex/fixed.rs", "find": "{ b'0' + digit }", "replace": "{ b'0' }"}],
