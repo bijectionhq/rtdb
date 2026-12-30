@@ -14715,6 +14715,10 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit goes to a function that has a control already, and breaks another arm, bound or clause of its contract.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 49 crates.
+- **test(in-place): 60 planted errors in `in_place.json`, over 60 decision functions of 27 crates that had one planted error there (2026-12-30, by reading).** A text search over `in_place.json`, every `area.json` under `verification` and the `verus_spec` contracts under `rust/crates` found no contracted function with a body in a shipped build that lacks a control.
+  So each edit goes to a function that has a control already, and breaks another arm, bound or clause of its contract. No register holds an edit with the same result.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 27 crates.
 - **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
   The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
   Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.
