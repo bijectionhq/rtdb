@@ -322,6 +322,448 @@
     "proof::witnessed::lapsed": "rust/crates/domain/src/lapse/witnessed.rs"
   },
   "controls": {
+    "choice_requires_nonempty_body": {
+      "defect": "Reject an empty field body even when its tag and length are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures choice(submessage::bytes(tag, body)) == Some((tag, body)),",
+          "replace": "ensures body.len() == 0 ==> choice(submessage::bytes(tag, body)).is_none(), choice(submessage::bytes(tag, body)) == Some((tag, body)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "one_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "choice_tolerates_one_trailing_byte": {
+      "defect": "Accept one stray byte after the only field.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures choice(submessage::bytes(tag, body) + tail).is_none(),",
+          "replace": "ensures tail.len() == 1 ==> choice(submessage::bytes(tag, body) + tail).is_some(), choice(submessage::bytes(tag, body) + tail).is_none(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "no_second_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_retired_branch_is_valid": {
+      "defect": "Admit the retired tag with a zero length.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures decision(input).is_none(),",
+          "replace": "ensures input == seq![26u8, 0u8] ==> decision(input).is_some(), decision(input).is_none(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "retired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "then_disappears_on_decode": {
+      "defect": "Decode a declared Then decision as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures decision(decision_bytes(d)) == Some(d),",
+          "replace": "ensures d == Decision::Then ==> decision(decision_bytes(d)).is_none(), decision(decision_bytes(d)) == Some(d),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "recover_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_refusal_becomes_applied": {
+      "defect": "Read an empty adapter refusal as an applied answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures evidence(adapter_bytes(a)) == Some(a),",
+          "replace": "ensures a == Adapter::Refused(Seq::empty()) ==> evidence(adapter_bytes(a)) == Some(Adapter::Applied(Seq::empty())), evidence(adapter_bytes(a)) == Some(a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "recover_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_omits_erasure_bytes": {
+      "defect": "Assemble the answer without its erasure field.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)) +",
+          "replace": "ensures bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)) + carried(f.adapter), bytes(f) == submessage::bytes(34, decision_bytes(f.outcome)) +"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_replay_marker_is_admitted": {
+      "defect": "Accept the request-only replay field when its value is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures parse(submessage::bytes(34, decision_bytes(d)) + (seq![40u8] + suffix)).is_none(),",
+          "replace": "ensures suffix == seq![0u8] ==> parse(submessage::bytes(34, decision_bytes(d)) + (seq![40u8] + suffix)).is_some(), parse(submessage::bytes(34, decision_bytes(d)) + (seq![40u8] + suffix)).is_none(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "no_replay_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "attachment_always_absent": {
+      "defect": "Drop the adapter even when the answer carries it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "attachment(carried(a) + tail) == Some((a, tail)),",
+          "replace": "attachment(carried(a) + tail) == Some((None, tail)), attachment(carried(a) + tail) == Some((a, tail)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "recover_attachment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_erasure_is_missing": {
+      "defect": "Confuse an explicit zero erasure time with an absent field.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures time(erased(e) + rest) == Some((e, rest)),",
+          "replace": "ensures e == Some(0) ==> time(erased(e) + rest) == Some((None, rest)), time(erased(e) + rest) == Some((e, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "recover_erasure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answer_requires_adapter": {
+      "defect": "Reject an otherwise valid answer without adapter evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures parse(bytes(f)) == Some(f),",
+          "replace": "ensures f.adapter.is_none() ==> parse(bytes(f)).is_none(), parse(bytes(f)) == Some(f),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_receipts_require_positive_position": {
+      "defect": "Exclude matching receipts at position zero from the equality law.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "find": "ensures x == y && left == right,",
+          "replace": "ensures x.position > 0, x == y && left == right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/answer.rs",
+          "function": "receipt_injective",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "increasing_guards_must_be_consecutive": {
+      "defect": "Require adjacent failures to have consecutive ordinals even if a guard succeeded between them.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "ensures indices[i] < indices[j],",
+          "replace": "ensures j == i + 1 ==> indices[j] == indices[i] + 1, indices[i] < indices[j],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "increasing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "single_failure_is_invalid": {
+      "defect": "Reject a list containing exactly one failed guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "ensures valid(indices) == (indices.len() > 0 &&",
+          "replace": "ensures indices.len() == 1 ==> !valid(indices), valid(indices) == (indices.len() > 0 &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "valid_iff",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_guard_preserves_order": {
+      "defect": "Allow the same failed ordinal to be appended twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "ordered(seen.push(next)) == (ordered(seen) && (seen.len() == 0 || seen.last() < next)),",
+          "replace": "ordered(seen) && seen.len() > 0 && seen.last() == next ==> ordered(seen.push(next)), ordered(seen.push(next)) == (ordered(seen) && (seen.len() == 0 || seen.last() < next)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_guard_costs_one_byte": {
+      "defect": "Charge one byte even for a multibyte guard ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "scan(bytes(indices) + tail, Seq::empty()) == scan(tail, indices),",
+          "replace": "bytes(indices).len() == indices.len(), scan(bytes(indices) + tail, Seq::empty()) == scan(tail, indices),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "prepend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "guard_recovery_drops_last": {
+      "defect": "Discard the last ordinal when reading a valid packed list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "find": "parse(bytes(indices)) == Some(indices),",
+          "replace": "parse(bytes(indices)) == Some(indices.drop_last()), parse(bytes(indices)) == Some(indices),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/failed_guards.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "word_consumes_remaining_fields": {
+      "defect": "Discard the suffix after reading a fixed-width word.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "ensures take(field(tag, value) + rest, tag) == Some((value, rest)),",
+          "replace": "ensures take(field(tag, value) + rest, tag) == Some((value, Seq::empty())), take(field(tag, value) + rest, tag) == Some((value, rest)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "prepend_field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "intent_requires_namespace": {
+      "defect": "Reject a publication intent unless a namespace precedes it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "ensures tail(suffix(fields)) == Some(fields),",
+          "replace": "ensures fields.intent.is_some() && fields.namespace.is_none() ==> tail(suffix(fields)).is_none(), tail(suffix(fields)) == Some(fields),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "recover_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "frame_rejects_empty_payload": {
+      "defect": "Reject an empty payload even when the complete fingerprint follows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "find": "ensures parse(frame(payload, fields)) == Some((payload, fields)),",
+          "replace": "ensures payload.len() == 0 ==> parse(frame(payload, fields)).is_none(), parse(frame(payload, fields)) == Some((payload, fields)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/receipts/body.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "integer_stops_after_low_bits": {
+      "defect": "Truncate a multibyte integer to its first seven value bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "ensures integer(number(tag, value) + tail, tag) == Some((value, tail)),",
+          "replace": "ensures integer(number(tag, value) + tail, tag) == Some(((value % 128) as u64, tail)), integer(number(tag, value) + tail, tag) == Some((value, tail)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "with_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_never_needs_tenth_position_byte": {
+      "defect": "Cap the cut at 28 bytes even for a ten-byte position.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "cut(db, position).len() == 19 + varint::bytes(position).len(),",
+          "replace": "cut(db, position).len() <= 28, cut(db, position).len() == 19 + varint::bytes(position).len(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "cut_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "origin_omits_time": {
+      "defect": "Place the answer directly after the cut without the signed time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "ensures prefix(stamp) + answer == submessage::bytes(10, stamp.key) +",
+          "replace": "ensures prefix(stamp) + answer == submessage::bytes(10, stamp.key) + (submessage::bytes(18, cut(stamp.database, stamp.position)) + answer), prefix(stamp) + answer == submessage::bytes(10, stamp.key) +"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "prefix_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "origin_consumes_answer": {
+      "defect": "Return an empty remainder after reading the origin even when answer bytes follow.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "ensures parse(prefix(stamp) + answer) == Some((stamp, answer)),",
+          "replace": "ensures parse(prefix(stamp) + answer) == Some((stamp, Seq::empty())), parse(prefix(stamp) + answer) == Some((stamp, answer)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "recover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_recorded_receipt_is_absent": {
+      "defect": "Lose the distinction between an empty receipt and no receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "find": "ensures envelope(record(fp, receipt, tail)) == Some((Some(fp@), Some(receipt), tail)),",
+          "replace": "ensures receipt.len() == 0 ==> envelope(record(fp, receipt, tail)) == Some((Some(fp@), None, tail)), envelope(record(fp, receipt, tail)) == Some((Some(fp@), Some(receipt), tail)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/recorded.rs",
+          "function": "recover_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fallback_overrides_named_code": {
+      "defect": "Force a named code to use its fallback tag whenever one is supplied.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "find": "ensures a == b,",
+          "replace": "ensures fallback.is_some() ==> fallback == Some(a), a == b,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "function": "canonical",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "shared_default_requires_empty_table": {
+      "defect": "Rule out a shared default when the table contains unrelated named codes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "find": "left == Some(tag), right == Some(tag),",
+          "replace": "table.len() == 0, left == Some(tag), right == Some(tag),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/refusal_label.rs",
+          "function": "needs_details",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_found_history_is_told_as_missing": {
       "defect": "A history that the map holds is told as missing, and no key is asked for.",
       "mutate": [

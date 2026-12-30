@@ -14998,3 +14998,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   13 give the same source as a control of another area, with the same expected failure. None repeats an edit of its own area.
   A text search found each edit once, in the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the four areas.
+- **test(bindings): challenge 26 transaction proofs in receipt_lifetime (2026-12-30, unverified).**
+  Each control adds a false conclusion to a proof that previously lacked a control in this area.
+  Text search found each edit once in its source file.
+  The baseline and expected postcondition failures remain unverified.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/run_area.py receipt_lifetime --full-controls`.
