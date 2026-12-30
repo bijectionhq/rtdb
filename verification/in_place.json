@@ -47931,6 +47931,76 @@
           "find": "{ answer } else { peer }),\n            _ => None,",
           "replace": "{ answer } else { peer }),\n            _ => Some(0),",
           "defect": "A release that no fence or deadline allows reports a zero margin."
+        },
+        "a_range_starts_at_zero": {
+          "function": "rtdb_domain::cell::hash_range::KeyHashRange::into_bounds",
+          "file": "rust/crates/domain/src/cell.rs",
+          "find": "(self.start(), self.end())",
+          "replace": "(0, self.end())",
+          "defect": "Every range starts at the lowest hash."
+        },
+        "every_account_is_refused": {
+          "function": "rtdb_domain::cell_account::AccountId::try_from",
+          "file": "rust/crates/domain/src/cell_account.rs",
+          "find": "Self::parse(account.as_str())",
+          "replace": "Self::parse(\"\")",
+          "defect": "Reads an empty name, so every account is refused."
+        },
+        "a_reserved_pool_is_accepted": {
+          "function": "rtdb_domain::names::PoolName::accepts",
+          "file": "rust/crates/domain/src/names.rs",
+          "find": "valid_data_pool(name)",
+          "replace": "!valid_data_pool(name)",
+          "defect": "Refuses the data pools and accepts what is none."
+        },
+        "every_bounded_key_has_one_nonce": {
+          "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::checked_nonce",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::bounded(horizon, nonce) {",
+          "replace": "match ledger::bounded(horizon, &[1u8; 16]) {",
+          "defect": "Reads a constant nonce and accepts one that is all zero."
+        },
+        "a_minted_key_has_one_nonce": {
+          "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::minted",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::checked_nonce(Timestamp(minted_step::minted_horizon(horizon.0)), &nonce)",
+          "replace": "Self::checked_nonce(Timestamp(minted_step::minted_horizon(horizon.0)), &[1u8; 16])",
+          "defect": "Two calls with one horizon mint one key."
+        },
+        "no_perpetual_payload_is_read": {
+          "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::checked_payload",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match ledger::perpetual(payload) {",
+          "replace": "match ledger::perpetual(&[0u8; 16]) {",
+          "defect": "Reads zeros, so every payload is refused."
+        },
+        "every_digest_is_one_identity": {
+          "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::from_digest",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "Self::checked_payload(&digest)",
+          "replace": "Self::checked_payload(&[1u8; 32])",
+          "defect": "Every digest, zero included, gives one identity."
+        },
+        "the_longest_identity_is_refused": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::decode_ledger_bytes",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "identity_result(ledger::decode(bytes))",
+          "replace": "if bytes.len() == 64 { return identity_result(ledger::decode(&[])); }\n        identity_result(ledger::decode(bytes))",
+          "defect": "Refuses an identity of 64 bytes, the longest that is canonical."
+        },
+        "no_identity_is_derived": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::derived",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "identity_result(self.derive_key(&digest))",
+          "replace": "identity_result(self.derive_key(&[0u8; 32]))",
+          "defect": "Derives from zeros, so every derivation is refused."
+        },
+        "no_digest_is_perpetual": {
+          "function": "rtdb_domain::retry_identity::ledger::RetryIdentity::perpetual_digest",
+          "file": "rust/crates/domain/src/retry_identity.rs",
+          "find": "match PerpetualIdentity::from_digest(digest) {",
+          "replace": "match PerpetualIdentity::from_digest([0u8; 32]) {",
+          "defect": "Reads zeros, so every digest is refused."
         }
       },
       "areas_only": [
@@ -73803,6 +73873,41 @@
           "find": "{ return Some((None, input)); }",
           "replace": "{ return None; }",
           "defect": "A head without an optional field cannot be read."
+        },
+        "a_canonical_descriptor_is_refused": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::canonical_block",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    same_columns && same_descriptor()",
+          "replace": "    same_columns && !same_descriptor()",
+          "defect": "Refuses a block with the same descriptor and accepts one with another."
+        },
+        "a_sorted_block_is_refused": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::decoded_block",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    described && strictly_sorted()",
+          "replace": "    described && !strictly_sorted()",
+          "defect": "Refuses decoded rows in order and accepts rows out of order."
+        },
+        "a_block_of_one_row_is_refused": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::ordered_block",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    rows > 0 && strictly_sorted()",
+          "replace": "    rows > 1 && strictly_sorted()",
+          "defect": "Refuses a block of one row without reading its order."
+        },
+        "a_registered_edit_is_refused": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::registered_edit",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    valid && registered()",
+          "replace": "    valid && !registered()",
+          "defect": "Refuses a registered edit and accepts one that is not."
+        },
+        "a_live_edit_time_is_retired": {
+          "function": "rtdb_fold_persisted::timeseries_store::store_step::retire_edit_time",
+          "file": "rust/crates/fold-persisted/src/timeseries_store/store_step.rs",
+          "find": "    version < floor",
+          "replace": "    version > floor",
+          "defect": "Retires the versions above the floor and keeps those below it."
         }
       }
     },
@@ -97823,6 +97928,20 @@
           "find": "    ensures within(ranges.push(range), leaf) == (within(ranges, leaf) || holds(range, leaf)),",
           "replace": "    ensures within(ranges.push(range), leaf) == (within(ranges, leaf) && holds(range, leaf)),",
           "defect": "Covers a leaf only where the old ranges and the new one both hold it."
+        },
+        "the_first_face_is_left_out": {
+          "function": "rtdb_index::spatial::spatial_step::all_faces",
+          "file": "rust/crates/index/src/spatial/spatial_step.rs",
+          "find": "cover.push(faces[0]);",
+          "replace": "cover.push(faces[1]);",
+          "defect": "Covers the second face twice and the first never."
+        },
+        "a_face_keeps_the_first_bound": {
+          "function": "rtdb_index::spatial::spatial_step::face_bounds",
+          "file": "rust/crates/index/src/spatial/spatial_step.rs",
+          "find": "(face_start(face, first), last)",
+          "replace": "(first, last)",
+          "defect": "The lower bound does not move to the start of the face."
         }
       }
     },
@@ -98901,6 +99020,13 @@
           "find": "self.may_count(scope_mask, bounds)",
           "replace": "!self.may_count(scope_mask, bounds)",
           "defect": "Skips the sections that can hold a match and reads the others."
+        },
+        "the_two_clocks_change_places": {
+          "function": "rtdb_index_section::section::ValidSlice::moving_boundary",
+          "file": "rust/crates/index-section/src/section.rs",
+          "find": "clock::moving_boundary(self.from, self.to, expiry, valid_at, live_at)",
+          "replace": "clock::moving_boundary(self.from, self.to, expiry, live_at, valid_at)",
+          "defect": "Reads the valid time as the clock, and the clock as the valid time."
         }
       }
     },
@@ -134411,6 +134537,13 @@
           "find": "asked.kind is Rows || asked.kind is Count || asked.kind is Aggregate || asked.kind is StrictScan,",
           "replace": "asked.kind is Rows || asked.kind is Count || asked.kind is Aggregate,",
           "defect": "Leaves a strict scan out of the kinds that go on inside a section."
+        },
+        "a_cover_is_one_leaf": {
+          "function": "rtdb_read::spatial::cover_leaf_range",
+          "file": "rust/crates/read/src/spatial.rs",
+          "find": "LeafRange { first: bounds.0, last: bounds.1 }",
+          "replace": "LeafRange { first: bounds.0, last: bounds.0 }",
+          "defect": "Every range of a cover ends at its first leaf."
         }
       }
     },
@@ -139596,6 +139729,13 @@
           "find": "== (observed(left) == observed(right)),",
           "replace": "== (left == right),",
           "defect": "Two records with the same observation answer differently."
+        },
+        "a_checkpoint_forgets_its_cut": {
+          "function": "rtdb_reclaim_ledger::collection::opening::WriterRoots::checkpoint",
+          "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+          "find": "self.history.checkpoint(through, &self.required)",
+          "replace": "self.history.checkpoint(0, &self.required)",
+          "defect": "A checkpoint freezes the cut zero, whatever cut was asked for."
         }
       },
       "areas_only": [
@@ -150641,6 +150781,90 @@
           "find": "Some(CommitMode::Async) => Some(true),",
           "replace": "Some(CommitMode::Async) => Some(false),",
           "defect": "A transaction that asks for an asynchronous commit gets a synchronous one."
+        },
+        "a_live_connection_is_refused": {
+          "function": "rtdb_session::session::state::session_state_step::connection_gate",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "if cancelled { Err(()) } else { Ok(()) }",
+          "replace": "if cancelled { Err(()) } else { Err(()) }",
+          "defect": "Refuses a connection that nobody cancelled."
+        },
+        "a_cancelled_refresh_succeeds": {
+          "function": "rtdb_session::session::state::session_state_step::refresh_result",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "        None => Err(None),\n",
+          "replace": "        None => Ok(()),\n",
+          "defect": "A refresh that never completed is told as done."
+        },
+        "a_checked_floor_is_cleared": {
+          "function": "rtdb_session::session::state::session_state_step::floor_update",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some((floor, Ok(()))) => Ok(Some(floor)),",
+          "replace": "Some((_, Ok(()))) => Ok(None),",
+          "defect": "A floor that passed its check clears the old one and is not set."
+        },
+        "the_own_identity_is_an_override": {
+          "function": "rtdb_session::session::state::session_state_step::parameter_override",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "Some((_, true)) | None => None,",
+          "replace": "Some((value, true)) => Some(value), None => None,",
+          "defect": "Repeating the session's own identity sets an override."
+        },
+        "an_observed_clock_is_pinned": {
+          "function": "rtdb_session::session::state::session_state_step::statement_clock",
+          "file": "rust/crates/session/src/session/state/session_state_step.rs",
+          "find": "None => StatementClock::Observed(current),",
+          "replace": "None => StatementClock::Pinned(current),",
+          "defect": "A clock that nobody named is pinned, so the capture floor cannot raise it."
+        },
+        "a_configured_grant_is_refused": {
+          "function": "rtdb_session::admission::admission_step::configured_answer",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(_) => Ok(()),",
+          "replace": "Ok(_) => Err(None),",
+          "defect": "A grant is told as a refusal without a reason."
+        },
+        "a_lost_sleep_is_charged": {
+          "function": "rtdb_session::txn::client_step::wait_completed",
+          "file": "rust/crates/session/src/txn/client_step.rs",
+          "find": "if slept { Ok(()) } else { Err(()) }",
+          "replace": "if slept { Ok(()) } else { Ok(()) }",
+          "defect": "A sleep that lost the race charges a completed wait."
+        },
+        "every_error_is_dropped": {
+          "function": "rtdb_session::statement_time::settlement::original_error",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "if timeout { None } else { Some(error) }",
+          "replace": "if timeout { None } else { None }",
+          "defect": "An error that the deadline does not own is lost."
+        },
+        "no_step_may_start": {
+          "function": "rtdb_session::statement_time::settlement::check_deadline",
+          "file": "rust/crates/session/src/statement_time/settlement.rs",
+          "find": "if lapsed { Err(()) } else { Ok(()) }",
+          "replace": "if lapsed { Err(()) } else { Err(()) }",
+          "defect": "A statement with time left starts no step."
+        },
+        "a_sync_commit_stops_at_the_submission": {
+          "function": "rtdb_session::session::state::transaction_step::commit_timer",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitMode::Sync => execute,",
+          "replace": "CommitMode::Sync => submit,",
+          "defect": "A synchronous commit is timed as a submission."
+        },
+        "a_sync_commit_answers_a_submission": {
+          "function": "rtdb_session::session::state::transaction_step::commit_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitMode::Sync => CommitResult::Executed(sent.result),",
+          "replace": "CommitMode::Sync => CommitResult::Submitted(sent),",
+          "defect": "A synchronous commit answers that it was submitted."
+        },
+        "an_executed_result_is_lost": {
+          "function": "rtdb_session::session::state::transaction_step::executed_result",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "CommitResult::Executed(result) => Some(result),",
+          "replace": "CommitResult::Executed(_) => None,",
+          "defect": "The result of an executed transaction is lost."
         }
       }
     },

@@ -14572,3 +14572,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The controls challenge refusal disclosure, scoped rights and the identity and validity of resumed cuts.
   No gate or test ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.
+- **test(bindings): 32 planted errors, one in each of 32 functions whose contract one control had challenged (2026-12-30, by reading).** A text search over `verification/in_place.json` and the area registers under `verification/verus/` and `verification/rtdb/dependencies/` found no required function without a control. So each edit goes to a function that had exactly one, and breaks its contract in another way.
+  They cover 7 crates: `domain`, `fold-persisted`, `index`, `index-section`, `read`, `reclaim-ledger` and `session`.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 7 crates.
