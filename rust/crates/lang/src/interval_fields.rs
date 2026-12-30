@@ -213,9 +213,8 @@ pub(crate) fn fraction_slot(shape: Compound) -> Option<usize> {
 }
 
 /// Only a standalone SECOND accepts a decimal in place of a single signed integer.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IntervalText { Qualified, Whole(IntervalField), Seconds }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
