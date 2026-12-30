@@ -22,6 +22,21 @@
     "proof::laws::a_new_late_entry_is_told": "verification/verus/late_retirement/laws.rs"
   },
   "controls": {
+    "older_wait_added_last": {
+      "defect": "Add the older of the two waits last.",
+      "mutate": [{"file": "verification/verus/late_retirement/laws.rs", "find": "requires first <= last,", "replace": "requires last <= first,"}],
+      "expect": [{"file": "verification/verus/late_retirement/laws.rs", "function": "the_youngest_wait_cannot_raise_the_oldest_age", "category": "assertion failed"}]
+    },
+    "first_review_forgotten": {
+      "defect": "Forget the first review, so that the second tells again.",
+      "mutate": [{"file": "verification/verus/late_retirement/laws.rs", "find": "first_late(Some(first), ", "replace": "first_late(None, "}],
+      "expect": [{"file": "verification/verus/late_retirement/laws.rs", "function": "a_late_entry_is_told_once", "category": "assertion failed"}]
+    },
+    "new_entry_compared_with_itself": {
+      "defect": "Compare the late entry with itself instead of the review before it.",
+      "mutate": [{"file": "verification/verus/late_retirement/laws.rs", "find": "first_late(before, found)", "replace": "first_late(Some(found), found)"}],
+      "expect": [{"file": "verification/verus/late_retirement/laws.rs", "function": "a_new_late_entry_is_told", "category": "assertion failed"}]
+    },
     "a_late_report_forgets_its_issuer_history": {
       "defect": "The pass repeats a late report for a position it already observed.",
       "mutate": [{

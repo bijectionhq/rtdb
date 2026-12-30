@@ -44,6 +44,21 @@
     "proof::filter_frame::bits_for": "rust/crates/format-keys/src/trie/filter_frame.rs"
   },
   "controls": {
+    "unmarked_bit_not_probed": {
+      "defect": "Probe the marked bit in place of the one that nobody marked.",
+      "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "let stray = bits.holds(other);", "replace": "let stray = bits.holds(at);"}],
+      "expect": [{"file": "verification/verus/packed_bits/laws.rs", "function": "a_mark_is_found", "category": "assertion failed"}]
+    },
+    "place_inside_the_bits_never_held": {
+      "defect": "Deny a marked place that lies inside the bits.",
+      "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "requires at >= len,", "replace": "requires at < len,"}],
+      "expect": [{"file": "verification/verus/packed_bits/laws.rs", "function": "nothing_is_held_past_the_end", "category": "assertion failed"}]
+    },
+    "first_entry_never_marked": {
+      "defect": "Mark the second entry twice and leave out the first.",
+      "mutate": [{"file": "verification/verus/packed_bits/laws.rs", "find": "mark_entry(&mut marks, first.0, first.1);", "replace": "mark_entry(&mut marks, second.0, second.1);"}],
+      "expect": [{"file": "verification/verus/packed_bits/laws.rs", "function": "a_filter_never_denies_what_it_was_built_from", "category": "assertion failed"}]
+    },
     "filter_truncated_count_reported_as_length": {
       "defect": "A truncated bit count is reported as a mismatch in the number of words.",
       "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_frame.rs","find":"None => return Err(Misread::Count),","replace":"None => return Err(Misread::Length),"}],

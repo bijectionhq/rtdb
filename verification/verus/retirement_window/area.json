@@ -16,6 +16,16 @@
     "proof::laws::no_entry_is_skipped": "verification/verus/retirement_window/laws.rs"
   },
   "controls": {
+    "expired_witness_keeps_the_entry": {
+      "defect": "Keep an entry whose witness can no longer be used.",
+      "mutate": [{"file": "verification/verus/retirement_window/laws.rs", "find": "requires lower <= erased + witness,", "replace": "requires lower > erased + witness,"}],
+      "expect": [{"file": "verification/verus/retirement_window/laws.rs", "function": "a_usable_witness_keeps_the_entry", "category": "assertion failed"}]
+    },
+    "second_entry_follows_nothing": {
+      "defect": "Retire the second entry as if none came before it.",
+      "mutate": [{"file": "verification/verus/retirement_window/laws.rs", "find": "following(Some((first.0, entries)), second.0, second.1)", "replace": "following(None, second.0, second.1)"}],
+      "expect": [{"file": "verification/verus/retirement_window/laws.rs", "function": "no_entry_is_skipped", "category": "assertion failed"}]
+    },
     "a_witness_outlives_the_entry": {
       "defect": "An entry goes in the last microsecond in which a witness from before the erase counts.",
       "mutate": [

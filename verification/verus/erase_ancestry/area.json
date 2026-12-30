@@ -15,6 +15,26 @@
     "proof::laws::births_of_another_database_are_refused": "verification/verus/erase_ancestry/laws.rs"
   },
   "controls": {
+    "second_issuer_never_asked": {
+      "defect": "Ask twice about the first issuer and never about the other.",
+      "mutate": [{"file": "verification/verus/erase_ancestry/laws.rs", "find": "leads_to(asked, births, other, position)", "replace": "leads_to(asked, births, one, position)"}],
+      "expect": [{"file": "verification/verus/erase_ancestry/laws.rs", "function": "births_show_one_issuer", "category": "assertion failed"}]
+    },
+    "asked_database_refused_as_its_own_issuer": {
+      "defect": "Refuse the asked database as the issuer of its own history.",
+      "mutate": [{"file": "verification/verus/erase_ancestry/laws.rs", "find": "requires births@.len() == 0, asked != issuer,", "replace": "requires births@.len() == 0, asked == issuer,"}],
+      "expect": [{"file": "verification/verus/erase_ancestry/laws.rs", "function": "a_name_without_a_birth_is_refused", "category": "assertion failed"}]
+    },
+    "position_within_the_birth_refused": {
+      "defect": "Refuse a position that the cut of the birth still covers.",
+      "mutate": [{"file": "verification/verus/erase_ancestry/laws.rs", "find": "births@[at as int].through < position", "replace": "position <= births@[at as int].through"}],
+      "expect": [{"file": "verification/verus/erase_ancestry/laws.rs", "function": "a_position_above_a_birth_is_refused", "category": "assertion failed"}]
+    },
+    "own_births_refused": {
+      "defect": "Refuse the births of the very database that was asked.",
+      "mutate": [{"file": "verification/verus/erase_ancestry/laws.rs", "find": "births@[0].child != asked", "replace": "births@[0].child == asked"}],
+      "expect": [{"file": "verification/verus/erase_ancestry/laws.rs", "function": "births_of_another_database_are_refused", "category": "assertion failed"}]
+    },
     "two_other_chains_count_as_the_same": {
       "defect": "Two different digests count as one.",
       "mutate": [

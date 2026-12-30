@@ -16,6 +16,16 @@
     "proof::laws::a_fence_settles_a_time_that_has_passed": "verification/verus/settled_instant/laws.rs"
   },
   "controls": {
+    "history_reaches_the_asked_time": {
+      "defect": "Let the history end at the asked time instead of before it.",
+      "mutate": [{"file": "verification/verus/settled_instant/laws.rs", "find": "instant_settled(Some(last), asked, asked)", "replace": "instant_settled(Some(asked), asked, asked)"}],
+      "expect": [{"file": "verification/verus/settled_instant/laws.rs", "function": "a_short_history_settles_no_time", "category": "assertion failed"}]
+    },
+    "fence_below_the_floor_settles": {
+      "defect": "Settle by a fence that was not raised to the floor.",
+      "mutate": [{"file": "verification/verus/settled_instant/laws.rs", "find": "if raised >= floor {", "replace": "if raised <= floor {"}],
+      "expect": [{"file": "verification/verus/settled_instant/laws.rs", "function": "a_fence_settles_a_time_that_has_passed", "category": "assertion failed"}]
+    },
     "a_short_history_settles_a_time": {
       "defect": "The cut found in a history that ends before the time is told as the state at that time.",
       "mutate": [

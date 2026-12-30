@@ -19,6 +19,21 @@
     "proof::laws::a_session_does_not_outlive_the_cut": "verification/verus/declared_loss_read/laws.rs"
   },
   "controls": {
+    "every_read_error_reads_as_absent": {
+      "defect": "Read each error as a named key that the store does not hold.",
+      "mutate": [{"file": "verification/verus/declared_loss_read/laws.rs", "find": "unread(status, no_such_key)", "replace": "unread(Some(404u16), true)"}],
+      "expect": [{"file": "verification/verus/declared_loss_read/laws.rs", "function": "no_outage_reads_as_missing", "category": "assertion failed"}]
+    },
+    "partial_page_taken_as_whole": {
+      "defect": "Take an empty page as whole although more pages follow.",
+      "mutate": [{"file": "verification/verus/declared_loss_read/laws.rs", "find": "FirstName::None { more }", "replace": "FirstName::None { more: false }"}],
+      "expect": [{"file": "verification/verus/declared_loss_read/laws.rs", "function": "no_partial_listing_reads_as_absent", "category": "assertion failed"}]
+    },
+    "session_ignores_the_cut": {
+      "defect": "Ask for a session against the end of time instead of the cut.",
+      "mutate": [{"file": "verification/verus/declared_loss_read/laws.rs", "find": "session_seconds(ends_at, now)", "replace": "session_seconds(i64::MAX, now)"}],
+      "expect": [{"file": "verification/verus/declared_loss_read/laws.rs", "function": "a_session_does_not_outlive_the_cut", "category": "assertion failed"}]
+    },
     "any_404_is_missing": {
       "defect": "A missing bucket reads as a missing object.",
       "mutate": [

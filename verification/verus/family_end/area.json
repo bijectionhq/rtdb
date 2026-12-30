@@ -32,6 +32,16 @@
     "proof::laws::the_key_stays_for_a_sibling_that_lost_its_birth_record": "verification/verus/family_end/laws.rs"
   },
   "controls": {
+    "list_precedes_the_ending_clock": {
+      "defect": "Read the list before the clock that ends the window.",
+      "mutate": [{"file": "verification/verus/family_end/laws.rs", "find": "answered@ <= listed@", "replace": "listed@ <= answered@"}],
+      "expect": [{"file": "verification/verus/family_end/laws.rs", "function": "an_import_that_went_on_is_on_the_list", "category": "assertion failed"}]
+    },
+    "repeat_uses_a_clock_that_lags": {
+      "defect": "Bound the repeated question by a clock that lags behind it.",
+      "mutate": [{"file": "verification/verus/family_end/laws.rs", "find": "asked@ <= later_upper.0", "replace": "later_upper.0 <= asked@"}],
+      "expect": [{"file": "verification/verus/family_end/laws.rs", "function": "an_ended_window_admits_no_repeat", "category": "assertion failed"}]
+    },
     "an_import_window_ends_at_once": {
       "defect": "The window of an import ends before every image.",
       "mutate": [

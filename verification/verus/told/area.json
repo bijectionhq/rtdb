@@ -260,6 +260,16 @@
     "proof::laws::a_refusal_tells_what_was_wrong": "verification/verus/told/laws.rs"
   },
   "controls": {
+    "coefficient_below_the_range_admitted": {
+      "defect": "Admit a coefficient that lies below the range.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "crate::checkpoint::coefficient(value, below, above)", "replace": "crate::checkpoint::coefficient(value, false, above)"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "grouped_coefficient_round_trip", "category": "assertion failed"}]
+    },
+    "list_arrives_without_its_count": {
+      "defect": "Drop the count that the sender wrote beside the list.",
+      "mutate": [{"file": "verification/verus/told/laws.rs", "find": "crate::needed::whole(\"list\", Some(count), arrived)", "replace": "crate::needed::whole(\"list\", None, arrived)"}],
+      "expect": [{"file": "verification/verus/told/laws.rs", "function": "a_counted_list_crosses", "category": "assertion failed"}]
+    },
     "a_frame_is_sent_with_the_other_choice": {
       "defect": "A Total frame is sent with the opposite choice of valid time.",
       "mutate": [

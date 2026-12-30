@@ -24,6 +24,11 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "upper_time_rounded_down": {
+      "defect": "Round the upper end of the range down, below times that it covered.",
+      "mutate": [{"file": "verification/verus/catalog_grain/laws.rs", "find": "(floor(from, grain), ceil(to, grain))", "replace": "(floor(from, grain), floor(to, grain))"}],
+      "expect": [{"file": "verification/verus/catalog_grain/laws.rs", "function": "a_widened_range_covers_its_times", "category": "assertion failed"}]
+    },
     "empty_extremes_invent_a_start": {
       "defect": "An empty file contributes an epoch lower bound to a merge.",
       "mutate": [{"file": "rust/crates/format/src/time_bounds.rs", "find": "Self { least: None, most: None }", "replace": "Self { least: Some(0), most: None }"}],

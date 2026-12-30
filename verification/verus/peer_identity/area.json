@@ -31,6 +31,11 @@
     "proof::peer_step::may_connect": "rust/crates/identity/src/peer_step.rs"
   },
   "controls": {
+    "follower_takes_the_member_role": {
+      "defect": "Give a follower the role of a member.",
+      "mutate": [{"file": "verification/verus/peer_identity/laws.rs", "find": "PoolRole::AnalyticalReader } else { PoolRole::Follower }", "replace": "PoolRole::AnalyticalReader } else { PoolRole::Member }"}],
+      "expect": [{"file": "verification/verus/peer_identity/laws.rs", "function": "a_reader_never_answers_as_a_member", "category": "assertion failed"}]
+    },
     "another_pools_member_is_one": {
       "defect": "A member of another pool passes as one of the pool that is asked for.",
       "mutate": [

@@ -19,6 +19,21 @@
     "proof::laws::a_stop_is_final": "verification/verus/cadence/laws.rs"
   },
   "controls": {
+    "stop_waits_behind_due_work": {
+      "defect": "Ask the priority of due work in place of that of the stop.",
+      "mutate": [{"file": "verification/verus/cadence/laws.rs", "find": "state.priority(CadenceSource::Stop)", "replace": "state.priority(CadenceSource::Due)"}],
+      "expect": [{"file": "verification/verus/cadence/laws.rs", "function": "a_stop_preempts_a_due_pass", "category": "assertion failed"}]
+    },
+    "report_measured_from_the_first_instant": {
+      "defect": "Measure the second report from the original instant, so that it repeats at once.",
+      "mutate": [{"file": "verification/verus/cadence/laws.rs", "find": "report_time(told, later, after)", "replace": "report_time(since, later, after)"}],
+      "expect": [{"file": "verification/verus/cadence/laws.rs", "function": "a_report_does_not_repeat_before_the_clock_advances", "category": "assertion failed"}]
+    },
+    "rest_always_becomes_due": {
+      "defect": "Wake a resting job as due whatever its news says.",
+      "mutate": [{"file": "verification/verus/cadence/laws.rs", "find": "rested.turn(news)", "replace": "rested.turn(CadenceNews::Due)"}],
+      "expect": [{"file": "verification/verus/cadence/laws.rs", "function": "a_pass_is_followed_by_a_rest", "category": "assertion failed"}]
+    },
     "cell_tick_waits_at_deadline": {
       "defect": "A tick waits even when the clock has reached its deadline.",
       "mutate": [{

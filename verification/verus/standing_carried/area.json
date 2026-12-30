@@ -19,6 +19,11 @@
     "proof::laws::evidence_is_kept": "verification/verus/standing_carried/laws.rs"
   },
   "controls": {
+    "kept_evidence_refused": {
+      "defect": "Refuse an act that keeps the evidence of the quarantine.",
+      "mutate": [{"file": "verification/verus/standing_carried/laws.rs", "find": "!(act is End), !both.same_evidence", "replace": "!(act is End), both.same_evidence"}],
+      "expect": [{"file": "verification/verus/standing_carried/laws.rs", "function": "evidence_is_kept", "category": "assertion failed"}]
+    },
     "a_suspension_changes_its_order": {
       "defect": "An erase, a floor raise or a pool move puts another order in the place of the one that began the suspension.",
       "mutate": [

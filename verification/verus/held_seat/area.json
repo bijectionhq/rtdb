@@ -20,6 +20,21 @@
     "proof::residency_step::parking_due": "rust/crates/cell/src/agent/residency_step.rs"
   },
   "controls": {
+    "withdrawal_overtakes_the_park": {
+      "defect": "Follow the withdrawal while the seat is still parking.",
+      "mutate": [{"file": "verification/verus/held_seat/laws.rs", "find": "AskingNews::unentered(true, true)", "replace": "AskingNews::unentered(false, true)"}],
+      "expect": [{"file": "verification/verus/held_seat/laws.rs", "function": "a_park_must_finish_before_a_withdrawal_is_followed", "category": "assertion failed"}]
+    },
+    "holding_not_checked": {
+      "defect": "Accept each observed head without the current holding.",
+      "mutate": [{"file": "verification/verus/held_seat/laws.rs", "find": "AskingNews::checked_head(Some(active))", "replace": "AskingNews::checked_head(Some(true))"}],
+      "expect": [{"file": "verification/verus/held_seat/laws.rs", "function": "a_request_checks_the_observed_head_and_the_current_holding", "category": "assertion failed"}]
+    },
+    "released_seat_resumes_entering": {
+      "defect": "Go on from entering instead of from the release of a stale seat.",
+      "mutate": [{"file": "verification/verus/held_seat/laws.rs", "find": "Asking::Releasing.turn(first)", "replace": "Asking::Entering.turn(first)"}],
+      "expect": [{"file": "verification/verus/held_seat/laws.rs", "function": "a_released_seat_never_answers", "category": "assertion failed"}]
+    },
     "cell_parking_follows_withdrawal": {
       "defect": "A request follows a withdrawn writer before the park ends.",
       "mutate": [{

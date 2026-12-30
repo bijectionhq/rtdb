@@ -15,6 +15,21 @@
     "proof::laws::an_earlier_table_ended_under_the_unknown_label": "verification/verus/ended_label_step/laws.rs"
   },
   "controls": {
+    "row_erase_judged_as_a_slice": {
+      "defect": "Judge the erase of a row as that of a slice, which leaves out an earlier table.",
+      "mutate": [{"file": "verification/verus/ended_label_step/laws.rs", "find": "part(Taking::Row, at)", "replace": "part(Taking::Slice, at)"}],
+      "expect": [{"file": "verification/verus/ended_label_step/laws.rs", "function": "an_erase_of_the_row_names_the_most", "category": "assertion failed"}]
+    },
+    "whole_version_taken_as_erased": {
+      "defect": "Assume that the content still stands where an erase removed it.",
+      "mutate": [{"file": "verification/verus/ended_label_step/laws.rs", "find": "requires !(at.left is Whole),", "replace": "requires at.left is Whole,"}],
+      "expect": [{"file": "verification/verus/ended_label_step/laws.rs", "function": "an_erased_version_has_no_label", "category": "assertion failed"}]
+    },
+    "earlier_table_keeps_its_generation": {
+      "defect": "Declare the new table in the generation of the earlier one.",
+      "mutate": [{"file": "verification/verus/ended_label_step/laws.rs", "find": "same_generation: !at.earlier", "replace": "same_generation: true"}],
+      "expect": [{"file": "verification/verus/ended_label_step/laws.rs", "function": "an_earlier_table_ended_under_the_unknown_label", "category": "assertion failed"}]
+    },
     "any_partial_erase_skips_the_history": {
       "defect": "The first part omits every affected scope when no earlier effect supplied an unknown label.",
       "mutate": [

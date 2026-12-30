@@ -29,6 +29,26 @@
     "proof::laws::a_proof_never_outlives_its_age": "verification/verus/provider_proof/laws.rs"
   },
   "controls": {
+    "own_client_proves_nobody": {
+      "defect": "Refuse a token that this client asked for.",
+      "mutate": [{"file": "verification/verus/provider_proof/laws.rs", "find": "client@ != asked.client@", "replace": "client@ == asked.client@"}],
+      "expect": [{"file": "verification/verus/provider_proof/laws.rs", "function": "a_token_of_another_client_proves_nobody", "category": "assertion failed"}]
+    },
+    "stated_subject_agrees_with_none": {
+      "defect": "Refuse a stated subject as if the answer named none.",
+      "mutate": [{"file": "verification/verus/provider_proof/laws.rs", "find": "requires said.subject is None,", "replace": "requires said.subject is Some,"}],
+      "expect": [{"file": "verification/verus/provider_proof/laws.rs", "function": "no_subject_agrees_with_none", "category": "assertion failed"}]
+    },
+    "running_token_has_no_time_left": {
+      "defect": "Leave no time to a token that has not ended.",
+      "mutate": [{"file": "verification/verus/provider_proof/laws.rs", "find": "Some(end) && end <= now", "replace": "Some(end) && end > now"}],
+      "expect": [{"file": "verification/verus/provider_proof/laws.rs", "function": "an_ended_token_has_no_time_left", "category": "assertion failed"}]
+    },
+    "unstated_issue_bounded_by_age": {
+      "defect": "Bound a token by its age although it states no issue.",
+      "mutate": [{"file": "verification/verus/provider_proof/laws.rs", "find": "requires times.issued is Some,", "replace": "requires times.issued is None,"}],
+      "expect": [{"file": "verification/verus/provider_proof/laws.rs", "function": "a_proof_never_outlives_its_age", "category": "assertion failed"}]
+    },
     "oidc_empty_required_text": {
       "defect": "Accept an empty required field as a credential.",
       "mutate": [

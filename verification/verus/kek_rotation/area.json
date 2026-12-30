@@ -15,6 +15,21 @@
     "proof::laws::the_creating_order_is_answered_by_its_generation": "verification/verus/kek_rotation/laws.rs"
   },
   "controls": {
+    "order_settled_against_the_first_generation": {
+      "defect": "Judge the answer against generation zero instead of the replaced one.",
+      "mutate": [{"file": "verification/verus/kek_rotation/laws.rs", "find": "ending(told, replaces)", "replace": "ending(told, 0)"}],
+      "expect": [{"file": "verification/verus/kek_rotation/laws.rs", "function": "a_settled_order_has_its_successor", "category": "assertion failed"}]
+    },
+    "later_rotation_not_seen": {
+      "defect": "Ask again at the first successor after a later rotation.",
+      "mutate": [{"file": "verification/verus/kek_rotation/laws.rs", "find": "asked(replaces + 2, replaces)", "replace": "asked(replaces + 1, replaces)"}],
+      "expect": [{"file": "verification/verus/kek_rotation/laws.rs", "function": "a_repeat_starts_no_second_rotation", "category": "assertion failed"}]
+    },
+    "generation_replaces_itself": {
+      "defect": "Answer the order that would replace the created generation itself.",
+      "mutate": [{"file": "verification/verus/kek_rotation/laws.rs", "find": "ending(Told::Replaced { by: generation }, replaced)", "replace": "ending(Told::Replaced { by: generation }, generation)"}],
+      "expect": [{"file": "verification/verus/kek_rotation/laws.rs", "function": "the_creating_order_is_answered_by_its_generation", "category": "assertion failed"}]
+    },
     "a_request_reruns_a_passed_generation": {
       "defect": "A request runs for a generation that two rotations replaced.",
       "mutate": [

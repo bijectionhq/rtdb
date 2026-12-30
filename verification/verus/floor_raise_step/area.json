@@ -26,6 +26,16 @@
     "proof::laws::collection_respects_the_reported_clamp": "verification/verus/floor_raise_step/laws.rs"
   },
   "controls": {
+    "raise_ignores_the_held_pin": {
+      "defect": "End the raise without the pin that is held.",
+      "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "raise_end(requested, Some(held));\n    assert(report is Outside", "replace": "raise_end(requested, None);\n    assert(report is Outside"}],
+      "expect": [{"file": "verification/verus/floor_raise_step/laws.rs", "function": "a_pin_only_witnesses_its_own_strict_clamp", "category": "assertion failed"}]
+    },
+    "retry_compares_an_empty_cut": {
+      "defect": "Compare an empty cut in place of the one that was raised.",
+      "mutate": [{"file": "verification/verus/floor_raise_step/laws.rs", "find": "cuts_again(Some(raised), raised)", "replace": "cuts_again(Some(None), raised)"}],
+      "expect": [{"file": "verification/verus/floor_raise_step/laws.rs", "function": "a_retry_requires_a_distinct_present_cut", "category": "assertion failed"}]
+    },
     "floor_ignores_binding_clamp": {
       "defect": "Reports a hold but advances the floor beyond it.",
       "mutate": [

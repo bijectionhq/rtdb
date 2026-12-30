@@ -33,6 +33,21 @@
     "proof::laws::blocks_never_run_short": "verification/verus/column_charge/laws.rs"
   },
   "controls": {
+    "ordinary_layout_charged_as_dense": {
+      "defect": "Charge the dense layout in place of the ordinary one.",
+      "mutate": [{"file": "verification/verus/column_charge/laws.rs", "find": "packed_floats(count, rows, field, false)", "replace": "packed_floats(count, rows, field, true)"}],
+      "expect": [{"file": "verification/verus/column_charge/laws.rs", "function": "dense_floats_cover_their_ordinary_layout", "category": "assertion failed"}]
+    },
+    "inner_view_encloses_the_part": {
+      "defect": "Test that the view covers the part instead of the part covering the view.",
+      "mutate": [{"file": "verification/verus/column_charge/laws.rs", "find": "covers(part.0, part.1, view.0, view.1)", "replace": "covers(view.0, view.1, part.0, part.1)"}],
+      "expect": [{"file": "verification/verus/column_charge/laws.rs", "function": "a_view_of_a_view_is_covered", "category": "assertion failed"}]
+    },
+    "blocks_ignore_the_bytes": {
+      "defect": "Allocate the blocks of an empty buffer whatever its size.",
+      "mutate": [{"file": "verification/verus/column_charge/laws.rs", "find": "blocks_for(bytes)", "replace": "blocks_for(0)"}],
+      "expect": [{"file": "verification/verus/column_charge/laws.rs", "function": "blocks_never_run_short", "category": "assertion failed"}]
+    },
     "settlement_forgets_field": {
       "defect": "Retains the array without its field descriptor.",
       "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "array.checked_add(field)", "replace": "array.checked_add(0)"}],

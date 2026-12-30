@@ -45,6 +45,16 @@
     "proof::bits::RoleRights::holds_lifecycle": "rust/crates/trust/src/access/bits.rs"
   },
   "controls": {
+    "empty_birth_extends_erase": {
+      "defect": "Extend Erase at a birth that extends nothing.",
+      "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "leaf.at_birth(false, false)", "replace": "leaf.at_birth(true, false)"}],
+      "expect": [{"file": "verification/verus/leaf_rights/laws.rs", "function": "a_birth_that_extends_nothing_is_no_birth", "category": "assertion failed"}]
+    },
+    "erase_birth_asked_for_erase": {
+      "defect": "Ask the birth that extends Erase about Erase instead of Export.",
+      "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "leaf.at_birth(true, false).contains(Right::Export)", "replace": "leaf.at_birth(true, false).contains(Right::Erase)"}],
+      "expect": [{"file": "verification/verus/leaf_rights/laws.rs", "function": "the_extension_of_one_right_leaves_the_other", "category": "assertion failed"}]
+    },
     "possession_substitutes_for_coverage": {
       "defect": "The caller treats a held act as permission to execute it over any scope.",
       "mutate": [{"file": "verification/verus/leaf_rights/laws.rs", "find": "let allowed = role.admits_lifecycle(reach, verb);", "replace": "let allowed = role.holds_lifecycle(verb);"}],

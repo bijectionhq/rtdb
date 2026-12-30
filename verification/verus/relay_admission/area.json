@@ -17,6 +17,16 @@
     "proof::relay_admission::RelayAdmission::relay_permit": "rust/crates/cell/src/peer/relay_admission.rs"
   },
   "controls": {
+    "admission_before_the_close_kept": {
+      "defect": "Admit a read by the state from before the close.",
+      "mutate": [{"file": "verification/verus/relay_admission/laws.rs", "find": "let admitted = closed.admitted();", "replace": "let admitted = admission.admitted();"}],
+      "expect": [{"file": "verification/verus/relay_admission/laws.rs", "function": "a_closed_follower_takes_no_read", "category": "assertion failed"}]
+    },
+    "last_permit_never_returned": {
+      "defect": "Ask for the end of the drain before the last permit is back.",
+      "mutate": [{"file": "verification/verus/relay_admission/laws.rs", "find": "closed.released().is_drained()", "replace": "closed.is_drained()"}],
+      "expect": [{"file": "verification/verus/relay_admission/laws.rs", "function": "the_last_permit_back_ends_the_drain", "category": "assertion failed"}]
+    },
     "a_release_ends_the_drain": {
       "defect": "a relay that drains admits again after a release",
       "mutate": [

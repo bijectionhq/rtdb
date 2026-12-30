@@ -25,6 +25,11 @@
     "proof::laws::a_failure_is_followed_by_a_pause": "verification/verus/renewal_step/laws.rs"
   },
   "controls": {
+    "lead_left_out_of_the_instants": {
+      "defect": "Compute the instants without the lead.",
+      "mutate": [{"file": "verification/verus/renewal_step/laws.rs", "find": "instants(not_before, not_after, lead, jitter)", "replace": "instants(not_before, not_after, 0, jitter)"}],
+      "expect": [{"file": "verification/verus/renewal_step/laws.rs", "function": "a_holder_has_time_to_hand_off", "category": "assertion failed"}]
+    },
     "a_third_is_a_half": {
       "defect": "A certificate is renewed only half of the way in.",
       "mutate": [

@@ -37,6 +37,16 @@
     "proof::laws::a_retired_entry_is_not_entered_again": "verification/verus/ledger_marks/laws.rs"
   },
   "controls": {
+    "lost_erase_counts_as_accounted": {
+      "defect": "Count every remembered erase as accounted where one is reported as lost.",
+      "mutate": [{"file": "verification/verus/ledger_marks/laws.rs", "find": "if lost.is_none() {", "replace": "if lost.is_some() {"}],
+      "expect": [{"file": "verification/verus/ledger_marks/laws.rs", "function": "no_lost_erase_is_passed_over", "category": "assertion failed"}]
+    },
+    "mark_not_taken_over_the_prefix": {
+      "defect": "Leave the mark where it was instead of taking it over the retired prefix.",
+      "mutate": [{"file": "verification/verus/ledger_marks/laws.rs", "find": "mark.over(Some(retired))", "replace": "mark.over(None)"}],
+      "expect": [{"file": "verification/verus/ledger_marks/laws.rs", "function": "a_retired_entry_is_not_entered_again", "category": "assertion failed"}]
+    },
     "empty_mark_invents_erase": {
       "defect": "A fresh mark reports an erase at position zero.",
       "mutate": [

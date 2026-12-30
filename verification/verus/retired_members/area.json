@@ -14,6 +14,16 @@
     "proof::laws::an_unknown_branch_holds_the_entry_until_it_ends": "verification/verus/retired_members/laws.rs"
   },
   "controls": {
+    "ended_database_stays_open": {
+      "defect": "Close the entry of a database whose shared version is not known and that has ended.",
+      "mutate": [{"file": "verification/verus/retired_members/laws.rs", "find": "closing(Some(last), false);\n    assert(cut > through", "replace": "closing(None, true);\n    assert(cut > through"}],
+      "expect": [{"file": "verification/verus/retired_members/laws.rs", "function": "later_history_stays_open", "category": "assertion failed"}]
+    },
+    "end_of_the_database_ignored": {
+      "defect": "Keep the entry waiting after the database has ended.",
+      "mutate": [{"file": "verification/verus/retired_members/laws.rs", "find": "closing(None, ended)", "replace": "closing(None, false)"}],
+      "expect": [{"file": "verification/verus/retired_members/laws.rs", "function": "an_unknown_branch_holds_the_entry_until_it_ends", "category": "assertion failed"}]
+    },
     "the_last_shared_version_stays_open": {
       "defect": "A fork at the last shared version is still born, and it shows the erased rows without an entry that names them.",
       "mutate": [
