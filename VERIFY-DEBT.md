@@ -13297,6 +13297,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
     Recheck member read-only wiring, pool routing, metric publication, chain binding, key retirement, clock rates and object-store refusals across the boundary.
     Run `python3 verification/rtdb/check_inventory.py`, verification queue checks, targeted locked crate builds and tests, typechecks, lint, static checks, code generation and affected Lean, Verus and TLA+ checks.
     All execution checks were deferred under the implementation-only policy.
+  Already passed on these inputs: `lean/RTDB.Log.Contract`.
 - [ ] `refactor(embedded): serve local logs through the shared transaction fold (unverified)`
   Run `cargo test --locked -p rtdb-embedded --features sim,test-support`, `cargo test --locked -p rtdb-conformance`, `cargo test --locked -p rtdb-host --test typed_engine_equivalence --test session_serving` and `cargo test --locked -p rtdb-sim`.
   Run `cargo check --locked -p rtdb-embedded --all-targets --all-features`, `cargo clippy --locked -p rtdb-embedded --all-targets --all-features`, `python3 tools/crate-graph/ideal.py` and `dev/check-static.sh`.
@@ -14023,6 +14024,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/in_place.py rust/crates/session --verify` and `python3 verification/in_place.py rust/crates/query-scan --verify`.
   - [ ] Run `lake build` in `verification/rtdb`, and then `python3 verification/rtdb/audit_axioms.py`.
   - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/census.py` and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+  Already passed on these inputs: `lean/RTDB.Log.Contract`, `lean/RTDB.Core.Bounds`, `lean/RTDB.Algebra.Replay`.
 - **fix(verification): aim the drifted bindings of sixteen Verus areas at the code that ships (2026-12-29, by reading).** The scoped log cutover renamed or reworded ten rules that controls still quoted in their old text, and deleted eleven functions together with their last callers. Twelve controls follow the new text, and the controls and laws of the deleted functions are gone.
   `lost_cut` no longer compares a stored seal, because the record holds none. The law `writer_receipt` of `codec` follows the limit of 4096 tags.
   The bindings that this commit left red resolve since, by reading: `afb77ce82a` retired those of `seat_ownership` and `w28_c01_steps`, `474965a378` bound `root_choice` and `fold` and removed `w45_c02_steps`, and `fcd6232c35` and `98a34237f6` bound `segment_boundary` to the cut replay.
