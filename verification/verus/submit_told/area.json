@@ -94,6 +94,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "an_unrecorded_refusal_has_a_cut": {
+      "defect": "Claim that a refusal without a record is released where it has a cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/submit_told/laws.rs",
+          "find": "(verdict is Refusal && cut is None)",
+          "replace": "(verdict is Refusal && cut is Some)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/submit_told/laws.rs",
+          "function": "mismatched_source_is_never_released",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

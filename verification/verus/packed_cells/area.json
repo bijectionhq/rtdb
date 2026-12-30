@@ -244,6 +244,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_moved_cut_leaves_the_cells_alike": {
+      "defect": "Claim that two different cuts of the same bytes give the same cells.",
+      "mutate": [
+        {
+          "file": "verification/verus/packed_cells/laws.rs",
+          "find": ") != cells_of(",
+          "replace": ") == cells_of("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/packed_cells/laws.rs",
+          "function": "a_moved_cut_moves_a_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -44,6 +44,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_consumer_asks_again_from_the_start": {
+      "defect": "Ask again from the version that was lost, not from the one after the stated loss.",
+      "mutate": [
+        {
+          "file": "verification/verus/named_step/laws.rs",
+          "find": "line.lost(last + 1, through)",
+          "replace": "line.lost(first, through)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/named_step/laws.rs",
+          "function": "a_stated_loss_is_given_up_once",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

@@ -67,6 +67,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "the_next_proposal_finds_the_first": {
+      "defect": "Judge the later proposal against the first one, as if it was not withdrawn.",
+      "mutate": [
+        {
+          "file": "verification/verus/purge_proposal/laws.rs",
+          "find": "preparing(Some(&withdrawn), second)",
+          "replace": "preparing(Some(&first), second)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/purge_proposal/laws.rs",
+          "function": "the_first_proposal_wins",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

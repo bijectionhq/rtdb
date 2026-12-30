@@ -144,6 +144,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_entry_leaves_at_its_due_time": {
+      "defect": "Claim that every window is over at the due time itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/retirement_window/laws.rs",
+          "find": "if lower > late {",
+          "replace": "if lower >= late {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retirement_window/laws.rs",
+          "function": "nothing_holds_an_entry_past_its_due_time",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

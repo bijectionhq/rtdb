@@ -44,6 +44,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_repeated_resume_is_given_back": {
+      "defect": "Judge the late copy of a Resume as that of a rebuild, which gives it back.",
+      "mutate": [
+        {
+          "file": "verification/verus/pending_resume/laws.rs",
+          "find": "withdrawal(repeats, false, same_key,",
+          "replace": "withdrawal(repeats, true, same_key,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pending_resume/laws.rs",
+          "function": "a_withdrawn_resume_does_not_name_the_later_suspension",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

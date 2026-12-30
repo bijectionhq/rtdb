@@ -135,6 +135,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_second_half_is_empty": {
+      "defect": "Claim that a smaller try leaves no row for the other half.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_member/laws.rs",
+          "find": "0 < rows - kept",
+          "replace": "0 == rows - kept"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_member/laws.rs",
+          "function": "every_try_is_smaller",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

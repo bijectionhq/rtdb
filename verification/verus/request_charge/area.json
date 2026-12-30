@@ -68,6 +68,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_charge_exceeds_the_request": {
+      "defect": "Claim that a charge is always larger than the request, also where it is cut at the greatest size.",
+      "mutate": [
+        {
+          "file": "verification/verus/request_charge/laws.rs",
+          "find": "assert(out > 0);",
+          "replace": "assert(out > bytes);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/request_charge/laws.rs",
+          "function": "every_call_is_charged",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

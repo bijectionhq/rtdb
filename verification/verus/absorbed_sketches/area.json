@@ -102,6 +102,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_replay_need_not_meet_the_rewrite": {
+      "defect": "Ask nothing of the end that the replay reached.",
+      "mutate": [
+        {
+          "file": "verification/verus/absorbed_sketches/laws.rs",
+          "find": "::meets(outputs, replayed),",
+          "replace": "::meets(outputs, written),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/absorbed_sketches/laws.rs",
+          "function": "every_read_of_a_rewrite_ends_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

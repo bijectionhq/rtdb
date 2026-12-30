@@ -107,6 +107,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_stored_key_reads_with_its_tag": {
+      "defect": "Claim that a live key reads as its stored bytes, tag included.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_key/laws.rs",
+          "find": "assert(back@ =~= wrapped@);",
+          "replace": "assert(back@ =~= bytes@);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_key/laws.rs",
+          "function": "a_stored_key_reads_as_itself",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

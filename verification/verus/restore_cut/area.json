@@ -63,6 +63,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_restore_undoes_the_batch_it_goes_back_to": {
+      "defect": "Claim that a restore also undoes the batch that it goes back to.",
+      "mutate": [
+        {
+          "file": "verification/verus/restore_cut/laws.rs",
+          "find": "<==> restore.position < line[i].0));",
+          "replace": "<==> restore.position <= line[i].0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restore_cut/laws.rs",
+          "function": "a_restore_undoes_exactly_what_came_after_its_batch",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

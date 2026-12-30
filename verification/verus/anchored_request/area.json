@@ -85,6 +85,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "the_first_byte_of_the_tag_is_at_home": {
+      "defect": "Claim that a request whose first byte is the tag's is at Home.",
+      "mutate": [
+        {
+          "file": "verification/verus/anchored_request/laws.rs",
+          "find": "tag@[0] != bytes@[0],",
+          "replace": "tag@[0] == bytes@[0],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/anchored_request/laws.rs",
+          "function": "another_first_byte_is_at_home",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

@@ -98,6 +98,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_block_with_rows_has_no_span": {
+      "defect": "Let a writer state a block that has rows and no first or last instant.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_entry/laws.rs",
+          "find": "        rows == 0 <==> span is None,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_entry/laws.rs",
+          "function": "the_entry_of_a_block_is_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

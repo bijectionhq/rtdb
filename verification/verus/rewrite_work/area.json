@@ -63,6 +63,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_sum_loses_only_where_both_parts_do": {
+      "defect": "Claim that a sum shows a loss only where both of its parts lost something.",
+      "mutate": [
+        {
+          "file": "verification/verus/rewrite_work/laws.rs",
+          "find": "assert(all.lost == (left.lost || right.lost));",
+          "replace": "assert(all.lost == (left.lost && right.lost));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/rewrite_work/laws.rs",
+          "function": "a_sum_hides_no_write_and_no_loss",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

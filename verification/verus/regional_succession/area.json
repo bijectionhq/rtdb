@@ -45,6 +45,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_replacement_writes_the_certified_version_again": {
+      "defect": "Claim that the first version of a replacement is the certified one.",
+      "mutate": [
+        {
+          "file": "verification/verus/regional_succession/laws.rs",
+          "find": "assert(first == certified.version + 1);",
+          "replace": "assert(first == certified.version);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/regional_succession/laws.rs",
+          "function": "a_replacement_writes_above_the_certified_cut",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

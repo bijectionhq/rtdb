@@ -150,6 +150,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_successor_reads_a_shared_cut": {
+      "defect": "Claim that the successor names the version of a child that shared a capped catalog.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_catalog/laws.rs",
+          "find": "(if birth.shared is None { read_at(birth) } else { None }),",
+          "replace": "read_at(birth),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_catalog/laws.rs",
+          "function": "a_lost_child_leaves_a_sound_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

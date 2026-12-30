@@ -48,6 +48,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_anchor_is_taken_for_a_lesser_value": {
+      "defect": "Compare the anchor with a greater value where it is compared with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/quiet_values/laws.rs",
+          "find": "outdone(*extreme, Ordering::Equal)",
+          "replace": "outdone(*extreme, Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/quiet_values/laws.rs",
+          "function": "the_anchor_is_looked_at",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

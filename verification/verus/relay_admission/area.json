@@ -111,6 +111,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_ended_read_keeps_its_permit": {
+      "defect": "Compare the count before the read's permit is back.",
+      "mutate": [
+        {
+          "file": "verification/verus/relay_admission/laws.rs",
+          "find": "let after = taken.released();",
+          "replace": "let after = taken;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/relay_admission/laws.rs",
+          "function": "an_ended_read_leaves_nothing_behind",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

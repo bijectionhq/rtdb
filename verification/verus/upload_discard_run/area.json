@@ -207,6 +207,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_claim_without_a_key_waits_for_a_second_lease": {
+      "defect": "Claim that the leases were written again also where no key was taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/upload_discard_run/laws.rs",
+          "find": "run.took_key ==> leased_after(),",
+          "replace": "leased_after(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/upload_discard_run/laws.rs",
+          "function": "a_claim_goes_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

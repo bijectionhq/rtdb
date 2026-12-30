@@ -241,6 +241,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_retirement_starts_with_the_second_slot": {
+      "defect": "Claim that a retirement reads the second slot first.",
+      "mutate": [
+        {
+          "file": "verification/verus/series_runs/laws.rs",
+          "find": "assert(service && series && call == Call::Read(1));",
+          "replace": "assert(service && series && call == Call::Read(2));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/series_runs/laws.rs",
+          "function": "a_retirement_starts_with_the_first_slot_or_no_call",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

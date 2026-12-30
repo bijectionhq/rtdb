@@ -63,6 +63,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_complete_erase_is_still_owed": {
+      "defect": "Claim that an erase that was complete before the pass is still owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/pass_state/laws.rs",
+          "find": "assert(owed is None <==> read || gone);",
+          "replace": "assert(owed is None <==> read);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pass_state/laws.rs",
+          "function": "only_a_loaded_erase_is_finished",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

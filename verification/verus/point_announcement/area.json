@@ -92,6 +92,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_candidate_is_a_known_miss_by_itself": {
+      "defect": "Claim that the key is absent from every candidate, also from one whose catalog was not read.",
+      "mutate": [
+        {
+          "file": "verification/verus/point_announcement/laws.rs",
+          "find": "assert(candidate && !held ==> named == Some(false));",
+          "replace": "assert(candidate ==> named == Some(false));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/point_announcement/laws.rs",
+          "function": "a_candidate_requires_a_known_miss",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

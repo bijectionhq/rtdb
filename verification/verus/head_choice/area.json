@@ -157,6 +157,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_floor_is_taken_for_the_present": {
+      "defect": "Claim that a read of the head with a floor has no retained cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_choice/laws.rs",
+          "find": "(at.point is Head && at.floor is None)",
+          "replace": "at.point is Head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_choice/laws.rs",
+          "function": "the_present_is_never_read_from_a_retained_head",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

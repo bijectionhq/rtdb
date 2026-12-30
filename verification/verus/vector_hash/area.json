@@ -129,6 +129,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_member_has_members": {
+      "defect": "Count the members of the list where those of its member are counted.",
+      "mutate": [
+        {
+          "file": "verification/verus/vector_hash/laws.rs",
+          "find": "let grandchildren = child.count();",
+          "replace": "let grandchildren = parent.count();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/vector_hash/laws.rs",
+          "function": "each_member_names_its_own_row",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

@@ -198,6 +198,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_store_failure_is_judged_as_damage": {
+      "defect": "Judge a record that the store did not give as one that does not decode.",
+      "mutate": [
+        {
+          "file": "verification/verus/record_apart/laws.rs",
+          "find": "let store = decode_failure(false, false);",
+          "replace": "let store = decode_failure(true, false);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/record_apart/laws.rs",
+          "function": "three_answers",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

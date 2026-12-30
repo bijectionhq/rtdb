@@ -99,6 +99,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_listener_offers_what_it_withholds": {
+      "defect": "Judge a feature that the listener withholds as offered.",
+      "mutate": [
+        {
+          "file": "verification/verus/requirement_step/laws.rs",
+          "find": "judge(Callee::Data, known, Some(offered))",
+          "replace": "judge(Callee::Data, known, Some(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/requirement_step/laws.rs",
+          "function": "listener_grants_exact_manifest_members",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

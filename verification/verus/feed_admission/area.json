@@ -225,6 +225,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_feed_takes_rows_alone": {
+      "defect": "Claim the limit of an owner's feed of every feed.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_admission/laws.rs",
+          "find": "requires form.of_owner, kind is KeyedRows",
+          "replace": "requires kind is KeyedRows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_admission/laws.rs",
+          "function": "a_limited_feed_takes_rows_alone",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

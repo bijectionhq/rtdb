@@ -90,6 +90,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_pause_never_reaches_the_longest": {
+      "defect": "Claim that every pause is shorter than the longest.",
+      "mutate": [
+        {
+          "file": "verification/verus/pause_step/laws.rs",
+          "find": "assert(0 < next <= longest);",
+          "replace": "assert(0 < next < longest);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pause_step/laws.rs",
+          "function": "a_step_never_spins",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }

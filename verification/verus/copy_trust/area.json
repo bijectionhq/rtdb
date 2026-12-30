@@ -65,6 +65,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_opened_copy_can_say_anything": {
+      "defect": "Drop the premise that a copy that opens says what the provider says.",
+      "mutate": [
+        {
+          "file": "verification/verus/copy_trust/laws.rs",
+          "find": "==> Answer::Of(says(bytes)) == provider,",
+          "replace": "==> true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/copy_trust/laws.rs",
+          "function": "a_copy_is_never_the_last_word",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
