@@ -4557,9 +4557,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(0, suffix_length(prefix_inclusive_count(size, rank), 2))", "replace": "(0, suffix_length(prefix_inclusive_count(size, rank), 1))"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_lower_rest", "category": "postcondition not satisfied"}]
     },
+    "prefix_lower_rest_drops_the_minimum": {
+      "defect": "Drop the lower minimum, which no back draw takes.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(0, suffix_length(prefix_inclusive_count(size, rank), 2))", "replace": "(1, suffix_length(prefix_inclusive_count(size, rank), 2))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_lower_rest", "category": "postcondition not satisfied"}]
+    },
     "prefix_upper_rest_fault": {
       "defect": "Drop the upper minimum instead of the maximum.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "sparse_bounds(start, size, true)", "replace": "sparse_bounds(start, size, false)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_upper_rest", "category": "postcondition not satisfied"}]
+    },
+    "prefix_upper_rest_keeps_the_pivot": {
+      "defect": "Leave the pivot row in the exclusive upper scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let start = prefix_inclusive_count(size, rank);", "replace": "let start = rank;"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_upper_rest", "category": "postcondition not satisfied"}]
     },
     "prefix_rest_first_fault": {
@@ -4567,9 +4577,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if rest.0 < rest.1 { prefix_ranked(left, right, rest.0) }", "replace": "if rest.0 <= rest.1 { prefix_ranked(left, right, rest.0) }"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_first", "category": "postcondition not satisfied"}]
     },
+    "prefix_rest_first_reads_the_end": {
+      "defect": "Read the exclusive end as the first row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_ranked(left, right, rest.0)", "replace": "prefix_ranked(left, right, rest.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_first", "category": "postcondition not satisfied"}]
+    },
     "prefix_rest_last_fault": {
       "defect": "Read the exclusive end as the last row.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "prefix_ranked(left, right, rest.1 - 1)", "replace": "prefix_ranked(left, right, rest.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_last", "category": "postcondition not satisfied"}]
+    },
+    "prefix_rest_last_reads_an_empty_interval": {
+      "defect": "Read a last row from an empty interval that ends above rank zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if rest.0 < rest.1 { prefix_ranked(left, right, rest.1 - 1) }", "replace": "if rest.1 > 0 { prefix_ranked(left, right, rest.1 - 1) }"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_last", "category": "postcondition not satisfied"}]
     },
     "prefix_rest_span_fault": {
@@ -4577,9 +4597,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "sparse_span(rest.0, rest.1, size, count) && sparse_hint(count, hint)", "replace": "sparse_span(rest.0, rest.1, size, count) && sparse_hint(size, hint)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_span", "category": "postcondition not satisfied"}]
     },
+    "prefix_rest_span_counts_the_discarded_ranks": {
+      "defect": "Count the discarded ranks below the interval as remaining rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "sparse_span(rest.0, rest.1, size, count)", "replace": "sparse_span(0, rest.1, size, count)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_span", "category": "postcondition not satisfied"}]
+    },
     "prefix_rest_edges_fault": {
       "defect": "Accept the first row as the last across multiple ranks.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "last == prefix_rest_last(left, right, rest)", "replace": "last == prefix_rest_first(left, right, rest)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_edges", "category": "postcondition not satisfied"}]
+    },
+    "prefix_rest_edges_accept_the_last_as_first": {
+      "defect": "Accept the last row as the first across multiple ranks.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "first == prefix_rest_first(left, right, rest)", "replace": "first == prefix_rest_last(left, right, rest)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_edges", "category": "postcondition not satisfied"}]
     },
     "prefix_rest_left_fault": {
@@ -4587,9 +4617,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "suffix_length(end, rest.0)", "replace": "suffix_length(end, 0)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_left", "category": "postcondition not satisfied"}]
     },
+    "prefix_rest_left_passes_the_interval_end": {
+      "defect": "Count left rows between the end of the interval and the split.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let end = if rest.1 < split { rest.1 } else { split };", "replace": "let end = split;"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_left", "category": "postcondition not satisfied"}]
+    },
     "prefix_rest_right_fault": {
       "defect": "Reverse the right interval when counting surviving ranks.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "suffix_length(rest.1, start)", "replace": "suffix_length(start, rest.1)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_right", "category": "postcondition not satisfied"}]
+    },
+    "prefix_rest_right_starts_at_the_split": {
+      "defect": "Count discarded right rows between the split and the start of the interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "let start = if rest.0 > split { rest.0 } else { split };", "replace": "let start = split;"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_right", "category": "postcondition not satisfied"}]
     },
     "prefix_rest_counts_fault": {
@@ -4597,9 +4637,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "upper == prefix_rest_right(split, rest)", "replace": "upper == prefix_rest_left(split, rest)"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_counts", "category": "postcondition not satisfied"}]
     },
+    "prefix_rest_counts_accept_a_reversed_interval": {
+      "defect": "Accept a reversed interval that holds no row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "rest.0 <= rest.1 && lower == prefix_rest_left(split, rest)", "replace": "lower == prefix_rest_left(split, rest)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_counts", "category": "postcondition not satisfied"}]
+    },
     "prefix_rest_front_fault": {
       "defect": "Return the singleton again on a back draw.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "draws == (first, if count >= 2 { last } else { None })", "replace": "draws == (first, if count >= 1 { last } else { None })"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_front", "category": "postcondition not satisfied"}]
+    },
+    "prefix_rest_front_draws_the_back_first": {
+      "defect": "Let a front draw take the last row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "draws == (first, if count >= 2 { last } else { None })", "replace": "draws == (last, if count >= 2 { first } else { None })"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_front", "category": "postcondition not satisfied"}]
     },
     "prefix_rest_back_fault": {
@@ -4607,9 +4657,19 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "draws == (last, if count >= 2 { first } else { None })", "replace": "draws == (last, if count >= 1 { first } else { None })"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_back", "category": "postcondition not satisfied"}]
     },
+    "prefix_rest_back_draws_the_front_first": {
+      "defect": "Let a back draw take the first row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "draws == (last, if count >= 2 { first } else { None })", "replace": "draws == (first, if count >= 2 { last } else { None })"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_back", "category": "postcondition not satisfied"}]
+    },
     "prefix_rest_middle_fault": {
       "defect": "Charge only one of the two opposite draws.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "front == suffix_length(count, 2) && back == front", "replace": "front == suffix_length(count, 1) && back == front"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_middle", "category": "postcondition not satisfied"}]
+    },
+    "prefix_rest_middle_accepts_a_short_back": {
+      "defect": "Accept a back scan that lost more rows than the front scan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "front == suffix_length(count, 2) && back == front", "replace": "front == suffix_length(count, 2) && back <= front"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "prefix_rest_middle", "category": "postcondition not satisfied"}]
     },
     "prefix_after_max_fault": {

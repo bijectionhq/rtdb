@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge the second arm of 12 residual scan contracts (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
+  Confirm that each of the 12 new `prefix_lower_rest`, `prefix_upper_rest` and `prefix_rest_*` controls compiles and fails only the postcondition of the function that it names.
+  Least certain is `prefix_rest_last_reads_an_empty_interval`, whose failure needs a stored row at the rank below an empty interval.
+
 - [ ] **test(bindings): require the authorized replay of an admission (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
   Confirm solver evidence for `authorized_replay`, and that its two new controls compile and fail only its postcondition.
 
