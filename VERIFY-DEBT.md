@@ -15123,3 +15123,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Each edits the body, never the contract.
   A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
   - [ ] Run the 60 new controls of these nine crates centrally and confirm that each breaks the postcondition of its function.
+- **test(controls): plant 60 errors in decisions of nine more crates (2026-12-30, by reading).**
+  Every required function already had a control, so these change decisions that no control changed, one for each function.
+  The edits are in the in-place registers of `auth`, `budget`, `database`, `erase-ledger`, `erasure`, `gc`, `host`, `iam` and `maintenance`.
+  Each edits the body, never the contract.
+  A text search found each edit once, inside its function. Nothing was compiled, tested or proved, so each expected failure is a claim.
+  - [ ] Run the 60 new controls of these nine crates centrally and confirm that each breaks the postcondition of its function.

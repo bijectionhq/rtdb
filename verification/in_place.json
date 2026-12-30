@@ -14019,6 +14019,41 @@
           "find": "(1, 0) => CoverageForm::Cell,",
           "replace": "(1, _) => CoverageForm::Cell,",
           "defect": "Read a single field under any tag as the coverage of a cell."
+        },
+        "authorizes_a_refused_device_request": {
+          "function": "rtdb_auth::oidc::oidc_step::device_step_action",
+          "file": "rust/crates/auth/src/oidc/oidc_step.rs",
+          "find": "if status == 200 {",
+          "replace": "if status == 400 {",
+          "defect": "Authorize a device on a refused request."
+        },
+        "ranges_coverage_as_database": {
+          "function": "rtdb_auth::token::token_step::coverage_form",
+          "file": "rust/crates/auth/src/token/token_step.rs",
+          "find": "(2, 1) => CoverageForm::Ranges,",
+          "replace": "(2, 1) => CoverageForm::Database,",
+          "defect": "Take a coverage of ranges for one of a whole database."
+        },
+        "admits_addresses_outside_the_block": {
+          "function": "rtdb_auth::login_step::in_block",
+          "file": "rust/crates/auth/src/login_step.rs",
+          "find": "(network >> rest) == (address >> rest)",
+          "replace": "(network >> rest) != (address >> rest)",
+          "defect": "Admit exactly the addresses outside the network block."
+        },
+        "disabled_auth_names_a_listed_account": {
+          "function": "rtdb_auth::auth_step::account_incarnation",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "AuthModeKind::Disabled | AuthModeKind::OpenIdConnect => None,",
+          "replace": "AuthModeKind::Disabled | AuthModeKind::OpenIdConnect => listed,",
+          "defect": "Give a listed incarnation in a mode without password accounts."
+        },
+        "single_root_is_not_one_account": {
+          "function": "rtdb_auth::auth_step::one_password_account",
+          "file": "rust/crates/auth/src/auth_step.rs",
+          "find": "PasswordAccounts::SingleRoot => true,",
+          "replace": "PasswordAccounts::SingleRoot => false,",
+          "defect": "Deny that the single root is the only password account."
         }
       }
     },
@@ -19508,6 +19543,41 @@
           "find": "        paid\n    }",
           "replace": "        0usize\n    }",
           "defect": "Report no payment for a claim that was repaid."
+        },
+        "nested_level_has_no_parent": {
+          "function": "rtdb_budget::memory::memory_step::up_has_parent",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "UpKind::Under | UpKind::Shared | UpKind::Beyond => true,",
+          "replace": "UpKind::Under | UpKind::Shared | UpKind::Beyond => false,",
+          "defect": "Deny the parent of a nested level."
+        },
+        "walk_stops_below_the_parent": {
+          "function": "rtdb_budget::memory::memory_step::available_walk_next",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "UpKind::Under => AvailableWalk::Parent,",
+          "replace": "UpKind::Under => AvailableWalk::Stop,",
+          "defect": "Stop the walk before the parent level."
+        },
+        "unsized_refusal_is_scoped": {
+          "function": "rtdb_budget::memory::memory_step::read_refusal",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "None => ReadRefusal::Unchanged,",
+          "replace": "None => ReadRefusal::Scoped,",
+          "defect": "Rewrite a refusal that carries no sizes."
+        },
+        "full_level_told_as_too_many_levels": {
+          "function": "rtdb_budget::memory::memory_step::cause_for_level",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "UpKind::Root | UpKind::Under | UpKind::Shared | UpKind::Prepaid => CauseKind::Full,",
+          "replace": "UpKind::Root | UpKind::Under | UpKind::Shared | UpKind::Prepaid => CauseKind::TooManyLevels,",
+          "defect": "Report a full level as too many levels."
+        },
+        "full_level_loses_its_cause": {
+          "function": "rtdb_budget::memory::memory_step::cause_for_denied",
+          "file": "rust/crates/budget/src/memory/memory_step.rs",
+          "find": "DeniedKind::Full => level_cause,",
+          "replace": "DeniedKind::Full => CauseKind::Full,",
+          "defect": "Replace the cause of the refusing level with a plain full one."
         }
       },
       "left_out": {
@@ -47471,6 +47541,55 @@
           "find": "    ended && !has_regressed && has_committed\n}",
           "replace": "    ended && has_committed\n}",
           "defect": "A replica that found its log regressed answers with the prefix it holds."
+        },
+        "free_database_told_as_foreign": {
+          "function": "rtdb_database::attached::driver::driver_step::attaching",
+          "file": "rust/crates/database/src/attached/driver_step.rs",
+          "find": "None => Attaching::Open,",
+          "replace": "None => Attaching::Foreign,",
+          "defect": "Treat an own database without a handle as foreign."
+        },
+        "failed_push_told_as_applied": {
+          "function": "rtdb_database::replica::replica_step::pushed_step",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "Err(_) => Ok(false),",
+          "replace": "Err(_) => Ok(true),",
+          "defect": "Report a failed push read as applied."
+        },
+        "first_pause_below_the_ceiling_told": {
+          "function": "rtdb_database::replica::replica_step::mask_backoff_hit_ceiling",
+          "file": "rust/crates/database/src/replica/replica_step.rs",
+          "find": "None => pause == ceiling,",
+          "replace": "None => pause != ceiling,",
+          "defect": "Report the first pause that is not at the ceiling."
+        },
+        "birth_behind_the_cursor_ends_the_page": {
+          "function": "rtdb_database::serving::cut_step::page_end_at_birth",
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "_ => None,",
+          "replace": "_ => born,",
+          "defect": "End a page at a birth that it already passed."
+        },
+        "unscoped_request_is_admitted": {
+          "function": "rtdb_database::transaction::transaction_step::local_admission",
+          "file": "rust/crates/database/src/transaction_step.rs",
+          "find": "(None, None) => None,",
+          "replace": "(None, None) => Some((None, unrestricted)),",
+          "defect": "Build an admission for a request that needs none."
+        },
+        "heard_round_is_dropped": {
+          "function": "rtdb_database::view_cache::turns::Turns::drop_unheard",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "Some(open) => !heard(&open.channel),",
+          "replace": "Some(open) => heard(&open.channel),",
+          "defect": "Drop the waiting round that somebody still hears."
+        },
+        "foreign_round_is_promoted": {
+          "function": "rtdb_database::view_cache::turns::Turns::promote",
+          "file": "rust/crates/database/src/view_cache/turns.rs",
+          "find": "Some(open) => open.id == mine,",
+          "replace": "Some(open) => open.id != mine,",
+          "defect": "Promote the round of another caller."
         }
       }
     },
@@ -56132,6 +56251,69 @@
           "find": "== times(all, x) + (if item == x { 1nat } else { 0nat }),",
           "replace": "== times(all, x) + (if item == x { 2nat } else { 0nat }),",
           "defect": "Count a pushed item twice."
+        },
+        "unacknowledged_position_is_included": {
+          "function": "rtdb_erase_ledger::carried::naming::should_include_position",
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Include a position without any acknowledgement."
+        },
+        "unknown_unit_waits": {
+          "function": "rtdb_erase_ledger::closed_units::kept::step",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "None => Step::Stand,",
+          "replace": "None => Step::Wait,",
+          "defect": "Wait for a fetch that nobody started."
+        },
+        "unknown_unit_told_as_open": {
+          "function": "rtdb_erase_ledger::closed_units::own::find",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "_ => None,",
+          "replace": "_ => Some(false),",
+          "defect": "Answer for a unit beyond what is known."
+        },
+        "closed_answer_is_dropped": {
+          "function": "rtdb_erase_ledger::closed_units::own::include_answer",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "Some(true) => Some(true),",
+          "replace": "Some(true) => None,",
+          "defect": "Drop the answer that a unit is closed."
+        },
+        "leased_mark_read_from_register": {
+          "function": "rtdb_erase_ledger::mark_age::source",
+          "file": "rust/crates/erase-ledger/src/mark_age.rs",
+          "find": "AncestorMarks::Leased => MarkSource::Held,",
+          "replace": "AncestorMarks::Leased => MarkSource::Register,",
+          "defect": "Read a leased ancestor mark from the register."
+        },
+        "open_mark_is_kept": {
+          "function": "rtdb_erase_ledger::masking_mark::register_step::closing",
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "Some(held) if held.closed => Ruling::Keep,",
+          "replace": "Some(held) if !held.closed => Ruling::Keep,",
+          "defect": "Keep an open mark in place of closing it."
+        },
+        "empty_journal_holds_the_position": {
+          "function": "rtdb_erase_ledger::retirement::head_step::locate",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "None => Lookup::Outside,",
+          "replace": "None => Lookup::Earlier(position),",
+          "defect": "Look for a retirement in an empty journal."
+        },
+        "first_retirement_has_number_two": {
+          "function": "rtdb_erase_ledger::retirement::window::following",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "None => 0,",
+          "replace": "None => 1,",
+          "defect": "Start the retirement numbers at two."
+        },
+        "lost_page_told_as_erased": {
+          "function": "rtdb_erase_ledger::settled::page::judged",
+          "file": "rust/crates/erase-ledger/src/settled/page.rs",
+          "find": "LeftRows::Read(false) | LeftRows::Nothing => KeylessPage::Lost,",
+          "replace": "LeftRows::Read(false) | LeftRows::Nothing => KeylessPage::Erased,",
+          "defect": "Report a page without its key as erased although nothing was erased."
         }
       }
     },
@@ -59397,6 +59579,111 @@
           "find": "    database && position && digest\n",
           "replace": "    database && digest\n",
           "defect": "Take a root at another position for the parked one."
+        },
+        "open_image_told_as_finished": {
+          "function": "rtdb_erasure::joins::inspect_image",
+          "file": "rust/crates/erasure/src/joins.rs",
+          "find": "Some(_) => Inspection::Staging(StagingCheck(())),",
+          "replace": "Some(_) => Inspection::Finished(false),",
+          "defect": "Finish an inspection that still has closed units to stage."
+        },
+        "unnamed_history_always_reaches_back": {
+          "function": "rtdb_erasure::overlooked::reaches_back",
+          "file": "rust/crates/erasure/src/overlooked.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Reach back past the erase although no later name exists."
+        },
+        "root_behind_retires_the_position": {
+          "function": "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::retired_prefix",
+          "file": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
+          "find": "_ => None,",
+          "replace": "_ => root,",
+          "defect": "Give a root that ends before the position as its retired prefix."
+        },
+        "absent_root_has_a_generation": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::root_generation",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some(0),",
+          "defect": "Give an absent root the first generation."
+        },
+        "two_clean_reads_are_unread": {
+          "function": "rtdb_erasure::passes::erasure::audit::content_step::joined",
+          "file": "rust/crates/erasure/src/passes/erasure/audit/content_step.rs",
+          "find": "(Read::Clean, Read::Clean) => Read::Clean,",
+          "replace": "(Read::Clean, Read::Clean) => Read::Unread,",
+          "defect": "Join two clean reads into an unread one."
+        },
+        "loaded_pass_loses_its_deadline": {
+          "function": "rtdb_erasure::passes::erasure::pass_state::PassState::outstanding",
+          "file": "rust/crates/erasure/src/passes/erasure/pass_state.rs",
+          "find": "Self::Loaded(deadline) => Some((position, Some(deadline), None)),",
+          "replace": "Self::Loaded(_) => Some((position, None, None)),",
+          "defect": "Drop the deadline of a loaded pass."
+        },
+        "absent_keyring_told_as_busy": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_step::ring_settled_outcome",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_step.rs",
+          "find": "KeyringRegionTag::Absent => RingSettledVerdict::KeyMissing,",
+          "replace": "KeyringRegionTag::Absent => RingSettledVerdict::HomeBusy,",
+          "defect": "Report an absent keyring as a busy home."
+        },
+        "overlay_turn_is_kept": {
+          "function": "rtdb_erasure::passes::erasure::swap::swap_w29_step::link",
+          "file": "rust/crates/erasure/src/passes/erasure/swap/swap_w29_step.rs",
+          "find": "Some(true) => Link::Turn,",
+          "replace": "Some(true) => Link::Keep,",
+          "defect": "Keep the link when the overlay turns."
+        },
+        "newer_generation_becomes_oldest": {
+          "function": "rtdb_erasure::passes::erasure::unseen::oldest_generation",
+          "file": "rust/crates/erasure/src/passes/erasure/unseen.rs",
+          "find": "Some(at) => if at < oldest { at } else { oldest },",
+          "replace": "Some(at) => if oldest < at { at } else { oldest },",
+          "defect": "Keep the newer of two generations as the oldest."
+        },
+        "first_late_wait_goes_untold": {
+          "function": "rtdb_erasure::pending_retirements::late::first_late",
+          "file": "rust/crates/erasure/src/pending_retirements/late.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Leave the first late wait unreported."
+        },
+        "failed_unit_told_as_open": {
+          "function": "rtdb_erasure::progress::closing_step::with",
+          "file": "rust/crates/erasure/src/progress/closing_step.rs",
+          "find": "(Err(first), _) => Err(first),",
+          "replace": "(Err(_), _) => Ok(false),",
+          "defect": "Lose the first failure and report open units instead."
+        },
+        "empty_search_told_as_unsearched": {
+          "function": "rtdb_erasure::searched_step::by_shared_search",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "Some(0) => Ok(Relative::Searched),",
+          "replace": "Some(0) => Ok(Relative::Unsearched),",
+          "defect": "Report a finished search as one that did not run."
+        },
+        "answered_search_is_owed": {
+          "function": "rtdb_erasure::searched_step::search_owed",
+          "file": "rust/crates/erasure/src/searched_step.rs",
+          "find": "Some(through) => !is_asked(through, erased_at),",
+          "replace": "Some(through) => is_asked(through, erased_at),",
+          "defect": "Owe a search only after it covered the erase."
+        },
+        "first_page_told_as_disagreement": {
+          "function": "rtdb_erasure::passes::erasure::fold::fold_step::page_end",
+          "file": "rust/crates/erasure/src/passes/erasure/fold/fold_step.rs",
+          "find": "(None, None) => PageEnd::First,",
+          "replace": "(None, None) => PageEnd::Disagrees,",
+          "defect": "Report the first page of an overlay as a disagreement."
+        },
+        "undropped_frame_told_as_open_segment": {
+          "function": "rtdb_erasure::passes::erasure::frames::frames_step::kept_segment",
+          "file": "rust/crates/erasure/src/passes/erasure/frames/frames_step.rs",
+          "find": "_ => Hold::Undropped,",
+          "replace": "_ => Hold::OpenSegment,",
+          "defect": "Report every kept frame as part of the open segment."
         }
       },
       "left_out": {
@@ -95592,6 +95879,48 @@
           "find": "Some(Mark::Waiting) | Some(Mark::Both) => true,",
           "replace": "Some(Mark::Waiting) | Some(Mark::Both) => false,",
           "defect": "Release a seal whose mark still waits."
+        },
+        "unheld_log_has_a_last_segment": {
+          "function": "rtdb_gc::coverage::gaps::last_segment",
+          "file": "rust/crates/gc/src/coverage/gaps.rs",
+          "find": "None => None,",
+          "replace": "None => Some((1, end)),",
+          "defect": "Name a last segment when no segment is held."
+        },
+        "unpublished_mark_owes_nothing": {
+          "function": "rtdb_gc::disposal_evidence_step::may_owe_erase",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Owe no erase when no mark was published."
+        },
+        "wait_marked_as_loss": {
+          "function": "rtdb_gc::retirement_seals::retirement_seals_step::mark_for",
+          "file": "rust/crates/gc/src/retirement_seals_step.rs",
+          "find": "Reason::Wait => with_wait(previous),",
+          "replace": "Reason::Wait => with_loss(previous),",
+          "defect": "Mark a wait as a loss."
+        },
+        "whole_walk_forgets_the_name": {
+          "function": "rtdb_gc::root_names::number_set::answer",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "Walked::Whole(_) => Walked::Whole(found),",
+          "replace": "Walked::Whole(_) => Walked::Whole(false),",
+          "defect": "Deny a name that a whole walk found."
+        },
+        "whole_walk_is_not_cached": {
+          "function": "rtdb_gc::root_names::number_set::cache_walk",
+          "file": "rust/crates/gc/src/root_names/number_set.rs",
+          "find": "Walked::Whole(Some(names)) => Some(Walked::Whole(names)),",
+          "replace": "Walked::Whole(Some(_)) => None,",
+          "defect": "Drop the names of a whole walk."
+        },
+        "unnamed_root_is_accepted": {
+          "function": "rtdb_gc::root_objects_step::unreferenced_root",
+          "file": "rust/crates/gc/src/root_objects_step.rs",
+          "find": "None => Err(Unnamed),",
+          "replace": "None => Ok(None),",
+          "defect": "Accept a kept object that names no root."
         }
       },
       "left_out": {
@@ -101659,6 +101988,41 @@
           "find": "Err(_) => false,",
           "replace": "Err(_) => true,",
           "defect": "Reports that there is no chain when its read failed."
+        },
+        "active_host_waits": {
+          "function": "rtdb_host::control::control_step::readiness",
+          "file": "rust/crates/host/src/control_step.rs",
+          "find": "Presence::Active => Readiness::Ready,",
+          "replace": "Presence::Active => Readiness::Wait,",
+          "defect": "Hold back an active host."
+        },
+        "missing_node_told_as_no_tenure": {
+          "function": "rtdb_host::handle::handle_step::attach_ruling",
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "Role::NoNode => AttachRuling::NoNode,",
+          "replace": "Role::NoNode => AttachRuling::NoTenure,",
+          "defect": "Report a missing node as a reader without tenure."
+        },
+        "missing_node_told_as_reader": {
+          "function": "rtdb_host::handle::handle_step::role_of",
+          "file": "rust/crates/host/src/handle/handle_step.rs",
+          "find": "None => Role::NoNode,",
+          "replace": "None => Role::Reader,",
+          "defect": "Take a missing node for a reader."
+        },
+        "missing_chain_goes_unseen": {
+          "function": "rtdb_host::maintenance::maintenance_step::without_chain",
+          "file": "rust/crates/host/src/maintenance/maintenance_step.rs",
+          "find": "Ok(None) => true,",
+          "replace": "Ok(None) => false,",
+          "defect": "Overlook that a chain is missing."
+        },
+        "held_job_is_refused": {
+          "function": "rtdb_host::jobs::jobs_step::admitted",
+          "file": "rust/crates/host/src/jobs/jobs_step.rs",
+          "find": "Ok(true) => Ok(()),",
+          "replace": "Ok(true) => Err(Refused::Unheld),",
+          "defect": "Refuse a job whose lease is held."
         }
       },
       "left_out": {
@@ -102833,6 +103197,34 @@
           "find": "Self::Witness => \"witness-policy.generated.json.tftpl\",",
           "replace": "Self::Witness => \"registers-policy.generated.json.tftpl\",",
           "defect": "Render the witness policy from the register template."
+        },
+        "issuer_section_told_as_member_node": {
+          "function": "rtdb_iam::iam_w41_step::cell_section",
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "find": "3 => Some(CellSection::Issuer),",
+          "replace": "3 => Some(CellSection::MemberNode),",
+          "defect": "Write the member node section in the place of the issuer."
+        },
+        "counts_an_absent_statement": {
+          "function": "rtdb_iam::register_access::register_access_step::statement_count",
+          "file": "rust/crates/iam/src/register_access/register_access_step.rs",
+          "find": "(false, false) => 1,",
+          "replace": "(false, false) => 2,",
+          "defect": "Count a statement for a right that is not granted."
+        },
+        "replica_table_scoped_to_local_roles": {
+          "function": "rtdb_iam::witness::witness_step::table_scope",
+          "file": "rust/crates/iam/src/witness/witness_step.rs",
+          "find": "Table::Replica => TableScope { arn: replica, roles: all },",
+          "replace": "Table::Replica => TableScope { arn: replica, roles: local },",
+          "defect": "Scope the replica table to the local roles."
+        },
+        "cell_register_scoped_to_domain": {
+          "function": "rtdb_iam::right_step::scope_of",
+          "file": "rust/crates/iam/src/right_step.rs",
+          "find": "(ScopeKind::Cell, Scope) => Some(RegisterScope::Cell),",
+          "replace": "(ScopeKind::Cell, Scope) => Some(RegisterScope::Domain),",
+          "defect": "Give a cell register the scope of a domain."
         }
       }
     },
@@ -118425,6 +118817,34 @@
           "find": "if held.rewrite <= found.rewrite { held.rewrite } else { found.rewrite }",
           "replace": "found.rewrite",
           "defect": "Relax the rewrite deadline that an earlier part of the scan found."
+        },
+        "cold_erase_failure_is_not_replanned": {
+          "function": "rtdb_maintenance::jobs::dispatch::dispatch_step::record_failure",
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "if section || cold_section || cold_erase {",
+          "replace": "if section || cold_section {",
+          "defect": "Propagate a cold erase conflict in place of planning again."
+        },
+        "slow_removal_told_as_throttled": {
+          "function": "rtdb_maintenance::failure::failure_step::RemovalState::throttled",
+          "file": "rust/crates/maintenance/src/failure/failure_step.rs",
+          "find": "Self::Slow { .. } | Self::Late | Self::Unread => false,",
+          "replace": "Self::Slow { .. } | Self::Late | Self::Unread => true,",
+          "defect": "Report a slow removal as throttled."
+        },
+        "build_failure_is_propagated": {
+          "function": "rtdb_maintenance::jobs::dispatch::dispatch_step::remote_failure",
+          "file": "rust/crates/maintenance/src/jobs/dispatch_step.rs",
+          "find": "Attempt::Build => Failure::ReportBuild,",
+          "replace": "Attempt::Build => Failure::Propagate,",
+          "defect": "Propagate a build failure without its report."
+        },
+        "one_input_judged_as_many": {
+          "function": "rtdb_maintenance::job_plan_step::is_cap_rewrite_rule",
+          "file": "rust/crates/maintenance/src/job_plan_step.rs",
+          "find": "if input_count == 1 {",
+          "replace": "if input_count != 1 {",
+          "defect": "Judge one input by the rule for several."
         }
       }
     },
