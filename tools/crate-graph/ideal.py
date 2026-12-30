@@ -9,6 +9,7 @@ import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cg
+import meta_from_manifests
 import production_features
 
 HERE = Path(__file__).resolve().parent
@@ -1086,30 +1087,36 @@ def resolved_metadata():
     ))
 
 
+def declaration_problems(packages, locked):
+    import third_party  # it reads the deciding crates of `purity`, which imports this module
+    return check_lock_edges(packages, locked) + third_party.check(packages)
+
+
 def check_main(meta=None):
     locked = tomllib.loads((REPO / 'Cargo.lock').read_text())['package']
     dependencies = tomllib.loads((REPO / 'Cargo.toml').read_text())['workspace']['dependencies']
-    pins = check_lock_pins(dependencies, locked)
-    for problem in pins:
+    preflight = check_lock_pins(dependencies, locked)
+    if meta is None:
+        # A stale lockfile prevents Cargo from returning even the direct declarations.
+        preflight += declaration_problems(workspace(meta_from_manifests.metadata(REPO)), locked)
+    for problem in preflight:
         print('crate-graph:', problem)
     if meta is None:
-        # Report stale pins before Cargo refuses the lockfile without naming the affected packages.
-        if pins:
+        if preflight:
             return 1
         meta = resolved_metadata()
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
     found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO) | build_script_escapes(packages, REPO) | module_uses(packages, REPO)
-    import third_party  # it reads the deciding crates of `purity`, which imports this module
     target = TARGET.read_text()
     problems = (check(packages, found, allowed) + check_doc(target, allowed) + check_internal(target, CONSUMERS.read_text())
                 + check_conformance_manifest(tomllib.loads((REPO / 'rust/crates/conformance/Cargo.toml').read_text()))
                 + check_value_surface((REPO / 'rust/crates/value/src/lib.rs').read_text())
-                + check_lock_edges(packages, locked) + stale_logkeeper_edges(packages)
-                + third_party.check(packages) + port_feature_problems(packages))
+                + declaration_problems(packages, locked) + stale_logkeeper_edges(packages)
+                + port_feature_problems(packages))
     for problem in problems:
         print('crate-graph:', problem)
-    return int(bool(pins or problems))
+    return int(bool(preflight or problems))
 
 
 if __name__ == '__main__':

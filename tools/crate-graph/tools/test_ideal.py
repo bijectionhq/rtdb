@@ -5,7 +5,7 @@ import sys
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ideal
@@ -680,10 +680,33 @@ class Architecture(unittest.TestCase):
 
     def test_check_reports_stale_pins_before_locked_resolution(self):
         with patch.object(ideal, 'check_lock_pins', return_value=['stale revision']), \
+                patch.object(ideal, 'declaration_problems', return_value=[]), \
                 patch.object(ideal, 'resolved_metadata') as resolve, patch('builtins.print') as report:
             self.assertEqual(ideal.check_main(), 1)
             report.assert_called_once_with('crate-graph:', 'stale revision')
             resolve.assert_not_called()
+
+    def test_check_reports_unlocked_and_unapproved_dependency_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["plan"]\n[workspace.dependencies]\n'
+            )
+            (root / 'plan').mkdir()
+            (root / 'plan/Cargo.toml').write_text(
+                '[package]\nname = "rtdb-plan"\nversion = "0.1.0"\n[dependencies]\nleft-pad = "1"\n'
+            )
+            (root / 'Cargo.lock').write_text('[[package]]\nname = "rtdb-plan"\nversion = "0.1.0"\n')
+            policy = root / 'third_party.json'
+            policy.write_text('{}')
+            with patch.object(ideal, 'REPO', root), patch.object(third_party, 'POLICY', policy), \
+                    patch.object(ideal, 'resolved_metadata') as resolve, patch('builtins.print') as report:
+                self.assertEqual(ideal.check_main(), 1)
+                self.assertEqual(report.call_args_list, [
+                    call('crate-graph:', 'Cargo.lock lacks rtdb-plan -> left-pad'),
+                    call('crate-graph:', 'rtdb-plan uses left-pad, which has no premise in third_party.json'),
+                ])
+                resolve.assert_not_called()
 
     def test_document_matches_membership_and_reason(self):
         allowed = {('normal', 'rtdb-query', 'rtdb-sql'): ('cut-query', 'Move binding.')}

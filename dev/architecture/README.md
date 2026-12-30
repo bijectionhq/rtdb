@@ -1182,7 +1182,7 @@ The crate graph check rejects a public `physical` module in the adapter and impo
   A deciding crate does without a new library, or the same change adds its entry.
 - The static crate graph check compares workspace members and direct dependency names with `Cargo.lock`, including dev dependencies that enable a crate's own test features.
   It checks that each pinned Git repository supplies one revision across direct and transitive packages and that the locked commit matches the workspace pin.
-  `tools/crate-graph/ideal.py --check` also asks Cargo to resolve the locked versions and features.
+  `tools/crate-graph/ideal.py --check` reports lockfile drift and third-party policy violations together from the manifests before asking Cargo to resolve the locked versions and features.
 - `dev/lint-vocabulary.sh` runs `tools/crate-graph/check.py`, `tools/crate-graph/root_entrypoints.py`, schema/proto checks, `verification/rtdb/check_verus_bindings.py`, and `verification/rtdb/shell_gate.py`.
 - `tools/crate-graph/kernel_vocabulary.py` refuses a new line that names an application's kernel (`installation`, `legal_hold`, `custody`, `reaction`, `cell_account`) in the storage crates.
   Its baseline holds what is there now and only falls.
