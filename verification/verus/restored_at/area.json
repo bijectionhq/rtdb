@@ -8,12 +8,78 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interval::RestoreMark::cap_time_micros": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::link": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreMark::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::mark": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::RestoreLink::span": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::laws::reopening_a_link_preserves_the_feed_mark": "verification/verus/restored_at/laws.rs",
     "proof::restored_at::cap_time": "rust/crates/history/src/basis/restored_at.rs",
     "proof::restored_at::restored": "rust/crates/history/src/basis/restored_at.rs",
     "proof::laws::the_fold_keeps_the_restore_that_the_frame_signs": "verification/verus/restored_at/laws.rs",
     "proof::laws::a_scope_without_a_time_keeps_no_time": "verification/verus/restored_at/laws.rs"
   },
   "controls": {
+    "genesis_acquires_a_time": {
+      "defect": "Version zero reports a batch time from the supplied cap.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.position > 0 && self.cap.0 != i64::MIN", "replace": "if self.cap.0 != i64::MIN"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "cap_time_micros", "category": "postcondition not satisfied"}]
+    },
+    "the_untimed_cap_becomes_an_instant": {
+      "defect": "The feed exposes the lower timestamp endpoint as a data instant.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.position > 0 && self.cap.0 != i64::MIN", "replace": "if self.position > 0"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "cap_time_micros", "category": "postcondition not satisfied"}]
+    },
+    "the_link_loses_the_commit": {
+      "defect": "An in-place marker is stored as a synthetic birth.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "marker: Version(self.at), marker_commit }", "replace": "marker: Version(self.at), marker_commit: None }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "link", "category": "postcondition not satisfied"}]
+    },
+    "the_link_uses_the_marker_clock": {
+      "defect": "A link takes its cap time from the commit of the restore.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "cap: Version(self.position), cap_time, marker:", "replace": "cap: Version(self.position), cap_time: marker_commit, marker:"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "link", "category": "postcondition not satisfied"}]
+    },
+    "the_feed_span_starts_at_genesis": {
+      "defect": "The feed undoes every earlier batch even when the restore kept a prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "UndoneSpan { cap: self.position, marker: self.at }\n    }", "replace": "UndoneSpan { cap: 0, marker: self.at }\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "span", "category": "postcondition not satisfied"}]
+    },
+    "the_stored_span_ends_at_the_cap": {
+      "defect": "The stored interval discards its upper endpoint.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "UndoneSpan { cap: self.cap.0, marker: self.marker.0 }\n    }", "replace": "UndoneSpan { cap: self.cap.0, marker: self.cap.0 }\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "span", "category": "postcondition not satisfied"}]
+    },
+    "an_absent_time_reopens_at_the_epoch": {
+      "defect": "A mark with no data instant acquires time zero when reopened.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "let cap = match self.cap_time { Some(t) => t, None => Timestamp(i64::MIN) };", "replace": "let cap = match self.cap_time { Some(t) => t, None => Timestamp(0) };"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "mark", "category": "postcondition not satisfied"}]
+    },
+    "the_reopened_mark_swaps_endpoints": {
+      "defect": "The reopened mark exchanges the retained batch and the marker.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "RestoreMark { position: self.cap.0, cap, at: self.marker.0 }", "replace": "RestoreMark { position: self.marker.0, cap, at: self.cap.0 }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "mark", "category": "postcondition not satisfied"}]
+    },
+    "the_fold_omits_the_marker_commit": {
+      "defect": "The fold drops the commit before building the stored link.",
+      "mutate": [{"file": "verification/verus/restored_at/laws.rs", "find": "original.link(commit)", "replace": "original.link(None)"}],
+      "expect": [{"file": "verification/verus/restored_at/laws.rs", "function": "reopening_a_link_preserves_the_feed_mark", "category": "assertion failed"}]
+    },
+    "the_feed_reopens_the_wrong_record": {
+      "defect": "The feed reopens a link whose marker is the retained batch.",
+      "mutate": [{"file": "verification/verus/restored_at/laws.rs", "find": "let original = restored(position, cap, at, scoped);", "replace": "let original = restored(position, cap, position, scoped);"}],
+      "expect": [{"file": "verification/verus/restored_at/laws.rs", "function": "reopening_a_link_preserves_the_feed_mark", "category": "assertion failed"}]
+    },
+    "a_plain_restore_is_signed_as_untimed": {
+      "defect": "The signer omits the cap time of every plain restore.",
+      "mutate": [{"file": "verification/verus/restored_at/laws.rs", "find": "else { cap_time(cap.0, scoped) }", "replace": "else { cap_time(cap.0, Some(None)) }"}],
+      "expect": [{"file": "verification/verus/restored_at/laws.rs", "function": "the_fold_keeps_the_restore_that_the_frame_signs", "category": "assertion failed"}]
+    },
+    "an_untimed_scope_is_treated_as_absent": {
+      "defect": "The reader mistakes explicit absence of a scope time for an unscoped restore.",
+      "mutate": [{"file": "verification/verus/restored_at/laws.rs", "find": "restored(position, cap, at, Some(None)).cap_time_micros()", "replace": "restored(position, cap, at, None).cap_time_micros()"}],
+      "expect": [{"file": "verification/verus/restored_at/laws.rs", "function": "a_scope_without_a_time_keeps_no_time", "category": "assertion failed"}]
+    },
     "a_scoped_restore_goes_back_to_its_cap": {
       "defect": "A scoped restore signs the cap of its record instead of the time of the cut that survived.",
       "mutate": [

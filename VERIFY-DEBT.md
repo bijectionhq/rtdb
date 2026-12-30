@@ -911,6 +911,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   The laws check the coordinates supplied to the mounted helpers.
   The callers still establish the root and certificate identities.
 
+- [ ] **test(bindings) Bind restore admission to reader intervals and reopen stored feed marks (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `restore_cut` and `restored_at` centrally.
+  Three laws and 25 new controls cover both commit clocks, interval endpoints, cursor advancement and the feed mark round trip.
+  The caller supplies the folded head, the last restore time and the scope facts.
+
 - [ ] **test(bindings) Bind recovery bucket keys and retention to their allocation (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py recovery_bucket --full-controls` centrally.
   Three laws and 25 controls cover key ownership, schedule admission and clock boundaries.

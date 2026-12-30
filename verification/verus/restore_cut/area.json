@@ -8,11 +8,83 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::interval::UndoneSpan::valid": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::reaches": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::contains": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::interval::UndoneSpan::advance": "rust/crates/storage-encoding/src/restore_interval.rs",
+    "proof::laws::admission_checks_both_clocks": "verification/verus/restore_cut/laws.rs",
+    "proof::laws::an_admitted_cut_preserves_both_endpoints": "verification/verus/restore_cut/laws.rs",
     "proof::restore_cut::commits_after": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
     "proof::restore_cut::RestoreCut::goes_back": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs",
     "proof::laws::a_restore_undoes_exactly_what_came_after_its_batch": "verification/verus/restore_cut/laws.rs"
   },
   "controls": {
+    "a_cut_reaches_its_own_record": {
+      "defect": "The restore accepts its own marker as the batch to keep.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "find": "self.position < self.at && head.position", "replace": "self.position <= self.at && head.position"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "function": "goes_back", "category": "postcondition not satisfied"}]
+    },
+    "the_head_clock_is_ignored": {
+      "defect": "Only the previous restore constrains the new commit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "find": "commits_after(self.commit, Some(head.time)) && ", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "function": "goes_back", "category": "postcondition not satisfied"}]
+    },
+    "the_last_restore_is_ignored": {
+      "defect": "A marker clears the head but predates the last restore.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "find": " && commits_after(self.commit, head.last_restore)", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "function": "goes_back", "category": "postcondition not satisfied"}]
+    },
+    "missing_times_block_restoration": {
+      "defect": "A synthetic birth or a first restore fails the time check.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "find": "_ => true,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]", "replace": "_ => false,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "function": "commits_after", "category": "postcondition not satisfied"}]
+    },
+    "the_fold_forgets_the_last_restore": {
+      "defect": "Admission receives the folded head without its previous restore time.",
+      "mutate": [{"file": "verification/verus/restore_cut/laws.rs", "find": "let admitted = restore.goes_back(head);", "replace": "let admitted = restore.goes_back(Folded { position: head.position, time: head.time, last_restore: None });"}],
+      "expect": [{"file": "verification/verus/restore_cut/laws.rs", "function": "admission_checks_both_clocks", "category": "assertion failed"}]
+    },
+    "both_checks_exclude_an_equal_cap_time": {
+      "defect": "The implementation and contract both reject a cap at the head time.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "find": "self.cap.0 <= head.time.0\n            &&", "replace": "self.cap.0 < head.time.0\n            &&"},
+                 {"file": "rust/crates/fold-persisted/src/history/restore/restore_cut.rs", "find": "&&& self.cap.0 <= head.time.0", "replace": "&&& self.cap.0 < head.time.0"}],
+      "expect": [{"file": "verification/verus/restore_cut/laws.rs", "function": "admission_checks_both_clocks", "category": "assertion failed"}]
+    },
+    "empty_endpoints_are_valid": {
+      "defect": "A marker at its own cap passes interval validation.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "self.cap < self.marker\n    }", "replace": "self.cap <= self.marker\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "valid", "category": "postcondition not satisfied"}]
+    },
+    "a_cut_at_the_cap_misses_the_restore": {
+      "defect": "A reader at the cap cannot see the restore.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "self.cap <= cut\n    }", "replace": "self.cap < cut\n    }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "reaches", "category": "postcondition not satisfied"}]
+    },
+    "the_reader_undoes_the_cap": {
+      "defect": "The retained batch falls inside the undone interval.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "self.cap < position && position < self.marker", "replace": "self.cap <= position && position < self.marker"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "the_reader_undoes_the_marker": {
+      "defect": "The reader treats the restore record itself as undone.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "self.cap < position && position < self.marker", "replace": "self.cap < position && position <= self.marker"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "contains", "category": "postcondition not satisfied"}]
+    },
+    "the_cursor_rewinds_to_the_cap": {
+      "defect": "A cursor inside the interval moves backwards to the retained batch.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "find": "if self.contains(position) { self.marker }", "replace": "if self.contains(position) { self.cap }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/restore_interval.rs", "function": "advance", "category": "postcondition not satisfied"}]
+    },
+    "the_cursor_starts_at_the_head": {
+      "defect": "Every cursor advances from the folded head regardless of its requested position.",
+      "mutate": [{"file": "verification/verus/restore_cut/laws.rs", "find": "span.advance(position)", "replace": "span.advance(head.position)"}],
+      "expect": [{"file": "verification/verus/restore_cut/laws.rs", "function": "an_admitted_cut_preserves_both_endpoints", "category": "assertion failed"}]
+    },
+    "reach_is_mistaken_for_membership": {
+      "defect": "The reader treats every cut that reaches the restore as undone.",
+      "mutate": [{"file": "verification/verus/restore_cut/laws.rs", "find": "span.contains(position)", "replace": "span.reaches(position)"}],
+      "expect": [{"file": "verification/verus/restore_cut/laws.rs", "function": "an_admitted_cut_preserves_both_endpoints", "category": "assertion failed"}]
+    },
     "a_record_at_the_head_restores": {
       "defect": "A restore record at the version of the head is admitted, so the head stays readable.",
       "mutate": [
