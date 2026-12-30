@@ -991,16 +991,31 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_closed_replica_wins_over_a_simultaneously_elapsed_cut_deadline() {
+    async fn a_closed_replica_wins_over_simultaneous_feed_and_cut_deadlines() {
         let clock = rtdb_effects::system::monotonic();
         let (head, watch) = watch::channel(applied(0, false));
         let until = clock.now() + READ_CUT_WAIT;
         let mut waiting = Box::pin(wait_for_cut(&watch, 1, clock.as_ref(), until));
+        let mut feed = AppliedProgress::follow(clock.clone(), watch.clone());
+        let mut page = Box::pin(feed.changed(until));
+        let mut projected = ReadCutProgress::Replica(watch.clone());
+        let attempts = Cell::new(0);
+        let mut admit = Box::pin(projected.admit(clock.as_ref(), READ_CUT_WAIT, || {
+            attempts.set(attempts.get() + 1);
+            ready(Err::<(), _>(behind(1, 0)))
+        }));
         assert!(futures::poll!(&mut waiting).is_pending());
-        tokio::time::advance(READ_CUT_WAIT).await;
+        assert!(futures::poll!(&mut page).is_pending());
+        assert!(futures::poll!(&mut admit).is_pending());
+        assert_eq!(attempts.get(), 1);
+
+        clock.sleep_until(until).await;
+        assert!(clock.now() >= until);
         drop(head);
-        let error = waiting.await.err().expect("a closed watch must refuse the read");
-        assert_eq!(error.code, replica_closed().code);
+        assert_eq!(waiting.await.err().expect("a closed watch must refuse the read").code, crate::errors::REPLICA_CLOSED);
+        assert_eq!(page.await.unwrap_err().code, crate::errors::REPLICA_CLOSED);
+        assert_eq!(admit.await.unwrap_err().code, crate::errors::REPLICA_CLOSED);
+        assert_eq!(attempts.get(), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1084,7 +1099,10 @@ mod tests {
         waiting.await.unwrap();
         progress.mark_seen();
         head.send_replace(applied(2, true));
+        drop(head);
         progress.changed(until).now_or_never().expect("the end of the replica wakes the feed").unwrap();
+        progress.mark_seen();
+        assert_eq!(progress.changed(until).now_or_never().unwrap().unwrap_err().code, crate::errors::REPLICA_CLOSED);
     }
 
     #[tokio::test(start_paused = true)]

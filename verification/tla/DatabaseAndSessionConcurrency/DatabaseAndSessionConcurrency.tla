@@ -30,12 +30,25 @@ vars == <<replicaState, replicaCut, refreshActive, sessState, waitTarget, placed
 ReplicaStates == {"serving", "closing", "closed"}
 SessStates == {"idle", "placed", "waiting_cut", "executing", "closing", "closed"}
 
+\* The replica branches of AppliedProgress::changed, ReadCutProgress::changed
+\* and wait_for_cut poll the watch before the timer. A final unread update
+\* can satisfy the watch even after its sender has gone away.
+ReplicaWake(ready, closed, expired) ==
+  IF ready THEN "progress"
+  ELSE IF closed THEN "closed"
+  ELSE IF expired THEN "deadline"
+  ELSE "pending"
+
 \* changes_with_storage gives each poll_attachment its own applied watch.
 \* An empty unbounded page waits until progress or the original deadline.
-\* The final read at expiry also sees any publication tied with the timer.
-PollEmptyPage(pages, reader, cut, tick) ==
+\* At expiry, closure prevents a final read unless a publication is still unseen.
+\* Both watches start before the replica ends. Its final publication can
+\* change only the end flag, without advancing the cut.
+PollEmptyPage(pages, reader, cut, tick, ended, closed) ==
   LET page == pages[reader]
-  IN IF ~page.waiting \/ (cut = page.seen /\ tick < page.due) THEN pages
+      wake == ReplicaWake(cut # page.seen \/ ended, closed, tick >= page.due)
+  IN IF ~page.waiting \/ wake = "pending" THEN pages
+     ELSE IF wake = "closed" THEN [pages EXCEPT ![reader].waiting = FALSE]
      ELSE [pages EXCEPT ![reader].seen = cut, ![reader].reads = @ + 1,
                         ![reader].waiting = tick < page.due]
 
@@ -45,20 +58,21 @@ PollEmptyPage(pages, reader, cut, tick) ==
 ChangePageIsolation ==
   \A cut \in 0..2, recheck \in BOOLEAN :
     LET start == [r \in 1..2 |-> [seen |-> 0, due |-> r + 1, reads |-> 1, waiting |-> TRUE]]
-        first == IF recheck THEN PollEmptyPage(start, 2, cut, 1) ELSE start
+        first == IF recheck THEN PollEmptyPage(start, 2, cut, 1, FALSE, FALSE) ELSE start
         cancelled == [first EXCEPT ![2].waiting = FALSE]
-        awake == PollEmptyPage(cancelled, 1, cut, 1)
+        awake == PollEmptyPage(cancelled, 1, cut, 1, FALSE, FALSE)
         expectedReads == IF cut = 0 THEN 1 ELSE 2
     IN /\ first[2].reads = (IF recheck THEN expectedReads ELSE 1)
        /\ ~cancelled[2].waiting
        /\ cancelled[1] = start[1]
        /\ awake[1] = [seen |-> cut, due |-> 2, reads |-> expectedReads, waiting |-> TRUE]
-       /\ PollEmptyPage(awake, 1, cut, 1) = awake
-       /\ \A last \in cut..2 :
-            LET done == PollEmptyPage(awake, 1, last, 2)
-            IN /\ done[1] = [seen |-> last, due |-> 2, reads |-> expectedReads + 1, waiting |-> FALSE]
+       /\ PollEmptyPage(awake, 1, cut, 1, FALSE, FALSE) = awake
+       /\ \A last \in cut..2, ended, closed \in BOOLEAN :
+            LET done == PollEmptyPage(awake, 1, last, 2, ended, closed)
+                finalReads == IF closed /\ last = cut /\ ~ended THEN expectedReads ELSE expectedReads + 1
+            IN /\ done[1] = [seen |-> last, due |-> 2, reads |-> finalReads, waiting |-> FALSE]
                /\ done[2] = cancelled[2]
-               /\ PollEmptyPage(done, 2, last, 3) = done
+               /\ PollEmptyPage(done, 2, last, 3, ended, closed) = done
 
 \* Two followers share a registered selection and a single queued page.
 \* Hub::drive services a simultaneous order for another selection first,
