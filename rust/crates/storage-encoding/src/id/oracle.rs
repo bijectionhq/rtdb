@@ -139,3 +139,62 @@ pub(super) fn derived_byte(base: &[u8; 16], digest: &[u8; 12], index: usize) -> 
 pub(super) fn placed_byte(place: &[u8; 4], home: &[u8; 16], index: usize) -> u8 {
     if index < 4 { place[index] } else { home[index - 4] }
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match *id {
+        super::EntityId::String(_) => 0u8,
+        super::EntityId::Keyword(_) => 1u8,
+        super::EntityId::Integer(_) => 2u8,
+        super::EntityId::Uuid(_) => 3u8,
+        super::EntityId::Binary(_) => 4u8,
+    }),
+))]
+pub(super) fn entity_tag(id: &super::EntityId) -> u8 {
+    match id {
+        super::EntityId::String(_) => 0,
+        super::EntityId::Keyword(_) => 1,
+        super::EntityId::Integer(_) => 2,
+        super::EntityId::Uuid(_) => 3,
+        super::EntityId::Binary(_) => 4,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tag <= 4 && (tag == 2 ==> width == 8) && (tag == 3 ==> width == 16)),
+))]
+pub(super) fn payload_width(tag: u8, width: usize) -> bool {
+    match tag {
+        2 => width == 8,
+        3 => width == 16,
+        _ => tag <= 4,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (payload@.len() == 8 && (payload@[0] < 128) == (value < 0)),
+))]
+pub(super) fn biased_sign(value: i64, payload: &[u8]) -> bool {
+    payload.len() == 8 && (payload[0] >= 128) == (value >= 0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires tag < 5,
+    ensures out.0 == tag, out.1 == tag + 1,
+))]
+pub(super) fn tag_bounds(tag: u8) -> (u8, u8) {
+    (tag, tag + 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (actual == requested && requested <= 4),
+))]
+pub(super) fn tag_member(actual: u8, requested: u8) -> bool {
+    requested < 5 && requested == actual
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (open == above && bounded == (above && below)),
+))]
+pub(super) fn range_membership(above: bool, below: bool, bounded: bool, open: bool) -> bool {
+    open == in_range(above, None) && bounded == in_range(above, Some(below))
+}

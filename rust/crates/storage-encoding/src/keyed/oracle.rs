@@ -11196,3 +11196,57 @@ pub(super) fn prefix_cut(start: PairKey, rank: usize, previous: PrefixHit, cut: 
 pub(super) fn prefix_restart(current: PrefixHit, next: PrefixHit, observed: PrefixHit) -> bool {
     observed == next && (current.is_some() || next.is_none())
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank + 2 + remaining == size),
+))]
+pub(super) fn adjacency_residue(size: usize, rank: usize, remaining: usize) -> bool {
+    rank < size && size - rank >= 2 && remaining == size - rank - 2
+}
+
+// Split (cut, end] at the final suffix of prefix zero, including cuts already in prefix one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if cut.0 == 0 { (0u32, u32::MAX) } else { cut }),
+))]
+pub(super) fn prefix_divider(cut: PairKey) -> PairKey {
+    if cut.0 == 0 { (0, u32::MAX) } else { cut }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank < page_size(left) { tagged_at(0, left, rank as int) } else { None }),
+))]
+pub(super) fn prefix_left_hit(left: SlotHits, rank: usize) -> PrefixHit {
+    if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) } else { None }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if rank > split { rank - split } else { 0int }),
+))]
+pub(super) fn prefix_right_rank(split: usize, rank: usize) -> usize {
+    if rank > split { rank - split } else { 0 }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == tagged_at(1, right, if rank > split { rank - split } else { 0int }),
+))]
+pub(super) fn prefix_right_hit(right: SlotHits, split: usize, rank: usize) -> PrefixHit {
+    prefix_page_at(1, right, prefix_right_rank(split, rank))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match left { Some(_) => left, None => right }),
+))]
+pub(super) fn prefix_join(left: PrefixHit, right: PrefixHit) -> PrefixHit {
+    if left.is_some() { left } else { right }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((left is Some ==> left->Some_0.0.0 == 0)
+        && (right is Some ==> right->Some_0.0.0 == 1)
+        && whole == (match left { Some(_) => left, None => right })),
+))]
+pub(super) fn prefix_partition(left: PrefixHit, right: PrefixHit, whole: PrefixHit) -> bool {
+    let lower = match left { None => true, Some((key, _)) => key.0 == 0 };
+    let upper = match right { None => true, Some((key, _)) => key.0 == 1 };
+    lower && upper && prefix_join(left, right) == whole
+}

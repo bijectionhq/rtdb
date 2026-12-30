@@ -548,6 +548,11 @@ mod typed_range_tests {
         for id in boundaries() {
             let mut word = [0xff; 8];
             let (tag, payload) = id.handle_parts(&mut word);
+            assert_eq!(tag, oracle::entity_tag(&id));
+            assert!(oracle::payload_width(tag, payload.len()));
+            if let EntityId::Integer(value) = &id {
+                assert!(oracle::biased_sign(*value, payload));
+            }
             assert_eq!(id.handle_bytes().split_first(), Some((&tag, payload)));
         }
     }
@@ -569,13 +574,14 @@ mod typed_range_tests {
         let ids = boundaries();
         for lo in &ids {
             for hi in ids.iter().filter(|hi| {
-                oracle::valid_bounds(std::mem::discriminant(*hi) == std::mem::discriminant(lo), *hi > lo)
+                oracle::valid_bounds(oracle::entity_tag(hi) == oracle::entity_tag(lo), *hi > lo)
             }) {
                 let range = TypedRange::between(lo, Some(hi)).unwrap();
                 let open = TypedRange::between(lo, None).unwrap();
                 for id in &ids {
-                    assert_eq!(range.contains(id), oracle::in_range(lo <= id, Some(id < hi)), "{id:?} in [{lo:?}, {hi:?})");
-                    assert_eq!(open.contains(id), oracle::in_range(lo <= id, None), "{id:?} in [{lo:?}, ..)");
+                    assert!(oracle::range_membership(
+                        lo <= id, id < hi, range.contains(id), open.contains(id),
+                    ), "{id:?} against {lo:?} and {hi:?}");
                 }
             }
         }
@@ -583,12 +589,16 @@ mod typed_range_tests {
 
     #[test]
     fn a_typed_range_over_one_tag_holds_every_id_of_that_type_alone() {
-        let integers = TypedRange::new(vec![2], Some(vec![3])).unwrap();
-        for id in corpus() {
-            assert_eq!(integers.contains(&id), matches!(id, EntityId::Integer(_)), "{id:?}");
+        let ids = corpus();
+        for tag in 0u8..5 {
+            let (start, end) = oracle::tag_bounds(tag);
+            let range = TypedRange::new(vec![start], Some(vec![end])).unwrap();
+            for id in &ids {
+                assert_eq!(range.contains(id), oracle::tag_member(oracle::entity_tag(id), tag), "{tag} {id:?}");
+            }
         }
         let everything = TypedRange::new(Vec::new(), None).unwrap();
-        assert!(corpus().iter().all(|id| everything.contains(id)));
+        assert!(ids.iter().all(|id| everything.contains(id)));
     }
 
     #[test]

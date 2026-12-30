@@ -155963,6 +155963,19 @@
         "rtdb_storage_encoding::keyed::keyed_step::was_present": "rust/crates/storage-encoding/src/keyed_step.rs",
         "rtdb_storage_encoding::keyed::map_probe": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::map_replace": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::id::oracle::entity_tag": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::payload_width": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::biased_sign": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::tag_bounds": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::tag_member": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::id::oracle::range_membership": "rust/crates/storage-encoding/src/id/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::adjacency_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_divider": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_left_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_right_rank": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_right_hit": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_join": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::prefix_partition": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::id::oracle::include_keyword": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::uuid_word": "rust/crates/storage-encoding/src/id/oracle.rs",
         "rtdb_storage_encoding::id::oracle::reserved_partition": "rust/crates/storage-encoding/src/id/oracle.rs",
@@ -164440,6 +164453,97 @@
           "find": "Some(v) => if passes_filter(v, odd) { Some(((1, suffix), v)) } else { None },",
           "replace": "Some(v) => Some(((1, suffix), v)),",
           "defect": "Returns an even right-hand fallback in an odd-only search."
+        },
+        "id_oracle_entity_tag_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::entity_tag",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "super::EntityId::Integer(_) => 2,",
+          "replace": "super::EntityId::Integer(_) => 3,",
+          "defect": "Assigns integers the UUID tag."
+        },
+        "id_oracle_payload_width_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::payload_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "2 => width == 8,",
+          "replace": "2 => width == 7,",
+          "defect": "Accepts a truncated integer."
+        },
+        "id_oracle_biased_sign_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::biased_sign",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(payload[0] >= 128) == (value >= 0)",
+          "replace": "(payload[0] >= 128) == (value > 0)",
+          "defect": "Places zero on the negative side of the sign boundary."
+        },
+        "id_oracle_tag_bounds_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::tag_bounds",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "(tag, tag + 1)",
+          "replace": "(tag, tag)",
+          "defect": "Closes the tag interval at its start."
+        },
+        "id_oracle_tag_member_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::tag_member",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "requested < 5 && requested == actual",
+          "replace": "requested < 5 && requested <= actual",
+          "defect": "Includes all later tags in a single type interval."
+        },
+        "id_oracle_range_membership_fault": {
+          "function": "rtdb_storage_encoding::id::oracle::range_membership",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "bounded == in_range(above, Some(below))",
+          "replace": "bounded == in_range(above, None)",
+          "defect": "Ignores the exclusive upper bound."
+        },
+        "keyed_oracle_adjacency_residue_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::adjacency_residue",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "remaining == size - rank - 2",
+          "replace": "remaining == size - rank - 1",
+          "defect": "Counts the consumed successor in the remaining rows."
+        },
+        "keyed_oracle_prefix_divider_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_divider",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if cut.0 == 0 { (0, u32::MAX) } else { cut }",
+          "replace": "if cut.0 == 0 { (1, 0) } else { cut }",
+          "defect": "Moves the first key of the second prefix into the first scan."
+        },
+        "keyed_oracle_prefix_left_hit_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_left_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank < slot_hit_count(left) { prefix_page_at(0, left, rank) }",
+          "replace": "if rank < slot_hit_count(left) { prefix_page_at(1, left, rank) }",
+          "defect": "Labels a left hit as a right hit."
+        },
+        "keyed_oracle_prefix_right_rank_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_right_rank",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if rank > split { rank - split } else { 0 }",
+          "replace": "if rank > split { rank - split } else { 1 }",
+          "defect": "Skips the first right entry at the split."
+        },
+        "keyed_oracle_prefix_right_hit_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_right_hit",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "prefix_page_at(1, right, prefix_right_rank(split, rank))",
+          "replace": "prefix_page_at(1, right, prefix_right_rank(rank, split))",
+          "defect": "Reverses the rank and split when indexing the second page."
+        },
+        "keyed_oracle_prefix_join_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_join",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "if left.is_some() { left } else { right }",
+          "replace": "if left.is_some() { right } else { left }",
+          "defect": "Discards the first nonempty prefix."
+        },
+        "keyed_oracle_prefix_partition_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_partition",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "lower && upper && prefix_join(left, right) == whole",
+          "replace": "lower && upper && prefix_join(right, left) == whole",
+          "defect": "Prefers the later prefix when both have hits."
         },
         "id_oracle_include_keyword_fault": {
           "function": "rtdb_storage_encoding::id::oracle::include_keyword",
