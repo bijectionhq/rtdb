@@ -170678,6 +170678,48 @@
           "find": "{ match &self.next { Some(next) => Some(next), None => None } }",
           "replace": "{ None }",
           "defect": "Says that nothing was turned away from a page."
+        },
+        "an_own_key_is_lent_as_any_key": {
+          "function": "rtdb_storage_encoding::keyed::conversion::impl&%0::with_ref",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "open spec fn lent(self, name: T) -> bool { name == self }",
+          "replace": "open spec fn lent(self, name: T) -> bool { false }",
+          "defect": "A probe with the caller's own key is said to lend no key at all."
+        },
+        "an_own_key_is_stored_as_another": {
+          "function": "rtdb_storage_encoding::keyed::conversion::impl&%0::into_stored",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "open spec fn lent(self, name: T) -> bool { name == self }",
+          "replace": "open spec fn lent(self, name: T) -> bool { name != self }",
+          "defect": "The key that is stored must differ from the one that the caller gave."
+        },
+        "a_borrowed_probe_is_cloned_twice": {
+          "function": "rtdb_storage_encoding::keyed::conversion::impl&%1::with_ref",
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ f(*self) }",
+          "replace": "{ f(&stored_key(&stored_key(*self))) }",
+          "defect": "A probe asks for the clone of a clone, which no law ties to the caller's key."
+        },
+        "a_borrowed_key_is_stored_as_a_second_clone": {
+          "function": "rtdb_storage_encoding::keyed::conversion::impl&%1::into_stored",
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ stored_key(self) }",
+          "replace": "{ stored_key(&stored_key(self)) }",
+          "defect": "An insertion stores the clone of a clone in place of a clone of the key."
+        },
+        "a_probe_clones_the_suffix_twice": {
+          "function": "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref",
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ f(&stored_pair(*self)) }",
+          "replace": "{ f(&(self.0, stored_key(&stored_key(self.1)))) }",
+          "defect": "A probe by prefix and suffix asks for the clone of a clone of the suffix."
+        },
+        "a_stored_pair_clones_the_suffix_twice": {
+          "function": "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored",
+          "file": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+          "find": "{ stored_pair(self) }",
+          "replace": "{ (self.0, stored_key(&stored_key(self.1))) }",
+          "defect": "An insertion stores the clone of a clone of the suffix."
         }
       }
     },

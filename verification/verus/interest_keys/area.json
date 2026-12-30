@@ -57,6 +57,11 @@
     "proof::laws::a_row_that_ties_is_found": "verification/verus/interest_keys/laws.rs"
   },
   "controls": {
+    "copied_values_are_empty": {
+      "defect": "The index holds a key of no values in place of a copy.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs", "find": "impl Key for Values {\n    fn copy(&self) -> Self { Arc::clone(self) }", "replace": "impl Key for Values {\n    fn copy(&self) -> Self {\n        match OrderedKey::ordered(Vec::new()) { Some(empty) => Arc::new(empty), None => Arc::clone(self) }\n    }"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/protocol/interests/held_keys.rs", "function": "copy", "category": "postcondition not satisfied"}]
+    },
     "no_destination_has_no_listing": {
       "defect": "List an interest without destinations nowhere.",
       "mutate": [{"file": "rust/crates/adapter-services/src/protocol/interests/place_step.rs", "find": "if destinations == 0 { 1 } else { destinations }", "replace": "if destinations == 0 { 0 } else { destinations }"}],

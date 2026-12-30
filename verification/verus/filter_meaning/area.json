@@ -133,6 +133,11 @@
     "proof::leaf::null_cell": "verification/verus/filter_meaning/leaf.rs"
   },
   "controls": {
+    "a_cell_holds_null": {
+      "defect": "A cell is said to hold null whatever value it was made of.",
+      "mutate": [{"file": "verification/verus/filter_meaning/leaf.rs", "find": "closed spec fn held(&self) -> Value { self.value }", "replace": "closed spec fn held(&self) -> Value { Value::Null }"}],
+      "expect": [{"file": "verification/verus/filter_meaning/leaf.rs", "function": "spatial", "category": "postcondition not satisfied"}, {"file": "verification/verus/filter_meaning/leaf.rs", "function": "value", "category": "postcondition not satisfied"}]
+    },
     "row_ignores_negation": {
       "defect": "Evaluates the inner term with the original requested truth value.",
       "mutate": [{"file": "rust/crates/read/src/filter/meaning.rs", "find": "        Filter::Not(term) => decided(term, read, !want),", "replace": "        Filter::Not(term) => decided(term, read, want),"}],

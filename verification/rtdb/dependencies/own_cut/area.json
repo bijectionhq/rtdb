@@ -135,6 +135,11 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "the_first_version_has_no_code": {
+      "defect": "Say that no code decodes to the first supplied version.",
+      "mutate": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "find": "        first <= representative(first, i).0.0 < stop,\n", "replace": "        first < representative(first, i).0.0 < stop,\n"}],
+      "expect": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "function": "decode", "category": "postcondition not satisfied"}]
+    },
     "strict_prefix_is_the_whole_cut": {
       "defect": "Treat a decodable version prefix as the entire boundary cut.",
       "mutate": [{"file": "verification/rtdb/dependencies/own_cut/proof.rs", "find": "assert(bytes@.take(n as int) =~= part.wire());", "replace": "assert(bytes@ =~= part.wire());"}],

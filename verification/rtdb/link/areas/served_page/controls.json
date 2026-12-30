@@ -236,5 +236,26 @@
     "find": "out == (fresh && !repeated && ordered)",
     "replace": "out == (!repeated && ordered)",
     "theorem": "link_distance_hit"
+  },
+  {
+    "name": "every_selected_key_is_reported",
+    "file": "verification/verus/primary_walk/page_statement.rs",
+    "find": "#[trigger] reported(key) ==> selected(key)",
+    "replace": "selected(key) ==> #[trigger] reported(key)",
+    "theorem": "link_reports_only"
+  },
+  {
+    "name": "a_layer_misses_the_key_written_at_the_cut",
+    "file": "verification/verus/primary_walk/page_statement.rs",
+    "find": "#[trigger] written(key, position) && position <= cut ==> stored(key)",
+    "replace": "#[trigger] written(key, position) && position < cut ==> stored(key)",
+    "theorem": "link_stores_every"
+  },
+  {
+    "name": "a_version_defines_the_instant_it_ends_at",
+    "file": "verification/verus/primary_walk/page_statement.rs",
+    "find": "version.2 || (version.0 <= at && at < version.1)",
+    "replace": "version.2 || (version.0 <= at && at <= version.1)",
+    "theorem": "link_defined_by"
   }
 ]

@@ -1,1 +1,9 @@
-[]
+[
+  {
+    "name": "the_last_write_within_the_limit_is_refused",
+    "file": "rust/crates/writer/src/pipeline/writer/decisions/uncovered.rs",
+    "find": "    head + ahead < covered + limit\n",
+    "replace": "    head + ahead + 1 < covered + limit\n",
+    "theorem": "link_admits"
+  }
+]

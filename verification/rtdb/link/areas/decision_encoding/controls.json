@@ -124,5 +124,21 @@
     "find": "domain + joined_layout(framed_fields)",
     "replace": "joined_layout(framed_fields)",
     "theorem": "link_owner_layout"
+  },
+  {
+    "name": "the_second_case_takes_the_first_tag",
+    "find": "     | .inr b => tagged_layout (byte u) (lift (g.enc b)))",
+    "replace": "     | .inr b => tagged_layout (byte t) (lift (g.enc b)))",
+    "theorem": "link_tagged_layout"
+  },
+  {
+    "name": "the_first_item_of_a_list_is_left_out",
+    "find": "    joined_layout ((items.map f.enc).map lift) = lift (body f items) := by",
+    "replace": "    joined_layout ((items.map f.enc).map lift) = lift (body f items.tail) := by",
+    "theorem": "link_joined_layout",
+    "also_fails": [
+      "link_owner_layout",
+      "link_many_layout"
+    ]
   }
 ]

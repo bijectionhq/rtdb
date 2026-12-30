@@ -194,6 +194,16 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "an_entry_is_read_from_one_line_alone": {
+      "defect": "Two lines are said to agree after an entry though only one of them is read with it.",
+      "mutate": [{"file": "verification/verus/fold/line_log.rs", "find": "                        entered(left.entries, (at, value), through);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/fold/line_log.rs", "function": "step_homomorphism", "category": "assertion failed"}]
+    },
+    "a_checkpoint_forgets_where_its_line_ends": {
+      "defect": "A checkpoint is said to end where its line ends without the law of the entries that it keeps.",
+      "mutate": [{"file": "verification/verus/fold/line_log.rs", "find": "        kept_reads(state.entries, state.floor, state.floor);\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/fold/line_log.rs", "function": "checkpoint_sound", "category": "postcondition not satisfied"}]
+    },
     "boundary_requires_a_rejected_run": {
       "defect": "A search must reject a run even when every run starts at or before the replay position.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/algebra/cut.rs", "find": "    ensures cut(items, passes, from, at, to),", "replace": "    ensures cut(items, passes, from, at, to), at < to,"}],

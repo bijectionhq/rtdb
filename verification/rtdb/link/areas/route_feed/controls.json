@@ -48,5 +48,12 @@
     "find": "position == tip || emitted + 1 == limit",
     "replace": "position == tip || emitted == limit",
     "theorem": "link_delivery_spec"
+  },
+  {
+    "name": "a_mark_at_the_start_is_not_covered",
+    "file": "rust/crates/cell-registers/src/records/routes/feed_step.rs",
+    "find": "-> bool { position <= start }",
+    "replace": "-> bool { position < start }",
+    "theorem": "link_covered"
   }
 ]

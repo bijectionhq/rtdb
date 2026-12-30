@@ -85,5 +85,12 @@
     "find": "    ensures out == null_extended(preserved_of(kind), left),",
     "replace": "    ensures out == null_extended(preserved_of(kind), !left),",
     "theorem": "link_extends_side"
+  },
+  {
+    "name": "an_outer_join_keeps_no_side",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "    ensures out == preserved_of(kind),",
+    "replace": "    ensures out == Preserved::Neither,",
+    "theorem": "link_preserved"
   }
 ]
