@@ -86,6 +86,7 @@
     "proof::anomaly_step::predicate_status_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::early_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::conflict_retry_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+    "proof::anomaly_step::conflict_busy_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::same_text": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::gone_cause_step": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
     "proof::anomaly_step::names_pins": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
@@ -1221,6 +1222,23 @@
         {
           "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
           "function": "conflict_retry_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w19_c05_anomaly_busy_requires_head_move": {
+      "defect": "Withhold the Busy code for Retry::Later unless the head also moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "if conflict_retry_step(retry, head_moved, structural, remedy) { Some(code) } else { None }",
+          "replace": "if head_moved && conflict_retry_step(retry, head_moved, structural, remedy) { Some(code) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "function": "conflict_busy_step",
           "category": "postcondition not satisfied"
         }
       ]

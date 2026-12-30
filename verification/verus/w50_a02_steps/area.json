@@ -18,6 +18,7 @@
     "proof::causes_w50_step::fork_spent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::pressure_step": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::consistent": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+    "proof::causes_w50_step::reason_step": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::causes_w50_step::fallback": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
     "proof::changes_step::event_evidence": "rust/crates/adapter-api/src/typed/changes/changes_step.rs",
     "proof::submit_refusal_w50_step::unnamed": "rust/crates/adapter-api/src/typed/submit_refusal/submit_refusal_w50_step.rs",
@@ -111,6 +112,23 @@
         {
           "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
           "function": "consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bare_refusal_loses_class": {
+      "defect": "Reconstruct every unwitnessed refusal with matching effects as a conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "if consistent(same, None) { Some(ReasonSource::Bare(class)) } else { None }",
+          "replace": "if consistent(same, None) { Some(ReasonSource::Bare(Class::Conflict)) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "function": "reason_step",
           "category": "postcondition not satisfied"
         }
       ]
