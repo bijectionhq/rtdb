@@ -5,10 +5,16 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 
 extern crate self as rtdb_scalar;
+#[path = "../../../rust/crates/scalar/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/scalar/src/byte_order_keys.rs"]
+pub mod byte_order_keys;
 #[path = "../../../rust/crates/value/src/record_field.rs"]
 pub mod record_field;
 #[path = "../../../rust/crates/value/src/database/identity.rs"]
 pub mod database;
+#[path = "../../../rust/crates/value/src/database/order.rs"]
+mod database_order;
 
 #[path = "../../../rust/crates/scalar/src/varint.rs"]
 pub mod varint;

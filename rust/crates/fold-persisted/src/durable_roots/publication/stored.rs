@@ -19,9 +19,8 @@ use rtdb_storage_encoding::coord::{DatabaseId, WriterEpoch};
 use vstd::prelude::*;
 
 /// The terms an object was put under. They describe a claim and prove nothing alone.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
     pub database: DatabaseId,
     /// The writer epoch that made the claim, or that gave it to the worker that did.
@@ -32,8 +31,8 @@ pub struct Claim {
 
 /// The object that `T` names was put under `claim`, and the put was confirmed. That stays true. Whether the object is
 /// still protected is asked of the claim ([`Stored::outlasting`]).
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct Stored<T> {
     named: T,
     claim: Claim,
@@ -45,8 +44,8 @@ pub struct Stored<T> {
 /// ends. So it is asked last before the append, and it keeps the claim. [`Self::append_by`] gives the object only to that
 /// writer of that database, together with the deadline, and the keepers refuse the append from the deadline on. A
 /// writer that was stopped and has heard no keeper since is caught by that too.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct PublishableNow<T> {
     named: T,
     claim: Claim,
