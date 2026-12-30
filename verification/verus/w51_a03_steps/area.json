@@ -16,6 +16,16 @@
     "proof::laws::completed_work_survives_the_next_position": "verification/verus/w51_a03_steps/laws.rs"
   },
   "controls": {
+    "lose_completed_position": {
+      "defect": "Ignore a completed position that reached a member.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "earlier || (complete && reached)", "replace": "earlier"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "function": "made_progress", "category": "postcondition not satisfied"}]
+    },
+    "forget_earlier_on_miss": {
+      "defect": "Discard earlier progress when the next position reaches no member.",
+      "mutate": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "find": "earlier || (complete && reached)", "replace": "(earlier || complete) && reached"}],
+      "expect": [{"file": "rust/crates/erasure/src/passes/erasure/erasure_w51_step.rs", "function": "made_progress", "category": "postcondition not satisfied"}]
+    },
     "w51-a03-count-waiting": {
       "defect": "Count a reached but incomplete position as progress.",
       "mutate": [

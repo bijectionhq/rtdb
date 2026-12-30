@@ -22,6 +22,41 @@
     "proof::laws::caller_occupies_one_worker": "verification/verus/w50_a20_steps/laws.rs"
   },
   "controls": {
+    "exceed_requested_siblings": {
+      "defect": "Start every available sibling even when fewer were requested.",
+      "mutate": [{"file": "rust/crates/host/src/runtime/runtime_w50_step.rs", "find": "if requested < available { requested } else { available }", "replace": "available"}],
+      "expect": [{"file": "rust/crates/host/src/runtime/runtime_w50_step.rs", "function": "batch_siblings", "category": "postcondition not satisfied"}]
+    },
+    "leave_all_slots_idle": {
+      "defect": "Respect both upper bounds but allocate no siblings when both bounds are positive.",
+      "mutate": [{"file": "rust/crates/host/src/runtime/runtime_w50_step.rs", "find": "if requested < available { requested } else { available }", "replace": "0"}],
+      "expect": [{"file": "rust/crates/host/src/runtime/runtime_w50_step.rs", "function": "batch_siblings", "category": "postcondition not satisfied"}]
+    },
+    "zero_matching_budget": {
+      "defect": "Return zero in place of the matching execution budget.",
+      "mutate": [{"file": "rust/crates/host/src/runtime/runtime_w50_step.rs", "find": "    Some(configured)\n}", "replace": "    Some(0)\n}"}],
+      "expect": [{"file": "rust/crates/host/src/runtime/runtime_w50_step.rs", "function": "execution_budget", "category": "postcondition not satisfied"}]
+    },
+    "ignore_stale_writer": {
+      "defect": "Ignore a stale writer notice when no parking or retirement notice accompanies it.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "find": "if scoped_retirement || stale || parking || forwarded {", "replace": "if scoped_retirement || parking || forwarded {"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "function": "retry_writer", "category": "postcondition not satisfied"}]
+    },
+    "ignore_wire_retirement": {
+      "defect": "Ignore retirement scope on the wire when the decoded reply has no scope.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "find": "if scoped_retirement || stale || parking || forwarded {", "replace": "if stale || parking || forwarded {"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "function": "retry_writer", "category": "postcondition not satisfied"}]
+    },
+    "retry_unrelated_reply": {
+      "defect": "Retry an unrelated reply without any writer notice.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "find": "Writer::Other => false,", "replace": "Writer::Other => true,"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "function": "retry_writer", "category": "postcondition not satisfied"}]
+    },
+    "ignore_wake_pressure": {
+      "defect": "Stop retrying on wake pressure alone.",
+      "mutate": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "find": "Writer::Fenced | Writer::Redirected | Writer::WakePressure => true,", "replace": "Writer::Fenced | Writer::Redirected => true,\n        Writer::WakePressure => false,"}],
+      "expect": [{"file": "rust/crates/client/src/answers/answers_w40_step.rs", "function": "retry_writer", "category": "postcondition not satisfied"}]
+    },
     "w50_a20_independent_budget": {
       "defect": "Validate the second execution budget against itself.",
       "mutate": [{"file": "verification/verus/w50_a20_steps/laws.rs", "find": "budget_matches(second, configured)", "replace": "budget_matches(second, second)"}],

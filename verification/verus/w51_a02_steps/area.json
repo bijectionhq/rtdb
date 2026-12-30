@@ -21,6 +21,31 @@
     "proof::versions_w51_step::after_deletion": "rust/crates/blob/src/provider/versions/versions_w51_step.rs"
   },
   "controls": {
+    "accept_outside_prefix": {
+      "defect": "Treat an out-of-prefix version as an ordinary neighbor.",
+      "mutate": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if !in_prefix || !fresh { return Err(()); }", "replace": "if !fresh { return Err(()); }"}],
+      "expect": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "function": "select_target", "category": "postcondition not satisfied"}]
+    },
+    "accept_repeated_target": {
+      "defect": "Accept an exact target already seen in the listing.",
+      "mutate": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if !in_prefix || !fresh { return Err(()); }", "replace": "if !in_prefix || (!fresh && !exact) { return Err(()); }"}],
+      "expect": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "function": "select_target", "category": "postcondition not satisfied"}]
+    },
+    "lose_first_current": {
+      "defect": "Retire the first current version among the older versions.",
+      "mutate": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "Some(true) => Placement::Current,", "replace": "Some(true) => Placement::Older,"}],
+      "expect": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    },
+    "discard_older_without_current": {
+      "defect": "Drop all older versions when no current version was listed.",
+      "mutate": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if let Some(last) = current { order.push(last); }", "replace": "if let Some(last) = current { order.push(last); } else { return Vec::new(); }"}],
+      "expect": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "function": "deletion_order", "category": "postcondition not satisfied"}]
+    },
+    "ignore_accepted_deletion": {
+      "defect": "Fail to record the first accepted deletion.",
+      "mutate": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "find": "if accepted { true } else { changed }", "replace": "changed"}],
+      "expect": [{"file": "rust/crates/blob/src/provider/versions/versions_w51_step.rs", "function": "after_deletion", "category": "postcondition not satisfied"}]
+    },
     "law_stale_deletion_current": {
       "defect": "Allow a stale exact version to reserve the last deletion.",
       "mutate": [{"file": "verification/verus/w51_a02_steps/laws.rs", "find": "in_prefix && exact && fresh && latest", "replace": "in_prefix && exact && latest"}],

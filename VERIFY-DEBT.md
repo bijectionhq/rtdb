@@ -894,6 +894,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Confirm solver evidence for `read_only_refusal`, and that its two new controls compile and fail only its postcondition.
   Least certain is `read_only_refusal_discloses_every_named_reason`, which leaves the closure parameter unused.
 
+- [ ] **test(bindings): distinguish failover version outcomes and challenge 30 more decision branches (2026-12-30)** Central verification remains pending for the bindings gate and controls in `w39_c03_steps`, `w50_a06_steps`, `w50_a20_steps`, `w51_a02_steps`, `w51_a03_steps` and `w51_a04_steps`.
+  Confirm each mutation fails only the named postcondition, including both early returns on scan reservation overflow.
+  The duplicate-version mutation remains in `w40_c06_steps` as `adapter_unique_version`, while `w39_c03_steps` now discards the sole version.
+
 - [ ] **test(bindings): challenge the last four required functions without a control and drop three repeated controls (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `ingress_route`, `writer_access`, `restore_spans`, `system_time`, `canonical_codec` and `idle_codec`.
   Confirm that the four new controls fail only the postcondition of `work` or `Serving::replayed`.
   Least certain are the two on `work`, a `dual_spec` function: its callers in the same area must not fail with it.

@@ -22,6 +22,61 @@
     "proof::laws::a_fragment_needs_one_whole_partition": "verification/verus/w51_a04_steps/laws.rs"
   },
   "controls": {
+    "accelerate_sliced_scan": {
+      "defect": "Use point acceleration for a sliced scan.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "nullness_empty && !shared && !restricted && !sliced", "replace": "nullness_empty && !shared && !restricted"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "accelerate", "category": "postcondition not satisfied"}]
+    },
+    "accelerate_restricted_scan": {
+      "defect": "Accelerate a restricted scan that has no other constraints.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "nullness_empty && !shared && !restricted && !sliced", "replace": "nullness_empty && !shared && !sliced"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "accelerate", "category": "postcondition not satisfied"}]
+    },
+    "accelerate_with_null_tests": {
+      "defect": "Bypass null tests on the point path.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "nullness_empty && !shared && !restricted && !sliced", "replace": "!shared && !restricted && !sliced"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "accelerate", "category": "postcondition not satisfied"}]
+    },
+    "claim_with_null_tests": {
+      "defect": "Claim an index read despite pending null tests.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!admission_only && nullness_empty && !restricted", "replace": "!admission_only && !restricted"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "can_claim", "category": "postcondition not satisfied"}]
+    },
+    "rank_before_pushdown": {
+      "defect": "Count a nomination before resolving pushed filters.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "expires || pushed || predicates || points", "replace": "expires || predicates || points"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "residual", "category": "postcondition not satisfied"}]
+    },
+    "rank_before_predicates": {
+      "defect": "Count a nomination before resolving residual predicates.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "expires || pushed || predicates || points", "replace": "expires || pushed || points"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "residual", "category": "postcondition not satisfied"}]
+    },
+    "split_text_scan": {
+      "defect": "Distribute a scan that needs text filtering.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!points && !text && partitions == 1 && !overlays && !transaction", "replace": "!points && partitions == 1 && !overlays && !transaction"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "can_split", "category": "postcondition not satisfied"}]
+    },
+    "split_overlay_scan": {
+      "defect": "Distribute a scan whose overlays must stay local.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!points && !text && partitions == 1 && !overlays && !transaction", "replace": "!points && !text && partitions == 1 && !transaction"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "can_split", "category": "postcondition not satisfied"}]
+    },
+    "split_transaction_scan": {
+      "defect": "Distribute a scan inside a transaction.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "!points && !text && partitions == 1 && !overlays && !transaction", "replace": "!points && !text && partitions == 1 && !overlays"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "can_split", "category": "postcondition not satisfied"}]
+    },
+    "reserve_after_name_overflow": {
+      "defect": "Treat a database and schema length overflow as a successful reservation.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "database.checked_add(schema) {\n        Some(n) => n,\n        None => return None,", "replace": "database.checked_add(schema) {\n        Some(n) => n,\n        None => return Some(0),"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "scan_bytes", "category": "postcondition not satisfied"}]
+    },
+    "reserve_after_table_overflow": {
+      "defect": "Ignore overflow when adding the table name to the reservation.",
+      "mutate": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "find": "names.checked_add(table) {\n        Some(n) => n,\n        None => return None,", "replace": "names.checked_add(table) {\n        Some(n) => n,\n        None => return Some(names),"}],
+      "expect": [{"file": "rust/crates/query/src/scan/open/open_w51_step.rs", "function": "scan_bytes", "category": "postcondition not satisfied"}]
+    },
     "law_point_restriction_lost": {
       "defect": "Drop the restriction when ruling out point acceleration.",
       "mutate": [{"file": "verification/verus/w51_a04_steps/laws.rs", "find": "!point_eligible(nullness_empty, shared, true, sliced),", "replace": "!point_eligible(nullness_empty, shared, false, sliced),"}],

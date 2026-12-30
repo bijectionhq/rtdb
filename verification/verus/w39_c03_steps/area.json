@@ -32,12 +32,12 @@
   "controls": {
     "reject_first_id": {
       "defect": "Reject the first nonzero certificate ID.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "find": "id != 0", "replace": "id > 1"}],
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "find": "fn is_named(id: u128) -> bool {\n    id != 0\n}", "replace": "fn is_named(id: u128) -> bool {\n    id > 1\n}"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "function": "is_named", "category": "postcondition not satisfied"}]
     },
-    "accept_duplicate_version": {
-      "defect": "Keep the first version despite a duplicate database entry.",
-      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "find": "if another { None } else { first }", "replace": "first"}],
+    "discard_unique_version": {
+      "defect": "Discard the only version listed for a database.",
+      "mutate": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "find": "if another { None } else { first }", "replace": "None"}],
       "expect": [{"file": "rust/crates/adapter-api/src/evidence/failover/failover_w40_step.rs", "function": "unique_version", "category": "postcondition not satisfied"}]
     },
     "lose_disposal": {

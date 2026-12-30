@@ -25,6 +25,31 @@
     "proof::laws::a_covered_replay_needs_no_range_rows": "verification/verus/w50_a06_steps/laws.rs"
   },
   "controls": {
+    "collapse_probe_to_end": {
+      "defect": "Skip every start except the last one in the support interval.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "find": "(from, to - 1, false)", "replace": "(to - 1, to - 1, false)"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "function": "support_probe", "category": "postcondition not satisfied"}]
+    },
+    "resume_streaming_range": {
+      "defect": "Resume a streaming range without its full witness.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "find": "    !point && !streaming\n", "replace": "    !point\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "function": "seek_cursor", "category": "postcondition not satisfied"}]
+    },
+    "skip_delivered_range": {
+      "defect": "Skip a delivered range row when it is not a recorded point.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "find": "    deliver || (point && recorded)\n", "replace": "    point && recorded\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "function": "materialize", "category": "postcondition not satisfied"}]
+    },
+    "materialize_recorded_range": {
+      "defect": "Fetch an undelivered range row solely because it was recorded.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "find": "    deliver || (point && recorded)\n", "replace": "    deliver || recorded\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "function": "materialize", "category": "postcondition not satisfied"}]
+    },
+    "finish_empty_cover": {
+      "defect": "Stop fetching rows even when neither replay nor further delivery justifies stopping.",
+      "mutate": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "find": "    replay || more\n", "replace": "    true\n"}],
+      "expect": [{"file": "rust/crates/read/src/read/series/series_w50_step.rs", "function": "covered", "category": "postcondition not satisfied"}]
+    },
     "w50-a06-split-points": {
       "defect": "Allow a named point filter to split into fragments.",
       "mutate": [{"file": "verification/verus/w50_a06_steps/laws.rs", "find": "!fragment_eligible(true, text, 1, false, false)", "replace": "fragment_eligible(true, text, 1, false, false)"}],
