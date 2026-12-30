@@ -8,6 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::packed_cells::PackedCells::its_cells_are_cut_from_its_bytes": "rust/crates/format/src/packed_cells.rs",
+    "proof::packed_cells::a_cell_is_added": "rust/crates/format/src/packed_cells.rs",
     "proof::packed_cells::Cuts::new": "rust/crates/format/src/packed_cells.rs",
     "proof::packed_cells::Cuts::total": "rust/crates/format/src/packed_cells.rs",
     "proof::packed_cells::Cuts::push": "rust/crates/format/src/packed_cells.rs",

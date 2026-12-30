@@ -57562,6 +57562,9 @@
         "rtdb_fold_persisted::persisted::read_set::feed::spans::first_apart": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::headed": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::cell_order": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::spans::alone": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::spans::apart": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::spans::around": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::below": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::cells": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::common": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
@@ -57573,6 +57576,7 @@
         "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_ids": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_keys": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::one_key": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+        "rtdb_fold_persisted::persisted::read_set::feed::spans::one_more": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::place": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::selected": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
         "rtdb_fold_persisted::persisted::read_set::feed::spans::spans_step::coalesced": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans_step.rs",
@@ -62364,6 +62368,34 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/prefetch_step.rs",
           "find": "    if history { i64::MIN } else { cut }\n",
           "replace": "    cut\n"
+        },
+        "feed_spans_alone": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::alone",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    ensures key == lo,",
+          "replace": "    ensures key == lo, lo.len() > 0,",
+          "defect": "Exclude the empty key from singleton ranges."
+        },
+        "feed_spans_apart": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::apart",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    ensures separated(out),",
+          "replace": "    ensures separated(out), both is Some,",
+          "defect": "Require disjoint ranges to coalesce."
+        },
+        "feed_spans_around": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::around",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "        !lex::before(b, a) && lex::before(b, c) ==> lex::before(a, c),",
+          "replace": "        !lex::before(b, a) && lex::before(b, c) ==> lex::before(a, c), !lex::before(b, a) && !lex::before(c, b) ==> lex::before(a, c),",
+          "defect": "Turn a non-strict chain into a strict ordering."
+        },
+        "feed_spans_one_more": {
+          "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::one_more",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+          "find": "    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)),",
+          "replace": "    ensures covered(spans.push(next), test) == (covered(spans, test) || test(next)), test(next) ==> !covered(spans, test),",
+          "defect": "Exclude overlap between the appended span and prior coverage."
         },
         "a range with a later end is taken for one key": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::one_key",
@@ -71922,6 +71954,8 @@
         "rtdb_format::batch_ipc::fragment::length_prefix": "rust/crates/format/src/batch_ipc/fragment.rs",
         "rtdb_format::batch_ipc::frames::an_end_of_an_end": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::Misread::reason": "rust/crates/format/src/batch_ipc/frames.rs",
+        "rtdb_format::batch_ipc::frames::a_big_endian_number_has_one_form": "rust/crates/format/src/batch_ipc/frames.rs",
+        "rtdb_format::batch_ipc::frames::a_definition_is_in_front": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::begins_with": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::frame_length": "rust/crates/format/src/batch_ipc/frames.rs",
         "rtdb_format::batch_ipc::frames::gap": "rust/crates/format/src/batch_ipc/frames.rs",
@@ -72076,8 +72110,10 @@
         "rtdb_format::entity_history::entity_history_step::written_length": "rust/crates/format/src/entity_history/entity_history_step.rs",
         "rtdb_format::entity_history::tiling::tiles_at": "rust/crates/format/src/entity_history/tiling.rs",
         "rtdb_format::entity_history::tiling::Tiling::accept": "rust/crates/format/src/entity_history/tiling.rs",
+        "rtdb_format::entity_history::tiling::Tiling::accepted": "rust/crates/format/src/entity_history/tiling.rs",
         "rtdb_format::entity_history::tiling::Tiling::new": "rust/crates/format/src/entity_history/tiling.rs",
         "rtdb_format::entity_history::tiling::Tiling::reaches": "rust/crates/format/src/entity_history/tiling.rs",
+        "rtdb_format::entity_history::tiling::tiles_grow": "rust/crates/format/src/entity_history/tiling.rs",
         "rtdb_format::event::event_step::decision_binding_len_valid": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::digest_copy_len": "rust/crates/format/src/event/event_step.rs",
         "rtdb_format::event::event_step::document_allocation_step": "rust/crates/format/src/event/event_step.rs",
@@ -72368,10 +72404,12 @@
         "rtdb_format::packed_cells::PackedCells::get": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::into_parts": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::is_empty": "rust/crates/format/src/packed_cells.rs",
+        "rtdb_format::packed_cells::PackedCells::its_cells_are_cut_from_its_bytes": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::len": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::offsets": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::push": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::packed_cells::PackedCells::with_capacity": "rust/crates/format/src/packed_cells.rs",
+        "rtdb_format::packed_cells::a_cell_is_added": "rust/crates/format/src/packed_cells.rs",
         "rtdb_format::page_bounds::a_count_speaks_of_each_row": "rust/crates/format/src/page_bounds.rs",
         "rtdb_format::page_bounds::byte_bounds": "rust/crates/format/src/page_bounds.rs",
         "rtdb_format::page_bounds::count_present": "rust/crates/format/src/page_bounds.rs",
@@ -73422,6 +73460,48 @@
           "find": "(low & 255) as u8,",
           "replace": "(high & 255) as u8,",
           "defect": "Take the final length byte from the high word."
+        },
+        "batch_frames_a_big_endian_number_has_one_form": {
+          "function": "rtdb_format::batch_ipc::frames::a_big_endian_number_has_one_form",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "ensures be_bytes(n).len() == 4, be_number(be_bytes(n)) == n,",
+          "replace": "ensures be_bytes(n).len() == 4, be_number(be_bytes(n)) == n, be_bytes(n)[0] == (n & 255) as u8,",
+          "defect": "Put the least significant byte first in a big-endian length."
+        },
+        "batch_frames_a_definition_is_in_front": {
+          "function": "rtdb_format::batch_ipc::frames::a_definition_is_in_front",
+          "file": "rust/crates/format/src/batch_ipc/frames.rs",
+          "find": "ensures definition_in(rest) matches Some((_, body)) ==> ends(whole, body),",
+          "replace": "ensures definition_in(rest) matches Some((_, body)) ==> ends(whole, body) && body == rest,",
+          "defect": "Leave the schema header in the decoded body."
+        },
+        "history_tiling_accepted": {
+          "function": "rtdb_format::entity_history::tiling::Tiling::accepted",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "        ensures tiles(spans, limit),",
+          "replace": "        ensures tiles(spans, limit), end_of(spans) == limit,",
+          "defect": "Treat an accepted prefix as a complete object."
+        },
+        "history_tiling_tiles_grow": {
+          "function": "rtdb_format::entity_history::tiling::tiles_grow",
+          "file": "rust/crates/format/src/entity_history/tiling.rs",
+          "find": "    ensures tiles(spans.push(span), limit),",
+          "replace": "    ensures tiles(spans.push(span), limit), follows(spans.push(span), span, limit),",
+          "defect": "Accept a duplicate range after the range itself."
+        },
+        "packed_cells_its_cells_are_cut_from_its_bytes": {
+          "function": "rtdb_format::packed_cells::PackedCells::its_cells_are_cut_from_its_bytes",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "            self.cells() == cells_of(self.ends(), self.bytes()),",
+          "replace": "            self.cells() == cells_of(self.ends(), self.bytes()), self.cells().len() == self.ends().len(),",
+          "defect": "Count the initial offset as a cell."
+        },
+        "packed_cells_a_cell_is_added": {
+          "function": "rtdb_format::packed_cells::a_cell_is_added",
+          "file": "rust/crates/format/src/packed_cells.rs",
+          "find": "        cells_of(offsets.push(end), data + more) == cells_of(offsets, data).push(more),",
+          "replace": "        cells_of(offsets.push(end), data + more) == cells_of(offsets, data).push(more), end == more.len(),",
+          "defect": "Measure the new cut from the last cell instead of the start of the buffer."
         },
         "format_frame_reverses_schema_kind": {
           "function": "rtdb_format::batch_ipc::frames::write_head",

@@ -14,6 +14,13 @@
     "persisted::read_set::spans"
   ],
   "required_functions": {
+    "proof::persisted::read_set::spans::alone": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::apart": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::around": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::cell_order": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::first_apart": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::headed": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
+    "proof::persisted::read_set::spans::one_more": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
     "proof::persisted::read_set::spans::below": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
     "proof::persisted::read_set::spans::cells": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
     "proof::persisted::read_set::spans::common": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",

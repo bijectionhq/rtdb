@@ -14346,6 +14346,9 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Run the bindings gate and the controls for `decimal_row`, including the 24 new controls for byte encoding and signed arithmetic.
   Verify `rust/crates/lang` and `rust/crates/scalar` in place and confirm that the six new language controls and five wide arithmetic controls fail their named postconditions.
   Only `git diff --check` ran locally.
+- [ ] **test(bindings) (2026-12-30)** Run the bindings gate and the baselines and controls for `batch_frames`, `history_tiling`, `packed_cells` and `feed_spans`.
+  Confirm that the 15 newly required proofs also pass in place and that each new control fails in its named proof, six in `rtdb-format` and four in `rtdb-fold-persisted`.
+  Only `git diff --check` ran locally.
 - **test(bindings): 60 further lemmas of 38 areas are challenged (2026-12-30, by reading).** Each is a contracted lemma in a mounted file that no control expected to fail, and that its area does not name in `required_functions`.
   Each edit keeps the shipped conclusion and adds a false one, so callers keep what they rely on. A counterexample to each was looked for by reading.
   Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim.

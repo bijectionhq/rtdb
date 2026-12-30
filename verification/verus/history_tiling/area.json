@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::tiling::Tiling::accepted": "rust/crates/format/src/entity_history/tiling.rs",
+    "proof::tiling::tiles_at": "rust/crates/format/src/entity_history/tiling.rs",
+    "proof::tiling::tiles_grow": "rust/crates/format/src/entity_history/tiling.rs",
     "proof::tiling::Tiling::new": "rust/crates/format/src/entity_history/tiling.rs",
     "proof::tiling::Tiling::accept": "rust/crates/format/src/entity_history/tiling.rs",
     "proof::tiling::Tiling::reaches": "rust/crates/format/src/entity_history/tiling.rs",

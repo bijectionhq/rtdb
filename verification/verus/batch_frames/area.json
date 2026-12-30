@@ -7,6 +7,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::frames::a_big_endian_number_has_one_form": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::a_definition_is_in_front": "rust/crates/format/src/batch_ipc/frames.rs",
+    "proof::frames::an_end_of_an_end": "rust/crates/format/src/batch_ipc/frames.rs",
     "proof::frames::number": "rust/crates/format/src/batch_ipc/frames.rs",
     "proof::frames::is_zero": "rust/crates/format/src/batch_ipc/frames.rs",
     "proof::frames::frame_length": "rust/crates/format/src/batch_ipc/frames.rs",
