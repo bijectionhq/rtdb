@@ -682,6 +682,7 @@ fn holds_named<S: Ord, T: KeyOf<S>>(set: &BTreeSet<S>, _item: &T, name: &S) -> b
             && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
             &&& btree_set_inv(final(set))
             &&& out == old(set).has(*_item)
+            &&& (if out { final(set)@.insert(<T as Stored<S>>::stored(*_item)) } else { final(set)@ }) == old(set)@
             &&& membership_transition(old(set).has(*_item), true, out, final(set).has(*_item))
             &&& forall|other: T| #[trigger] final(set).has(other) == edited_member(other == *_item, old(set).has(other), true)
         },
@@ -693,6 +694,11 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
         if <T as Lent<S>>::lent(*_item, *name) && faithful_name::<S, T>(*_item)
             && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
             assert(*name == <T as Stored<S>>::stored(*_item));
+            if removed {
+                assert(set@.insert(*name) =~= old(set)@);
+            } else {
+                assert(set@ =~= old(set)@);
+            }
             assert forall|other: T| #[trigger] set.has(other) == edited_member(other == *_item, old(set).has(other), true) by {
                 <T as Stored<S>>::same_name(*_item, other);
             }
@@ -703,11 +709,17 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
 
 /// Lookup and removal both return the entry at the borrowed name, including absence.
 /// For removal, a point edit at a faithful stored name clears exactly the caller's key.
+/// Reinstalling the returned entry restores every probe if the library returned the old entry.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: &S| #[trigger] call_requires(lookup, (name,)),
     ensures
         exists|name: S| <K as Lent<S>>::lent(*key, name)
             && #[trigger] call_ensures(lookup, (&name,), out)
+            && (faithful_name::<S, K>(*key) ==> forall|other: K, prior: Option<V>|
+                (*key == other ==> prior == out) ==> {
+                    let edited = #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, None::<V>);
+                    defined_entry(*key, other, edited, out) == prior
+                })
             && (faithful_name::<S, K>(*key) ==> forall|other: K, prior: Option<V>|
                 #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, None::<V>)
                     == defined_entry(*key, other, prior, None::<V>)),
@@ -726,11 +738,17 @@ fn lookup_named<S, K: KeyOf<S>, V, F: FnOnce(&S) -> Option<V>>(key: &K, lookup: 
 
 /// Pass the payload unchanged under a name lent by the key and return the library's prior value.
 /// A point edit at a faithful stored name replaces exactly the caller's entry.
+/// Reinstalling the displaced entry also undoes a first insertion when that entry was absent.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|name: S| #[trigger] call_requires(insert, (name, made)),
     ensures
         exists|name: S| <K as Lent<S>>::lent(key, name)
             && #[trigger] call_ensures(insert, (name, made), out)
+            && (faithful_name::<S, K>(key) ==> forall|other: K, prior: Option<V>|
+                (key == other ==> prior == out) ==> {
+                    let edited = #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, Some(made));
+                    defined_entry(key, other, edited, out) == prior
+                })
             && (faithful_name::<S, K>(key) ==> forall|other: K, prior: Option<V>|
                 #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, Some(made))
                     == defined_entry(key, other, prior, Some(made))),
@@ -759,6 +777,7 @@ fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: 
         }),
         faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
             &&& out == !old(set).has(item)
+            &&& (if out { final(set)@.remove(<T as Stored<S>>::stored(item)) } else { final(set)@ }) == old(set)@
             &&& membership_transition(old(set).has(item), false, out, final(set).has(item))
             &&& forall|other: T| #[trigger] final(set).has(other) == edited_member(other == item, old(set).has(other), false)
         },
@@ -770,6 +789,11 @@ fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     proof! {
         if faithful_name::<S, T>(item) && obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) {
             assert(name == <T as Stored<S>>::stored(item));
+            if fresh {
+                assert(set@.remove(name) =~= old(set)@);
+            } else {
+                assert(set@ =~= old(set)@);
+            }
             assert forall|other: T| #[trigger] set.has(other) == edited_member(other == item, old(set).has(other), false) by {
                 <T as Stored<S>>::same_name(item, other);
             }
@@ -803,14 +827,38 @@ spec fn group_boundary<S>(name: S, prior: Option<S>, removing: bool, changed: bo
     }
 }
 
+/// Undo only a change.
+/// Reversing a repeated insertion or a missed removal would corrupt the snapshot.
+spec fn restores_members<S>(stored: S, prior: Option<S>, removing: bool, changed: bool) -> bool {
+    forall|keys: Set<S>| #[trigger] keys.contains(stored) == (prior is Some) ==> {
+        let edited = if removing { keys.remove(stored) } else { keys.insert(stored) };
+        let undone = if removing { edited.insert(stored) } else { edited.remove(stored) };
+        (if changed { undone } else { edited }) == keys
+    }
+}
+
 proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bool)
     ensures
         persistent_edit(item, prior, removing, if removing { prior is Some } else { prior is None }),
         group_boundary(<T as Stored<S>>::stored(item), prior, removing, if removing { prior is Some } else { prior is None }),
+        restores_members(<T as Stored<S>>::stored(item), prior, removing, if removing { prior is Some } else { prior is None }),
 {
     let name = <T as Stored<S>>::stored(item);
     assert forall|other: T| (#[trigger] <T as Stored<S>>::stored(other) == name) == (other == item) by {
         <T as Stored<S>>::same_name(other, item);
+    }
+    assert forall|keys: Set<S>| #[trigger] keys.contains(name) == (prior is Some) implies {
+        let edited = if removing { keys.remove(name) } else { keys.insert(name) };
+        let undone = if removing { edited.insert(name) } else { edited.remove(name) };
+        (if (prior is Some) == removing { undone } else { edited }) == keys
+    } by {
+        if prior is Some {
+            assert(keys.remove(name).insert(name) =~= keys);
+            assert(keys.insert(name) =~= keys);
+        } else {
+            assert(keys.insert(name).remove(name) =~= keys);
+            assert(keys.remove(name) =~= keys);
+        }
     }
     let empty = Set::<S>::empty();
     let singleton = empty.insert(name);
@@ -843,7 +891,8 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
         faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None)
             && persistent_edit(item, prior, false, out)
-            && group_boundary(<T as Stored<S>>::stored(item), prior, false, out),
+            && group_boundary(<T as Stored<S>>::stored(item), prior, false, out)
+            && restores_members(<T as Stored<S>>::stored(item), prior, false, out),
 ))]
 fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: F) -> bool {
     let name = item.into_stored();
@@ -862,7 +911,8 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
         faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some)
             && persistent_edit(*item, prior, true, out)
-            && group_boundary(<T as Stored<S>>::stored(*item), prior, true, out),
+            && group_boundary(<T as Stored<S>>::stored(*item), prior, true, out)
+            && restores_members(<T as Stored<S>>::stored(*item), prior, true, out),
 ))]
 fn leave_persistent<S, T: KeyOf<S>, F: FnOnce(&S) -> Option<S>>(item: &T, remove: F) -> bool {
     let removed = lookup_named(item, remove);

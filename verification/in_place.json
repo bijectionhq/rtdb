@@ -190286,6 +190286,48 @@
           "find": "    item.with_ref(operation)",
           "replace": "    !item.with_ref(operation)"
         },
+        "keyed_enter_named_undo": {
+          "function": "rtdb_storage_encoding::keyed::enter_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.remove(<T as Stored<S>>::stored(item)) } else { final(set)@ })",
+          "replace": "(if !out { final(set)@.remove(<T as Stored<S>>::stored(item)) } else { final(set)@ })",
+          "defect": "Reverses the standard set edit only when membership stayed unchanged."
+        },
+        "keyed_leave_named_undo": {
+          "function": "rtdb_storage_encoding::keyed::leave_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.insert(<T as Stored<S>>::stored(*_item)) } else { final(set)@ })",
+          "replace": "(if !out { final(set)@.insert(<T as Stored<S>>::stored(*_item)) } else { final(set)@ })",
+          "defect": "Reverses the standard set edit only when membership stayed unchanged."
+        },
+        "keyed_lookup_named_undo": {
+          "function": "rtdb_storage_encoding::keyed::lookup_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "defined_entry(*key, other, edited, out) == prior",
+          "replace": "defined_entry(*key, other, edited, None::<V>) == prior",
+          "defect": "Undoing a removal discards the displaced value at the edited key."
+        },
+        "keyed_replace_named_undo": {
+          "function": "rtdb_storage_encoding::keyed::replace_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "defined_entry(key, other, edited, out) == prior",
+          "replace": "defined_entry(key, other, edited, None::<V>) == prior",
+          "defect": "Undoing a replacement discards the displaced value at the edited key."
+        },
+        "keyed_enter_persistent_undo": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "restores_members(<T as Stored<S>>::stored(item), prior, false, out)",
+          "replace": "restores_members(<T as Stored<S>>::stored(item), prior, false, !out)",
+          "defect": "Undo reverses a no-op and skips the insert that changed membership."
+        },
+        "keyed_leave_persistent_undo": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "restores_members(<T as Stored<S>>::stored(*item), prior, true, out)",
+          "replace": "restores_members(<T as Stored<S>>::stored(*item), prior, true, !out)",
+          "defect": "Undo reverses a no-op and skips the remove that changed membership."
+        },
         "keyed_lookup_named_restores_displaced": {
           "function": "rtdb_storage_encoding::keyed::lookup_named",
           "file": "rust/crates/storage-encoding/src/keyed.rs",

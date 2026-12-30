@@ -1673,6 +1673,74 @@
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    item.with_ref(operation)", "replace": "    false"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "probe_named", "category": "postcondition not satisfied"}]
     },
+    "keyed_enter_named_undo": {
+      "defect": "Reverses the standard set edit only when membership stayed unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.remove(<T as Stored<S>>::stored(item)) } else { final(set)@ })",
+          "replace": "(if !out { final(set)@.remove(<T as Stored<S>>::stored(item)) } else { final(set)@ })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "enter_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_leave_named_undo": {
+      "defect": "Reverses the standard set edit only when membership stayed unchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "(if out { final(set)@.insert(<T as Stored<S>>::stored(*_item)) } else { final(set)@ })",
+          "replace": "(if !out { final(set)@.insert(<T as Stored<S>>::stored(*_item)) } else { final(set)@ })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "leave_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_lookup_named_undo": {
+      "defect": "Undoing a removal discards the displaced value at the edited key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "defined_entry(*key, other, edited, out) == prior",
+          "replace": "defined_entry(*key, other, edited, None::<V>) == prior"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "lookup_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_replace_named_undo": {
+      "defect": "Undoing a replacement discards the displaced value at the edited key.",
+      "mutate": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "defined_entry(key, other, edited, out) == prior",
+          "replace": "defined_entry(key, other, edited, None::<V>) == prior"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "function": "replace_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "keyed_lookup_named_restores_displaced": {
       "defect": "A removal restores the displaced entry instead of clearing the requested key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "== defined_entry(*key, other, prior, None::<V>)),", "replace": "== defined_entry(*key, other, prior, out)),"}],
