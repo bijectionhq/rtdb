@@ -325,6 +325,8 @@
         "rtdb_adapter_api::typed::comparison_step::tag": "rust/crates/adapter-api/src/typed/comparison_step.rs",
         "rtdb_adapter_api::typed::spatial_step::relation_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
         "rtdb_adapter_api::typed::spatial_step::relation_tag_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::describe_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::summary_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::predicate_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::filter_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::rank_page_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1198,6 +1200,41 @@
           "find": "Some(8) => Some(SpatialRelation::Equals),",
           "replace": "Some(8) => Some(SpatialRelation::Overlaps),",
           "defect": "Interpret equality as overlap."
+        },
+        "adapter_describe_data_as_metadata": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::describe_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "if !matches!(shape, Shape::Describe) {",
+          "replace": "if matches!(shape, Shape::Describe) {",
+          "defect": "Route data shapes to the table-only envelope and reject Describe."
+        },
+        "adapter_describe_forgets_valid_time": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::describe_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "matches!(predicate.valid, ValidSelect::All)",
+          "replace": "true",
+          "defect": "Discard the time selection on a description."
+        },
+        "adapter_count_loses_completion": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::summary_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "Shape::CompleteCount => Some(Summary::CompleteCount),",
+          "replace": "Shape::CompleteCount => Some(Summary::Count),",
+          "defect": "Allow a complete count to return a section fragment."
+        },
+        "adapter_contributors_replay_token": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::summary_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "recipe: request.witness.recipe.as_slice(),",
+          "replace": "recipe: request.witness.sealed.as_slice(),",
+          "defect": "Use the sealed handle as its own replay recipe."
+        },
+        "adapter_contributors_restart": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::summary_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "after: &request.after,",
+          "replace": "after: &None,",
+          "defect": "Restart a resumed contributor page at the beginning."
         },
         "adapter_fusion_uses_request_predicate": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::predicate_step",

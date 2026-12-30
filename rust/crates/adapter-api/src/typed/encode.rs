@@ -333,9 +333,8 @@ fn check_continuation<'a>(
 }
 
 fn describe_query(query: &Query) -> Result<proto::Query, Status> {
-    let predicate = &query.predicate;
-    encode_step::describe_table_step(
-        &predicate.table, predicate.every_place(), predicate.valid == ValidSelect::All, predicate.filter.is_some(),
+    shape_step::describe_step(
+        &query.shape, &query.predicate, query.predicate.every_place(),
         !query.staged.is_empty(), query.section_after.is_some(),
     ).map(super::describe_to_wire).ok_or_else(|| invalid("Describe selects only a table"))
 }
@@ -509,17 +508,17 @@ fn row_shape(shape: &Shape) -> Option<proto::query::Shape> {
 
 fn summary_shape(shape: &Shape) -> Option<proto::query::Shape> {
     use proto::query as q;
-    Some(match shape {
-        Shape::Count => q::Shape::Count(proto::Empty {}),
-        Shape::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
-        Shape::CountContributors(request) => q::Shape::CountContributors(q::CountContributors {
+    use shape_step::Summary;
+    Some(match shape_step::summary_step(shape)? {
+        Summary::Count => q::Shape::Count(proto::Empty {}),
+        Summary::CompleteCount => q::Shape::CompleteCount(proto::Empty {}),
+        Summary::Contributors { token, recipe, columns, after } => q::Shape::CountContributors(q::CountContributors {
             witness: Some(proto::QueryWitness {
-                token: Bytes::copy_from_slice(&request.witness.sealed), recipe: Bytes::copy_from_slice(&request.witness.recipe),
+                token: Bytes::copy_from_slice(token), recipe: Bytes::copy_from_slice(recipe),
             }),
-            columns: request.columns.iter().cloned().collect(),
-            after: request.after.as_ref().map(super::answer::contributor_position_to_wire),
+            columns: columns.iter().cloned().collect(),
+            after: after.as_ref().map(super::answer::contributor_position_to_wire),
         }),
-        _ => return None,
     })
 }
 
@@ -644,6 +643,40 @@ mod tests {
         assert_eq!(nearest(""), Some(""));
         assert_eq!(join_name_step("", JoinName::SpatialOrigin), None);
         assert_eq!(join_name_step(&tagged, JoinName::SpatialOrigin), Some(tagged.as_str()));
+    }
+
+    #[test]
+    fn only_a_table_description_can_omit_the_data_envelope() {
+        let table = rtdb_schema::model::TableName::new("app", "counts").unwrap();
+        let mut query = Query::from(rtdb_read::read::Read::Describe { table: table.clone() });
+        assert_eq!(describe_query(&query).unwrap(), super::super::describe_to_wire(&table));
+        query.predicate.valid = ValidSelect::Present(0);
+        assert!(describe_query(&query).is_err());
+        query.predicate.valid = ValidSelect::All;
+        query.shape = Shape::Count;
+        assert!(describe_query(&query).is_err());
+    }
+
+    #[test]
+    fn contributors_keep_the_witness_projection_and_resume_position_together() {
+        use proto::query::Shape as Wire;
+        use rtdb_read::count_contributors::{Position, Request};
+
+        let position = Position { key: vec![5], valid_from: -7, delivered: 11 };
+        let request = Request {
+            witness: rtdb_read::query_witness::QueryWitness { sealed: vec![1, 2], recipe: vec![3] },
+            columns: BTreeSet::from(["amount".into()]),
+            after: Some(position.clone()),
+        };
+        let Some(Wire::CountContributors(page)) = summary_shape(&Shape::CountContributors(request)) else { panic!() };
+        assert_eq!(page.witness, Some(proto::QueryWitness {
+            token: Bytes::from_static(&[1, 2]), recipe: Bytes::from_static(&[3]),
+        }));
+        assert_eq!(page.columns, ["amount"]);
+        assert_eq!(page.after, Some(super::super::answer::contributor_position_to_wire(&position)));
+        assert!(matches!(summary_shape(&Shape::Count), Some(Wire::Count(_))));
+        assert!(matches!(summary_shape(&Shape::CompleteCount), Some(Wire::CompleteCount(_))));
+        assert!(summary_shape(&Shape::Describe).is_none());
     }
 
     #[test]

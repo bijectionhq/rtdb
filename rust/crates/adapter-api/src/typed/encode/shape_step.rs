@@ -1,13 +1,16 @@
 //! Bind the wire decisions to the original typed query and filter variants.
 
+use std::collections::BTreeSet;
+
 use rtdb_read::{
-    filter::{Column, Filter, KeyInputs, Keyset, KeysetSide, OrderKey},
+    count_contributors::Position,
+    filter::{Column, Filter, KeyInputs, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect},
     query::{Nearness, Projection, RankedCursor, SeriesDirection, Shape, SpatialArea},
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_schema::model::{F32, F64, Value};
+use rtdb_schema::model::{F32, F64, TableName, Value};
 use super::super::comparison_step;
 use super::encode_step::{self, JoinSource};
 
@@ -77,6 +80,67 @@ pub(super) fn filter_step(filter: &Filter) -> FilterForm<'_> {
 ))]
 pub(super) fn predicate_step<P>(shape: &Shape, predicate: P) -> Option<P> {
     encode_step::outer_predicate(matches!(shape, Shape::Fuse { .. }), predicate)
+}
+
+/// A table description cannot stand in for a data query or discard a selection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if (*shape) is Describe && every_place && predicate.valid is All
+        && predicate.filter is None && !staged && !continued {
+        Some(&predicate.table)
+    } else { None },
+))]
+pub(super) fn describe_step<'a>(
+    shape: &Shape, predicate: &'a Predicate, every_place: bool, staged: bool, continued: bool,
+) -> Option<&'a TableName> {
+    if !matches!(shape, Shape::Describe) {
+        return None;
+    }
+    encode_step::describe_table_step(
+        &predicate.table, every_place, matches!(predicate.valid, ValidSelect::All),
+        predicate.filter.is_some(), staged, continued,
+    )
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum Summary<'a> {
+    Count,
+    CompleteCount,
+    Contributors {
+        token: &'a [u8],
+        recipe: &'a [u8],
+        columns: &'a BTreeSet<String>,
+        after: &'a Option<Position>,
+    },
+}
+
+/// A contributor page reopens the original count with both halves of its witness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *shape {
+        Shape::Count => out == Some(Summary::Count),
+        Shape::CompleteCount => out == Some(Summary::CompleteCount),
+        Shape::CountContributors(request) =>
+            out matches Some(Summary::Contributors { token, recipe, columns, after })
+                && token@ == request.witness.sealed@ && recipe@ == request.witness.recipe@
+                && *columns == request.columns && *after == request.after,
+        _ => out is None,
+    },
+))]
+pub(super) fn summary_step(shape: &Shape) -> Option<Summary<'_>> {
+    match shape {
+        Shape::Count => Some(Summary::Count),
+        Shape::CompleteCount => Some(Summary::CompleteCount),
+        Shape::CountContributors(request) => Some(Summary::Contributors {
+            token: request.witness.sealed.as_slice(),
+            recipe: request.witness.recipe.as_slice(),
+            columns: &request.columns,
+            after: &request.after,
+        }),
+        Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. } | Shape::StrictScan { .. }
+        | Shape::Describe | Shape::InstantSeries { .. } | Shape::Aggregate { .. } | Shape::CompleteGroups { .. }
+        | Shape::Total { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. }
+        | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. }
+        | Shape::NearestJoin { .. } => None,
+    }
 }
 
 /// A strict scan resumes by cell window. The other pages carry keysets.
