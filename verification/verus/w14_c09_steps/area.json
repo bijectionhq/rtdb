@@ -70,6 +70,9 @@
     "proof::admission_step::context_result": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::advance_scope": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::replay_check": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::grant_check": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::authority_binding": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::replica_access": "rust/crates/session/src/admission/admission_step.rs",
     "proof::family_step::named_once": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i8_of": "rust/crates/tx-derive/src/family/family_step.rs",
     "proof::family_step::i16_of": "rust/crates/tx-derive/src/family/family_step.rs",
@@ -480,9 +483,14 @@
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "if cancelled { Err(()) } else { Ok(()) }", "replace": "if !cancelled { Err(()) } else { Ok(()) }"}],
       "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_start", "category": "postcondition not satisfied"}]
     },
+    "grant_check_accepts_a_refused_grant": {"defect": "A recheck passes although the grant was refused.", "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Ok(_grant) => Ok(()),\n        Err(reason) => Err(reason),", "replace": "Ok(_grant) => Ok(()),\n        Err(_) => Ok(()),"}], "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "grant_check", "category": "postcondition not satisfied"}]},
+    "authority_binding_falls_back_to_the_configured_grant": {"defect": "A capability without an attachment scope is taken for a configured account.", "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some((_, None)) => Err(denied()),", "replace": "Some((_, None)) => Ok(None),"}], "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "authority_binding", "category": "postcondition not satisfied"}]},
+    "authority_binding_forgets_a_bound_capability": {"defect": "A capability with its scope is taken for a configured account.", "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Some((permit, Some(scope))) => Ok(Some((permit, scope))),", "replace": "Some((_, Some(_))) => Ok(None),"}], "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "authority_binding", "category": "postcondition not satisfied"}]},
+    "replica_access_forgets_a_capability_of_the_same_cell": {"defect": "A capability of the same cell is taken for a configured account.", "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Ok(selected) => Ok(selected),", "replace": "Ok(_) => Ok(None),"}], "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_access", "category": "postcondition not satisfied"}]},
+    "replica_access_admits_a_foreign_cell": {"defect": "A capability of another cell reads as a configured account.", "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(()) => Err(denied()),", "replace": "Err(()) => Ok(None),"}], "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "replica_access", "category": "postcondition not satisfied"}]},
     "release_detached_receipt": {
       "defect": "Return a successful write receipt even when the attachment check failed.",
-      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(reason) => Err(reason),", "replace": "Err(_) => Ok(receipt),"}],
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Ok(()) => Ok(receipt),\n        Err(reason) => Err(reason),", "replace": "Ok(()) => Ok(receipt),\n        Err(_) => Ok(receipt),"}],
       "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "release_receipt", "category": "postcondition not satisfied"}]
     },
     "calendar_epoch_is_constant": {

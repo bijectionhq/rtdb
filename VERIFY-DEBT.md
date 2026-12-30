@@ -890,6 +890,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **fix(bindings): bind the detached receipt control to `release_receipt` and require three admission rechecks (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
+  Confirm that `release_detached_receipt` matches once and still fails only `release_receipt`.
+  Confirm solver evidence for `grant_check`, `authority_binding` and `replica_access`, and the named postcondition failures for their five new controls.
+  `section_fields` still requires the `Field` bodies as `impl&%5` to `impl&%9`, although `de08164be94` renumbered them from 0 in the in-place register: settle both from one solver report before its `Image` bodies are required.
+
 - [ ] **fix(bindings): bind two admission controls to one function each and require four admission answers (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `w14_c09_steps`.
   Confirm that `admission_reject_configured` and `lookup_access_passes_a_closed_node` match once each, and that they still fail only `replica_capability` and `lookup_access`.
   Confirm solver evidence for `request_result`, `context_result`, `advance_scope` and `replay_check`, and the named postcondition failures for their eight new controls.
