@@ -45704,6 +45704,13 @@
           "find": "        PoolState::Closed => departed,",
           "replace": "        PoolState::Closed => true,"
         },
+        "an_admitting_pool_reports": {
+          "function": "rtdb_domain::pool::lifecycle::changes_report",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "        PoolState::Closed => departed,\n        PoolState::Admitting => false,",
+          "replace": "        PoolState::Closed => departed,\n        PoolState::Admitting => true,",
+          "defect": "Report changes of a pool that is not admitted yet."
+        },
         "a_common_part_starts_with_the_earlier_range": {
           "function": "rtdb_domain::cell::interval::CellRange::intersect",
           "file": "rust/crates/domain/src/cell/interval.rs",
@@ -45805,6 +45812,13 @@
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
           "find": "        PoolState::Open if marked => Report::Reconcile,",
           "replace": "        PoolState::Open if marked => Report::Envelope,"
+        },
+        "a_drained_pool_drains_again": {
+          "function": "rtdb_domain::pool::lifecycle::report",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "if reported_empty { Report::Nothing } else { Report::Drain }",
+          "replace": "if reported_empty { Report::Drain } else { Report::Nothing }",
+          "defect": "Drain a pool that reported itself empty."
         },
         "a_measured_claim_costs_one_extra_byte": {
           "function": "rtdb_domain::claim::footprint::range::encoded_too_large",
@@ -45974,6 +45988,13 @@
           "find": "    if routes { CloseTurn::Routes } else { CloseTurn::Drain }",
           "replace": "    if routes { CloseTurn::Drain } else { CloseTurn::Drain }"
         },
+        "a_marked_close_drains_again": {
+          "function": "rtdb_domain::pool::lifecycle::close_turn",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "if marked { return CloseTurn::Reconcile; }",
+          "replace": "if marked { return CloseTurn::Drain; }",
+          "defect": "Drain a pool again that is marked already."
+        },
         "a_run_takes_the_byte_that_ends_it": {
           "function": "rtdb_domain::names::syntax::run",
           "file": "rust/crates/domain/src/names/syntax.rs",
@@ -46045,6 +46066,13 @@
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
           "find": "        AdmitStep::Admit => if took { AdmitTurn::Next(AdmitStep::Probe) } else { AdmitTurn::Refused },",
           "replace": "        AdmitStep::Admit => if took { AdmitTurn::Next(AdmitStep::Open) } else { AdmitTurn::Refused },"
+        },
+        "an_unanswered_probe_refuses": {
+          "function": "rtdb_domain::pool::lifecycle::after_admit",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "AdmitTurn::Unanswered",
+          "replace": "AdmitTurn::Refused",
+          "defect": "Report an unanswered probe as a refusal."
         },
         "an_account_has_no_name": {
           "function": "rtdb_domain::cell_account::AccountId::as_str",
@@ -46142,6 +46170,13 @@
           "find": "                PoolState::Admitting | PoolState::Open => RetireTurn::Refused,",
           "replace": "                PoolState::Admitting | PoolState::Open => RetireTurn::Ask,"
         },
+        "a_foreign_row_refuses_retirement": {
+          "function": "rtdb_domain::pool::lifecycle::retire_turn",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "return RetireTurn::Malformed;",
+          "replace": "return RetireTurn::Refused;",
+          "defect": "Report the row of another pool as a refusal."
+        },
         "an_open_pool_places_another_class": {
           "function": "rtdb_domain::pool::lifecycle::pool_places",
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
@@ -46190,6 +46225,13 @@
           "find": "        PoolState::Admitting | PoolState::Open => unreported || marked,",
           "replace": "        PoolState::Admitting | PoolState::Open => unreported,"
         },
+        "a_closed_pool_without_mark_stops_reconciliation": {
+          "function": "rtdb_domain::pool::lifecycle::reconciles",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub fn reconciles(state: PoolState, marked: bool, unreported: bool) -> bool {\n    match state {\n        PoolState::Closed => true,",
+          "replace": "pub fn reconciles(state: PoolState, marked: bool, unreported: bool) -> bool {\n    match state {\n        PoolState::Closed => marked,",
+          "defect": "Stop the reconciliation of a closed pool without a mark."
+        },
         "another_id_of_a_revocation_is_taken_as_the_known_one": {
           "function": "rtdb_domain::principal_revocation::RevocationRows::take",
           "file": "rust/crates/domain/src/principal_revocation.rs",
@@ -46219,6 +46261,13 @@
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
           "find": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => false,",
           "replace": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => commissioned,"
+        },
+        "an_unlisted_pool_serves_without_commission": {
+          "function": "rtdb_domain::pool::lifecycle::roster_serves",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => false,\n        CharterEntry::Unlisted => commissioned,",
+          "replace": "pub(super) fn roster_serves(charter: CharterEntry, commissioned: bool) -> bool {\n    match charter {\n        CharterEntry::Live { serves } => serves,\n        CharterEntry::Removed => false,\n        CharterEntry::Unlisted => !commissioned,",
+          "defect": "Serve an unlisted pool that was not commissioned."
         },
         "commission_survives_a_charter_entry": {
           "function": "rtdb_domain::pool::lifecycle::commissioned_stands",
@@ -46460,6 +46509,13 @@
           "find": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }\n    } else if left_sequence > right_sequence {",
           "replace": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }\n    } else if left_sequence >= right_sequence {"
         },
+        "a_closed_pool_is_named_first": {
+          "function": "rtdb_domain::pool::lifecycle::birth_order",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::First } else { BirthOrder::Second }",
+          "replace": "pub(super) fn birth_order(\n    left_open: bool, left_sequence: u64, right_open: bool, right_sequence: u64,\n) -> BirthOrder {\n    if left_open != right_open {\n        if left_open { BirthOrder::Second } else { BirthOrder::First }",
+          "defect": "Name a closed pool before an open one."
+        },
         "every_principal_has_the_row_of_one": {
           "function": "rtdb_domain::principal_revocation::RevocationRows::get",
           "file": "rust/crates/domain/src/principal_revocation.rs",
@@ -46567,6 +46623,13 @@
           "file": "rust/crates/domain/src/pool/lifecycle.rs",
           "find": "    else if empty && may_request { Progress::Retire }",
           "replace": "    else if empty { Progress::Retire }"
+        },
+        "a_lagging_charter_is_not_reconciled": {
+          "function": "rtdb_domain::pool::lifecycle::progress",
+          "file": "rust/crates/domain/src/pool/lifecycle.rs",
+          "find": "if !closed || charter_behind",
+          "replace": "if !closed && charter_behind",
+          "defect": "Reconcile only a pool that is both open and behind its charter."
         },
         "a_decided_bound_loses_its_time": {
           "function": "rtdb_domain::lapse::witnessed::WitnessedUpper::from_decided",
@@ -88710,6 +88773,13 @@
           "find": "    } else if has_disposing_children {\n        DisposedOutcome::RemainingChildren\n    }",
           "replace": "    } else if has_disposing_children {\n        DisposedOutcome::Gone\n    }"
         },
+        "unfinished_progress_reports_children": {
+          "function": "rtdb_gc::disposal_plan::judge_disposed_progress",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "if !is_gone {",
+          "replace": "if !is_gone && !has_disposing_children {",
+          "defect": "Report only the children of a database that is not gone."
+        },
         "drop_known_relative": {
           "function": "rtdb_gc::reach::reach_step::sharing_probe",
           "file": "rust/crates/gc/src/reach_step.rs",
@@ -89732,6 +89802,13 @@
           "replace": "        None => 0,\n",
           "defect": "Drops the first deadline that a pass observes."
         },
+        "an_earlier_deadline_is_replaced": {
+          "function": "rtdb_gc::disposal_plan::earliest_timestamp",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "                prev\n            } else {",
+          "replace": "                candidate\n            } else {",
+          "defect": "Replace an earlier deadline by the new one."
+        },
         "an_incoming_edge_is_free": {
           "function": "rtdb_gc::disposal_plan::graph_member_entries",
           "file": "rust/crates/gc/src/disposal_plan.rs",
@@ -89746,12 +89823,26 @@
           "replace": "} else if birth_admitted {",
           "defect": "Swaps the births that are admitted and those that are not."
         },
+        "a_refused_birth_is_checked_as_active": {
+          "function": "rtdb_gc::disposal_plan::judge_birth_reference",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "if birth_refused {\n        BirthRefAction::RefuseDirectly",
+          "replace": "if birth_refused {\n        BirthRefAction::CheckActive",
+          "defect": "Check a refused birth as an active one."
+        },
         "an_overdue_file_without_readers_is_an_incident": {
           "function": "rtdb_gc::disposal_plan::judge_condemned_deadline",
           "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "} else if past_deadline && has_live_reader {",
           "replace": "} else if past_deadline {",
           "defect": "Raises an incident for a file that no live reader holds."
+        },
+        "a_file_without_a_deadline_is_recorded": {
+          "function": "rtdb_gc::disposal_plan::judge_condemned_deadline",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "if !has_any_reader || !has_erase_by {",
+          "replace": "if !has_any_reader && !has_erase_by {",
+          "defect": "Record a deadline for a file that has a reader but no deadline."
         },
         "damage_without_a_key_names_an_object": {
           "function": "rtdb_gc::disposal_plan::judge_damage_incident",
@@ -89760,6 +89851,13 @@
           "replace": "} else if !has_key {",
           "defect": "Swaps damage of a named object and damage without a key."
         },
+        "damage_alone_is_ignored": {
+          "function": "rtdb_gc::disposal_plan::judge_damage_incident",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "if !is_damaged && !is_malformed {",
+          "replace": "if !is_damaged || !is_malformed {",
+          "defect": "Ignore an object that is damaged but not malformed."
+        },
         "a_lost_mark_is_not_deferred": {
           "function": "rtdb_gc::disposal_plan::judge_disposed_error",
           "file": "rust/crates/gc/src/disposal_plan.rs",
@@ -89767,12 +89865,26 @@
           "replace": "if uncertified || disposal_await || not_disposed {",
           "defect": "Fails the pass over a lost mark, which a later pass repairs."
         },
+        "an_uncertified_error_is_propagated": {
+          "function": "rtdb_gc::disposal_plan::judge_disposed_error",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "if uncertified || disposal_await || not_disposed",
+          "replace": "if (uncertified && disposal_await) || not_disposed",
+          "defect": "Propagate an error that is only uncertified."
+        },
         "a_missing_head_is_an_error": {
           "function": "rtdb_gc::disposal_plan::judge_stray_head",
           "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "} else if is_missing {",
           "replace": "} else if !is_missing {",
           "defect": "Swaps a missing head and a failed probe."
+        },
+        "a_failed_head_probe_is_missing": {
+          "function": "rtdb_gc::disposal_plan::judge_stray_head",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "StrayHeadVerdict::Error\n",
+          "replace": "StrayHeadVerdict::Missing\n",
+          "defect": "Report a failed probe as a missing head."
         },
         "a_later_pass_does_not_move_the_deadline": {
           "function": "rtdb_gc::disposal_plan::later_timestamp",
@@ -89788,6 +89900,13 @@
           "replace": "    live_children || has_edges || owes_loss\n}",
           "defect": "Disposes of a database while an edit of its lineage is pending."
         },
+        "an_owed_loss_does_not_hold_the_lineage": {
+          "function": "rtdb_gc::disposal_plan::lineage_holds_present",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    live_children || pending_edit || has_edges || owes_loss",
+          "replace": "    live_children || pending_edit || (has_edges && owes_loss)",
+          "defect": "Dispose of a database that still owes a loss."
+        },
         "a_begun_member_needs_no_birth_record": {
           "function": "rtdb_gc::disposal_plan::member_missing_birth_record",
           "file": "rust/crates/gc/src/disposal_plan.rs",
@@ -89795,12 +89914,26 @@
           "replace": "    !spent && !recorded && rooted\n}",
           "defect": "Overlooks a begun member without a birth record."
         },
+        "a_spent_member_needs_a_birth_record": {
+          "function": "rtdb_gc::disposal_plan::member_missing_birth_record",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "    !spent && !recorded && (",
+          "replace": "    !(spent && recorded) && (",
+          "defect": "Ask a spent member for a birth record."
+        },
         "an_underflow_schedules_the_last_instant": {
           "function": "rtdb_gc::disposal_plan::next_disposal_micros",
           "file": "rust/crates/gc/src/disposal_plan.rs",
           "find": "    } else {\n        i64::MIN\n    }",
           "replace": "    } else {\n        i64::MAX\n    }",
           "defect": "Moves a pass that underflows to the end of time."
+        },
+        "an_overflow_schedules_the_present": {
+          "function": "rtdb_gc::disposal_plan::next_disposal_micros",
+          "file": "rust/crates/gc/src/disposal_plan.rs",
+          "find": "} else {\n            i64::MAX\n        }",
+          "replace": "} else {\n            now_micros\n        }",
+          "defect": "Schedule the next pass at once when the sum overflows."
         },
         "a_register_with_another_root_matches": {
           "function": "rtdb_gc::disposal_plan::register_matches_cut",
@@ -182491,6 +182624,13 @@
           "find": "b >= b'A' && b <= b'Z'",
           "replace": "b >= b'@' && b <= b'Z'"
         },
+        "ascii_lower_shifts_by_31": {
+          "function": "rtdb_store_fs::settled::ascii_lower",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if b >= b'A' && b <= b'Z' { b + 32",
+          "replace": "    if b >= b'A' && b <= b'Z' { b + 31",
+          "defect": "Map each uppercase letter to the wrong byte."
+        },
         "bucket_accepts_torn_counter": {
           "function": "rtdb_store_fs::bucket_step::counter_bytes",
           "file": "rust/crates/store-fs/src/bucket_step.rs",
@@ -182569,6 +182709,13 @@
           "find": "    if start > end || end > length {",
           "replace": "    if start > end {"
         },
+        "checked_range_len_refuses_an_empty_range": {
+          "function": "rtdb_store_fs::settled::checked_range_len",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if start > end ||",
+          "replace": "if start >= end ||",
+          "defect": "Refuse an empty range inside the object."
+        },
         "child_cursor_forgets_prior_gap": {
           "function": "rtdb_store_fs::settled::child_interrupted",
           "file": "rust/crates/store-fs/src/settled.rs",
@@ -182605,11 +182752,25 @@
           "find": "Some(Err(error)) => Err(error),",
           "replace": "Some(Err(_)) => Ok(None),"
         },
+        "directory_entry_becomes_eof": {
+          "function": "rtdb_store_fs::settled::directory_read",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Some(Ok(value)) => Ok(Some(value)),",
+          "replace": "Some(Ok(_)) => Ok(None),",
+          "defect": "End the listing at an entry."
+        },
         "dot_entry_skips_hidden_children": {
           "function": "rtdb_store_fs::settled::is_dot_entry",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "name.len() == 2 && name[0] == b'.' && name[1] == b'.'",
           "replace": "name.len() == 2 && name[0] == b'.'"
+        },
+        "dot_entry_skips_every_other_short_name": {
+          "function": "rtdb_store_fs::settled::is_dot_entry",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "(name.len() == 1 && name[0] == b'.')",
+          "replace": "(name.len() == 1 && name[0] != b'.')",
+          "defect": "Skip each name of one byte except the dot."
         },
         "fork_accepts_replacement": {
           "function": "rtdb_store_fs::settled::fork_candidate",
@@ -182629,6 +182790,13 @@
           "find": "        Err((true, _)) => ReadStep::Interrupted,",
           "replace": "        Err((true, _)) => ReadStep::End,"
         },
+        "empty_read_is_interrupted": {
+          "function": "rtdb_store_fs::settled::read_step",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "Ok(0) => ReadStep::End,",
+          "replace": "Ok(0) => ReadStep::Interrupted,",
+          "defect": "Retry a read at the end of the stream."
+        },
         "inventory_exposes_key_home": {
           "function": "rtdb_store_fs::settled::is_hidden_inventory_name",
           "file": "rust/crates/store-fs/src/settled.rs",
@@ -182641,11 +182809,25 @@
           "find": "        InventoryPathStep::Invalid\n",
           "replace": "        InventoryPathStep::Absent\n"
         },
+        "inventory_descends_through_file": {
+          "function": "rtdb_store_fs::settled::inventory_path_step",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "InventoryPathStep::Absent\n",
+          "replace": "InventoryPathStep::Descend\n",
+          "defect": "Descend through an intermediate regular file."
+        },
         "inventory_reads_beyond_lookahead": {
           "function": "rtdb_store_fs::settled::inventory_visit",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "    if collected >= bound {\n        InventoryVisit::Stop",
           "replace": "    if collected > bound {\n        InventoryVisit::Stop"
+        },
+        "inventory_refuses_a_regular_file": {
+          "function": "rtdb_store_fs::settled::inventory_visit",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "} else if file {",
+          "replace": "} else if !file {",
+          "defect": "Refuse a regular file and list an invalid entry."
         },
         "inventory_skips_later_leaf": {
           "function": "rtdb_store_fs::settled::should_skip_inventory_entry",
@@ -182689,17 +182871,38 @@
           "find": "    if is_symlink || (has_more && !is_dir) {",
           "replace": "    if is_symlink {"
         },
+        "read_finds_an_intermediate_directory": {
+          "function": "rtdb_store_fs::settled::inspect_path_step",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "} else if has_more {",
+          "replace": "} else if !has_more {",
+          "defect": "Return an intermediate directory as the final segment."
+        },
         "settled_answer_ignores_failed_sync": {
           "function": "rtdb_store_fs::settled::Unsettled::settled",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "            Flush::Ran(Err(error)) => Err(Refused { error, unknown }),\n",
           "replace": "            Flush::Ran(Err(_)) => Ok((self.value, false)),\n"
         },
+        "settled_answer_found_nowhere_is_durable": {
+          "function": "rtdb_store_fs::settled::Unsettled::settled",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "if self.found {",
+          "replace": "if !self.found {",
+          "defect": "Accept a found value whose directory cannot be synced."
+        },
         "split_leaves_no_tail": {
           "function": "rtdb_store_fs::settled::transfer_split",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "if requested && length > 1 { Some(length / 2) }",
           "replace": "if requested && length > 1 { Some(length) }"
+        },
+        "split_refuses_two_bytes": {
+          "function": "rtdb_store_fs::settled::transfer_split",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "length > 1",
+          "replace": "length > 2",
+          "defect": "Refuse to split a transfer of two bytes."
         },
         "sync_accepts_plain_file": {
           "function": "rtdb_store_fs::settled::is_sync_dir_valid",
@@ -182725,11 +182928,25 @@
           "find": "        Some((false, _)) => TagState::Conflict,",
           "replace": "        Some((false, _)) => TagState::Missing,"
         },
+        "missing_tag_reported_conflict": {
+          "function": "rtdb_store_fs::settled::tag_state",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "None => TagState::Missing,",
+          "replace": "None => TagState::Conflict,",
+          "defect": "Report an absent tag as a conflict."
+        },
         "torn_counter_preserves_cached_sync": {
           "function": "rtdb_store_fs::settled::count_still_current",
           "file": "rust/crates/store-fs/src/settled.rs",
           "find": "        Some(count) => !is_changed(remembered, count),\n        None => false,",
           "replace": "        Some(count) => !is_changed(remembered, count),\n        None => true,"
+        },
+        "changed_counter_preserves_cached_sync": {
+          "function": "rtdb_store_fs::settled::count_still_current",
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "!is_changed(remembered, count)",
+          "replace": "is_changed(remembered, count)",
+          "defect": "Reuse a sync after the change count moved."
         },
         "unknown_member_skips_stat": {
           "function": "rtdb_store_fs::settled::regular_hint",
@@ -197816,6 +198033,13 @@
           "replace": "(!self.spent && !self.closed) || edge",
           "defect": "Let an open edge admit a child to a spent parent."
         },
+        "membership_admits_only_once_closed": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::admits",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "(!self.closed || edge)",
+          "replace": "(self.closed || edge)",
+          "defect": "Admit a child without an edge only after the close."
+        },
         "membership_close_ignores_edit": {
           "function": "rtdb_unit_store::lineage::membership::Membership::closes",
           "file": "rust/crates/unit-store/src/lineage/membership.rs",
@@ -197823,12 +198047,26 @@
           "replace": "self.spent || (self.children == 0 && !self.edges)",
           "defect": "Ignore an outstanding edit when deciding whether readers remain."
         },
+        "membership_close_needs_spent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::closes",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "self.spent || !self.held()",
+          "replace": "self.spent && !self.held()",
+          "defect": "Keep a free database open until it is spent."
+        },
         "membership_end_drops_held": {
           "function": "rtdb_unit_store::lineage::membership::Membership::end",
           "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "else if !self.spent || self.held()",
           "replace": "else if !self.spent",
           "defect": "Discard the parent record of a spent database with remaining readers."
+        },
+        "membership_end_drops_unspent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::end",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "!self.spent || self.held()",
+          "replace": "!self.spent && self.held()",
+          "defect": "End a membership that is not spent."
         },
         "lease_starts_unbounded": {
           "function": "rtdb_unit_store::publication::lease_step::Lease::until",
@@ -200056,12 +200294,26 @@
           "replace": "{ self.edit.is_some() || self.edges }",
           "defect": "Lets a database with children end."
         },
+        "a_single_child_does_not_hold_its_parent": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::held",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "self.children != 0",
+          "replace": "self.children > 1",
+          "defect": "Free a database that still has one child."
+        },
         "a_spent_id_may_still_be_borne": {
           "function": "rtdb_unit_store::lineage::membership::Membership::refused_for_good",
           "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "{ self.spent || matches!(self.birth, Fate::Never) }",
           "replace": "{ matches!(self.birth, Fate::Never) }",
           "defect": "Does not count a spent id as refused."
+        },
+        "a_borne_database_is_refused": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::refused_for_good",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "    pub fn refused_for_good(&self) -> bool { self.spent || matches!(self.birth, Fate::Never",
+          "replace": "    pub fn refused_for_good(&self) -> bool { self.spent || matches!(self.birth, Fate::Borne",
+          "defect": "Refuse a database that was borne and bear one that was refused."
         },
         "an_abandoned_birth_counts_as_borne": {
           "function": "rtdb_unit_store::lineage::membership::Membership::settle_birth",
@@ -200076,6 +200328,13 @@
           "find": "Bearing::Record(Membership { born: Some(parent), ..self })",
           "replace": "Bearing::Record(Membership { born: Some(parent), closed: true, ..self })",
           "defect": "Closes a database at its birth."
+        },
+        "another_birth_is_the_recorded_one": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::bear",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "} else if same {",
+          "replace": "} else if !same {",
+          "defect": "Take the birth of another parent as the recorded one."
         },
         "an_unlinked_foreign_edge_stays": {
           "function": "rtdb_unit_store::lineage::membership::Membership::settles_edge",
@@ -200105,12 +200364,26 @@
           "replace": "Beginning::Begin(Membership { edit: Some(edit), edges: true, ..self })",
           "defect": "Records a fork edge that nobody opened."
         },
+        "a_parent_is_full_one_child_early": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::begin",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "        } else if self.children == u64::MAX",
+          "replace": "        } else if self.children >= u64::MAX - 1",
+          "defect": "Refuse the last child that the count can hold."
+        },
         "a_finished_edit_stays_open": {
           "function": "rtdb_unit_store::lineage::membership::Membership::finish",
           "file": "rust/crates/unit-store/src/lineage/membership.rs",
           "find": "Some(Membership { children, edit: None, ..self })",
           "replace": "Some(Membership { children, ..self })",
           "defect": "Ends an edit and leaves it in the register."
+        },
+        "a_leaving_child_ends_no_edit": {
+          "function": "rtdb_unit_store::lineage::membership::Membership::finish",
+          "file": "rust/crates/unit-store/src/lineage/membership.rs",
+          "find": "(leaves && self.children == 0)",
+          "replace": "leaves",
+          "defect": "Refuse to end the edit of any child that leaves."
         },
         "a_refused_unlink_is_forgotten": {
           "function": "rtdb_unit_store::lineage::membership::Membership::spend",
