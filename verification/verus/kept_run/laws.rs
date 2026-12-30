@@ -1,6 +1,6 @@
 // A read moves forward only over decisions that are all kept and in order.
 use crate::kept_run::{after, required_count, successor, suffix_start};
-use crate::window_step::{allow_rebind, indexed_write, rebase_complete, receipt_probe, window_verdict};
+use crate::window_step::{advance_span, allow_rebind, indexed_write, rebase_complete, receipt_probe, window_verdict};
 use vstd::prelude::*;
 
 verus! {
@@ -15,9 +15,20 @@ fn old_marks_die_even_for_an_empty_suffix(current: u64, position: u64) {
     }
 }
 
+fn advancing_preserves_both_cuts(position: u64, through: u64, available: bool) {
+    let retained = |start: u64, end: u64| -> (span: Option<(u64, u64)>)
+        ensures span == (if available { Some((start, end)) } else { None }),
+    {
+        if available { Some((start, end)) } else { None }
+    };
+    let selected = advance_span(position, through, retained);
+    assert(selected == if position < through && available { Some((position, through)) } else { None });
+}
+
 fn a_rebase_returns_only_complete_evidence(pending: Result<usize, u8>, updated: Result<u64, u8>) {
     let rebase = || -> (out: Result<u64, u8>) ensures out == updated { updated };
     let answer = rebase_complete(pending, rebase);
+    assert((answer == Ok::<Option<u64>, u8>(None)) == (pending matches Ok(left) && left > 0));
     assert(answer matches Ok(Some(value)) ==> (pending == Ok::<usize, u8>(0usize) && updated == Ok::<u64, u8>(value)));
     assert(answer matches Err(error) ==> (pending == Err::<usize, u8>(error)
         || (pending == Ok::<usize, u8>(0usize) && updated == Err::<u64, u8>(error))));

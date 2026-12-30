@@ -14,6 +14,7 @@
     "proof::kept_run::successor": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::kept_run::evict": "rust/crates/writer/src/speculation/conflict_window/kept_run.rs",
     "proof::window_step::advance_span": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+    "proof::laws::advancing_preserves_both_cuts": "verification/verus/kept_run/laws.rs",
     "proof::window_step::rebase_complete": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
     "proof::laws::old_marks_die_even_for_an_empty_suffix": "verification/verus/kept_run/laws.rs",
     "proof::laws::a_rebase_returns_only_complete_evidence": "verification/verus/kept_run/laws.rs",
@@ -82,6 +83,33 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "advance_starts_at_the_new_cut": {
+      "defect": "Collapse a nonempty interval by passing the new cut as both endpoints.",
+      "mutate": [{
+        "file": "verification/verus/kept_run/laws.rs",
+        "find": "advance_span(position, through, retained)",
+        "replace": "advance_span(through, through, retained)"
+      }],
+      "expect": [{"file": "verification/verus/kept_run/laws.rs", "function": "advancing_preserves_both_cuts", "category": "assertion failed"}]
+    },
+    "retained_lookup_reverses_the_interval": {
+      "defect": "Return the retained interval with the lower and upper cuts exchanged.",
+      "mutate": [{
+        "file": "verification/verus/kept_run/laws.rs",
+        "find": "let selected = advance_span(position, through, retained);",
+        "replace": "let selected = match advance_span(position, through, retained) { Some((a, b)) => Some((b, a)), None => None };"
+      }],
+      "expect": [{"file": "verification/verus/kept_run/laws.rs", "function": "advancing_preserves_both_cuts", "category": "assertion failed"}]
+    },
+    "completed_rebase_becomes_a_miss": {
+      "defect": "Report a pending read even when the rebase returned fresh evidence.",
+      "mutate": [{
+        "file": "verification/verus/kept_run/laws.rs",
+        "find": "let answer = rebase_complete(pending, rebase);",
+        "replace": "let answer = match rebase_complete(pending, rebase) { Ok(Some(_)) => Ok(None), other => other };"
+      }],
+      "expect": [{"file": "verification/verus/kept_run/laws.rs", "function": "a_rebase_returns_only_complete_evidence", "category": "assertion failed"}]
     },
     "rebase_ignores_pending_reads": {
       "defect": "Rebase as if all pending reads were complete.",
@@ -284,6 +312,105 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "index_miss_counts_as_a_write": {
+      "defect": "Report a write when the footprint index ruled it out.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "    indexed && scan()",
+        "replace": "    !indexed || scan()"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "indexed_write", "category": "postcondition not satisfied"}]
+    },
+    "rebase_failure_becomes_a_miss": {
+      "defect": "Treat a failed rebase as a pending read.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Ok(reads) => Ok(Some(reads)),\n                Err(error) => Err(error),",
+        "replace": "Ok(reads) => Ok(Some(reads)),\n                Err(_) => Ok(None),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "rebase_complete", "category": "postcondition not satisfied"}]
+    },
+    "receipt_probe_ignores_a_confirmed_write": {
+      "defect": "Treat every readable receipt header as an index miss.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Some(Ok(iid)) => Ok(check(iid)),",
+        "replace": "Some(Ok(_)) => Ok(false),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "receipt_probe", "category": "postcondition not satisfied"}]
+    },
+    "batch_hit_is_ignored": {
+      "defect": "Allow reuse after a batch wrote the same receipt identifier.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Some(hit) => hit,",
+        "replace": "Some(_) => false,"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "receipt_conflict", "category": "postcondition not satisfied"}]
+    },
+    "empty_history_hides_cut_drift": {
+      "defect": "Accept reads at a different cut when the retained interval is empty.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "if adrift(&history) { return Ok(WindowVerdict::Conflict); }",
+        "replace": "if adrift(&history) { return Ok(WindowVerdict::Clean); }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "window_verdict", "category": "postcondition not satisfied"}]
+    },
+    "non_home_write_is_clean": {
+      "defect": "Accept a candidate after a retained decision wrote its table away from Home.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "if placed(&history) { return Ok(WindowVerdict::Conflict); }",
+        "replace": "if placed(&history) { return Ok(WindowVerdict::Clean); }"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "window_verdict", "category": "postcondition not satisfied"}]
+    },
+    "untouched_reads_advance_the_receipt": {
+      "defect": "Request a receipt update when all reads remain valid.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Some(false) => Ok(WindowVerdict::Clean),",
+        "replace": "Some(false) => Ok(WindowVerdict::AdvanceReceipt),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "window_verdict", "category": "postcondition not satisfied"}]
+    },
+    "stale_receipt_skips_visibility_check": {
+      "defect": "A receipt miss bypasses the visibility update required before rebinding.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Ok(false) => Ok(WindowVerdict::AdvanceReceipt),",
+        "replace": "Ok(false) => Ok(WindowVerdict::Clean),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "window_verdict", "category": "postcondition not satisfied"}]
+    },
+    "conflict_permits_rebinding": {
+      "defect": "Let a conflicting candidate proceed to order rebinding.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Ok(WindowVerdict::Conflict) => Ok(false),",
+        "replace": "Ok(WindowVerdict::Conflict) => Ok(true),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "allow_rebind", "category": "postcondition not satisfied"}]
+    },
+    "clean_candidate_is_rejected": {
+      "defect": "Refuse rebinding even though no read changed.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "Ok(WindowVerdict::Clean) => Ok(true),",
+        "replace": "Ok(WindowVerdict::Clean) => Ok(false),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "allow_rebind", "category": "postcondition not satisfied"}]
+    },
+    "rebind_loses_judgment_error": {
+      "defect": "Report a normal refusal when judging the conflict window failed.",
+      "mutate": [{
+        "file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs",
+        "find": "match judgment {\n        Err(error) => Err(error),",
+        "replace": "match judgment {\n        Err(_) => Ok(false),"
+      }],
+      "expect": [{"file": "rust/crates/writer/src/speculation/conflict_window/window_step.rs", "function": "allow_rebind", "category": "postcondition not satisfied"}]
     },
     "receipt_header_errors_are_dropped": {
       "defect": "An unreadable receipt header silently becomes a normal conflict.",

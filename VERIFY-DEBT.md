@@ -898,6 +898,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Cover writer interval selection, rebase outcomes and conflict verdicts in kept_run (2026-12-30, unverified).**
+  Run the bindings gate and full controls for `kept_run` centrally.
+  Three new controls target assertions in the harness and eleven target production postconditions.
+
 - [ ] **test(bindings) Require packet offsets and eviction decisions in keep_run (2026-12-30, unverified).**
   Run the bindings gate and full controls for `keep_run` centrally.
   The four writer helpers and two composition laws have nine new controls targeting postconditions.
