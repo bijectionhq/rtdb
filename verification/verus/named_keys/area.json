@@ -50,6 +50,36 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "schema_determines_table": {
+      "defect": "All tables within a schema compare equal.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "    two_texts(a.name@, b.name@);", "replace": "    two_texts(a.name@, b.name@);\n    assert(a.schema@ == b.schema@ ==> name_order(a, b) == Ordering::Equal);"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "function": "two_names", "category": "assertion failed"}]
+    },
+    "table_skips_schema": {
+      "defect": "Matching table names identify one table across schemas.",
+      "mutate": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "find": "        two_names(a, b);", "replace": "        two_names(a, b);\n        assert(a.name@ == b.name@ ==> one_name(a, b));"}],
+      "expect": [{"file": "rust/crates/domain/src/typed_tables/table_name.rs", "function": "names_are_ordered", "category": "assertion failed"}]
+    },
+    "bound_skips_scope": {
+      "defect": "All scopes of one index identify the same bound.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "find": "        two_bounds(a, b);", "replace": "        two_bounds(a, b);\n        assert(one_name(a.table, b.table) && a.index@ == b.index@ ==> one_bound(a, b));"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "function": "bounds_are_ordered", "category": "assertion failed"}]
+    },
+    "bound_skips_index": {
+      "defect": "Two indexes in the same table and scope compare equal.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "find": "    two_byte_strings(a.scope@, b.scope@);", "replace": "    two_byte_strings(a.scope@, b.scope@);\n    assert(one_name(a.table, b.table) && a.scope@ == b.scope@ ==> bound_order(a, b) == Ordering::Equal);"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/bound_key.rs", "function": "two_bounds", "category": "assertion failed"}]
+    },
+    "timeline_rounds_to_pairs": {
+      "defect": "Consecutive timeline instants in the same pair tie.",
+      "mutate": [{"file": "rust/crates/bounds/src/bound/timeline/at_order.rs", "find": "    assert forall|x: At, y: At| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by {}", "replace": "    assert forall|x: At, y: At| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by { assert(number(x) / 2 == number(y) / 2 ==> x == y); }"}],
+      "expect": [{"file": "rust/crates/bounds/src/bound/timeline/at_order.rs", "function": "instants_are_ordered", "category": "assertion failed"}]
+    },
+    "negative_timestamps_tie": {
+      "defect": "Every timestamp before zero compares equal.",
+      "mutate": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "find": "    assert forall|x: Timestamp, y: Timestamp| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by {}", "replace": "    assert forall|x: Timestamp, y: Timestamp| #[trigger] x.eq_spec(&y) == number(x).eq_spec(&number(y)) by { assert(number(x) < 0 && number(y) < 0 ==> x == y); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/timestamp_order.rs", "function": "times_are_ordered", "category": "assertion failed"}]
+    },
     "a_met_key_is_forgotten": {
       "defect": "A walk forgets every key as soon as it has met one.",
       "mutate": [{"file": "rust/crates/schema/src/seen.rs", "find": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }", "replace": "                    } else {\n                        assert(self.0@.contains(entered));\n                    }\n                }\n            }\n        }\n        self.0 = BTreeSet::new();"}],

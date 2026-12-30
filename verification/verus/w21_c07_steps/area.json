@@ -78,6 +78,11 @@
     "proof::laws::one_counter_has_one_tenure_and_actor": "verification/verus/w21_c07_steps/laws.rs"
   },
   "controls": {
+    "actor_first_byte": {
+      "defect": "A shared first byte merges different counter owners.",
+      "mutate": [{"file": "rust/crates/bounds/src/owner_counter/actor.rs", "find": "        assert(shown(a) == a.bytes() && shown(b) == b.bytes());", "replace": "        assert(shown(a) == a.bytes() && shown(b) == b.bytes());\n        assert(shown(a)[0] == shown(b)[0] ==> a == b);"}],
+      "expect": [{"file": "rust/crates/bounds/src/owner_counter/actor.rs", "function": "actors_are_ordered", "category": "assertion failed"}]
+    },
     "w21_c07_zero_revision": {
       "defect": "Discard the positive revision when retiring an admitted counter.",
       "mutate": [{"file": "verification/verus/w21_c07_steps/laws.rs", "find": "settlement(epoch, key, revision, Terms::Retire, cap)", "replace": "settlement(epoch, key, 0, Terms::Retire, cap)"}],

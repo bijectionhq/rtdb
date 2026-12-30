@@ -82,6 +82,11 @@
     "proof::laws::framing_preserves_the_signed_body": "verification/verus/w24_c16_steps/laws.rs"
   },
   "controls": {
+    "empty_prefix_excluded": {
+      "defect": "The ordered set excludes the empty byte prefix.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "find": "        assert(name.deep_view() =~= name@);", "replace": "        assert(name.deep_view() =~= name@);\n        assert(name.deep_view().len() > 0);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/row_key/range.rs", "function": "prefixes_are_ordered", "category": "assertion failed"}]
+    },
     "decode_every_bound_as_zero": {
       "defect": "Decode every encoded bound as a declared zero.",
       "mutate": [{"file": "verification/verus/w24_c16_steps/laws.rs", "find": "opened(founder_authority_step::encoded(bound)) == bound", "replace": "opened(founder_authority_step::encoded(bound)) == founder_authority_step::opened(Some(0u64))"}],

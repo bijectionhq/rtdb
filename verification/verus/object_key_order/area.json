@@ -11,6 +11,11 @@
     "proof::laws::one_object_is_found_and_no_other": "verification/verus/object_key_order/laws.rs"
   },
   "controls": {
+    "equal_length_paths_tie": {
+      "defect": "Distinct object paths of equal byte length compare equal.",
+      "mutate": [{"file": "rust/crates/blob/src/key/order.rs", "find": "        assert(shown(a) == a.raw() && shown(b) == b.raw());", "replace": "        assert(shown(a) == a.raw() && shown(b) == b.raw());\n        assert(shown(a).len() == shown(b).len() ==> a.raw() == b.raw());"}],
+      "expect": [{"file": "rust/crates/blob/src/key/order.rs", "function": "object_keys_are_ordered", "category": "assertion failed"}]
+    },
     "two_keys_compare_backwards": {
       "defect": "The order of two keys is turned round.",
       "mutate": [

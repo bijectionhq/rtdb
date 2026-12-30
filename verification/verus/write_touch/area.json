@@ -32,6 +32,11 @@
     "proof::iid_order::strictly_before": "rust/crates/storage-encoding/src/iid_order.rs"
   },
   "controls": {
+    "iid_first_byte": {
+      "defect": "Row IDs with a common first byte identify the same row.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "find": "        assert((a.cmp_spec(&b) == Ordering::Equal) <==> shown(a) == shown(b));", "replace": "        assert((a.cmp_spec(&b) == Ordering::Equal) <==> shown(a) == shown(b));\n        assert(shown(a)[0] == shown(b)[0] ==> a == b);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/iid_order.rs", "function": "iids_are_ordered", "category": "assertion failed"}]
+    },
     "the_answer_of_a_reached_row_is_dropped": {
       "defect": "A read is told that its row was not reached, whatever the write says.",
       "mutate": [

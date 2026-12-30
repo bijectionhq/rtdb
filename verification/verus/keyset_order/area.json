@@ -32,6 +32,16 @@
     "proof::keyset::absent_last": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs"
   },
   "controls": {
+    "earlier_means_shorter": {
+      "defect": "A position can only precede a longer position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "        a_chained_position(keys, c, b, a);", "replace": "        a_chained_position(keys, c, b, a);\n        assert(a.len() < c.len());"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "positions_are_ordered", "category": "assertion failed"}]
+    },
+    "chain_always_strict": {
+      "defect": "A chain of two non-strict comparisons forces distinct endpoints.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "find": "    a_chained_comparison(keys, a, b, c, all);", "replace": "    a_chained_comparison(keys, a, b, c, all);\n    assert(between(keys, a, c) == Ordering::Greater);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/ordered_merge/keyset.rs", "function": "a_chained_position", "category": "assertion failed"}]
+    },
     "a_later_key_may_undo_a_difference": {
       "defect": "Keep a difference without looking at the keys after it.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/ordered_merge/position.rs", "find": "if at < len { a_difference_stays(steps, at, len - 1); }", "replace": ""}],

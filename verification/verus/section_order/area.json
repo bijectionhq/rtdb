@@ -18,6 +18,16 @@
     "proof::laws::addresses_of_places_are_ordered": "verification/verus/section_order/laws.rs"
   },
   "controls": {
+    "section_skips_generation": {
+      "defect": "The same projection in two generations has one section key.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/key_order.rs", "find": "        two_sections(a, b);", "replace": "        two_sections(a, b);\n        assert(one_table(a.table, b.table) && a.identity@ == b.identity@ ==> a.names() == b.names());"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/key_order.rs", "function": "sections_are_ordered", "category": "assertion failed"}]
+    },
+    "section_skips_projection": {
+      "defect": "A table and generation alone determine the projection.",
+      "mutate": [{"file": "rust/crates/index-section/src/section/key_order.rs", "find": "    two_byte_strings(a.identity@, b.identity@);", "replace": "    two_byte_strings(a.identity@, b.identity@);\n    assert(one_table(a.table, b.table) && a.generation == b.generation ==> section_order(a, b) == Ordering::Equal);"}],
+      "expect": [{"file": "rust/crates/index-section/src/section/key_order.rs", "function": "two_sections", "category": "assertion failed"}]
+    },
     "the_sections_are_unordered": {
       "defect": "Order addresses without the order of their sections.",
       "mutate": [{"file": "verification/verus/section_order/laws.rs", "find": "    broadcast use group_laws_cmp;\n    sections_are_ordered();\n", "replace": "    broadcast use group_laws_cmp;\n"}],

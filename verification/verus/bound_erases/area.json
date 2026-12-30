@@ -35,6 +35,11 @@
     "proof::laws::an_inherited_entry_does_not_outlive_its_erase": "verification/verus/bound_erases/laws.rs"
   },
   "controls": {
+    "mark_ignores_ordinal": {
+      "defect": "Marks at the same time and version tie across ordinals.",
+      "mutate": [{"file": "rust/crates/fold-core/src/erasure/mark_compare.rs", "find": "        assert(parts(x).1.eq_spec(&parts(y).1) == (x.version == y.version && x.ordinal == y.ordinal));", "replace": "        assert(parts(x).1.eq_spec(&parts(y).1) == (x.version == y.version && x.ordinal == y.ordinal));\n        assert(x.time == y.time && x.version == y.version ==> x == y);"}],
+      "expect": [{"file": "rust/crates/fold-core/src/erasure/mark_compare.rs", "function": "marks_are_ordered", "category": "assertion failed"}]
+    },
     "two_rows_compare_as_one": {
       "defect": "Let two different rows compare as equal.",
       "mutate": [{"file": "verification/verus/bound_erases/laws.rs", "find": "assert((a.0.cmp_spec(&b.0) == std::cmp::Ordering::Equal) <==> a.0 == b.0);", "replace": "assert((a.0.cmp_spec(&b.0) == std::cmp::Ordering::Equal) <==> a.0 != b.0);"}],
