@@ -2,6 +2,7 @@
   "summary": "Collection, disposal and erase decisions for the erasure passes.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/collection.rs",
+    "rust/crates/erasure/src/passes/collection/last_word.rs",
     "rust/crates/erasure/src/passes/collection/late_erase.rs",
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/fold-persisted/src/catalog/successors.rs",
@@ -25,6 +26,9 @@
     "proof::collection_w50_step::needs_chain_names": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::landed_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::landed_object": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::relative_reads": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::roots_unpinned": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+    "proof::collection_w50_step::retired_row_gone": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::writer_transfer_work": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::root_generation": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
     "proof::collection_w50_step::defer_parked_floor": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
@@ -232,6 +236,57 @@
         {
           "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
           "function": "landed_object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-relative-reads": {
+      "defect": "Treats the retiring member as a live relative.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    matches!(same_member, Some(false))\n",
+          "replace": "    matches!(same_member, Some(_))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "relative_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-roots-unpinned": {
+      "defect": "Starts a root sweep with one kind of lineage pin still present.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    fork_edges == 0 && birth_roots == 0\n",
+          "replace": "    fork_edges == 0 || birth_roots == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "roots_unpinned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w50-a01-retired-row-gone": {
+      "defect": "Accepts missing bytes before retirement settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    missing && settled\n",
+          "replace": "    missing || settled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "function": "retired_row_gone",
           "category": "postcondition not satisfied"
         }
       ]

@@ -182,9 +182,47 @@ pub(super) fn landed_object(added: bool, retired: bool) -> bool {
     added || retired
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_member == Some(false))))]
+pub(super) fn relative_reads(same_member: Option<bool>) -> bool {
+    matches!(same_member, Some(false))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (fork_edges as int + birth_roots as int == 0)))]
+pub(super) fn roots_unpinned(fork_edges: usize, birth_roots: usize) -> bool {
+    fork_edges == 0 && birth_roots == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> !(!missing || !settled)))]
+pub(super) fn retired_row_gone(missing: bool, settled: bool) -> bool {
+    missing && settled
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_different_live_reader_shares_a_key() {
+        assert!(!relative_reads(None));
+        assert!(!relative_reads(Some(true)));
+        assert!(relative_reads(Some(false)));
+    }
+
+    #[test]
+    fn either_pin_blocks_the_disposed_root_sweep() {
+        assert!(roots_unpinned(0, 0));
+        assert!(!roots_unpinned(1, 0));
+        assert!(!roots_unpinned(0, 1));
+        assert!(!roots_unpinned(usize::MAX, 1));
+    }
+
+    #[test]
+    fn missing_bytes_and_settled_retirement_are_both_required() {
+        assert!(retired_row_gone(true, true));
+        assert!(!retired_row_gone(false, true));
+        assert!(!retired_row_gone(true, false));
+        assert!(!retired_row_gone(false, false));
+    }
 
     #[test]
     fn only_a_recorded_non_page_transfer_to_another_reader_releases_the_record() {

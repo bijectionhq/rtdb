@@ -17,7 +17,8 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_gc::{last_word::{self as word, Asked, Needs, Word, waits, word}, last_word_step as step};
-use super::{Reclamation, disposal_evidence, is_damaged};
+use super::{FinalRetirement, Reclamation, collection_w50_step, disposal_evidence, is_damaged};
+use crate::passes::erasure::images::holds_rows;
 use crate::settlement::{CommittedErase, ErasureRecords};
 
 fn needs(line: &MissingLine, issuer: DatabaseId) -> Needs {
@@ -222,41 +223,39 @@ impl Reclamation<'_> {
     /// Once its final retirement settles it has no tombstone until its successor unlinks, and its birth root
     /// object may stay pinned by that successor's own birth reference until the successor reaches `forget_ended`.
     async fn predecessor_destroyed(&self, database: Uuid) -> Result<bool> {
-        use rtdb_unit_store::unit_name::KeyFamily;
-
         let store = self.storage.store().as_ref();
         let ledger = CollectionRecords::new(store);
         if ledger.lost_cut(database).await?.is_none() {
             return Ok(false);
         }
         if let Some(final_record) = ledger.final_retirement(database).await? {
-            for key in final_record.retired_keys() {
-                if matches!(
-                    KeyFamily::of(&key)?,
-                    KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch
-                ) {
-                    let missing = matches!(store.head_fresh(&key).await, Err(rtdb_blob::error::Error::MissingObject(_)));
-                    let settled = matches!(
-                        store.retirement_state(&key).await,
-                        Ok(rtdb_unit_store::retirement::RetirementState::Settled)
-                    );
-                    if !missing || !settled {
-                        return Ok(false);
-                    }
-                }
+            if !self.predecessor_rows_gone(&final_record).await? {
+                return Ok(false);
             }
         }
         let inv = disposal_evidence::inventory(store, self.storage.domain_name(), database).await?;
         for key in &inv.objects_and_claims {
-            if matches!(
-                KeyFamily::of(key)?,
-                KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch
-            ) {
+            if holds_rows(key)? {
                 return Ok(false);
             }
         }
         let Some((_, leased_until)) = self.lost_log_settled(database).await? else { return Ok(false) };
         Ok(leased_until.judge(self.time.observe().await?) == Verdict::Past)
+    }
+
+    async fn predecessor_rows_gone(&self, final_record: &FinalRetirement) -> Result<bool> {
+        let store = self.storage.store().as_ref();
+        for key in final_record.retired_keys() {
+            if !holds_rows(&key)? {
+                continue;
+            }
+            let missing = matches!(store.head_fresh(&key).await, Err(rtdb_blob::error::Error::MissingObject(_)));
+            let settled = matches!(store.retirement_state(&key).await, Ok(rtdb_unit_store::retirement::RetirementState::Settled));
+            if !collection_w50_step::retired_row_gone(missing, settled) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The end of the lost log of `database` and the last lease on a key of it, once nothing of it can be read. Takes the log

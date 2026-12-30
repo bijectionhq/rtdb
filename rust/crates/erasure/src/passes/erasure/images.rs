@@ -228,7 +228,7 @@ fn oldest_version(kept: &Retained, own: &BTreeMap<u64, Version>) -> Option<Versi
 }
 
 /// Whether an object at `key` can hold a row: the other families hold names, positions and erase subjects only.
-fn holds_rows(key: &ObjectKey) -> Result<bool> {
+pub(in crate::passes) fn holds_rows(key: &ObjectKey) -> Result<bool> {
     Ok(matches!(KeyFamily::of(key)?, KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch))
 }
 

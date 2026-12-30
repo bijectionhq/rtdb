@@ -11168,6 +11168,7 @@ rust/crates/erasure/src/passes/collection.rs	leaf_stands	shell	Reads the evidenc
 rust/crates/erasure/src/passes/collection.rs	leased_swap_claim	shell	thin collection shell; ring_step::is_leased_swap_expiry decides
 rust/crates/erasure/src/passes/collection.rs	leased_swap_object	shell	Finds the first object with any leased_swap_claim in the inventory.
 rust/crates/erasure/src/passes/collection.rs	list_audit_candidates	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	live_relative_reads	shell	Reads each live reader and retains the keys that relative_reads attributes to a different member.
 rust/crates/erasure/src/passes/collection.rs	look	shell	reads the record of the cell, then the state and the root of the log
 rust/crates/erasure/src/passes/collection.rs	lost_predecessor	shell	thin collection shell; lineage::lineage decides
 rust/crates/erasure/src/passes/collection.rs	lost_retirement_pending	shell	records the cut and releases the pins before the retirement; lost_log_waits judges its answer
@@ -11207,6 +11208,7 @@ rust/crates/erasure/src/passes/collection.rs	present_strays	shell	thin collectio
 rust/crates/erasure/src/passes/collection.rs	probe_claim_waits	shell	apply claim and reach decisions to probed objects before reservation
 rust/crates/erasure/src/passes/collection.rs	probe_retired	shell	Probes each name that no claim, hold or unfollowed link keeps.
 rust/crates/erasure/src/passes/collection.rs	probe_retired_pages	shell	probes each sealed page whose keyring is retired in both regions
+rust/crates/erasure/src/passes/collection.rs	probe_unpinned_roots	shell	Starts probes for the listed roots only after roots_unpinned checks both lineage pin sets.
 rust/crates/erasure/src/passes/collection.rs	probe_uploads	shell	fence expired swaps and compare listings after the probes
 rust/crates/erasure/src/passes/collection.rs	project	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	project_claims	shell	thin async I/O shell over verified collection steps
@@ -11301,6 +11303,7 @@ rust/crates/erasure/src/passes/collection.rs	sweep_listed	shell	drive the ledger
 rust/crates/erasure/src/passes/collection.rs	sweep_reach	shell	check claims, reach and reader closure before retiring a disposed object
 rust/crates/erasure/src/passes/collection.rs	sweep_readers	shell	check claims, reach and reader closure before retiring a disposed object
 rust/crates/erasure/src/passes/collection.rs	sweep_retired_catalog_pages	shell	lists, protects, probes and deletes the retired pages in this order
+rust/crates/erasure/src/passes/collection.rs	sweep_unpinned_disposed_roots	shell	Refreshes claims and disposal after probing and retires only unclaimed roots closed under a Delete decision.
 rust/crates/erasure/src/passes/collection.rs	tell_lost	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	tell_lost_record	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	tend_ledger	shell	thin collection shell; disposal_plan::earliest_timestamp decides
@@ -11430,6 +11433,8 @@ rust/crates/erasure/src/passes/collection/last_word.rs	needs	shell	names each ki
 rust/crates/erasure/src/passes/collection/last_word.rs	nothing_left_to_read	shell	false while an object, a missing ending or an unretired key is left; the witnessed deadline judges the rest
 rust/crates/erasure/src/passes/collection/last_word.rs	open_lines	shell	folds the need of each line through last_word_step::joined
 rust/crates/erasure/src/passes/collection/last_word.rs	owing	shell	Reads the last word and committed entry, returning the entry only when publish_settled reports no receipt
+rust/crates/erasure/src/passes/collection/last_word.rs	predecessor_destroyed	shell	Checks the recorded loss, retired keys and inventory before judging the settled log lease against witnessed time.
+rust/crates/erasure/src/passes/collection/last_word.rs	predecessor_rows_gone	shell	Reads fresh presence and retirement state for each row key and requires retired_row_gone for every pair.
 rust/crates/erasure/src/passes/collection/last_word.rs	record_repair	shell	Projects damage, key loss and format errors for word::repair
 rust/crates/erasure/src/passes/collection/last_word.rs	relatives	shell	keeps the databases that last_word_step::relative admits
 rust/crates/erasure/src/passes/collection/last_word.rs	remains	shell	reads whether a loss waits, takes an unrecorded ending as held, and looks for content only without a hold

@@ -50817,6 +50817,9 @@
         "rtdb_erasure::passes::collection::collection_w50_step::needs_chain_names": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::landed_root": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::landed_object": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::relative_reads": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::roots_unpinned": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+        "rtdb_erasure::passes::collection::collection_w50_step::retired_row_gone": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::disposal_evidence_w50_step::sweep_phase": "rust/crates/erasure/src/passes/collection/disposal_evidence/disposal_evidence_w50_step.rs",
         "rtdb_erasure::passes::collection::disposal_evidence::uncertified::uncertified_step::is_asked": "rust/crates/erasure/src/passes/collection/disposal_evidence/uncertified/uncertified_step.rs",
@@ -53141,6 +53144,27 @@
           "find": "    added || retired\n",
           "replace": "    added || !retired\n",
           "defect": "Transfers an upload absent from both sets of landed objects."
+        },
+        "w50-a01-relative-reads": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::relative_reads",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    matches!(same_member, Some(false))\n",
+          "replace": "    matches!(same_member, Some(_))\n",
+          "defect": "Treats the retiring member as a live relative."
+        },
+        "w50-a01-roots-unpinned": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::roots_unpinned",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    fork_edges == 0 && birth_roots == 0\n",
+          "replace": "    fork_edges == 0 || birth_roots == 0\n",
+          "defect": "Starts a root sweep with one kind of lineage pin still present."
+        },
+        "w50-a01-retired-row-gone": {
+          "function": "rtdb_erasure::passes::collection::collection_w50_step::retired_row_gone",
+          "file": "rust/crates/erasure/src/passes/collection/collection_w50_step.rs",
+          "find": "    missing && settled\n",
+          "replace": "    missing || settled\n",
+          "defect": "Accepts missing bytes before retirement settles."
         },
         "w50-a01-writer-transfer-work": {
           "function": "rtdb_erasure::passes::collection::collection_w50_step::writer_transfer_work",

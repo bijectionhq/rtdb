@@ -159,7 +159,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "shared retirement requires a live reader other than the retiring member for each key": "pub\\(super\\) async fn live_relative_reads\\(\\s*storage: &ErasureStorage, time: Arc<dyn RtdbLog>, member: Uuid, keys: &\\[ObjectKey\\],\\s*\\) -> Result<BTreeSet<ObjectKey>> \\{\\s*if keys\\.is_empty\\(\\) \\{\\s*return Ok\\(BTreeSet::new\\(\\)\\);\\s*\\}\\s*let reclamation = Reclamation::over\\(storage, time\\);\\s*let mut family = Reachability::of\\(&reclamation, member\\)\\.await\\?;\\s*let mut shared = BTreeSet::new\\(\\);\\s*for key in keys \\{\\s*if family\\.reader\\(member, key, ReachReaders::Live\\)\\.await\\?\\.is_some_and\\(\\|reader\\| reader != member\\) \\{\\s*shared\\.insert\\(key\\.clone\\(\\)\\);\\s*\\}\\s*\\}\\s*Ok\\(shared\\)\\s*\\}"
+        "shared retirement requires a live reader other than the retiring member for each key": "pub\\(super\\) async fn live_relative_reads\\(\\s+storage: &ErasureStorage, time: Arc<dyn RtdbLog>, member: Uuid, keys: &\\[ObjectKey\\],\\s+\\) -> Result<BTreeSet<ObjectKey>> \\{\\s+if keys\\.is_empty\\(\\) \\{\\s+return Ok\\(BTreeSet::new\\(\\)\\);\\s+\\}\\s+let reclamation = Reclamation::over\\(storage, time\\);\\s+let mut family = Reachability::of\\(&reclamation, member\\)\\.await\\?;\\s+let mut shared = BTreeSet::new\\(\\);\\s+for key in keys \\{\\s+let reader = family\\.reader\\(member, key, ReachReaders::Live\\)\\.await\\?;\\s+if collection_w50_step::relative_reads\\(reader\\.map\\(\\|db\\| db == member\\)\\) \\{\\s+shared\\.insert\\(key\\.clone\\(\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(shared\\)\\s+\\}"
       }
     },
     {

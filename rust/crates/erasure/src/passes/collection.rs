@@ -672,7 +672,8 @@ pub(super) async fn live_relative_reads(
     let mut family = Reachability::of(&reclamation, member).await?;
     let mut shared = BTreeSet::new();
     for key in keys {
-        if family.reader(member, key, ReachReaders::Live).await?.is_some_and(|reader| reader != member) {
+        let reader = family.reader(member, key, ReachReaders::Live).await?;
+        if collection_w50_step::relative_reads(reader.map(|db| db == member)) {
             shared.insert(key.clone());
         }
     }
@@ -3951,20 +3952,11 @@ impl Reclamation<'_> {
     /// even while shared data files or patches keep `FinalRetirement` pending for living forks.
     async fn sweep_unpinned_disposed_roots(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<usize> {
         let store = self.storage.store().as_ref();
-        let (fork_edges, birth_roots) = root_objects::lineage_protected_roots(store, db_id).await?.into_value();
-        if !fork_edges.is_empty() || !birth_roots.is_empty() {
+        let probed = Self::probe_unpinned_roots(store, db_id).await?;
+        if probed.is_empty() {
             return Ok(0);
         }
         let collection = CollectionRecords::new(store);
-        let keys = durable_roots::root_keys(store, db_id).await?;
-        if keys.is_empty() {
-            return Ok(0);
-        }
-        let mut probed = Vec::with_capacity(keys.len());
-        for key in keys {
-            let probe = RetirementProbe::begin(store, &key).await?;
-            probed.push((key, probe));
-        }
         let current_claims = collection.claims_listing(db_id).await?;
         let no_claims = current_claims.with(Claims::default());
         family.refresh(db_id).await?;
@@ -3985,6 +3977,20 @@ impl Reclamation<'_> {
             }
         }
         Ok(deleted)
+    }
+
+    async fn probe_unpinned_roots(store: &UnitStore, db_id: Uuid) -> Result<Vec<(ObjectKey, RetirementProbe)>> {
+        let (fork_edges, birth_roots) = root_objects::lineage_protected_roots(store, db_id).await?.into_value();
+        if !collection_w50_step::roots_unpinned(fork_edges.len(), birth_roots.len()) {
+            return Ok(Vec::new());
+        }
+        let keys = durable_roots::root_keys(store, db_id).await?;
+        let mut probed = Vec::with_capacity(keys.len());
+        for key in keys {
+            let probe = RetirementProbe::begin(store, &key).await?;
+            probed.push((key, probe));
+        }
+        Ok(probed)
     }
 
     async fn advance_disposal(
