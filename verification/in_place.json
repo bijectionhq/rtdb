@@ -78312,6 +78312,12 @@
         "rtdb_format::batch::batch_step::put_compaction_scan_continues": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::put_encode_mode": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::resolve_position_layout": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::slab_padding": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::slab_span": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::slab_row_bytes": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::selected_put_leg": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::needs_commit_column": "rust/crates/format/src/batch/batch_step.rs",
+        "rtdb_format::batch::batch_step::funded_positions": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::row_in_bounds": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::rows_of": "rust/crates/format/src/batch/batch_step.rs",
         "rtdb_format::batch::batch_step::spill_column_cell_bound": "rust/crates/format/src/batch/batch_step.rs",
@@ -86708,6 +86714,48 @@
           "find": "Some(PositionLayoutTag::Unpositioned) => PositionLayoutAction::CheckUnpositioned,",
           "replace": "Some(PositionLayoutTag::Unpositioned) => PositionLayoutAction::Omit,",
           "defect": "Drops the positions of a page that declares none, without a look at its rows."
+        },
+        "fmt_slab_padding_wrong": {
+          "function": "rtdb_format::batch::batch_step::slab_padding",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if remainder == 0 { 0 } else { alignment - remainder }",
+          "replace": "if remainder == 0 { 0 } else { remainder }",
+          "defect": "Pads by the remainder instead of its complement."
+        },
+        "fmt_slab_span_wrong": {
+          "function": "rtdb_format::batch::batch_step::slab_span",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "(start, end - start)",
+          "replace": "(start, end)",
+          "defect": "Uses the absolute end as the byte count."
+        },
+        "fmt_slab_row_bytes_wrong": {
+          "function": "rtdb_format::batch::batch_step::slab_row_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if general { 85usize } else { 77usize }",
+          "replace": "if general { 77usize } else { 77usize }",
+          "defect": "Drops the extra eight bytes reserved by the general event writer."
+        },
+        "fmt_selected_put_leg_wrong": {
+          "function": "rtdb_format::batch::batch_step::selected_put_leg",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    id == selected && put\n}",
+          "replace": "    id == selected || put\n}",
+          "defect": "Reads a put leg belonging to another operation."
+        },
+        "fmt_needs_commit_column_wrong": {
+          "function": "rtdb_format::batch::batch_step::needs_commit_column",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "    keys || nonzero_commit\n}",
+          "replace": "    keys && nonzero_commit\n}",
+          "defect": "Omits the commit column for keyed events with zero commit positions."
+        },
+        "fmt_funded_positions_wrong": {
+          "function": "rtdb_format::batch::batch_step::funded_positions",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if any_none { FundedPositions::MissingPosition }",
+          "replace": "if !any_none { FundedPositions::MissingPosition }",
+          "defect": "Allows pending rows in a positioned slab."
         },
         "a_row_far_behind_the_last_is_in_bounds": {
           "function": "rtdb_format::batch::batch_step::row_in_bounds",

@@ -45,7 +45,7 @@ use {rtdb_value::{
     value::Value,
 }};
 
-use batch_step::{PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
+use batch_step::{FundedPositions, PositionLayoutAction, PositionLayoutTag, PutEncodeMode};
 use layout::EventLayout;
 pub(crate) use crate::event_columns::column_named;
 use legs::{Leg, Legs, Unplaced};
@@ -330,7 +330,7 @@ impl EventBatch {
         if row >= union.len() { return Err(invalid("Event row is out of bounds")); }
         let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
         let leg = union.type_id(row);
-        if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(false); }
+        if !legs.iter().any(|(id, field)| batch_step::selected_put_leg(id, leg, field.name() == "put")) { return Ok(false); }
         let put = union.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?;
         let Some((field, array)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { return Ok(false); };
@@ -352,7 +352,7 @@ impl EventBatch {
         if !batch_step::row_in_bounds(row, union.len()) { return Err(invalid("Event row is out of bounds")); }
         let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
         let leg = union.type_id(row);
-        if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(None); }
+        if !legs.iter().any(|(id, field)| batch_step::selected_put_leg(id, leg, field.name() == "put")) { return Ok(None); }
         let put = union.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?;
         let Some((position, field)) = put.fields().iter().enumerate().find(|(_, field)| field.name() == name) else {
@@ -370,7 +370,7 @@ impl EventBatch {
         if !batch_step::row_in_bounds(row, union.len()) { return Err(invalid("Event row is out of bounds")); }
         let DataType::Union(legs, _) = union.data_type() else { return Err(invalid("Missing operation union fields")); };
         let leg = union.type_id(row);
-        if !legs.iter().any(|(id, field)| id == leg && field.name() == "put") { return Ok(None); }
+        if !legs.iter().any(|(id, field)| batch_step::selected_put_leg(id, leg, field.name() == "put")) { return Ok(None); }
         let put = union.child(leg).as_any().downcast_ref::<StructArray>()
             .ok_or_else(|| invalid("Put operations must contain document structs"))?;
         let Some((field, array)) = put.fields().iter().zip(put.columns()).find(|(field, _)| field.name() == name) else { return Ok(None); };
@@ -785,9 +785,9 @@ impl EventSlab {
     }
 
     fn align(&mut self, align: usize) {
-        let rem = self.bytes.len() % align;
-        if rem != 0 {
-            self.bytes.extend_zeros(align - rem);
+        let padding = batch_step::slab_padding(self.bytes.len(), align);
+        if padding != 0 {
+            self.bytes.extend_zeros(padding);
         }
     }
 
@@ -796,7 +796,7 @@ impl EventSlab {
         for header in headers {
             self.bytes.extend_from_slice(&header.iid.0);
         }
-        (start, self.bytes.len() - start)
+        batch_step::slab_span(start, self.bytes.len())
     }
 
     fn push_i64s(&mut self, values: impl Iterator<Item = i64>) -> (usize, usize) {
@@ -805,7 +805,7 @@ impl EventSlab {
         for value in values {
             self.bytes.extend_from_slice(&value.to_ne_bytes());
         }
-        (start, self.bytes.len() - start)
+        batch_step::slab_span(start, self.bytes.len())
     }
 
     fn push_i32s(&mut self, values: impl Iterator<Item = i32>) -> (usize, usize) {
@@ -814,7 +814,7 @@ impl EventSlab {
         for value in values {
             self.bytes.extend_from_slice(&value.to_ne_bytes());
         }
-        (start, self.bytes.len() - start)
+        batch_step::slab_span(start, self.bytes.len())
     }
 
     fn push_u32s(&mut self, values: impl Iterator<Item = u32>) -> (usize, usize) {
@@ -823,7 +823,7 @@ impl EventSlab {
         for value in values {
             self.bytes.extend_from_slice(&value.to_ne_bytes());
         }
-        (start, self.bytes.len() - start)
+        batch_step::slab_span(start, self.bytes.len())
     }
 
     fn push_i8s(&mut self, values: impl Iterator<Item = i8>) -> (usize, usize) {
@@ -831,7 +831,7 @@ impl EventSlab {
         for value in values {
             self.bytes.push(value);
         }
-        (start, self.bytes.len() - start)
+        batch_step::slab_span(start, self.bytes.len())
     }
 
     fn push_fixed<const N: usize>(&mut self, values: impl Iterator<Item = [u8; N]>) -> (usize, usize) {
@@ -839,7 +839,7 @@ impl EventSlab {
         for value in values {
             self.bytes.extend_from_slice(&value);
         }
-        (start, self.bytes.len() - start)
+        batch_step::slab_span(start, self.bytes.len())
     }
 
     fn len(&self) -> usize {
@@ -882,15 +882,10 @@ fn slab_u32s(
     slab_column(Arc::new(UInt32Array::new(values, None)), owners)
 }
 
-fn funded_event_batch_with_recency<E: EncodedEvent>(
-    events: &[E], put_fields: Option<StructFields<LogicalType>>, recency: bool, copy: bool,
-    memory: &Arc<MemoryBudget>, redacted_leg: bool, positions: Option<EventPositionLayout>,
-    mut charge: Arc<MemoryReservation>, metadata: usize,
-) -> Result<FundedBatch> {
-    let rows = events.len();
-    let mut puts = Vec::new();
-    let put_fields = resolve_event_put_fields(put_fields, events);
-    let mut placed = Legs::new(put_fields.is_some(), rows);
+fn place_events<'a, E: EncodedEvent>(
+    events: &'a [E], has_put: bool, positions: Option<EventPositionLayout>, puts: &mut Vec<&'a E>,
+) -> Result<(Legs, Vec<EventHeader>)> {
+    let mut placed = Legs::new(has_put, events.len());
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
     for (event, header) in events.iter().zip(&headers) {
         if positions == Some(EventPositionLayout::Mixed) && !page_rules::is_identified(header.position.is_some(), event.origin().is_some()) {
@@ -900,11 +895,193 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
         placed.place(op_leg(header.op)).map_err(map_unplaced_error)?;
         if header.op == EventOp::Put { puts.push(event); }
     }
-    let recencies = collect_event_recencies(events)?;
-    let empty_recency = batch_step::needs_empty_recency_column(recency, rows == 0);
-    let has_recency = recencies.is_some() || empty_recency;
+    Ok((placed, headers))
+}
 
-    let (ids, offsets, deletes, erases, redacted) = placed.columns();
+fn funded_position_layout(
+    headers: &[EventHeader], positions: Option<EventPositionLayout>,
+) -> Result<Option<EventPositionLayout>> {
+    let all_none = headers.iter().all(|header| header.position.is_none());
+    let action = batch_step::resolve_position_layout(positions.map(position_layout_tag), all_none);
+    let any_none = headers.iter().any(|header| header.position.is_none());
+    match batch_step::funded_positions(action, all_none, any_none) {
+        FundedPositions::Omit => Ok(None),
+        FundedPositions::Positioned => Ok(Some(EventPositionLayout::Positioned)),
+        FundedPositions::Mixed => Ok(Some(EventPositionLayout::Mixed)),
+        FundedPositions::UnexpectedPosition => Err(invalid("An unpositioned event batch carries assigned positions")),
+        FundedPositions::MissingPosition => Err(invalid("An event batch mixed assigned positions and pending events")),
+    }
+}
+
+fn delete_unit_bytes<E: EncodedEvent>(events: &[E]) -> Result<usize> {
+    events.iter().try_fold(0usize, |total, event| {
+        let Some(units) = event.delete_units() else { return Ok(total) };
+        if !page_rules::may_name_units(op_leg(event.header().op)) { return Err(invalid("Only a delete carries delete units")); }
+        total.checked_add(units.len()).ok_or_else(event_size)
+    })
+}
+
+struct SlabLayout {
+    commits: bool,
+    origins: bool,
+    positions: bool,
+}
+
+impl SlabLayout {
+    fn allocate(&self, rows: usize, general: bool, recency: bool) -> EventSlab {
+        let origin_width = if self.origins { EventOrigin::WIDTH as usize } else { 0 };
+        let position_width = if self.positions { EventPosition::WIDTH as usize } else { 0 };
+        let width = batch_step::slab_row_bytes(general, recency, self.commits, origin_width, position_width);
+        EventSlab::with_capacity(rows.saturating_mul(width))
+    }
+}
+
+type SlabSpan = (usize, usize);
+
+struct HeaderSpans {
+    iid: SlabSpan,
+    system: SlabSpan,
+    lower: SlabSpan,
+    upper: SlabSpan,
+    recency: Option<SlabSpan>,
+    types: SlabSpan,
+    offsets: SlabSpan,
+    commits: Option<SlabSpan>,
+    origins: Option<SlabSpan>,
+    positions: Option<SlabSpan>,
+}
+
+impl EventSlab {
+    fn pack_headers(
+        &mut self, headers: &[EventHeader], recencies: Option<&[i64]>,
+        ids: impl Iterator<Item = i8>, offsets: impl Iterator<Item = i32>,
+        layout: &SlabLayout, origins: impl Iterator<Item = EventOrigin>,
+    ) -> HeaderSpans {
+        HeaderSpans {
+            iid: self.push_iids(headers),
+            system: self.push_i64s(headers.iter().map(|header| header.system_from.0)),
+            lower: self.push_i64s(headers.iter().map(|header| header.valid_time.lower().0)),
+            upper: self.push_i64s(headers.iter().map(|header| header.valid_time.upper().0)),
+            recency: recencies.map(|values| self.push_i64s(values.iter().copied())),
+            types: self.push_i8s(ids),
+            offsets: self.push_i32s(offsets),
+            commits: layout.commits.then(|| self.push_u32s(headers.iter().map(|header| header.commit_position))),
+            origins: layout.origins.then(|| self.push_fixed(origins.map(|origin| origin.0))),
+            positions: layout.positions.then(|| self.push_fixed(headers.iter().filter_map(|header| header.position.map(EventPosition::to_bytes)))),
+        }
+    }
+}
+
+struct FundedHeaders {
+    buf: Buffer,
+    owners: Arc<[Arc<FundedAllocation>]>,
+    fields: Vec<Field>,
+    columns: Vec<FundedColumn>,
+}
+
+impl FundedHeaders {
+    fn from_slab(
+        slab: EventSlab, spans: &HeaderSpans, mut charge: Arc<MemoryReservation>, metadata: usize,
+        rows: usize, op_fields: UnionFields, op_children: Vec<FundedColumn>, empty_recency: bool,
+    ) -> Result<Self> {
+        let non_put_bytes = metadata.checked_add(slab.len()).ok_or_else(event_size)?;
+        sole_grant(&mut charge)?.settle_to(non_put_bytes)?;
+        let (buf, owner) = slab.finish(charge);
+        let shared_owners = slab_owners(&owner);
+
+        let type_ids = ScalarBuffer::<i8>::new(buf.slice_with_length(spans.types.0, spans.types.1), 0, rows);
+        let op_offsets = ScalarBuffer::<i32>::new(buf.slice_with_length(spans.offsets.0, spans.offsets.1), 0, rows);
+        let op_col = FundedColumn::from_union(
+            op_fields,
+            (type_ids, owner.clone()),
+            Some((op_offsets, owner)),
+            op_children,
+        )?;
+
+        let fields = event_fields(DataType::FixedSizeBinary(16), op_col.data_type().clone(), spans.recency.is_some() || empty_recency);
+        let mut columns = Vec::with_capacity(fields.len() + 6);
+        columns.push(slab_fixed_binary(&buf, spans.iid, 16, &shared_owners)?);
+        columns.push(slab_timestamps(&buf, spans.system, rows, &shared_owners));
+        columns.push(slab_timestamps(&buf, spans.lower, rows, &shared_owners));
+        columns.push(slab_timestamps(&buf, spans.upper, rows, &shared_owners));
+        columns.push(op_col);
+        if let Some(span) = spans.recency {
+            columns.push(slab_timestamps(&buf, span, rows, &shared_owners));
+        } else if empty_recency {
+            let array = TimestampMicrosecondArray::from(Vec::<i64>::new()).with_timezone("UTC");
+            columns.push(FundedColumn::from_funded_copies(Arc::new(array), []));
+        }
+
+        Ok(Self { buf, owners: shared_owners, fields, columns })
+    }
+
+    fn append_keys(&mut self, keys: ArrayRef, memory: &Arc<MemoryBudget>) -> Result<()> {
+        self.fields.push(entity_key_field());
+        let charge = memory.reserve(keys.get_array_memory_size())?;
+        self.columns.push(FundedColumn::admit_transport(keys, charge, None)?);
+        Ok(())
+    }
+
+    fn append_commits(&mut self, spans: &HeaderSpans, rows: usize) {
+        if let Some(span) = spans.commits {
+            self.fields.push(commit_position_field());
+            self.columns.push(slab_u32s(&self.buf, span, rows, &self.owners));
+        }
+    }
+
+    fn append_coordinates<E: EncodedEvent>(
+        &mut self, events: &[E], headers: &[EventHeader], spans: &HeaderSpans, has_origins: bool,
+        pos_layout: Option<EventPositionLayout>, memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
+        if has_origins {
+            self.fields.push(event_origin_field());
+            if let Some(span) = spans.origins {
+                self.columns.push(slab_fixed_binary(&self.buf, span, EventOrigin::WIDTH as i32, &self.owners)?);
+            } else {
+                let array: ArrayRef = Arc::new(origin_array(events.iter().map(EncodedEvent::origin))?);
+                let col_charge = memory.reserve(array.get_array_memory_size())?;
+                self.columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
+            }
+        }
+        if let Some(layout) = pos_layout && let Some(field) = layout.field() {
+            self.fields.push(field);
+            if let Some(span) = spans.positions {
+                self.columns.push(slab_fixed_binary(&self.buf, span, EventPosition::WIDTH as i32, &self.owners)?);
+            } else {
+                let array: ArrayRef = Arc::new(build_event_positions_column(headers.iter().map(|header| header.position), layout)?);
+                let col_charge = memory.reserve(array.get_array_memory_size())?;
+                self.columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
+            }
+        }
+        Ok(())
+    }
+
+    fn append_evidence<E: EncodedEvent>(
+        &mut self, events: &[E], delete_units_bytes: usize, has_retry_horizons: bool, memory: &Arc<MemoryBudget>,
+    ) -> Result<()> {
+        if delete_units_bytes > 0 {
+            i32::try_from(delete_units_bytes).map_err(invalid)?;
+            let mut builder = BinaryBuilder::with_capacity(events.len(), delete_units_bytes);
+            for event in events { builder.append_option(event.delete_units()); }
+            let array: ArrayRef = Arc::new(builder.finish());
+            let col_charge = memory.reserve(array.get_array_memory_size())?;
+            self.fields.push(delete_units_field());
+            self.columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
+        }
+        if has_retry_horizons {
+            let array: ArrayRef = Arc::new(events.iter().map(|event| event.retry_horizon().map(|horizon| horizon.0)).collect::<Int64Array>());
+            let col_charge = memory.reserve(array.get_array_memory_size())?;
+            self.fields.push(retry_horizon_field());
+            self.columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
+        }
+        Ok(())
+    }
+}
+
+fn funded_op_children<E: EncodedEvent>(
+    puts: &[&E], put_fields: Option<StructFields<LogicalType>>, copy: bool, memory: &Arc<MemoryBudget>,
+    deletes: i32, erases: i32, redacted: i32, redacted_leg: bool,
+) -> Result<(UnionFields, Vec<FundedColumn>)> {
     let nulls = |count: i32| {
         usize::try_from(count)
             .map(|count| FundedColumn::from_funded_copies(Arc::new(NullArray::new(count)) as ArrayRef, []))
@@ -912,7 +1089,7 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     };
     let mut op_children: Vec<FundedColumn> = vec![nulls(deletes)?, nulls(erases)?];
     let put_type = put_fields.map(|fields| -> Result<DataType> {
-        let documents = put_columns(&puts, fields, copy, Some(memory))?;
+        let documents = put_columns(puts, fields, copy, Some(memory))?;
         let data_type = documents.data_type().clone();
         op_children.push(FundedColumn::from_funded_copies(documents, []));
         Ok(data_type)
@@ -923,138 +1100,56 @@ fn funded_event_batch_with_recency<E: EncodedEvent>(
     }
     let op_fields = operation_fields(put_type, include_redacted);
 
+    Ok((op_fields, op_children))
+}
+
+fn funded_slab_layout<E: EncodedEvent>(
+    events: &[E], headers: &[EventHeader], positions: Option<EventPositionLayout>,
+) -> Result<(SlabLayout, bool, bool, Option<EventPositionLayout>)> {
     let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
-    let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
+    let has_commit_positions = batch_step::needs_commit_column(has_entity_keys, headers.iter().any(|header| header.commit_position != 0));
     let has_origins = events.iter().any(|event| event.origin().is_some());
     let all_origins = has_origins && events.iter().all(|event| event.origin().is_some());
-    let pos_action = batch_step::resolve_position_layout(
-        positions.map(position_layout_tag),
-        headers.iter().all(|header| header.position.is_none()),
-    );
-    let pos_layout = match pos_action {
-        PositionLayoutAction::Omit => None,
-        PositionLayoutAction::CheckUnpositioned => {
-            if headers.iter().any(|header| header.position.is_some()) {
-                return Err(invalid("An unpositioned event batch carries assigned positions"));
-            }
-            None
-        }
-        PositionLayoutAction::EncodePositioned => {
-            if headers.iter().any(|header| header.position.is_none()) {
-                return Err(invalid("An event batch mixed assigned positions and pending events"));
-            }
-            Some(EventPositionLayout::Positioned)
-        }
-        PositionLayoutAction::EncodeMixed => Some(EventPositionLayout::Mixed),
+    let pos_layout = funded_position_layout(headers, positions)?;
+    let layout = SlabLayout {
+        commits: has_commit_positions,
+        origins: all_origins,
+        positions: matches!(pos_layout, Some(EventPositionLayout::Positioned)),
     };
-    let all_positions = matches!(pos_layout, Some(EventPositionLayout::Positioned));
+    Ok((layout, has_entity_keys, has_origins, pos_layout))
+}
 
-    let delete_units_bytes = events.iter().try_fold(0usize, |total, event| {
-        let Some(units) = event.delete_units() else { return Ok(total) };
-        if !page_rules::may_name_units(op_leg(event.header().op)) { return Err(invalid("Only a delete carries delete units")); }
-        total.checked_add(units.len()).ok_or_else(event_size)
-    })?;
-    let has_retry_horizons = events.iter().any(|event| event.retry_horizon().is_some());
-
-    let slab_cap = if rows == 0 {
-        0
-    } else {
-        rows.saturating_mul(
-            16 + 3 * 8
-                + if recencies.is_some() { 8 } else { 0 }
-                + 1 + 4 + 8
-                + if has_commit_positions { 4 } else { 0 }
-                + if all_origins { EventOrigin::WIDTH as usize } else { 0 }
-                + if all_positions { EventPosition::WIDTH as usize } else { 0 }
-                + 32,
-        )
-    };
-    let mut slab = EventSlab::with_capacity(slab_cap);
-    let iid_span = slab.push_iids(&headers);
-    let sys_span = slab.push_i64s(headers.iter().map(|header| header.system_from.0));
-    let vfrom_span = slab.push_i64s(headers.iter().map(|header| header.valid_time.lower().0));
-    let vto_span = slab.push_i64s(headers.iter().map(|header| header.valid_time.upper().0));
-    let recency_span = recencies.as_ref().map(|values| slab.push_i64s(values.iter().copied()));
-    let op_types_span = slab.push_i8s(ids.into_iter());
-    let op_offsets_span = slab.push_i32s(offsets.into_iter());
-    let commit_pos_span = has_commit_positions.then(|| slab.push_u32s(headers.iter().map(|header| header.commit_position)));
-    let origin_span = all_origins.then(|| slab.push_fixed(events.iter().filter_map(|event| event.origin().map(|origin| origin.0))));
-    let pos_span = all_positions.then(|| slab.push_fixed(headers.iter().filter_map(|header| header.position.map(EventPosition::to_bytes))));
-
-    let non_put_bytes = metadata.checked_add(slab.len()).ok_or_else(event_size)?;
-    sole_grant(&mut charge)?.settle_to(non_put_bytes)?;
-    let (buf, owner) = slab.finish(charge);
-    let shared_owners = slab_owners(&owner);
-
-    let type_ids = ScalarBuffer::<i8>::new(buf.slice_with_length(op_types_span.0, op_types_span.1), 0, rows);
-    let op_offsets = ScalarBuffer::<i32>::new(buf.slice_with_length(op_offsets_span.0, op_offsets_span.1), 0, rows);
-    let op_col = FundedColumn::from_union(
-        op_fields,
-        (type_ids, owner.clone()),
-        Some((op_offsets, owner)),
-        op_children,
+fn funded_event_batch_with_recency<E: EncodedEvent>(
+    events: &[E], put_fields: Option<StructFields<LogicalType>>, recency: bool, copy: bool,
+    memory: &Arc<MemoryBudget>, redacted_leg: bool, positions: Option<EventPositionLayout>,
+    charge: Arc<MemoryReservation>, metadata: usize,
+) -> Result<FundedBatch> {
+    let rows = events.len();
+    let mut puts = Vec::new();
+    let put_fields = resolve_event_put_fields(put_fields, events);
+    let (placed, headers) = place_events(events, put_fields.is_some(), positions, &mut puts)?;
+    let recencies = collect_event_recencies(events)?;
+    let empty_recency = batch_step::needs_empty_recency_column(recency, rows == 0);
+    let (ids, offsets, deletes, erases, redacted) = placed.columns();
+    let (op_fields, op_children) = funded_op_children(
+        &puts, put_fields, copy, memory, deletes, erases, redacted, redacted_leg,
     )?;
-
-    let mut fields = event_fields(DataType::FixedSizeBinary(16), op_col.data_type().clone(), has_recency);
-    let mut columns = Vec::with_capacity(fields.len() + 6);
-    columns.push(slab_fixed_binary(&buf, iid_span, 16, &shared_owners)?);
-    columns.push(slab_timestamps(&buf, sys_span, rows, &shared_owners));
-    columns.push(slab_timestamps(&buf, vfrom_span, rows, &shared_owners));
-    columns.push(slab_timestamps(&buf, vto_span, rows, &shared_owners));
-    columns.push(op_col);
-    if let Some(span) = recency_span {
-        columns.push(slab_timestamps(&buf, span, rows, &shared_owners));
-    } else if empty_recency {
-        let array = TimestampMicrosecondArray::from(Vec::<i64>::new()).with_timezone("UTC");
-        columns.push(FundedColumn::from_funded_copies(Arc::new(array), []));
+    let (layout, has_keys, has_origins, pos_layout) = funded_slab_layout(events, &headers, positions)?;
+    let delete_units_bytes = delete_unit_bytes(events)?;
+    let has_retry_horizons = events.iter().any(|event| event.retry_horizon().is_some());
+    let mut slab = layout.allocate(rows, true, recencies.is_some());
+    let spans = slab.pack_headers(
+        &headers, recencies.as_deref(), ids.into_iter(), offsets.into_iter(),
+        &layout, events.iter().filter_map(EncodedEvent::origin),
+    );
+    let mut batch = FundedHeaders::from_slab(slab, &spans, charge, metadata, rows, op_fields, op_children, empty_recency)?;
+    if has_keys {
+        batch.append_keys(build_entity_keys_column(events, Some(memory))?, memory)?;
     }
-
-    if has_entity_keys {
-        fields.push(entity_key_field());
-        let array = build_entity_keys_column(events, Some(memory))?;
-        let col_charge = memory.reserve(array.get_array_memory_size())?;
-        columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
-    }
-    if let Some(span) = commit_pos_span {
-        fields.push(commit_position_field());
-        columns.push(slab_u32s(&buf, span, rows, &shared_owners));
-    }
-    if has_origins {
-        fields.push(event_origin_field());
-        if let Some(span) = origin_span {
-            columns.push(slab_fixed_binary(&buf, span, EventOrigin::WIDTH as i32, &shared_owners)?);
-        } else {
-            let array: ArrayRef = Arc::new(origin_array(events.iter().map(EncodedEvent::origin))?);
-            let col_charge = memory.reserve(array.get_array_memory_size())?;
-            columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
-        }
-    }
-    if let Some(layout) = pos_layout && let Some(field) = layout.field() {
-        fields.push(field);
-        if let Some(span) = pos_span {
-            columns.push(slab_fixed_binary(&buf, span, EventPosition::WIDTH as i32, &shared_owners)?);
-        } else {
-            let array: ArrayRef = Arc::new(build_event_positions_column(headers.iter().map(|header| header.position), layout)?);
-            let col_charge = memory.reserve(array.get_array_memory_size())?;
-            columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
-        }
-    }
-    if delete_units_bytes > 0 {
-        i32::try_from(delete_units_bytes).map_err(invalid)?;
-        let mut builder = BinaryBuilder::with_capacity(rows, delete_units_bytes);
-        for event in events { builder.append_option(event.delete_units()); }
-        let array: ArrayRef = Arc::new(builder.finish());
-        let col_charge = memory.reserve(array.get_array_memory_size())?;
-        fields.push(delete_units_field());
-        columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
-    }
-    if has_retry_horizons {
-        let array: ArrayRef = Arc::new(events.iter().map(|event| event.retry_horizon().map(|horizon| horizon.0)).collect::<Int64Array>());
-        let col_charge = memory.reserve(array.get_array_memory_size())?;
-        fields.push(retry_horizon_field());
-        columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
-    }
-    FundedBatch::from_columns(Arc::new(Schema::new(fields)), columns, rows)
+    batch.append_commits(&spans, rows);
+    batch.append_coordinates(events, &headers, &spans, has_origins, pos_layout, memory)?;
+    batch.append_evidence(events, delete_units_bytes, has_retry_horizons, memory)?;
+    FundedBatch::from_columns(Arc::new(Schema::new(batch.fields)), batch.columns, rows)
 }
 
 fn event_charges(rows: usize, put_fields: Option<&StructFields<LogicalType>>, memory: &Arc<MemoryBudget>) -> Result<(Arc<MemoryReservation>, usize)> {
@@ -1236,81 +1331,30 @@ fn attach_put_keys(batch: RecordBatch, headers: &[EventHeader], keys: Option<Bin
 
 fn build_shared_put_batch(
     put_col: FundedColumn, headers: &[EventHeader], keys: Option<BinaryArray>,
-    layout_bytes: usize, mut reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
+    layout_bytes: usize, reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
     let rows = headers.len();
-    let pos_action = batch_step::resolve_position_layout(None, headers.iter().all(|header| header.position.is_none()));
-    let has_positions = match pos_action {
-        PositionLayoutAction::Omit => false,
-        PositionLayoutAction::CheckUnpositioned => {
-            if headers.iter().any(|header| header.position.is_some()) {
-                return Err(invalid("An unpositioned event batch carries assigned positions"));
-            }
-            false
-        }
-        PositionLayoutAction::EncodePositioned => {
-            if headers.iter().any(|header| header.position.is_none()) {
-                return Err(invalid("An event batch mixed assigned positions and pending events"));
-            }
-            true
-        }
-        PositionLayoutAction::EncodeMixed => true,
+    let layout = SlabLayout {
+        commits: keys.is_some(),
+        origins: false,
+        positions: funded_position_layout(headers, None)?.is_some(),
     };
-    let has_keys = keys.is_some();
-    let slab_cap = if rows == 0 {
-        0
-    } else {
-        rows.saturating_mul(16 + 3 * 8 + 1 + 4 + if has_keys { 4 } else { 0 } + if has_positions { EventPosition::WIDTH as usize } else { 0 } + 32)
-    };
-    let mut slab = EventSlab::with_capacity(slab_cap);
-    let iid_span = slab.push_iids(headers);
-    let sys_span = slab.push_i64s(headers.iter().map(|header| header.system_from.0));
-    let vfrom_span = slab.push_i64s(headers.iter().map(|header| header.valid_time.lower().0));
-    let vto_span = slab.push_i64s(headers.iter().map(|header| header.valid_time.upper().0));
-    let op_types_span = slab.push_i8s(std::iter::repeat_n(2i8, rows));
+    let mut slab = layout.allocate(rows, false, false);
     let row_limit = i32::try_from(rows).map_err(invalid)?;
-    let op_offsets_span = slab.push_i32s(0..row_limit);
-    let commit_pos_span = has_keys.then(|| slab.push_u32s(headers.iter().map(|header| header.commit_position)));
-    let pos_span = has_positions.then(|| slab.push_fixed(headers.iter().filter_map(|header| header.position.map(EventPosition::to_bytes))));
-
-    let retained = slab.len().checked_add(layout_bytes).ok_or_else(event_size)?;
-    sole_grant(&mut reservation)?.settle_to(retained)?;
-    let (buf, owner) = slab.finish(reservation);
-    let shared_owners = slab_owners(&owner);
-
+    let spans = slab.pack_headers(headers, None, std::iter::repeat_n(2i8, rows), 0..row_limit, &layout, std::iter::empty());
     let op_fields = operation_fields(Some(put_col.data_type().clone()), false);
-    let type_ids = ScalarBuffer::<i8>::new(buf.slice_with_length(op_types_span.0, op_types_span.1), 0, rows);
-    let op_offsets = ScalarBuffer::<i32>::new(buf.slice_with_length(op_offsets_span.0, op_offsets_span.1), 0, rows);
     let null_col = || FundedColumn::from_funded_copies(Arc::new(NullArray::new(0)) as ArrayRef, []);
-    let op_col = FundedColumn::from_union(
-        op_fields,
-        (type_ids, owner.clone()),
-        Some((op_offsets, owner)),
-        vec![null_col(), null_col(), put_col],
-    )?;
-
-    let mut fields = event_fields(DataType::FixedSizeBinary(16), op_col.data_type().clone(), false);
-    let mut columns = Vec::with_capacity(fields.len() + 3);
-    columns.push(slab_fixed_binary(&buf, iid_span, 16, &shared_owners)?);
-    columns.push(slab_timestamps(&buf, sys_span, rows, &shared_owners));
-    columns.push(slab_timestamps(&buf, vfrom_span, rows, &shared_owners));
-    columns.push(slab_timestamps(&buf, vto_span, rows, &shared_owners));
-    columns.push(op_col);
+    let children = vec![null_col(), null_col(), put_col];
+    let mut batch = FundedHeaders::from_slab(slab, &spans, reservation, layout_bytes, rows, op_fields, children, false)?;
     if let Some(keys) = keys {
-        fields.push(entity_key_field());
-        let array: ArrayRef = Arc::new(keys);
-        let col_charge = memory.reserve(array.get_array_memory_size())?;
-        columns.push(FundedColumn::admit_transport(array, col_charge, None)?);
+        batch.append_keys(Arc::new(keys), memory)?;
     }
-    if let Some(span) = commit_pos_span {
-        fields.push(commit_position_field());
-        columns.push(slab_u32s(&buf, span, rows, &shared_owners));
+    batch.append_commits(&spans, rows);
+    if let Some(span) = spans.positions {
+        batch.fields.push(event_position_field());
+        batch.columns.push(slab_fixed_binary(&batch.buf, span, EventPosition::WIDTH as i32, &batch.owners)?);
     }
-    if let Some(span) = pos_span {
-        fields.push(event_position_field());
-        columns.push(slab_fixed_binary(&buf, span, EventPosition::WIDTH as i32, &shared_owners)?);
-    }
-    FundedBatch::from_columns(Arc::new(Schema::new(fields)), columns, rows)
+    FundedBatch::from_columns(Arc::new(Schema::new(batch.fields)), batch.columns, rows)
 }
 
 fn settle_or_reserve_put(
@@ -1379,7 +1423,7 @@ fn attach_keyed_columns<E: EncodedEvent>(
     plain: RecordBatch, events: &[E], headers: &[EventHeader], memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<RecordBatch> {
     let has_entity_keys = events.iter().any(|event| event.entity_key().is_some());
-    let has_commit_positions = has_entity_keys || headers.iter().any(|header| header.commit_position != 0);
+    let has_commit_positions = batch_step::needs_commit_column(has_entity_keys, headers.iter().any(|header| header.commit_position != 0));
     if !has_entity_keys && !has_commit_positions { return Ok(plain); }
     let mut fields = plain.schema().fields().to_vec();
     let mut columns = plain.columns().to_vec();
@@ -1432,17 +1476,7 @@ fn resolve_event_put_fields<E: EncodedEvent>(
 fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<LogicalType>>, iid_encoding: Option<RunEndWidth>, copy: bool, memory: Option<&Arc<MemoryBudget>>, redacted_leg: bool, positions: Option<EventPositionLayout>) -> Result<RecordBatch> {
     let mut puts = Vec::new();
     let put_fields = resolve_event_put_fields(put_fields, events);
-    let mut placed = Legs::new(put_fields.is_some(), events.len());
-    let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
-    for (event, header) in events.iter().zip(&headers) {
-        if positions == Some(EventPositionLayout::Mixed) && !page_rules::is_identified(header.position.is_some(), event.origin().is_some()) {
-            return Err(invalid("A missing event position in a mixed page requires an event origin"));
-        }
-        EventBatch::require_redacted_position(header.op, event.origin(), header.position, header.valid_time)?;
-        placed.place(op_leg(header.op)).map_err(map_unplaced_error)?;
-        // The put leg holds the puts in page order, as their offsets say.
-        if header.op == EventOp::Put { puts.push(event); }
-    }
+    let (placed, headers) = place_events(events, put_fields.is_some(), positions, &mut puts)?;
     let op = build_event_op_union(placed, &puts, put_fields, copy, memory, redacted_leg)?;
     let plain = event_columns(&headers, op, iid_encoding, collect_event_recencies(events)?)?;
     let batch = attach_keyed_columns(plain, events, &headers, memory)?;
@@ -1975,6 +2009,22 @@ fn event_batch_with_recency<E: EncodedEvent>(events: &[E], put_fields: Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn funded_slab_round_trips_odd_row_count_with_positions_and_evidence() {
+        let events = [1, 2, 3].map(|row: u8| StoredEvent {
+            position: Some(EventPosition { transaction: rtdb_storage_encoding::position::TxId(5), ordinal: row.into() }),
+            origin: Some(EventOrigin([row; 32])), entity_key: Some(Arc::from([row].as_slice())), iid: Iid([row; 16]),
+            system_from: Timestamp(10), commit_position: 3, valid_time: Interval::ALL,
+            operation: StoredOperation::Delete(DeleteUnits::of([b"unit".as_slice()]).unwrap()), recency: None,
+        });
+        let memory = MemoryBudget::new(1 << 20);
+        let batch = owned_event_batch(&events, None, false, &memory).unwrap();
+        let page = EventBatch::new(batch.as_record_batch().clone()).unwrap();
+        for (row, event) in events.iter().enumerate() {
+            assert_eq!(&page.read_event(row).unwrap(), event);
+        }
+    }
 
     #[test]
     fn a_page_of_the_same_schema_takes_the_layout_with_its_optional_columns() {

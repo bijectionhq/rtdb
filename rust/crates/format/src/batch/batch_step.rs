@@ -502,3 +502,85 @@ pub fn spill_column_cell_bound(bound: usize, cell_bytes: usize) -> Option<usize>
 pub fn needs_empty_recency_column(recency: bool, events_empty: bool) -> bool {
     recency && events_empty
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires alignment > 0,
+    ensures
+        out < alignment,
+        out == 0 <==> len % alignment == 0,
+        out != 0 ==> out + len % alignment == alignment,
+))]
+pub fn slab_padding(len: usize, alignment: usize) -> usize {
+    let remainder = len % alignment;
+    if remainder == 0 { 0 } else { alignment - remainder }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= end,
+    ensures out.0 == start, out.0 + out.1 == end,
+))]
+pub fn slab_span(start: usize, end: usize) -> (usize, usize) {
+    (start, end - start)
+}
+
+/// Capacity hint including the writer's slack, independent of the final allocation charge.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires origin_width + position_width + 97 <= usize::MAX,
+    ensures
+        out == 16 + 3 * 8 + 1 + 4 + 32
+            + (if general { 8int } else { 0int })
+            + (if recency { 8int } else { 0int })
+            + (if commits { 4int } else { 0int })
+            + origin_width + position_width,
+))]
+pub fn slab_row_bytes(general: bool, recency: bool, commits: bool, origin_width: usize, position_width: usize) -> usize {
+    let base = if general { 85usize } else { 77usize };
+    let times = if recency { 8usize } else { 0usize };
+    let positions = if commits { 4usize } else { 0usize };
+    base + times + positions + origin_width + position_width
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> id == selected && put,
+))]
+pub fn selected_put_leg(id: i8, selected: i8, put: bool) -> bool {
+    id == selected && put
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> keys || nonzero_commit,
+))]
+pub fn needs_commit_column(keys: bool, nonzero_commit: bool) -> bool {
+    keys || nonzero_commit
+}
+
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FundedPositions {
+    Omit,
+    Positioned,
+    Mixed,
+    UnexpectedPosition,
+    MissingPosition,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Omit <==> (action is Omit || (action is CheckUnpositioned && all_none)),
+        out is UnexpectedPosition <==> (action is CheckUnpositioned && !all_none),
+        out is MissingPosition <==> (action is EncodePositioned && any_none),
+        out is Positioned <==> (action is EncodePositioned && !any_none),
+        out is Mixed <==> action is EncodeMixed,
+))]
+pub fn funded_positions(action: PositionLayoutAction, all_none: bool, any_none: bool) -> FundedPositions {
+    match action {
+        PositionLayoutAction::Omit => FundedPositions::Omit,
+        PositionLayoutAction::CheckUnpositioned => {
+            if all_none { FundedPositions::Omit } else { FundedPositions::UnexpectedPosition }
+        }
+        PositionLayoutAction::EncodePositioned => {
+            if any_none { FundedPositions::MissingPosition } else { FundedPositions::Positioned }
+        }
+        PositionLayoutAction::EncodeMixed => FundedPositions::Mixed,
+    }
+}

@@ -16363,9 +16363,15 @@ rust/crates/format/src/artefact.rs	recorded_artefact_key	shell	Resolves the owne
 rust/crates/format/src/artefact.rs	typed_format_generation	shell	Forwards the optional generation to FormatGeneration::new for nonzero admission.
 rust/crates/format/src/artefact.rs	typed_owner_view	shell	Borrows the recorded overlay for OwnerView::from_metadata_overlay.
 rust/crates/format/src/batch.rs	admit	shell	batch_step decides
+rust/crates/format/src/batch.rs	align	shell	Extends the Arrow buffer by slab_padding zero bytes when needed.
+rust/crates/format/src/batch.rs	allocate	shell	Uses slab_row_bytes and saturating row multiplication to size the Arrow buffer.
+rust/crates/format/src/batch.rs	append_commits	shell	Attaches the commit span selected by the slab layout.
+rust/crates/format/src/batch.rs	append_coordinates	shell	Attaches origin and position fields from slab spans or nullable Arrow arrays according to the resolved layout.
 rust/crates/format/src/batch.rs	append_empty_delete_units	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_empty_retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_event_positions	shell	batch_step decides
+rust/crates/format/src/batch.rs	append_evidence	shell	Builds and funds delete-unit and retry arrays for the measured evidence columns.
+rust/crates/format/src/batch.rs	append_keys	shell	Reserves the Arrow key array and attaches it to the funded columns.
 rust/crates/format/src/batch.rs	append_origins	shell	batch_step decides
 rust/crates/format/src/batch.rs	append_retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	attach_keyed_columns	shell	batch_step decides
@@ -16379,6 +16385,7 @@ rust/crates/format/src/batch.rs	build_event_op_union	shell	batch_step decides
 rust/crates/format/src/batch.rs	build_event_positions_column	shell	batch_step decides
 rust/crates/format/src/batch.rs	build_op_lookup	shell	batch_step decides
 rust/crates/format/src/batch.rs	build_put_operations_union	shell	batch_step decides
+rust/crates/format/src/batch.rs	build_shared_put_batch	shell	Packs put headers under funded_position_layout and shares the existing document column with the union.
 rust/crates/format/src/batch.rs	build_single_put_column	shell	batch_step decides
 rust/crates/format/src/batch.rs	build_tombstone_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	can_copy_put_cell	shell	batch_step decides
@@ -16394,6 +16401,7 @@ rust/crates/format/src/batch.rs	copy_spill_column	shell	batch_step decides
 rust/crates/format/src/batch.rs	copy_spill_event_ranges	shell	batch_step decides
 rust/crates/format/src/batch.rs	decode_origin	shell	batch_step decides
 rust/crates/format/src/batch.rs	decode_position	shell	batch_step decides
+rust/crates/format/src/batch.rs	delete_unit_bytes	shell	Sums encoded evidence lengths with checked arithmetic after may_name_units admission.
 rust/crates/format/src/batch.rs	empty_evidence	shell	batch_step decides
 rust/crates/format/src/batch.rs	encode_put_value_refs	shell	batch_step decides
 rust/crates/format/src/batch.rs	entity_key	shell	batch_step decides
@@ -16414,11 +16422,16 @@ rust/crates/format/src/batch.rs	event_schema_bytes	shell	batch_step decides
 rust/crates/format/src/batch.rs	event_time_type	shell	batch_step decides
 rust/crates/format/src/batch.rs	extend_page_events	shell	batch_step decides
 rust/crates/format/src/batch.rs	find_field	shell	batch_step decides
+rust/crates/format/src/batch.rs	finish	shell	Freezes the Arrow buffer and hands its charge to FundedAllocation.
 rust/crates/format/src/batch.rs	finish_event_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	fixed_column	shell	batch_step decides
-rust/crates/format/src/batch.rs	fund_shared_op_union	shell	batch_step decides
-rust/crates/format/src/batch.rs	fund_shared_put_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	from_slab	shell	Settles the actual slab length and attaches shared header arrays, union children and requested recency.
+rust/crates/format/src/batch.rs	funded_event_batch_with_recency	shell	Places events, packs the resolved slab layout and attaches funded optional columns in schema order.
+rust/crates/format/src/batch.rs	funded_op_children	shell	Builds Arrow union children in leg order with include_redacted_leg selecting the final child.
+rust/crates/format/src/batch.rs	funded_position_layout	shell	Scans header positions and translates resolve_position_layout and funded_positions into layouts or anomalies.
 rust/crates/format/src/batch.rs	funded_put_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	funded_put_column_batch	shell	Forwards the document array and its existing owners to put_batch.
+rust/crates/format/src/batch.rs	funded_slab_layout	shell	Scans keys, commits, origins and positions for needs_commit_column and the funded position rules.
 rust/crates/format/src/batch.rs	has_redacted_leg	shell	batch_step decides
 rust/crates/format/src/batch.rs	header	shell	batch_step decides
 rust/crates/format/src/batch.rs	holds_evidence	shell	batch_step decides
@@ -16445,11 +16458,19 @@ rust/crates/format/src/batch.rs	owned_event_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_live_event_schema	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_put_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	owned_tombstone_batch	shell	batch_step decides
+rust/crates/format/src/batch.rs	pack_headers	shell	Writes the selected header columns in slab order and records their slab_span ranges.
 rust/crates/format/src/batch.rs	page_events	shell	batch_step decides
+rust/crates/format/src/batch.rs	place_events	shell	Checks mixed identity and redaction with page rules and places each operation through Legs in row order.
 rust/crates/format/src/batch.rs	position_layout_tag	shell	batch_step decides
 rust/crates/format/src/batch.rs	positions	shell	batch_step decides
 rust/crates/format/src/batch.rs	prepare_page_events	shell	batch_step decides
 rust/crates/format/src/batch.rs	prepare_put_page_info	shell	batch_step decides
+rust/crates/format/src/batch.rs	push_fixed	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
+rust/crates/format/src/batch.rs	push_i32s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
+rust/crates/format/src/batch.rs	push_i64s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
+rust/crates/format/src/batch.rs	push_i8s	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
+rust/crates/format/src/batch.rs	push_iids	shell	Copies fixed-width bytes into the slab and returns slab_span for the appended range.
+rust/crates/format/src/batch.rs	push_u32s	shell	Aligns with slab_padding, copies native-endian values and returns slab_span for the appended range.
 rust/crates/format/src/batch.rs	put_batch	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_binary_cell	shell	batch_step decides
 rust/crates/format/src/batch.rs	put_cell_is_present	shell	batch_step decides
@@ -16463,6 +16484,7 @@ rust/crates/format/src/batch.rs	read_event	shell	batch_step decides
 rust/crates/format/src/batch.rs	read_event_set_aside	shell	batch_step decides
 rust/crates/format/src/batch.rs	read_event_with_put_columns	shell	batch_step decides
 rust/crates/format/src/batch.rs	read_put_cell_or_absent	shell	batch_step decides
+rust/crates/format/src/batch.rs	read_put_cell_with_types	shell	Checks row_in_bounds and selected_put_leg before Arrow field lookup and typed decoding.
 rust/crates/format/src/batch.rs	read_put_columns_or_all	shell	batch_step decides
 rust/crates/format/src/batch.rs	read_put_document	shell	batch_step decides
 rust/crates/format/src/batch.rs	recency_field	shell	batch_step decides
@@ -16475,6 +16497,10 @@ rust/crates/format/src/batch.rs	resolve_event_put_fields	shell	batch_step decide
 rust/crates/format/src/batch.rs	retry_horizon	shell	batch_step decides
 rust/crates/format/src/batch.rs	retry_horizons	shell	batch_step decides
 rust/crates/format/src/batch.rs	settle_or_reserve_put	shell	batch_step decides
+rust/crates/format/src/batch.rs	slab_fixed_binary	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
+rust/crates/format/src/batch.rs	slab_owners	shell	Collects the adopted allocation through the columnar owner deduplicator.
+rust/crates/format/src/batch.rs	slab_timestamps	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
+rust/crates/format/src/batch.rs	slab_u32s	shell	Wraps a slab_span slice as a typed Arrow column with the shared allocation owners.
 rust/crates/format/src/batch.rs	summary	shell	batch_step decides
 rust/crates/format/src/batch.rs	timestamp	shell	batch_step decides
 rust/crates/format/src/batch.rs	timestamp_at	shell	batch_step decides
@@ -16489,6 +16515,7 @@ rust/crates/format/src/batch.rs	validate_put_batch_inputs	shell	batch_step decid
 rust/crates/format/src/batch.rs	validate_spill_header	shell	batch_step decides
 rust/crates/format/src/batch.rs	validate_spill_page_rows	shell	batch_step decides
 rust/crates/format/src/batch.rs	validate_spill_sources	shell	batch_step decides
+rust/crates/format/src/batch.rs	with_capacity	shell	Allocates the mutable Arrow slab with the requested capacity.
 rust/crates/format/src/batch.rs	with_delete_units	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_event_origins	shell	batch_step decides
 rust/crates/format/src/batch.rs	with_event_positions	shell	batch_step decides
