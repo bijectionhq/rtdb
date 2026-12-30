@@ -11,7 +11,11 @@ use vstd::prelude::*;
 ))]
 pub(super) fn attached_admission<A, E, F: FnOnce(&A) -> Result<(), E>>(admission: A, check: F) -> Result<A, E> {
     match check(&admission) {
-        Ok(()) => Ok(admission),
+        Ok(_unit) => {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(_unit == ()); }
+            Ok(admission)
+        }
         Err(reason) => Err(reason),
     }
 }

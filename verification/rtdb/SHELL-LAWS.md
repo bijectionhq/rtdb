@@ -48,7 +48,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-member-actor`](shells/authz-member-actor.json) | 2 | 0 | - | `adapter-api`, `crypto` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 6 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-read-release`](shells/authz-read-release.json) | 103 | 4 | - | `adapter-services`, `cell-ingress`, `cell`, `database`, `fold-contract`, `grpc-transport`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
-| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 67 | 3 | - | `cell-membership`, `cell-records`, `cell-registers`, `cell`, `domain`, `host`, `iam`, `maintenance`, `native-api`, `session`, `writer`, every crate |
+| [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 68 | 3 | - | `cell-membership`, `cell-records`, `cell-registers`, `cell`, `domain`, `host`, `iam`, `maintenance`, `native-api`, `session`, `writer`, every crate |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 2 | 0 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
 | [`authz-root-observation-cell`](shells/authz-root-observation-cell.json) | 4 | 0 | - | `auth`, `cell-registers` |
@@ -233,7 +233,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`membership-gossip-network`](shells/membership-gossip-network.json) | 7 | 0 | - | `cell-membership`, `cell`, `identity` |
 | [`membership`](shells/membership.json) | 118 | 6 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `host`, `writer` |
 | [`merge-readmission`](shells/merge-readmission.json) | 7 | 0 | - | `catalog`, `fold-core`, `fold-persisted` |
-| [`multi-replay`](shells/multi-replay.json) | 57 | 1 | - | `cell`, `fold-persisted`, `frame-evidence`, `session`, `tx-contract`, `tx`, `value`, `writer` |
+| [`multi-replay`](shells/multi-replay.json) | 58 | 1 | - | `cell`, `fold-persisted`, `frame-evidence`, `session`, `tx-contract`, `tx`, `value`, `writer` |
 | [`multiplexed-replay`](shells/multiplexed-replay.json) | 1 | 0 | - | `tx` |
 | [`n1-idle-floor`](shells/n1-idle-floor.json) | 40 | 3 | - | `adapter-services`, `cell`, `fold-persisted`, `frame-evidence`, `host`, `identity`, `rust/proto`, `wire`, `writer` |
 | [`named-floor`](shells/named-floor.json) | 1 | 0 | - | `erasure` |
@@ -430,7 +430,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`version-time`](shells/version-time.json) | 81 | 4 | - | `**`, `adapter-feeds`, `catalog`, `fold-core`, `fold-persisted`, `format`, `history`, `maintenance`, `query-scan`, `storage-encoding`, `tx-contract`, `tx-derive`, `tx`, `writer` |
 | [`view-cache`](shells/view-cache.json) | 111 | 3 | - | `adapter-feeds`, `adapter-services`, `cell`, `database`, `erase-ledger`, `fold-persisted`, `host`, `native-api`, `query`, `resolve`, `session`, `writer` |
 | [`whole-stream`](shells/whole-stream.json) | 6 | 2 | - | `adapter-services`, `grpc`, `wire`, every crate |
-| [`window-pending`](shells/window-pending.json) | 54 | 0 | - | `domain`, `native-api`, `session`, `tx-contract`, `tx-derive`, `tx`, `writer` |
+| [`window-pending`](shells/window-pending.json) | 55 | 0 | - | `domain`, `native-api`, `session`, `tx-contract`, `tx-derive`, `tx`, `writer` |
 | [`witness-owners`](shells/witness-owners.json) | 2 | 0 | - | `tx` |
 | [`witnessed-assignment`](shells/witnessed-assignment.json) | 10 | 0 | - | `tx`, `writer` |
 | [`write-kinds`](shells/write-kinds.json) | 5 | 0 | - | `tx`, `writer` |

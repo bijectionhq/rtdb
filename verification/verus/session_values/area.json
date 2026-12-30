@@ -104,12 +104,18 @@
     "session_ignore_unsettled_outcome": {
       "defect": "Ignore an unsettled write when classifying a cancelled statement.",
       "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "let unknown = prior_unknown(&error);", "replace": "let unknown = false;"}],
-      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "precondition not satisfied"}
+      ]
     },
     "session_treat_every_error_as_cancelled": {
       "defect": "Translate an unrelated error as a statement cancellation.",
       "mutate": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "find": "let cancelled = is_cancelled(&error);", "replace": "let cancelled = true;"}],
-      "expect": [{"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"}]
+      "expect": [
+        {"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"},
+        {"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "precondition not satisfied"}
+      ]
     },
     "release_detached_admission": {
       "defect": "Release an admission after its attachment check failed.",

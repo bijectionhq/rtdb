@@ -196,7 +196,7 @@
     {
       "paths": ["rust/crates/session/src/admission/release_step.rs"],
       "require": {
-        "a failed attachment check returns its refusal without the admission": "fn attached_admission<A, E, F: FnOnce\\(&A\\) -> Result<\\(\\), E>>\\(admission: A, check: F\\) -> Result<A, E> \\{\\s*match check\\(&admission\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(admission\\),\\s*Err\\(reason\\) => Err\\(reason\\),\\s*\\}\\s*\\}"
+        "a failed attachment check returns its refusal without the admission": "fn attached_admission<A, E, F: FnOnce\\(&A\\) -> Result<\\(\\), E>>\\(admission: A, check: F\\) -> Result<A, E> \\{\\s*match check\\(&admission\\) \\{\\s*Ok\\(_unit\\) => \\{\\s*#\\[cfg\\(verus_keep_ghost\\)\\]\\s*proof! \\{ assert\\(_unit == \\(\\)\\); \\}\\s*Ok\\(admission\\)\\s*\\}\\s*Err\\(reason\\) => Err\\(reason\\),\\s*\\}\\s*\\}"
       }
     },
     {
