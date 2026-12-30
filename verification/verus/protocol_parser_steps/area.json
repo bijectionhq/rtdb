@@ -148,6 +148,8 @@
     "proof::sql_step::parameter_binding_step": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::parameter_one_based_to_zero_based": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::hex_digit_step": "rust/crates/sql/src/sql_step.rs",
+    "proof::sql_step::hex_pair_step": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::arithmetic_needs_real_widening": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::signed_i64_literal": "rust/crates/sql/src/sql_step.rs",
     "proof::sql_step::with_minus": "rust/crates/sql/src/sql_step.rs",
@@ -2380,6 +2382,40 @@
         {
           "file": "rust/crates/sql/src/sql_step.rs",
           "function": "parameter_one_based_to_zero_based",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_hex_pair_drops_high_digit": {
+      "defect": "A nonzero high digit contributes nothing to the decoded byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(upper * 16 + lower)",
+          "replace": "Some(lower)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "hex_pair_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sql_hex_digit_shifts_lowercase": {
+      "defect": "Lowercase hexadecimal digits start at nine.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(byte - b'a' + 10)",
+          "replace": "Some(byte - b'a' + 9)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "function": "hex_digit_step",
           "category": "postcondition not satisfied"
         }
       ]

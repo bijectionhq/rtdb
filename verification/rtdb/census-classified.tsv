@@ -27831,7 +27831,7 @@ rust/crates/sql/src/expression.rs	arithmetic_operands	shell	Folds numeric_leg_st
 rust/crates/sql/src/expression.rs	bare_scalar_name	shell	Folds the spelling for bare_step and checks the permitted qualification with bare_name_ok
 rust/crates/sql/src/expression.rs	between	shell	Supplies the lower and upper byte-kind checks to between_order_step and builds the selected range predicate
 rust/crates/sql/src/expression.rs	binary_operator	shell	Converts the absence of a direct plan_operator into the binder's grammar diagnostic.
-rust/crates/sql/src/expression.rs	binary_string	shell	Decodes byte pairs after hex_literal_len_valid and maps invalid digits to the SQL diagnostic
+rust/crates/sql/src/expression.rs	binary_string	shell	Checks hex_literal_len_valid and maps a declined hex_pair_step to the SQL literal diagnostic.
 rust/crates/sql/src/expression.rs	binary_value	shell	Prepares both operands in order before applying the infix operator and regex_flags_step
 rust/crates/sql/src/expression.rs	bind_form	shell	Separates calls and infix operators with early results from ordinary clock timezone binding
 rust/crates/sql/src/expression.rs	bind_subquery	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
@@ -27869,7 +27869,7 @@ rust/crates/sql/src/expression.rs	is_test	shell	Builds the unary operator and ap
 rust/crates/sql/src/expression.rs	literal_guard	shell	Projects known Boolean and null guards for case_arm
 rust/crates/sql/src/expression.rs	literal_or_scalar	shell	Routes literals, parameters, parentheses and CASE with the inherited effect demand
 rust/crates/sql/src/expression.rs	literal_value	shell	Matches literal syntax to temporal and interval admission, cast targets, URI, keyword and duration parsers or types::literal. The scalar-trace law checks the admitted time retains its target.
-rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step
+rust/crates/sql/src/expression.rs	mixes_byte_kinds	shell	Folds byte_kind_step over each operand and passes the two masks and unknown types to mixes_byte_kind_masks.
 rust/crates/sql/src/expression.rs	mod_value	shell	Supplies arithmetic_operands to mod_step and calls the catalog with its ordered arguments
 rust/crates/sql/src/expression.rs	named_or_scalar	shell	Supplies user_column and the niladic fallback to bound_or_step and sends identifiers to identifier_value
 rust/crates/sql/src/expression.rs	negated	shell	thin SQL planner/AST shell delegating type, window, expression and batch checks to verified sql_step

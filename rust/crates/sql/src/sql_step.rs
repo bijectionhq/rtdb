@@ -836,6 +836,53 @@ pub(crate) fn hex_literal_len_valid(len: usize) -> bool {
     len % 2 == 0
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+pub(crate) open spec fn hex_value(byte: u8) -> int {
+    if 48 <= byte <= 57 { byte - 48 }
+    else if 65 <= byte <= 70 { byte - 55 }
+    else if 97 <= byte <= 102 { byte - 87 }
+    else { -1 }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> hex_value(byte) >= 0,
+    out matches Some(value) ==> value == hex_value(byte) && value < 16,
+))]
+fn hex_digit_step(byte: u8) -> Option<u8> {
+    if b'0' <= byte && byte <= b'9' {
+        Some(byte - b'0')
+    } else if b'A' <= byte && byte <= b'F' {
+        Some(byte - b'A' + 10)
+    } else if b'a' <= byte && byte <= b'f' {
+        Some(byte - b'a' + 10)
+    } else {
+        None
+    }
+}
+
+/// Each pair is an unsigned radix-16 integer, so a leading plus takes the high digit's place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (high == b'+' || hex_value(high) >= 0) && hex_value(low) >= 0,
+    out matches Some(value) ==> value == (if high == b'+' { 0 } else { 16 * hex_value(high) }) + hex_value(low),
+))]
+pub(crate) fn hex_pair_step(high: u8, low: u8) -> Option<u8> {
+    let upper = if high == b'+' { 0 } else { hex_digit_step(high)? };
+    let lower = hex_digit_step(low)?;
+    Some(upper * 16 + lower)
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn binary_pairs_agree_with_unsigned_radix_parsing_for_every_byte_pair() {
+    for pair in 0..=u16::MAX {
+        let bytes = pair.to_be_bytes();
+        let expected = std::str::from_utf8(&bytes).ok().and_then(|text| u8::from_str_radix(text, 16).ok());
+        assert_eq!(hex_pair_step(bytes[0], bytes[1]), expected, "{bytes:?}");
+    }
+}
+
 /// Whether SQL arithmetic operands require widening `REAL` (`F32`) to `DOUBLE` (`F64`) when mixed with an integer.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out <==> ((left_real && right_int) || (left_int && right_real)),

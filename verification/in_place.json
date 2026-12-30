@@ -164593,6 +164593,7 @@
         "rtdb_sql::control::control_step::value_admitted": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::control::control_step::zone_of": "rust/crates/sql/src/control_step.rs",
         "rtdb_sql::expression::arity_refusal_step": "rust/crates/sql/src/expression.rs",
+        "rtdb_sql::expression::byte_kind_step": "rust/crates/sql/src/expression.rs",
         "rtdb_sql::expression::call_step::aggregate_operator": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::arity_step": "rust/crates/sql/src/expression/call_step.rs",
         "rtdb_sql::expression::call_step::bare_step": "rust/crates/sql/src/expression/call_step.rs",
@@ -164717,6 +164718,8 @@
         "rtdb_sql::sql_step::extraction": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::float_width": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::hex_literal_len_valid": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::hex_digit_step": "rust/crates/sql/src/sql_step.rs",
+        "rtdb_sql::sql_step::hex_pair_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::subquery_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::in_list_item_step": "rust/crates/sql/src/sql_step.rs",
         "rtdb_sql::sql_step::in_list_uses_subquery": "rust/crates/sql/src/sql_step.rs",
@@ -164780,6 +164783,12 @@
         "rtdb_sql::syntax_walk::syntax_walk_step::walk_stack": "rust/crates/sql/src/syntax_walk_step.rs"
       },
       "controls": {
+        "sql_uuid_shares_keyword_mask": {
+          "function": "rtdb_sql::expression::byte_kind_step",
+          "file": "rust/crates/sql/src/expression.rs",
+          "find": "ScalarType::Uuid => 4,",
+          "replace": "ScalarType::Uuid => 2,"
+        },
         "a_series_refuses_a_third_argument": {
           "function": "rtdb_sql::expression::arity_refusal_step",
           "file": "rust/crates/sql/src/expression.rs",
@@ -165276,6 +165285,18 @@
           "file": "rust/crates/sql/src/expression/call_step.rs",
           "find": "Ordinary::Sum => Op::SqlSum,",
           "replace": "Ordinary::Sum => Op::Sum,"
+        },
+        "sql_hex_pair_drops_high_digit": {
+          "function": "rtdb_sql::sql_step::hex_pair_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(upper * 16 + lower)",
+          "replace": "Some(lower)"
+        },
+        "sql_hex_digit_shifts_lowercase": {
+          "function": "rtdb_sql::sql_step::hex_digit_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(byte - b'a' + 10)",
+          "replace": "Some(byte - b'a' + 9)"
         },
         "sql_hex_literal_allows_odd": {
           "function": "rtdb_sql::sql_step::hex_literal_len_valid",

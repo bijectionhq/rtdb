@@ -183,13 +183,10 @@ fn binary_string(prefix: &str, hex: &str) -> Result<Expr> {
             "Cannot parse binary string expr: {prefix}('{hex}') - failed with message Odd number of characters."
         )));
     }
-    let bytes = hex
-        .as_bytes()
-        .chunks(2)
-        .map(|pair| {
-            std::str::from_utf8(pair)
-                .ok()
-                .and_then(|digits| u8::from_str_radix(digits, 16).ok())
+    let (pairs, _) = hex.as_bytes().as_chunks::<2>();
+    let bytes = pairs.iter()
+        .map(|&[high, low]| {
+            sql_step::hex_pair_step(high, low)
                 .ok_or_else(|| error(format!("Cannot parse binary string expr: {prefix}('{hex}')")))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1531,15 +1528,47 @@ fn cast_comparison_literal(expr: Expr, target: Option<&CastTarget>) -> Expr {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match *scalar {
+        ScalarType::Utf8 => 1u8,
+        ScalarType::Keyword => 2u8,
+        ScalarType::Uuid => 4u8,
+        ScalarType::Binary | ScalarType::FixedSizeBinary(_) => 8u8,
+        _ => 0u8,
+    },
+))]
+fn byte_kind_step(scalar: &ScalarType) -> u8 {
+    match scalar {
+        ScalarType::Utf8 => 1,
+        ScalarType::Keyword => 2,
+        ScalarType::Uuid => 4,
+        ScalarType::Binary | ScalarType::FixedSizeBinary(_) => 8,
+        _ => 0,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn comparisons_share_one_binary_kind_but_distinguish_uuid_keyword_and_text() {
+    use ScalarType as S;
+    let types = [S::Utf8, S::Keyword, S::Uuid, S::Binary, S::FixedSizeBinary(16)];
+    for left in &types {
+        for right in &types {
+            let binary = |ty: &S| matches!(ty, S::Binary | S::FixedSizeBinary(_));
+            let mixed = left != right && !(binary(left) && binary(right));
+            assert_eq!(mixes_byte_kinds(&LogicalType::Scalar(left.clone()), &LogicalType::Scalar(right.clone())), mixed);
+        }
+    }
+    assert_eq!(byte_kind_step(&S::I64), 0);
+}
+
 /// Whether a value of `left` and one of `right` can be byte buffers of two kinds: text, keyword, UUID or binary.
 /// SQL orders such a pair by its own rule ([`PredicateOrder::Sql`]). A value of unknown type can be of any kind.
 fn mixes_byte_kinds(left: &LogicalType, right: &LogicalType) -> bool {
-    let mask = |ty: &LogicalType| ty.legs().iter().fold(0u8, |bits, leg| bits | match leg {
-        LogicalType::Scalar(ScalarType::Utf8) => 1u8,
-        LogicalType::Scalar(ScalarType::Keyword) => 2u8,
-        LogicalType::Scalar(ScalarType::Uuid) => 4u8,
-        LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_)) => 8u8,
-        _ => 0u8,
+    let mask = |ty: &LogicalType| ty.legs().iter().fold(0u8, |bits, leg| match leg {
+        LogicalType::Scalar(scalar) => bits | byte_kind_step(scalar),
+        _ => bits,
     });
     sql_step::mixes_byte_kind_masks(*left == LogicalType::Nothing, mask(left), *right == LogicalType::Nothing, mask(right))
 }
