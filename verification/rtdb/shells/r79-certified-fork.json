@@ -8,14 +8,6 @@
       "forbid": {
         "cell does not capture placed owners or assemble a roster for a fork": "\\b(?:shard_reads|authenticate_retained_evidence|authenticated_evidence|CertifiedRounds)\\b"
       }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = runtime\\.lifecycle\\.fork\\(ForkRequest::Position \\{[\\s\\S]*?version: Version\\(cut\\.position\\),\\s*\\}\\)\\.await\\?;\\s*let exact = if let Head::Ended \\{ cut: ended, \\.\\. \\} = head \\{\\s*if at > ended\\.through \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::CUT_UNSEALABLE,[\\s\\S]*?require_sealed_cut\\(&exact, &asked, at\\)\\?;[\\s\\S]*?fn require_sealed_cut\\([\\s\\S]*?if exact\\.holds\\(at\\) && exact\\.reseals\\(&asked\\)"
-      }
     }
   ]
 }

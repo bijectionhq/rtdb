@@ -1067,13 +1067,6 @@ class WriterShellTests(ShellCase):
              'Act::Read => Ok(Told::Read(self.heads.read_standing(db).await?)),', ('Act::Read => Ok(Told::Settled),',)),
             ('hold-private-rewind', 'a drop settles or withdraws a resume under the turn before reading the standing',
              'self.drop_act(db, tenancy, order, act).await.unwrap_or_else(drop_run::Told::Failed)', ('self.drop_act(db, tenancy, order, act).await.unwrap_or(drop_run::Told::Settled)',)),
-            ('hold-private-rewind', "a Drop judges unread restore evidence under the counter decision",
-             'match (under_restore(read, unread.is_none(), damaged.is_some(), gives_up_counters), receipt, unread, damaged) {',
-             ('match (under_restore(read, unread.is_none(), damaged.is_some(), true), receipt, unread, damaged) {',)),
-            ('hold-private-rewind', "a Drop judges unread restore evidence under the counter decision",
-             'Err(_) => Hidden::Unread,', ('Err(_) => Hidden::Settles,', 'Err(_) => Hidden::Unreadable,')),
-            ('hold-private-rewind', "a Drop judges unread restore evidence under the counter decision",
-             'return Err(super::seats::counters_unread(db, unread)),', ('return Err(unread),', 'return Ok(None),')),
             ('hold-private-rewind', 'a pool move settles a pending restore under its turn before it fences the head',
              'self.heads.settle_standing_restore(db).await?;\n        let op = SealOp::PrepareMove',
              ('let op = SealOp::PrepareMove',)),
@@ -1178,10 +1171,6 @@ class WriterShellTests(ShellCase):
              '            self.renew().await.map_err(gate_error)?;',
              ('            if self.renew().await.is_err() { return Ok(GateCheck::Exempt); }',)),
             # coordinator's read only
-            # eraser re-sends the rewind
-            ('hold-private-rewind', 'G11 the eraser settles a pending private rewind by fencing its working segment and never sends the rewind itself (\u00a72.10-H.19 G11 step 2)',
-             'return Ok(SettledStream::PrivateRewind { base });',
-             ('log.commit_restore_frame().await?; return Ok(SettledStream::PrivateRewind { base });',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         # renew waits for settlement under the lock
@@ -3641,13 +3630,6 @@ class WriterShellTests(ShellCase):
             ("pub fn state(&self) -> &HeadState {\n        rtdb_shard::placed_from(&self.0.meta);\n        &self.0\n    }",),
         )
 
-    def test_runtime_move_floor_uses_the_captured_reader(self):
-        self.check_rejected_replacements(
-            "database-runtime", "a parked move resolves the floor through the reader selected at the checked source opening",
-            "read.as_ref(), from_log, old, Some(&history), Version(floor.position),",
-            ("&VerifiedFloorFrames, from_log, old, Some(&history), Version(floor.position),",),
-        )
-
     def test_followed_runtime_services_do_not_expose_type_erasure(self):
         self.check_forbidden_replacements(
             "database-runtime", "exported runtime capabilities do not expose type erasure or writer state",
@@ -4752,8 +4734,11 @@ class WriterShellTests(ShellCase):
              "self.commit_park(db, &judged, epoch, end, &change).await?", "self.commit_park(db, &judged, epoch, end, &ParkChange::Idle).await?"),
             ("the writer parks before the standing records its end and the selected suspension together",
              "self.records.vacate_standing(&self.cell, prior, ending.epoch, ending.end, next).await", "Ok(CasOutcome::Conflict)"),
-            ("the version of a suspended cut is the one that the signed frame at it states",
-             "let version = frame.checked_home_version(DatabaseId::from(db.0), at, log.facts())?;", "let version = Version(at.0);"),
+            ("the version of a suspended cut is the one that its parker recorded, or else the one that the frame at it states",
+             "Some(frame) => frame.cut.version(),", "Some(_) => Version(through.0),"),
+            ("the version of a suspended cut is the one that its parker recorded, or else the one that the frame at it states",
+             "return Ok(EndRecord { version: end.version, time_micros: end.time_micros, frame_digest });",
+             "return Ok(EndRecord { version: Version(through.0), time_micros: end.time_micros, frame_digest });"),
             ("a suspended cut at log position zero is refused unless its version is zero too",
              "receipt_step::cut_proven(sealed.is_some(), at.0, end.version.0)", "receipt_step::cut_proven(sealed.is_some(), at.0, 0)"),
             ("a suspended cut at log position zero is refused unless its version is zero too",

@@ -7,6 +7,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
+      ],
+      "require": {
+        "a cut opens through the applied prefix and the log of its own database, on a writer and on a follower": "pub async fn read_cut_opening\\(&self, position: u64\\) -> Result<Option<CutOpening>> \\{\\s*self\\.packets\\(\\)\\.cut_opening\\(self\\.database\\.require_prefix\\(\\)\\?, self\\.database\\.log\\(\\)\\.as_ref\\(\\), position\\)\\.await\\s*\\}[\\s\\S]*?pub async fn follower_read_cut_opening\\(\\s*&self, follower: &rtdb_tx::follower::Follower, position: u64,\\s*\\) -> Result<Option<CutOpening>> \\{\\s*self\\.cut_opening\\(follower\\.committed\\(\\)\\.ok_or_else\\(not_applied\\)\\?, follower\\.log\\(\\)\\.as_ref\\(\\), position\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx-contract/src/receipt_status.rs"
       ],
       "require": {
@@ -417,14 +425,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/pool_heads.rs"
-      ],
-      "require": {
-        "the foreign keeper head supplies a verified departure before terminal interpretation": "log\\.require_not_moving\\(&observed\\.head\\)\\.await\\.map_err\\(log_error\\)\\?;\\s*if !log\\.holds_pool\\(&observed\\.head\\)\\s*\\{\\s*return Err\\(self\\.records\\.departure\\(&self\\.cell, &self\\.pool, db, \\|\\| crate::head_evidence::route_holder\\(&observed\\.head\\)\\)\\.await\\?\\.refusal\\(\\)\\);"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
@@ -436,7 +436,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "a sealed cut opens through the retained view and the database's own log": "pub async fn cut_opening\\(&self, position: u64\\)[^\\n]*\\n\\s*self\\.view\\.handle\\(\\)\\.read_parked_cut_opening\\(position, &self\\.log\\)\\.await"
+        "a sealed cut opens through the retained view": "pub async fn cut_opening\\(&self, position: u64\\)[^\\n]*\\n\\s*self\\.view\\.handle\\(\\)\\.read_cut_opening\\(position\\)\\.await"
       }
     },
     {

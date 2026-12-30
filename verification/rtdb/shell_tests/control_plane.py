@@ -4867,14 +4867,16 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_an_end_needs_the_seal_and_the_frame_of_its_cut_and_an_unopened_database_signs_one_first(self):
         kept = "a positive terminal cut excludes inherited versions and requires the packet of its exact parked end"
-        opened = "a recorded End is read at the position of the frame that states its version"
+        ends = "a successor ends a database only at the parked end that its decision names"
+        read = "a recorded End is read at the position that its decision names"
         for shell, law, original, mutants in (
             ("terminal-split", kept, "if terminal_step::head_matches(cut.0, 0) { return Ok(None); }", ("return Ok(None);",)),
             ("terminal-split", kept, "terminal_w50_step::inherited_prefix(cut.0, inherited.map(|version| version.0))", ("None",)),
             ("terminal-split", kept, "if !terminal_step::head_matches(recorded.0, cut.0) {", ("if false {",)),
-            ("terminal-split", opened, "if evidence.cut_version == Version(0) { Ok(Lsn(0)) } else { Err(terminal_unsettled()) }", ("Ok(Lsn(0))",)),
-            ("terminal-split", opened, "log.facts())? != evidence.cut_version {", ("log.facts())? == Version(0) {",)),
-            ("terminal-split", opened, "position: kept_cut(log, db, &evidence)?.0", ("position: evidence.cut_version.0",)),
+            ("terminal-split", ends, "if end_position(decision) != through.0 {", ("if false {",)),
+            ("terminal-split", ends, "self.end_at(&observed, through, EndingOrder::Successor(evidence)).await",
+             ("self.end_at(&observed, Lsn(0), EndingOrder::Successor(evidence)).await",)),
+            ("terminal-split", read, "Standing::Ended(decision) => Some(end_position(decision)),", ("Standing::Ended(_) => None,",)),
             ("terminal-successor", "a suspension or a terminal seal seats an unopened database once",
              "if !self.heads.is_unopened(db).await? { return Ok(version); }", ("return Ok(version);",)),
             ("terminal-successor", "an unopened live database lacks a parked receipt or inherits versions at position zero",
@@ -4980,32 +4982,12 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
-    def test_terminal_adoption_uses_the_moved_cut_time_and_digest(self):
-        for law, original, replacement in (
-            ("cold move rechecks the raised floor seal before the destination CAS",
-             "from_log, old, Some(&history), Version(floor.position),", "from_log, old, Some(&history), Version(1),"),
-            ("cold move rechecks the raised floor seal before the destination CAS",
-             "floor_frame.as_ref())?;", "floor_frame.as_ref());"),
-            ("pool adoption passes its checked source head for cut evidence",
-             "log.adopt_move_at(old, fence.id()?).ours().await",
-             "from_log.adopt_move_at(old, fence.id()?).ours().await"),
-        ):
-            self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
-
     def test_a_discard_keeps_only_whether_its_fork_has_a_filter(self):
         for law, original, mutant in (
             ("a stored fork source carries only its parent and the terminal cut",
              "pub struct ForkSource {\n    pub parent: Db,", "pub struct ForkSource {\n    pub parent: Db,\n    pub filter: Vec<u8>,"),
         ):
             self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
-
-    def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):
-        for law, original, mutant in (
-            ("pool adoption reads the logical birth version from the checked source fold",
-             "let inherited_version = match folded.inherited_birth_version {\n            Some(inherited) => Some(inherited),\n            None => self.imported_birth(log.database()).await?.map(|imported| imported.birth_version()),\n        };",
-             "let inherited_version = folded.birth_root_lsn.map(|lsn| Version(lsn.0));"),
-        ):
-            self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
     def test_restore_floors_bind_the_database_and_the_committed_birth(self):
         for law, original, replacement in (

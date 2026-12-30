@@ -42,14 +42,6 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/erasure/hold.rs"
-      ],
-      "require": {
-        "G11 the eraser settles a pending private rewind by fencing its working segment and never sends the rewind itself (§2.10-H.19 G11 step 2)": "Err\\(Cause::Busy\\)\\s+=>\\s+\\{\\s+if\\s+let\\s+Some\\(base\\)\\s+=\\s+log\\.settle_private_rewind\\(\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(SettledStream::PrivateRewind\\s+\\{\\s+base\\s+\\}\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/acts/movement.rs"
       ],
       "require": {
@@ -253,14 +245,6 @@
       ],
       "require": {
         "a restore that stays unfinished for an hour tells an operator with the last error": "let\\s+ended\\s+=\\s+self\\.end_restore\\(db\\)\\.await;\\s+if\\s+let\\s+Err\\(error\\)\\s+=\\s+\\&ended\\s+\\{[^{}]*saturating_sub\\(due_since\\);\\s+if\\s+waited\\s+>=\\s+RESTORE_UNFINISHED_AFTER\\s+\\{[\\s\\S]{0,400}?error\\.code\\.name\\);\\s+self\\.incidents\\.record\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/cell/src/lifecycle/pool_heads.rs"
-      ],
-      "require": {
-        "a Drop judges unread restore evidence under the counter decision": "Err\\(_\\) => Hidden::Unread,[\\s\\S]*?under_restore\\(read, unread\\.is_none\\(\\), damaged\\.is_some\\(\\), gives_up_counters\\), receipt, unread, damaged[\\s\\S]*?return Err\\(super::seats::counters_unread\\(db, unread\\)\\)"
       }
     }
   ]

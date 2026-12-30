@@ -1021,9 +1021,6 @@ class ProtocolsShellTests(ShellCase):
             ("a different digest at the unchanged live predecessor refuses as retryable Busy",
              "rtdb_log::errors::LOG_BUSY, format!(\"{db}: another terminal seal is prepared",
              "rtdb_log::errors::LOG_UNKNOWN, format!(\"{db}: another terminal seal is prepared"),
-            ("the foreign keeper head supplies a verified departure before terminal interpretation",
-             'return Err(self.records.departure(&self.cell, &self.pool, db, || crate::head_evidence::route_holder(&observed.head)).await?.refusal());',
-             "return Err(Anomaly::ended());"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
 
@@ -1256,8 +1253,13 @@ class ProtocolsShellTests(ShellCase):
              "Err(error) if error.code == rtdb_log::errors::CUT_EVIDENCE => Ok(None),", "Err(_) => Ok(None),"),
             ("a parked head shows only a receipt opened for its database position and writer epoch",
              "root: *digest, sealed: kept_seal(records, cell, log, observed, *through).await?", "root: *digest, sealed: None"),
-            ("a sealed cut opens through the retained view and the database's own log",
-             "read_parked_cut_opening(position, &self.log)", "read_cut_opening(position)"),
+            ("a sealed cut opens through the retained view", "self.view.handle().read_cut_opening(position).await", "Ok(None)"),
+            ("a cut opens through the applied prefix and the log of its own database, on a writer and on a follower",
+             "cut_opening(self.database.require_prefix()?, self.database.log().as_ref(), position)",
+             "cut_opening(self.database.require_prefix()?, other.as_ref(), position)"),
+            ("a cut opens through the applied prefix and the log of its own database, on a writer and on a follower",
+             "cut_opening(follower.committed().ok_or_else(not_applied)?, follower.log().as_ref(), position)",
+             "cut_opening(follower.committed().ok_or_else(not_applied)?, self.log.as_ref(), position)"),
             ("a signed tip reaches a version only by the line its own batch's frame states",
              "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.commit.0))?))",
              "let version = |at| line.version(at).map_err(|_| Invalid::Malformed);\n        Ok((version(HomeLsn(seal.last.0))?, version(HomeLsn(seal.last.0))?))"),
@@ -1594,15 +1596,6 @@ class ProtocolsShellTests(ShellCase):
              ("if scope == ScopeFilter::Unrestricted { return Err(Reason::Unauthorized(Default::default())); }", "")),
         ):
             self.check_rejected_replacements("every-place-authority", law, original, mutants)
-
-    def test_a_fork_uses_only_the_coordinate_authenticated_by_its_parent_evidence(self):
-        for law, original, mutants in (
-            ("the unplaced fork compares the batch with an LSN from the parent stream map",
-             "let at = runtime.lifecycle.fork(ForkRequest::Position {", ("let at = unrelated_fork_position(ForkRequest::Position {",)),
-            ("the unplaced fork compares the batch with an LSN from the parent stream map",
-             "if at > ended.through {", ("if cut.position > ended.through.0 {",)),
-        ):
-            self.check_rejected_replacements("r79-certified-fork", law, original, mutants)
 
     def test_r79_span_admission_precedes_ordered_grants_and_last_until_decision(self):
         for law, original, mutants in (

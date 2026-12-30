@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/observed.rs"
+      ],
+      "require": {
+        "a recorded End is read at the position that its decision names": "pub async fn position\\(&self, log: &ScopedLog\\) -> Result<Lsn> \\{[\\s\\S]*?let end = match &self\\.standing \\{\\s*Standing::Ended\\(decision\\) => Some\\(end_position\\(decision\\)\\),\\s*Standing::Live \\{ \\.\\. \\} => None,\\s*\\};[\\s\\S]*?match observation_step::position_source\\(end, local\\) \\{\\s*Position::Known\\(at\\) => Ok\\(Lsn\\(at\\)\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/pool_heads.rs"
       ],
       "require": {
-        "a recorded End is read at the position of the frame that states its version": "let Some\\(kept\\) = &evidence\\.sealed_batch else \\{\\s*return if evidence\\.cut_version == Version\\(0\\) \\{ Ok\\(Lsn\\(0\\)\\) \\} else \\{ Err\\(terminal_unsettled\\(\\)\\) \\};\\s*\\};\\s*let frame = kept\\.opened\\(log\\.verifier\\.now\\(\\)\\.replication\\(\\)\\)\\?;\\s*let at = frame\\.position\\(\\)\\?;\\s*if frame\\.checked_home_version\\(DatabaseId::from\\(db\\.0\\), at, log\\.facts\\(\\)\\)\\? != evidence\\.cut_version \\{\\s*return Err\\([\\s\\S]*?position: kept_cut\\(log, db, &evidence\\)\\?\\.0"
+        "a successor ends a database only at the parked end that its decision names": "if observed\\.version\\(\\) != expected_version \\{\\s*return Err\\(head_moved\\([^;]+;\\s*\\}\\s*(?://[^\\n]*\\s*)*let LogPlace::Parked \\{ through, \\.\\. \\} = observed\\.log else \\{ return Err\\(not_parked\\(db\\)\\) \\};\\s*if end_position\\(decision\\) != through\\.0 \\{\\s*return Err\\(head_moved\\([^;]+;\\s*\\}\\s*let evidence = self\\.terminal_evidence\\(db, expected_version, decision\\)\\.await\\?;\\s*self\\.end_at\\(&observed, through, EndingOrder::Successor\\(evidence\\)\\)\\.await"
       }
     },
     {

@@ -548,6 +548,25 @@ Only the writer of a database restores it now, by one beacon in its own log, and
 | `hold-private-rewind` · a finisher checks the kept end; a receipt names the erases; reopening a private receipt | DELETED. Nobody finishes the frame of another writer. The rule on the saved receipt holds its database, retry key and marker, and `restore-order` that the erases are read again on the live writer. |
 | `hold-private-rewind` · a receipt is unreadable only when it is absent under a parked private head | DELETED. The rule on receipt and pending commit evidence holds what an absent receipt says, and the rule on a stored receipt that a damaged one is never refused as not applied. |
 
+## Moves, ends and cuts on the scoped log
+
+After `78767b8ebc7` a move takes the log over at the root where its source parked it, and the record of the database names each end.
+No evidence of a foreign head is judged again on the way.
+
+| Rule | Disposition |
+| --- | --- |
+| `terminal-successor` · pool adoption passes its checked source head for cut evidence | DELETED. `pool-due-move` holds that the destination takes the log only for the recorded move, at the end that it names. |
+| `terminal-successor` · cold move rechecks the raised floor seal before the destination CAS; `database-runtime` · a parked move resolves the floor through the reader selected at the checked source opening | DELETED. No floor frame is read in a move. `seat-roll` holds that the log is parked again only at the tip and the durable root that the source left. |
+| `terminal-successor` · pool adoption reads the logical birth version from the checked source fold | DELETED. The root goes along unchanged, and with it the birth version. |
+| `seal-evidence` · the foreign keeper head supplies a verified departure before terminal interpretation | DELETED. `route-journal` holds that a standing read refuses a moving or departed database, and an End starts from that read. |
+| `r79-certified-fork` · the unplaced fork compares the batch with an LSN from the parent stream map | DELETED. `seat-roll` holds that a fork is selected at the version asked, below the refreshed head. `suspension` holds that an ended parent has to retain that cut. |
+| `terminal-split` · a recorded End is read at the position of the frame that states its version | REPLACED by two rules. A successor ends a database only at the parked end that its decision names, and an End is read at the position in that decision. |
+| `suspension` · the version of a suspended cut is the one that the signed frame at it states | REBOUND to `Seats::parked_record`, under a name that also tells of the end that the parker recorded. |
+| `seal-evidence` · a sealed cut opens through the retained view and the database's own log | REPLACED by two rules. The cell asks its retained view, and the view reads the applied prefix and the log of its own database, on a writer and on a follower. |
+| `hold-private-rewind` · the eraser settles a pending private rewind | DELETED with the private rewind. |
+| `hold-private-rewind` · a Drop judges unread restore evidence under the counter decision | DELETED with the hidden restore. `terminal-successor` holds the counter decision over unread ledgers. |
+| `kept-evidence` · `overtaken_checkpoint`, `finish_from_receipt` and `read` judge kept evidence | DELETED with these functions. `flush.rs` and `restore.rs` of the writer are no exceptions any more, so the rule over all crates refuses such a judgment there. |
+
 ## Disposal and history pages from the standing
 
 After `78767b8ebc7` the standing says that a database is over, and a history page rests on archived packets alone.
