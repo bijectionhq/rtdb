@@ -26983,6 +26983,7 @@ rust/crates/session/src/statement_time.rs	run	shell	Returns reported_end for the
 rust/crates/session/src/statement_time.rs	run_step	shell	Races the deadline from start_action and awaits only the pending future returned by after_cancel.
 rust/crates/session/src/statement_time.rs	run_retold	shell	supplies the session error translator to run_retold_with
 rust/crates/session/src/statement_time.rs	run_retold_with	shell	Hands the completed step and protocol translator to translated_end.
+rust/crates/session/src/statement_time.rs	start	shell	Pairs the deadline computed by Limit::of with the supplied monotonic clock and cancellation token.
 rust/crates/session/src/statement_time.rs	timed_out	shell	constructs the fixed StatementTime stop with NotSent and STATEMENT_TIMEOUT
 rust/crates/session/src/txn.rs	admit	shell	Samples clocks and cancellation and translates Budget::send_gate into the corresponding refusal or admission.
 rust/crates/session/src/txn.rs	execute_action	shell	Executes RetryAction and charges elapsed time only after wait_completed accepts the sleep result.
