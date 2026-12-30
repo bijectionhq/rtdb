@@ -146813,6 +146813,139 @@
           "find": "    is_cold_birth && head_recorded == root_lsn && state_head == root_lsn\n",
           "replace": "    is_cold_birth && (head_recorded == root_lsn || state_head == root_lsn)\n",
           "defect": "Accepts a birth whose state or head has left the root."
+        },
+        "an_untimed_cut_is_looked_up_without_a_birth": {
+          "function": "rtdb_restore_plan::admit_step::looks_up_time",
+          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "find": "    at_birth && !timed\n",
+          "replace": "    let _ = at_birth;\n    !timed\n",
+          "defect": "Look up the time of a cut whose evidence is no birth."
+        },
+        "a_seat_stands_over_another_head": {
+          "function": "rtdb_restore_plan::admit_step::seat_stands",
+          "file": "rust/crates/restore-plan/src/admit_step.rs",
+          "find": "    seat_epoch == granted_epoch && over_head\n",
+          "replace": "    let _ = over_head;\n    seat_epoch == granted_epoch\n",
+          "defect": "Let a seat write over a head other than the one that was just read."
+        },
+        "a_recorded_cap_is_read_at_the_beginning": {
+          "function": "rtdb_restore_plan::evidence_step::cap_time",
+          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "find": "        Some(time) => time,",
+          "replace": "        Some(_) => i64::MIN,",
+          "defect": "Read a cut with a recorded time at the earliest time."
+        },
+        "an_opening_follows_a_later_restore": {
+          "function": "rtdb_restore_plan::evidence_step::follows_same",
+          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "find": "(Some(one), Some(other)) => one == other,",
+          "replace": "(Some(one), Some(other)) => one <= other,",
+          "defect": "Accept a receipt that names a later restore than the opening."
+        },
+        "an_earlier_head_counts_as_unmoved": {
+          "function": "rtdb_restore_plan::evidence_step::unmoved",
+          "file": "rust/crates/restore-plan/src/evidence_step.rs",
+          "find": "    now == judged\n",
+          "replace": "    now <= judged\n",
+          "defect": "Call a head below the judged version unmoved."
+        },
+        "an_unborn_root_gives_a_floor": {
+          "function": "rtdb_restore_plan::floor_step::birth_floor",
+          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some(cut),",
+          "defect": "Give a birth floor although the opened root inherits no version."
+        },
+        "a_successor_of_a_loss_stands_on_its_birth": {
+          "function": "rtdb_restore_plan::floor_step::stands_on_birth",
+          "file": "rust/crates/restore-plan/src/floor_step.rs",
+          "find": "{ same_image && !after_loss }",
+          "replace": "{ let _ = after_loss; same_image }",
+          "defect": "Let the successor of a lost database stand on the birth root."
+        },
+        "a_recorded_time_is_read_as_the_least": {
+          "function": "rtdb_restore_plan::port_step::time_or_least",
+          "file": "rust/crates/restore-plan/src/port_step.rs",
+          "find": "        Some(time) => time,",
+          "replace": "        Some(_) => i64::MIN,",
+          "defect": "Drop the recorded time of a cut or a floor."
+        },
+        "the_first_position_has_no_cap": {
+          "function": "rtdb_restore_plan::record_step::expected_cap",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
+          "find": "if position > 0 {",
+          "replace": "if position > 1 {",
+          "defect": "Name no cap for a restore to position one."
+        },
+        "a_record_of_a_later_fork_is_kept": {
+          "function": "rtdb_restore_plan::record_step::keeps_fork",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
+          "find": "Some(kept) => fork == kept,",
+          "replace": "Some(kept) => fork <= kept,",
+          "defect": "Accept a record that binds another fork than the request names."
+        },
+        "an_unwritten_batch_has_lapsed": {
+          "function": "rtdb_restore_plan::record_step::lapsed",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
+          "find": "None => None,",
+          "replace": "None => Some(limit),",
+          "defect": "Say that a batch without a time was written at the limit."
+        },
+        "a_time_before_the_epoch_is_unrecorded": {
+          "function": "rtdb_restore_plan::record_step::recorded_time",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
+          "find": "if time == i64::MIN {",
+          "replace": "if time <= 0 {",
+          "defect": "Drop each recorded time that is not positive."
+        },
+        "a_restore_is_reviewed_without_a_wait": {
+          "function": "rtdb_restore_plan::record_step::review_at",
+          "file": "rust/crates/restore-plan/src/record_step.rs",
+          "find": "{ now + wait } else",
+          "replace": "{ now } else",
+          "defect": "Look at a restore again at once."
+        },
+        "a_census_fence_has_no_time": {
+          "function": "rtdb_restore_plan::restore_step::fence_time",
+          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "find": "        Some(Some(time)) => time,",
+          "replace": "        Some(Some(_)) => i64::MIN,",
+          "defect": "Drop the time of a fence that was read."
+        },
+        "a_settled_restore_is_sent": {
+          "function": "rtdb_restore_plan::restore_step::hand",
+          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "find": "} else if pending {",
+          "replace": "} else if !pending {",
+          "defect": "Send a restore where nothing is pending, and none where one is."
+        },
+        "a_sealed_receipt_of_another_log_is_consistent": {
+          "function": "rtdb_restore_plan::restore_step::is_consistent",
+          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "find": "    identity && same_log && sealed && names_cut\n",
+          "replace": "    identity && (same_log || sealed) && names_cut\n",
+          "defect": "Accept a receipt of another log when its marker is sealed."
+        },
+        "one_known_format_is_unknown": {
+          "function": "rtdb_restore_plan::restore_step::knows_format",
+          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "find": "    rewind || given_up\n",
+          "replace": "    rewind && given_up\n",
+          "defect": "Know the format only of a word that is both a rewind and given up."
+        },
+        "a_log_without_a_seat_owes_a_restore": {
+          "function": "rtdb_restore_plan::restore_step::owes_none",
+          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "find": "        Some(scoped) => !scoped,\n        None => true,",
+          "replace": "        Some(scoped) => !scoped,\n        None => false,",
+          "defect": "Say that a log without a seat owes its head a restore."
+        },
+        "a_recorded_cap_gives_way_to_the_request": {
+          "function": "rtdb_restore_plan::restore_step::shown_cap",
+          "file": "rust/crates/restore-plan/src/restore_step.rs",
+          "find": "Some(cap) => cap,",
+          "replace": "Some(_) => asked,",
+          "defect": "Report the time that was asked for in place of the recorded one."
         }
       },
       "left_out": {
@@ -161158,6 +161291,272 @@
           "find": "} else if compared && unreachable {",
           "replace": "} else if unreachable {",
           "defect": "A predicate without a comparison reads only the shapes without a cover."
+        },
+        "a_plugin_plans_over_another_kind": {
+          "function": "rtdb_sql_indexes::common::common_step::declares",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "    same_kind && same_table\n",
+          "replace": "    same_kind || same_table\n",
+          "defect": "Plan over a declaration of another kind on the same table."
+        },
+        "an_unknown_form_is_a_parameter": {
+          "function": "rtdb_sql_indexes::common::common_step::fixed_form",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "_ => None,",
+          "replace": "_ => Some(FixedForm::Parameter),",
+          "defect": "Read each unknown tag as a parameter."
+        },
+        "a_literal_is_tagged_as_a_parameter": {
+          "function": "rtdb_sql_indexes::common::common_step::fixed_tag",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "FixedForm::Literal => 0,",
+          "replace": "FixedForm::Literal => 1,",
+          "defect": "Write a literal under the tag of a parameter."
+        },
+        "a_smaller_key_still_grows": {
+          "function": "rtdb_sql_indexes::common::common_step::growth",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "pub(super) fn growth(key: u64, prior: u64) -> u64 {\n    if key > prior { key - prior } else { 0 }",
+          "replace": "pub(super) fn growth(key: u64, prior: u64) -> u64 {\n    if key > prior { key - prior } else { key }",
+          "defect": "Charge the whole key when it is no larger than the prior one."
+        },
+        "an_overflowing_nomination_loses_its_key": {
+          "function": "rtdb_sql_indexes::common::common_step::nomination_bytes",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "{ row + key } else { u64::MAX }",
+          "replace": "{ row + key } else { row }",
+          "defect": "Charge only the row where the sum does not fit."
+        },
+        "an_overflowing_row_is_free": {
+          "function": "rtdb_sql_indexes::common::common_step::row_bytes",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "{ 4 * entry as u64 } else { u64::MAX }",
+          "replace": "{ 4 * entry as u64 } else { 0 }",
+          "defect": "Charge nothing for a row whose size does not fit."
+        },
+        "a_run_takes_all_that_is_left": {
+          "function": "rtdb_sql_indexes::common::common_step::run_length",
+          "file": "rust/crates/sql-indexes/src/common/common_step.rs",
+          "find": "    if word as usize <= left { Some(word as usize) }",
+          "replace": "    if word as usize <= left { Some(left) }",
+          "defect": "Give a run every byte that is left in place of its stated length."
+        },
+        "an_unordered_index_claims_its_order": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::claims",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "Some(leads) => leads,",
+          "replace": "Some(_) => true,",
+          "defect": "Claim an ordered answer although the index does not lead with it."
+        },
+        "an_index_without_columns_fits": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::columns_fit",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    1 <= count && count <= 16 && distinct == count\n",
+          "replace": "    count <= 16 && distinct == count\n",
+          "defect": "Accept an ordered index over no column."
+        },
+        "a_longer_specification_is_current": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::is_current",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    spec.len() == 1 && spec[0] == 1\n",
+          "replace": "    spec.len() >= 1 && spec[0] == 1\n",
+          "defect": "Accept bytes behind the current specification."
+        },
+        "a_column_without_a_name_is_stored": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::is_not_stored",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    empty || (reserved && !id)\n",
+          "replace": "    let _ = empty;\n    reserved && !id\n",
+          "defect": "Accept a column that has no name."
+        },
+        "the_right_side_goes_first": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::side",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    if left {\n",
+          "replace": "    if left && !right {\n",
+          "defect": "Choose the right side where both are the leading column."
+        },
+        "a_row_without_a_key_keeps_the_order": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::stays_ordered",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "    bounded && keyed\n",
+          "replace": "    bounded || keyed\n",
+          "defect": "Keep the ordered answer when one row has no order key."
+        },
+        "an_unstored_column_is_declared": {
+          "function": "rtdb_sql_indexes::ordered::ordered_step::undeclared",
+          "file": "rust/crates/sql-indexes/src/ordered/ordered_step.rs",
+          "find": "if !columns_fit(count, distinct) || unstored {",
+          "replace": "if !columns_fit(count, distinct) && unstored {",
+          "defect": "Refuse the columns only when both reasons hold."
+        },
+        "an_index_answers_another_function": {
+          "function": "rtdb_sql_indexes::search::search_step::answers_call",
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ serves && indexed && analyzed }",
+          "replace": "{ (serves || indexed) && analyzed }",
+          "defect": "Answer a call of another function on an indexed column."
+        },
+        "each_text_is_bounded_as_null": {
+          "function": "rtdb_sql_indexes::search::search_step::bounds_as_null",
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "{ length == 0 && nulls_first }",
+          "replace": "{ length == 0 || nulls_first }",
+          "defect": "Bound a text with terms as null where nulls come first."
+        },
+        "a_call_of_four_arguments_is_bounded": {
+          "function": "rtdb_sql_indexes::search::search_step::bounds_order",
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "2 <= arguments && arguments <= 3",
+          "replace": "2 <= arguments && arguments <= 4",
+          "defect": "Bound an order whose call has four arguments."
+        },
+        "a_search_index_without_columns_fits": {
+          "function": "rtdb_sql_indexes::search::search_step::columns_fit",
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "    1 <= columns && columns <= 16",
+          "replace": "    columns <= 16",
+          "defect": "Accept a search index over no column."
+        },
+        "a_null_query_reads_postings": {
+          "function": "rtdb_sql_indexes::search::search_step::narrowing",
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "if null { Narrowing::Nothing }",
+          "replace": "if null && !required { Narrowing::Nothing }",
+          "defect": "Read the postings for a null query with required terms."
+        },
+        "a_state_charged_elsewhere_is_charged_again": {
+          "function": "rtdb_sql_indexes::search::search_step::version_charge",
+          "file": "rust/crates/sql-indexes/src/search/search_step.rs",
+          "find": "let own = if state >= total { state - total } else { 0 };",
+          "replace": "let own = if state >= total { state - total } else { state };",
+          "defect": "Charge the whole state where all of it is charged elsewhere."
+        },
+        "a_posting_of_an_earlier_term_is_not_new": {
+          "function": "rtdb_sql_indexes::search::term_walk::posting_of",
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "find": "} else if offset != last {",
+          "replace": "} else if offset > last {",
+          "defect": "Take a posting of an earlier term for one of the last term."
+        },
+        "a_version_starts_at_the_second_term": {
+          "function": "rtdb_sql_indexes::search::term_walk::terms_met",
+          "file": "rust/crates/sql-indexes/src/search/term_walk.rs",
+          "find": "None if offset == 0 => Some(1),",
+          "replace": "None if offset <= 1 => Some(1),",
+          "defect": "Count a version that missed the first term."
+        },
+        "an_older_claim_header_is_read": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::claim_header_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if version != 4 ||",
+          "replace": "if version > 4 ||",
+          "defect": "Accept a claim header of an older version."
+        },
+        "a_distance_takes_no_argument": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::distance_arity_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "(true, 1) => Some(true),",
+          "replace": "(true, 0) => Some(true),",
+          "defect": "Accept the distance predicate without its radius and refuse it with one."
+        },
+        "an_encoding_name_is_one_byte_too_long": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::encoding_name_length",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    len > 0 && len <= 128\n",
+          "replace": "    len > 0 && len <= 129\n",
+          "defect": "Accept an encoding name of 129 bytes."
+        },
+        "a_spatial_index_without_a_column_stands": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::geometry_column",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    columns == 1 && !unnamed && !reserved\n",
+          "replace": "    columns <= 1 && !unnamed && !reserved\n",
+          "defect": "Accept a spatial index over no column."
+        },
+        "a_null_may_be_equal": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::may_equal",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "    !null && (!comparable || equal)\n",
+          "replace": "    let _ = null;\n    !comparable || equal\n",
+          "defect": "Keep a row whose value is null for an equality."
+        },
+        "a_call_of_five_arguments_names_a_radius": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::names_radius",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "} else if arguments == 4 {",
+          "replace": "} else if arguments >= 4 {",
+          "defect": "Accept a call with more than four arguments."
+        },
+        "a_text_encoding_is_not_text": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::option_verdict",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "} else if !text {",
+          "replace": "} else if text {",
+          "defect": "Refuse a text as an encoding and take what is no text."
+        },
+        "a_non_bound_atom_decides": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::posting_atom_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "same_family && bound, equal)",
+          "replace": "same_family, equal)",
+          "defect": "Let an atom that is no bound decide without the residual comparison."
+        },
+        "a_first_radius_is_no_cap": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::replace_cap_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Refuse the first radius of a scan."
+        },
+        "a_ring_at_the_cap_advertises_a_frontier": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::ring_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "Some(false) => None,",
+          "replace": "Some(false) => Some(radius),",
+          "defect": "Name a further frontier for a cover at the cap."
+        },
+        "a_failing_constructor_has_a_null_radius": {
+          "function": "rtdb_sql_indexes::spatial::spatial_step::unread_cover_step",
+          "file": "rust/crates/sql-indexes/src/spatial/spatial_step.rs",
+          "find": "if tagged && null_radius {",
+          "replace": "if null_radius {",
+          "defect": "Serve nothing for a null radius although the constructor can fail."
+        },
+        "a_router_is_asked_about_another_cut": {
+          "function": "rtdb_sql_indexes::vector::read::read_step::asks_routers",
+          "file": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
+          "find": "    limit != 0 && approximate && pinned_cut && embedded\n",
+          "replace": "    limit != 0 && approximate && (pinned_cut || embedded)\n",
+          "defect": "Ask the routers for a read that is not at the pinned cut."
+        },
+        "the_least_nominations_are_enough": {
+          "function": "rtdb_sql_indexes::vector::read::read_step::read_enough",
+          "file": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
+          "find": "    cell >= budget && held >= prior && held - prior > least",
+          "replace": "    cell >= budget && held >= prior && held - prior >= least",
+          "defect": "Stop at exactly the rows that a scan without a router takes."
+        },
+        "a_null_probe_scores_the_least": {
+          "function": "rtdb_sql_indexes::vector::read::read_step::unscored",
+          "file": "rust/crates/sql-indexes/src/vector/read/read_step.rs",
+          "find": "    if null_probe || nulls_first {",
+          "replace": "    if null_probe && nulls_first {",
+          "defect": "Give the null score only when both reasons hold."
+        },
+        "the_most_dimensions_are_refused": {
+          "function": "rtdb_sql_indexes::vector::vector_step::dimension_count",
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "value <= maximum as i128",
+          "replace": "value < maximum as i128",
+          "defect": "Refuse a vector of exactly the most dimensions."
+        },
+        "a_full_recall_does_not_fit": {
+          "function": "rtdb_sql_indexes::vector::vector_step::recall_fits",
+          "file": "rust/crates/sql-indexes/src/vector_step.rs",
+          "find": "    0 < bits && bits <= ONE\n",
+          "replace": "    0 < bits && bits < ONE\n",
+          "defect": "Refuse a recall of exactly one."
         }
       }
     },
