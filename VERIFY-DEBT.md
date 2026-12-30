@@ -207,7 +207,9 @@ The tree carries four `#[ignore]` tests besides the `rtdb-acceptance` launcher s
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
   Already passed on these inputs: `lean/RTDB`, `lean/RTDB.Trust.ReceiptScope`.
 - [ ] `python3 verification/rtdb/check_verus_bindings.py`, then `RTDB_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py <area>` for each area in `verification/verus/`.
-  Evidence: `check_verus_bindings.py` passed at `55ada49984` (2026-12-14); no area was run.
+  At `798df747396` (2026-12-30), `check_verus_bindings.py` found no stale bindings across 1,580 areas, 38,406 required function entries and 45,561 controls.
+  In `w39_c01_steps`, all six production mounts, 37 required function entries and 38 controls resolved.
+  No Verus area was run.
 - [ ] `python3 verification/rtdb/check_inventory.py`.
   Evidence: passed at `55ada49984` (2026-12-14), 1127 model, Verus and shell input rows covered.
   Later on 2026-12-14 it failed on two unclassified shells, `verification/rtdb/shells/aws-credential-composition.json` and `oidc-issuer-exchange.json`, which their landing lanes must classify.
