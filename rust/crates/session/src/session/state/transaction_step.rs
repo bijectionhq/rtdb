@@ -7,10 +7,10 @@ use rtdb_domain::cut_selection::FloorHeld;
 use rtdb_schema_vocab::control_modes::{AccessMode, CommitMode};
 use rtdb_tx_contract::transaction_result::{SubmittedTx, TransactionResult};
 
-use crate::session::CommitResult;
+use crate::session::{CommitResult, OptionUpdate};
 use crate::txn::{
     access_step::{Lone, Opens, lone_opens, opens, takes_writes},
-    basis::{Declares, FailedBy, Stands, Zone, moves_zone},
+    basis::{Declares, FailedBy, Shape, Stands, Zone, moves_zone},
     unasked_step::{Found, ends_as_rollback, stays_open, unasked},
 };
 use rtdb_value::{error::Key, outcome::OutcomeEffect};
@@ -20,8 +20,8 @@ use super::session_state_step::{SubmitReplyClass, classify_submit_reply, resolve
 
 use crate::txn::basis::{Asks, Confirm, Heard as Reply, ReadAt, Rows, confirm, hears, read_at, rows};
 use super::session_state_step::{
-    CommitAction, CommitPhase, PinFetchAction, ReadBasisDispatch, StageApplyAction,
-    commit_action, pin_fetch_action, read_basis_dispatch, should_retry_linearizable, stage_apply_action,
+    CommitAction, CommitPhase, FixedPinTarget, PinFetchAction, ReadBasisDispatch, StageApplyAction,
+    commit_action, fixed_pin_target, pin_fetch_action, read_basis_dispatch, should_retry_linearizable, stage_apply_action,
 };
 
 /// A retained transaction snapshot cannot catch up. Only a restore has its own refusal.
@@ -401,4 +401,82 @@ pub(super) fn visible_read_only(txn_open: bool, current: bool, pinned: bool, def
 pub(super) fn failed_lookup<T>(scoped: bool, found: Found, recorded: Option<T>) -> (bool, Option<T>) {
     let unresolved = scoped && stays_open(found);
     (unresolved, reported_id(recorded, unresolved))
+}
+
+/// Only a supplied replacement needs normalization, decoding or a new reservation.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum Retention<T, U> {
+    Ready(Option<T>),
+    Acquire(U),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *update {
+        OptionUpdate::Unchanged => out == Retention::Ready(previous),
+        OptionUpdate::Clear => out == Retention::Ready(None),
+        OptionUpdate::Set(value) => match out {
+            Retention::Acquire(request) => *request == value,
+            Retention::Ready(_) => false,
+        },
+    },
+))]
+pub(super) fn retention<T, U>(update: &OptionUpdate<U>, previous: Option<T>) -> Retention<T, &U> {
+    match update {
+        OptionUpdate::Unchanged => Retention::Ready(previous),
+        OptionUpdate::Clear => Retention::Ready(None),
+        OptionUpdate::Set(value) => Retention::Acquire(value),
+    }
+}
+
+/// A newly opened pin has no transaction floor to inherit.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(super) enum PinInstall<T> {
+    Open,
+    Update(Option<T>),
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> !fixed,
+    fixed && !open ==> out == Some(PinInstall::Open),
+    fixed && open ==> out == Some(PinInstall::Update(floor)),
+))]
+pub(super) fn pin_install<T>(fixed: bool, open: bool, floor: Option<T>) -> Option<PinInstall<T>> {
+    match fixed_pin_target(fixed, open) {
+        FixedPinTarget::NoRetain => None,
+        FixedPinTarget::OpenNewPinned => Some(PinInstall::Open),
+        FixedPinTarget::UpdateReadingPin => Some(PinInstall::Update(floor)),
+    }
+}
+
+/// Every refusal reports the unresolved key, including loss of a held snapshot.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> failure is None || asks is End || (failure == Some(FailedBy::Statement) && asks is Inspection),
+    out matches Err((cause, key)) ==> failure == Some(cause) && key == if unresolved { Key::Uncompared } else { Key::Absent },
+))]
+pub(super) fn request_access(failure: Option<FailedBy>, asks: Asks, unresolved: bool) -> Result<(), (FailedBy, Key)> {
+    match hears(failure, asks) {
+        Reply::Accepted => Ok(()),
+        Reply::Overtaken => Err((FailedBy::Snapshot, unasked(unresolved))),
+        Reply::Failed => Err((FailedBy::Statement, unasked(unresolved))),
+    }
+}
+
+/// Keep late declaration and loss of a retry key distinct from an ordinary fixed characteristic.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match verdict {
+        Shape::Takes => out == Ok(()),
+        Shape::Outside => out == Err(outside),
+        Shape::Fixed => out == Err(fixed),
+        Shape::LateKey => out == Err(late),
+        Shape::DropsKey => out == Err(dropped),
+    },
+))]
+pub(super) fn characteristic_reply<E>(verdict: Shape, outside: E, fixed: E, late: E, dropped: E) -> Result<(), E> {
+    match verdict {
+        Shape::Takes => Ok(()),
+        Shape::Outside => Err(outside),
+        Shape::Fixed => Err(fixed),
+        Shape::LateKey => Err(late),
+        Shape::DropsKey => Err(dropped),
+    }
 }

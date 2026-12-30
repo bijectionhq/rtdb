@@ -26550,12 +26550,12 @@ rust/crates/session/src/session/state.rs	begin_lone	shell	delegates pure session
 rust/crates/session/src/session/state.rs	begin_statement	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	begin_unit	shell	Captures the settings once when start_unit admits a new rollback baseline.
 rust/crates/session/src/session/state.rs	begin_with	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	build_read_only_txn	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	build_read_only_txn	shell	Decodes and charges the await token selected by retention and applies the read options.
 rust/crates/session/src/session/state.rs	build_read_write_txn	shell	Uses write_key for retry identity and effective_async_flag for submission mode.
 rust/crates/session/src/session/state.rs	charge	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	check_begin	shell	Passes transaction usability and open state to begin_gate and translates a nested BEGIN refusal.
 rust/crates/session/src/session/state.rs	check_capture_not_undone	shell	Reads the selected capture and passes its floor verdict to floor_survived.
-rust/crates/session/src/session/state.rs	check_characteristics_shape	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	check_characteristics_shape	shell	Renders the code and message selected by characteristic_reply from the shape verdict.
 rust/crates/session/src/session/state.rs	check_usable	shell	revalidate and require_usable_transaction decide; open callees: revalidate (this file), require_usable_transaction (this file)
 rust/crates/session/src/session/state.rs	classify_looked_up_key	shell	Projects the decision and writer effect into lookup_result.
 rust/crates/session/src/session/state.rs	close	shell	passes the call on with its own arguments
@@ -26622,7 +26622,7 @@ rust/crates/session/src/session/state.rs	reopen_writing_linearizable	shell	deleg
 rust/crates/session/src/session/state.rs	replace_all	shell	Dispatches settings_change to clock refusal, zone validation or replacement.
 rust/crates/session/src/session/state.rs	replace_settings	shell	Charges and installs the settings and placement selected by replacement.
 rust/crates/session/src/session/state.rs	replace_zoned	shell	Applies the settings after zone_change permits the move.
-rust/crates/session/src/session/state.rs	require_accepted	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	require_accepted	shell	Renders the cause and retry key returned by request_access.
 rust/crates/session/src/session/state.rs	require_access	shell	Maps write_access refusal to the read-only anomaly.
 rust/crates/session/src/session/state.rs	require_live_clock	shell	Maps live_write_clock refusal to the read-only transaction anomaly.
 rust/crates/session/src/session/state.rs	require_seen	shell	Checks the capture selected by capture_check and translates a floor_seen shortfall to serialization failure.
@@ -26633,7 +26633,7 @@ rust/crates/session/src/session/state.rs	reset	shell	Checks begin_gate before di
 rust/crates/session/src/session/state.rs	reset_settings	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	resolve_pin_clock	shell	Samples the service clock only when pinned_times returns no pair and uses fresh_instant for cancellation.
 rust/crates/session/src/session/state.rs	restore	shell	Checks image_gate and progress authority, merges floors and charges the result selected by retained_floor.
-rust/crates/session/src/session/state.rs	retain_fixed_pin	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
+rust/crates/session/src/session/state.rs	retain_fixed_pin	shell	Copies a retained basis only for pin_install and applies its selected floor.
 rust/crates/session/src/session/state.rs	retry_staged_linearizable	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	revalidate	shell	Runs the credential refresh under cancellation and translates refresh_result.
 rust/crates/session/src/session/state.rs	rollback	shell	Checks manual_end before rollback_tx.
@@ -26672,8 +26672,8 @@ rust/crates/session/src/session/state.rs	take_changes	shell	delegates pure sessi
 rust/crates/session/src/session/state.rs	told_undone_floor	shell	Checks placement for undo_candidate, forgets the cut named by names_undone and charges retained_floor.
 rust/crates/session/src/session/state.rs	unchecked_read_basis	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	untold	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
-rust/crates/session/src/session/state.rs	update_text	shell	Reserves retained_bytes for a replacement and copies or clears the old text as requested.
-rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell	Applies scope_access and reserves the declared time zone.
+rust/crates/session/src/session/state.rs	update_text	shell	Reserves retained_bytes only when retention requests new text.
+rust/crates/session/src/session/state.rs	updated_scope_for_characteristics	shell	Applies scope_access and normalizes and charges the zone requested by retention.
 rust/crates/session/src/session/state.rs	user	shell	gives back what it holds
 rust/crates/session/src/session/state.rs	watch_transaction	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	write_session_operation	shell	Uses executes_as_autocommit to submit or stage and requires executed_result for an immediate write.
@@ -26953,12 +26953,12 @@ rust/crates/session/src/txn.rs	execute_action	shell	Executes RetryAction and cha
 rust/crates/session/src/txn.rs	finish	shell	Constructs the anomaly from the code, message and optional delay selected by terminal_details.
 rust/crates/session/src/txn.rs	finish_budget_lapsed	shell	passes a spent budget to finish
 rust/crates/session/src/txn.rs	finish_cancelled	shell	passes a cancellation to finish
-rust/crates/session/src/txn.rs	for_commit	shell	Keeps supplied_key or mints a fresh identity under minted_window and minted_horizon.
+rust/crates/session/src/txn.rs	for_commit	shell	Keeps supplied_key or mints a fresh identity under mint_deadline.
 rust/crates/session/src/txn.rs	in_doubt	shell	on_in_doubt decides; execute_action carries it out; open callees: execute_action (this file)
 rust/crates/session/src/txn.rs	ledger_key	shell	Selects the submission namespace with ledger_kind and hashes the kind and key bytes under the horizon.
 rust/crates/session/src/txn.rs	missed	shell	Restores the pre-lookup standing through lookup_missed.
 rust/crates/session/src/txn.rs	native_ledger_key	shell	passes the kind of a native call to ledger_key
-rust/crates/session/src/txn.rs	new	shell	Builds retry keys through client_identity and initializes submission state with statement_budget_ns and budget::start.
+rust/crates/session/src/txn.rs	new	shell	Decodes client keys through bounded_client and initializes submission state with statement_budget_ns and budget::start.
 rust/crates/session/src/txn.rs	not_decided	shell	on_not_decided decides; execute_action carries it out; open callees: execute_action (this file)
 rust/crates/session/src/txn.rs	observe	shell	samples both clocks and charges the budget
 rust/crates/session/src/txn.rs	on_in_doubt	shell	marks the standing uncertain; plan_pause goes on

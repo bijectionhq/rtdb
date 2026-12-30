@@ -149297,6 +149297,12 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::session::state::transaction_step::retention": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::pin_install": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::request_access": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::session::state::transaction_step::characteristic_reply": "rust/crates/session/src/session/state/transaction_step.rs",
+        "rtdb_session::txn::key_step::bounded_client": "rust/crates/session/src/txn/key_step.rs",
+        "rtdb_session::txn::key_step::mint_deadline": "rust/crates/session/src/txn/key_step.rs",
         "rtdb_session::session::state::transaction_step::snapshot_fetch": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::read_plan": "rust/crates/session/src/session/state/transaction_step.rs",
         "rtdb_session::session::state::transaction_step::unchecked_read": "rust/crates/session/src/session/state/transaction_step.rs",
@@ -149751,6 +149757,90 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_retention_forget": {
+          "function": "rtdb_session::session::state::transaction_step::retention",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Unchanged => Retention::Ready(previous)",
+          "replace": "Unchanged => Retention::Ready(None)",
+          "defect": "Discards a retained setting on an unchanged update."
+        },
+        "session_retention_keep": {
+          "function": "rtdb_session::session::state::transaction_step::retention",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Clear => Retention::Ready(None)",
+          "replace": "Clear => Retention::Ready(previous)",
+          "defect": "Keeps the old setting after an explicit clear."
+        },
+        "session_pin_install_floor": {
+          "function": "rtdb_session::session::state::transaction_step::pin_install",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FixedPinTarget::UpdateReadingPin => Some(PinInstall::Update(floor))",
+          "replace": "FixedPinTarget::UpdateReadingPin => Some(PinInstall::Update(None))",
+          "defect": "Drops the declared floor when pinning an open read."
+        },
+        "session_pin_install_transient": {
+          "function": "rtdb_session::session::state::transaction_step::pin_install",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FixedPinTarget::NoRetain => None",
+          "replace": "FixedPinTarget::NoRetain => Some(PinInstall::Open)",
+          "defect": "Opens a transaction for a transient snapshot."
+        },
+        "session_request_access_key": {
+          "function": "rtdb_session::session::state::transaction_step::request_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "FailedBy::Statement, unasked(unresolved)",
+          "replace": "FailedBy::Statement, unasked(false)",
+          "defect": "Hides an unresolved retry key after statement failure."
+        },
+        "session_request_access_snapshot": {
+          "function": "rtdb_session::session::state::transaction_step::request_access",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Reply::Overtaken => Err((FailedBy::Snapshot",
+          "replace": "Reply::Overtaken => Err((FailedBy::Statement",
+          "defect": "Reports an overtaken snapshot as a statement failure."
+        },
+        "session_characteristic_reply_late": {
+          "function": "rtdb_session::session::state::transaction_step::characteristic_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Shape::LateKey => Err(late)",
+          "replace": "Shape::LateKey => Err(fixed)",
+          "defect": "Reports a late key as an ordinary fixed characteristic."
+        },
+        "session_characteristic_reply_drop": {
+          "function": "rtdb_session::session::state::transaction_step::characteristic_reply",
+          "file": "rust/crates/session/src/session/state/transaction_step.rs",
+          "find": "Shape::DropsKey => Err(dropped)",
+          "replace": "Shape::DropsKey => Ok(())",
+          "defect": "Allows a declaration to discard the transaction key."
+        },
+        "session_bounded_client_malformed": {
+          "function": "rtdb_session::txn::key_step::bounded_client",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "Err(error) => Err(error)",
+          "replace": "Err(error) => Ok(None)",
+          "defect": "Loses the decoding diagnostic for malformed bytes."
+        },
+        "session_bounded_client_bounded": {
+          "function": "rtdb_session::txn::key_step::bounded_client",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "Bounded(identity)) => Ok(Some(identity))",
+          "replace": "Bounded(identity)) => Ok(None)",
+          "defect": "Rejects a valid bounded identity as perpetual."
+        },
+        "session_mint_deadline_timeout": {
+          "function": "rtdb_session::txn::key_step::mint_deadline",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "client_step::minted_window(statement, usual, cap)",
+          "replace": "client_step::minted_window(None, usual, cap)",
+          "defect": "Ignores a nonzero statement timeout when minting a retry key."
+        },
+        "session_mint_deadline_epoch": {
+          "function": "rtdb_session::txn::key_step::mint_deadline",
+          "file": "rust/crates/session/src/txn/key_step.rs",
+          "find": "Timestamp(client_step::minted_horizon(end.0))",
+          "replace": "Timestamp(end.0)",
+          "defect": "Allows a retry horizon before the epoch."
+        },
         "session_snapshot_fetch_a": {
           "function": "rtdb_session::session::state::transaction_step::snapshot_fetch",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

@@ -14,7 +14,7 @@ use rtdb_storage_encoding::position::{TimeBasis, TransactionKey};
 use {rtdb_value::{error::{AfterApply, Anomaly, ConflictKind, Kind, Result, WriteEnd}, timestamp::Timestamp}, rtdb_storage_encoding::value::Value};
 use rtdb_value::error::Key;
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, unasked}, access_step::{Opens, has_access, read_begins}, basis::{Asks, Confirm, Declares, Heard, Shape, Stage, confirm, hears, opens_confirmed, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, unasked_step::{Found, unasked}, access_step::{Opens, has_access, read_begins}, basis::{Asks, Confirm, Declares, Stage, confirm, opens_confirmed, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -36,13 +36,14 @@ mod session_state_step;
 mod transaction_step;
 
 use phase::ReadPin;
+use transaction_step::{PinInstall, Retention};
 use session_state_step::{
-    CharacteristicsTarget, CommitAction, DatabaseChangeGate, FixedPinTarget,
+    CharacteristicsTarget, CommitAction, DatabaseChangeGate,
     PinFetchAction, ReadBasisDispatch, ReturningGate,
     StageApplyAction, characteristics_is_noop,
     characteristics_needs_live_clock, characteristics_target,
     effective_async_flag,
-    executes_as_autocommit, fixed_pin_target,
+    executes_as_autocommit,
     returning_gate, submit_needs_default_tz,
 };
 pub use crate::txn::basis::FailedBy;
@@ -349,12 +350,13 @@ impl SessionState {
     }
     /// Refuses what a failed transaction does not accept.
     pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
-        match hears(self.txn.failed_by(), asks) {
-            Heard::Accepted => Ok(()),
-            Heard::Overtaken => Err(crate::restart::superseded().with_key(self.key_unasked())),
-            Heard::Failed => Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received")
-                .with_key(self.key_unasked())),
-        }
+        transaction_step::request_access(self.txn.failed_by(), asks, self.key_open()).map_err(|(cause, key)| {
+            let error = match cause {
+                FailedBy::Snapshot => crate::restart::superseded(),
+                FailedBy::Statement => Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"),
+            };
+            error.with_key(key)
+        })
     }
     /// Whether the end of the open transaction is answered as a mere rollback: it has failed and its client was told. Under a
     /// client key it is an error that leaves open whether an earlier transaction of that key was applied.
@@ -653,30 +655,29 @@ impl SessionState {
     }
     fn check_characteristics_shape(&self, access: &Option<AccessSettings>) -> Result<()> {
         let to = declaration(access);
-        match shape(self.txn.stands(), self.auto_commit, to) {
-            Shape::Takes => Ok(()),
-            Shape::Outside => Err(Anomaly::from_code(crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction")),
-            Shape::Fixed => Err(Anomaly::from_code(CHARACTERISTICS_FIXED, "SET TRANSACTION must be called before any query or write")),
-            Shape::LateKey => Err(Anomaly::from_code(LATE_KEY, "SET TRANSACTION must be called before any query or write")),
-            Shape::DropsKey => Err(Anomaly::from_code(KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY")),
-        }
+        let fixed = "SET TRANSACTION must be called before any query or write";
+        transaction_step::characteristic_reply(
+            shape(self.txn.stands(), self.auto_commit, to),
+            (crate::errors::SET_TRANSACTION_OUTSIDE_TX, "SET TRANSACTION can only be used in a transaction"),
+            (CHARACTERISTICS_FIXED, fixed),
+            (LATE_KEY, fixed),
+            (KEYED_READ_ONLY, "A transaction declared with a retry key cannot be made READ ONLY"),
+        ).map_err(|(code, message)| Anomaly::from_code(code, message))
     }
     fn updated_scope_for_characteristics(&self, settings: &TransactionSettings, memory: &Arc<MemoryBudget>) -> Result<Scope> {
         let mut scope = self.scope();
         (scope.access, scope.key_open) = transaction_step::scope_access(scope.access, scope.key_open, declaration(&settings.access));
-        scope.timezone = match &settings.timezone {
-            OptionUpdate::Unchanged => scope.timezone,
-            OptionUpdate::Clear => None,
-            OptionUpdate::Set(timezone) => Some(RetainedText::new(rtdb_lang::normalize_timezone(timezone)?, memory)?),
+        scope.timezone = match transaction_step::retention(&settings.timezone, scope.timezone) {
+            Retention::Ready(value) => value,
+            Retention::Acquire(timezone) => Some(RetainedText::new(rtdb_lang::normalize_timezone(timezone)?, memory)?),
         };
         Ok(scope)
     }
     fn build_read_only_txn(&self, settings: &crate::session::ReadOnlySettings, scope: Scope, memory: &Arc<MemoryBudget>) -> Result<TxnState> {
         let old = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
-        let await_floor = match &settings.await_token {
-            OptionUpdate::Unchanged => old.await_floor,
-            OptionUpdate::Clear => None,
-            OptionUpdate::Set(token) => Some(HeldReadFloor::charge(self.service.decode_await_token(token)?, memory)?),
+        let await_floor = match transaction_step::retention(&settings.await_token, old.await_floor) {
+            Retention::Ready(value) => value,
+            Retention::Acquire(token) => Some(HeldReadFloor::charge(self.service.decode_await_token(token)?, memory)?),
         };
         let options = ReadOptions {
             snapshot_token: update_text(&settings.snapshot_token, &old.snapshot_token, memory)?,
@@ -866,13 +867,11 @@ impl SessionState {
         self.told_undone_floor(basis)
     }
     fn retain_fixed_pin(&mut self, basis: &QueryBasis<QueryCapture<Database>>, judgement: HeldJudgement, options: ReadOptions, is_fixed: bool) -> Result<()> {
-        let target = fixed_pin_target(is_fixed, self.txn.is_open());
-        if matches!(target, FixedPinTarget::NoRetain) { return Ok(()); }
+        let Some(target) = transaction_step::pin_install(is_fixed, self.txn.is_open(), options.await_floor) else { return Ok(()) };
         let retained = RetainedBasis::copy(basis, judgement, self.service.memory())?;
         match target {
-            FixedPinTarget::NoRetain => {}
-            FixedPinTarget::OpenNewPinned => self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.scope()),
-            FixedPinTarget::UpdateReadingPin => if let TxnState::Reading(tx) = &mut self.txn { tx.pin = ReadPin::Pinned { basis: retained, await_floor: options.await_floor }; },
+            PinInstall::Open => self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.scope()),
+            PinInstall::Update(await_floor) => if let TxnState::Reading(tx) = &mut self.txn { tx.pin = ReadPin::Pinned { basis: retained, await_floor }; },
         }
         self.watch_transaction();
         Ok(())
@@ -1356,9 +1355,12 @@ fn record_submit_decision(earlier: Option<TransactionResult>, submitted: &std::r
 }
 
 fn update_text(update: &OptionUpdate<String>, old: &Option<RetainedText>, memory: &Arc<MemoryBudget>) -> Result<Option<RetainedText>> {
-    match update {
-        OptionUpdate::Unchanged => Ok(old.clone()), OptionUpdate::Clear => Ok(None),
-        OptionUpdate::Set(value) => { let reservation = memory.reserve(session_state_step::retained_bytes(value.len()).ok_or_else(allocation_overflow)?)?; Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation })) }
+    match transaction_step::retention(update, old.as_ref()) {
+        Retention::Ready(value) => Ok(value.cloned()),
+        Retention::Acquire(value) => {
+            let reservation = memory.reserve(session_state_step::retained_bytes(value.len()).ok_or_else(allocation_overflow)?)?;
+            Ok(Some(RetainedText { value: Arc::new(value.clone()), _reservation: reservation }))
+        }
     }
 }
 fn fixed_timezone() -> Anomaly {

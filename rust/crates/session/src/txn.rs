@@ -32,6 +32,8 @@ mod characteristics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod client_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod key_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submission_key;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod unasked_step;
@@ -76,11 +78,7 @@ impl ClientKey {
     /// Decodes canonical ledger bytes into a bounded [`ClientKey`]. Perpetual or malformed bytes are refused: a session
     /// key never outlives its own horizon.
     pub fn new(bytes: Vec<u8>) -> Result<Self> {
-        let bounded = rtdb_domain::retry_key::validate_key(&bytes).map(|decoded| match decoded {
-            RetryIdentity::Bounded(identity) => Some(identity),
-            RetryIdentity::Perpetual(_) => None,
-        });
-        let identity = client_step::client_identity(bounded).map_err(|error| error.unwrap_or_else(|| {
+        let identity = key_step::bounded_client(rtdb_domain::retry_key::validate_key(&bytes)).map_err(|error| error.unwrap_or_else(|| {
             Anomaly::from_code(crate::errors::INVALID_CLIENT_KEY, "A client retry key must carry its horizon")
         }))?;
         Ok(Self { identity })
@@ -139,12 +137,10 @@ impl SubmissionKey {
         Ok(match submission_key::supplied_key(client) {
             Some(key) => key,
             None => {
-                let window = client_step::minted_window(
+                let not_after = key_step::mint_deadline(now,
                     statement_timeout.map(|timeout| timeout.as_nanos()), MINTED_KEY_WINDOW.as_nanos(),
                     rtdb_domain::retry_key::DEFAULT_MAX_RETRY_WINDOW.as_nanos(),
                 );
-                let end = budget::start(now, Timestamp::MAX, window).end();
-                let not_after = Timestamp(client_step::minted_horizon(end.0));
                 #[allow(clippy::expect_used, reason = "A nonce is refused only when it is all zero, and a version 4 UUID always has its version bits set.")]
                 let identity = BoundedIdentity::minted(not_after, rtdb_effects::entropy::uuid_from(entropy).map_err(|_| rtdb_value::errors::entropy_failed())?)
                     .expect("UUIDv4 nonce is non-zero");
