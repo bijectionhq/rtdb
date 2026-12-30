@@ -2,7 +2,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, session_values_model))]
 use vstd::prelude::*;
 
 use super::{HeldReadFloor, ReadOptions, RetainedBasis, Scope, WriteBuffer, WriteOptions};
@@ -49,13 +49,13 @@ pub enum TxnState {
 }
 
 #[allow(clippy::derivable_impls, reason = "The commit path takes the transaction and relies on this postcondition.")]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, session_values_model), verus_verify)]
 impl Default for TxnState {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Idle))]
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures out is Idle))]
     fn default() -> Self { Self::Idle }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(all(verus_keep_ghost, session_values_model))]
 verus! {
 
 /// The floor that a read transaction was declared with, which a pinned one keeps.
@@ -72,12 +72,12 @@ pub(super) open spec fn floor_of(txn: TxnState) -> Option<Arc<HeldReadFloor>> {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, session_values_model), verus_verify)]
 impl TxnState {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == !(*self is Idle)))]
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures out == !(*self is Idle)))]
     pub fn is_open(&self) -> bool { !matches!(self, Self::Idle) }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures match *self {
         TxnState::Idle => out is None,
         TxnState::Reading(txn) => out == Some(&txn.scope),
         TxnState::Writing(txn) => out == Some(&txn.scope),
@@ -93,7 +93,7 @@ impl TxnState {
     }
 
     /// What the transaction failed by, if it did.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (match *self { TxnState::Failed(txn) => Some(txn.by), _ => None })))]
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures out == (match *self { TxnState::Failed(txn) => Some(txn.by), _ => None })))]
     pub(super) fn failed_by(&self) -> Option<FailedBy> {
         match self {
             Self::Failed(txn) => Some(txn.by),
@@ -102,7 +102,7 @@ impl TxnState {
     }
 
     /// How far the transaction has fixed the basis of its statements.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures match *self {
         TxnState::Idle => out is Idle,
         TxnState::Reading(txn) => match txn.pin {
             ReadPin::Undeclared => out is Undeclared,
@@ -131,7 +131,7 @@ impl TxnState {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures match *self {
         TxnState::Idle => out is Idle,
         TxnState::Reading(txn) => if txn.pin is Pinned { out is Reading } else { out is Pending },
         TxnState::Writing(_) => out is Writing,
@@ -150,7 +150,7 @@ impl TxnState {
     }
 
     /// Whether the transaction reads and can no longer write.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match *self {
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures match *self {
         TxnState::Reading(txn) => out == !(txn.pin is Undeclared),
         _ => !out,
     }))]
@@ -161,11 +161,11 @@ impl TxnState {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*self is Writing)))]
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures out == (*self is Writing)))]
     pub(super) fn is_read_write(&self) -> bool { matches!(self, Self::Writing(_)) }
 
     /// The read floor that a read transaction was declared with.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (match floor_of(*self) { Some(floor) => Some(&floor), None => None })))]
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(out => ensures out == (match floor_of(*self) { Some(floor) => Some(&floor), None => None })))]
     pub(super) fn await_floor(&self) -> Option<&Arc<HeldReadFloor>> {
         match self {
             Self::Reading(txn) => match &txn.pin {
@@ -178,7 +178,7 @@ impl TxnState {
     }
 
     /// Fails an open transaction, releasing its reads and writes. It keeps the settings that it began with.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, session_values_model), verus_spec(
         ensures match *old(self) {
             TxnState::Idle => *final(self) is Idle,
             TxnState::Reading(txn) => *final(self) == TxnState::Failed(FailedTxn { scope: txn.scope, by }),

@@ -12,7 +12,9 @@
     "rust/crates/tx-contract/src/transaction_result.rs"
   ],
   "flags": [
-    "--no-external-by-default"
+    "--no-external-by-default",
+    "--cfg",
+    "session_values_model"
   ],
   "required_functions": {
     "proof::outcome::TransactionResult::retained_error": "rust/crates/tx-contract/src/transaction_result/outcome.rs",
