@@ -1,10 +1,5 @@
 //! What an opened head takes of the node's execution memory.
 
-#![allow(unexpected_cfgs)]
-
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -12,14 +7,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::RootSection;
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == if 2 * encoded > usize::MAX { usize::MAX as int } else { 2 * encoded },
-))]
-fn sketch_charge(encoded: usize) -> usize {
-    encoded.saturating_mul(2)
-}
+use super::{RootSection, pages_step::sketch_charge};
 
 /// Passive: the charge for the registers, the schema page and the statistics page of one opened root. Every catalog derived
 /// from the opened one shares it, and it ends with the last of them. Series reserve their decoded indexes, other sections their stored bytes.

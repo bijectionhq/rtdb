@@ -9,6 +9,7 @@
     "rust/crates/columnar/src/values.rs",
     "rust/crates/fold-persisted/src/history/text_epochs.rs",
     "rust/crates/fold-persisted/src/live/state/index.rs",
+    "rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages/root.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages/codec.rs",
     "rust/crates/fold-persisted/src/catalog_image/pages.rs",
@@ -94,6 +95,7 @@
     "proof::pages_step::saturating_sub_nonneg_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::pages_step::schema_unchanged": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::pages_step::should_skip_absorbed_read": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+    "proof::pages_step::sketch_charge": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
     "proof::root_step::delta_base_valid": "rust/crates/fold-persisted/src/catalog_image/pages/root_step.rs",
@@ -153,6 +155,23 @@
     "proof::index_step::section_version_hidden": "rust/crates/fold-persisted/src/live/state/index_step.rs"
   },
   "controls": {
+    "fold_catalog_pages_sketch_omit_decoded_charge": {
+      "defect": "Charge only the encoded sketch and omit the decoded registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+          "find": "encoded.saturating_mul(2)",
+          "replace": "encoded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+          "function": "sketch_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "law_normalize_zero_unit_field": {
       "defect": "Replace a present zero field with a valid one before validation.",
       "mutate": [{"file": "verification/verus/w11_fccfv_steps/laws.rs", "find": "    let us_inv0 = trie_catalog_step::unit_set_fields_valid(true, Some(0));\n", "replace": "    let us_inv0 = trie_catalog_step::unit_set_fields_valid(true, Some(1));\n"}],

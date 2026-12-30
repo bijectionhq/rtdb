@@ -29,6 +29,14 @@ pub open spec fn read_frontier(stored: Option<u64>, through: u64) -> u64 {
 
 }
 
+/// Charge both the encoded sketch and its decoded registers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if 2 * encoded > usize::MAX { usize::MAX as int } else { 2 * encoded },
+))]
+pub(super) fn sketch_charge(encoded: usize) -> usize {
+    encoded.saturating_mul(2)
+}
+
 /// Records a catalog frontier only when it differs from the log position `through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures

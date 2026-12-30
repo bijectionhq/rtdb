@@ -63211,7 +63211,6 @@
         "rtdb_fold_persisted::catalog_image::pages::head::decode": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
         "rtdb_fold_persisted::catalog_image::pages::head::length": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
         "rtdb_fold_persisted::catalog_image::pages::head::page": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs",
-        "rtdb_fold_persisted::catalog_image::pages::head_memory::sketch_charge": "rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs",
         "rtdb_fold_persisted::catalog_image::pages::kept_page::kept_or_named": "rust/crates/fold-persisted/src/catalog_image/pages/kept_page.rs",
         "rtdb_fold_persisted::catalog_image::pages::page_age::leaves": "rust/crates/fold-persisted/src/catalog_image/pages/page_age.rs",
         "rtdb_fold_persisted::catalog_image::pages::pages_step::TopTail::default": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
@@ -63231,6 +63230,7 @@
         "rtdb_fold_persisted::catalog_image::pages::pages_step::saturating_sub_nonneg_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::pages_step::schema_unchanged": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::pages_step::should_skip_absorbed_read": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
+        "rtdb_fold_persisted::catalog_image::pages::pages_step::sketch_charge": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::pages_step::statistics_present": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::pages_step::window_micros_i64": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::publication_step::bounds": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
@@ -79020,8 +79020,8 @@
           "defect": "Report a successful append when the page fails to decode."
         },
         "fold_catalog_pages_sketch_omit_decoded_charge": {
-          "function": "rtdb_fold_persisted::catalog_image::pages::head_memory::sketch_charge",
-          "file": "rust/crates/fold-persisted/src/catalog_image/pages/head_memory.rs",
+          "function": "rtdb_fold_persisted::catalog_image::pages::pages_step::sketch_charge",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/pages_step.rs",
           "find": "encoded.saturating_mul(2)",
           "replace": "encoded",
           "defect": "Charge only the encoded sketch and omit the decoded registers."
