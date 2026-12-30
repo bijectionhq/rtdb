@@ -284,7 +284,7 @@ impl ToldThrough {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub fn through(self) -> u64 { self.through }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(told_database => ensures told_database == self.owner()))]
     pub fn database(self) -> DatabaseId { self.database }
 }
 
@@ -511,7 +511,7 @@ impl ProvedMark {
         Some(ProvedMark { database: self.database, erase: Some(to), owes: None })
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(marked_database => ensures marked_database == self.owner()))]
     pub fn database(self) -> DatabaseId { self.database }
 }
 

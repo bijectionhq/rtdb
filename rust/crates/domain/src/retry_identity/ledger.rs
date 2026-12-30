@@ -505,13 +505,13 @@ impl PerpetualIdentity {
     }
 
     /// The canonical ledger bytes, including the leading zero tag.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(perpetual_bytes => ensures perpetual_bytes@ == self.wire()))]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// Consume the identity, returning its canonical ledger bytes.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(perpetual_bytes => ensures perpetual_bytes@ == self.wire()))]
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
@@ -539,13 +539,13 @@ impl BoundedIdentity {
     }
 
     /// The canonical ledger bytes, including the tagged horizon.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(bounded_bytes => ensures bounded_bytes@ == self.wire()))]
     pub fn as_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// Consume the identity, returning its canonical ledger bytes.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(bounded_bytes => ensures bounded_bytes@ == self.wire()))]
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }

@@ -281,8 +281,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/tenure.rs",
-          "find": "impl Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
-          "replace": "impl Tenure {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(confirmed_epoch =>\n        ensures confirmed_epoch == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(confirmed_epoch =>\n        ensures confirmed_epoch == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
         }
       ],
       "expect": [
@@ -298,8 +298,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/tenure.rs",
-          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
-          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures out == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(sealed_epoch =>\n        ensures sealed_epoch == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        self.epoch\n",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(sealed_epoch =>\n        ensures sealed_epoch == self.at(),\n    ))]\n    pub fn epoch(self) -> u64 {\n        0\n"
         }
       ],
       "expect": [

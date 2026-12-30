@@ -45534,14 +45534,14 @@
         "a_bounded_identity_gives_no_bytes": {
           "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::into_bytes",
           "file": "rust/crates/domain/src/retry_identity/ledger.rs",
-          "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
-          "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(bounded_bytes => ensures bounded_bytes@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(bounded_bytes => ensures bounded_bytes@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
         },
         "a_bounded_identity_is_shown_empty": {
           "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::as_bytes",
           "file": "rust/crates/domain/src/retry_identity/ledger.rs",
-          "find": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
-          "replace": "    /// The canonical ledger bytes, including the tagged horizon.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(bounded_bytes => ensures bounded_bytes@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(bounded_bytes => ensures bounded_bytes@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
         },
         "a_bounded_identity_opens_at_zero": {
           "function": "rtdb_domain::retry_identity::ledger::BoundedIdentity::horizon",
@@ -45828,14 +45828,14 @@
         "a_perpetual_identity_gives_no_bytes": {
           "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::into_bytes",
           "file": "rust/crates/domain/src/retry_identity/ledger.rs",
-          "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
-          "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes\n    }\n\n    /// Consume the identity, returning its canonical ledger bytes.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(perpetual_bytes => ensures perpetual_bytes@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        self.bytes\n",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(perpetual_bytes => ensures perpetual_bytes@ == self.wire()))]\n    pub fn into_bytes(self) -> Vec<u8> {\n        Vec::new()\n"
         },
         "a_perpetual_identity_is_shown_empty": {
           "function": "rtdb_domain::retry_identity::ledger::PerpetualIdentity::as_bytes",
           "file": "rust/crates/domain/src/retry_identity/ledger.rs",
-          "find": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
-          "replace": "    /// The canonical ledger bytes, including the leading zero tag.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(perpetual_bytes => ensures perpetual_bytes@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &self.bytes",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(perpetual_bytes => ensures perpetual_bytes@ == self.wire()))]\n    pub fn as_bytes(&self) -> &[u8] {\n        &[]"
         },
         "a_place_ends_a_cell_early": {
           "function": "rtdb_domain::cell::interval::CellRange::of_place",
@@ -48137,8 +48137,8 @@
         "a_birth_statement_reads_as_zero": {
           "function": "rtdb_domain::birth_terms::statement::BirthStatement::bytes",
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(statement => ensures statement@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(statement => ensures statement@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "a_salt_is_made_zero": {
           "function": "rtdb_domain::birth_terms::statement::AudienceSalt::new",
@@ -48149,8 +48149,8 @@
         "a_salt_reads_as_zero": {
           "function": "rtdb_domain::birth_terms::statement::AudienceSalt::bytes",
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(salt => ensures salt@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(salt => ensures salt@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "a_seed_is_made_zero": {
           "function": "rtdb_domain::birth_terms::statement::AudienceSeed::new",
@@ -48161,8 +48161,8 @@
         "a_seed_reads_as_zero": {
           "function": "rtdb_domain::birth_terms::statement::AudienceSeed::bytes",
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(seed => ensures seed@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(seed => ensures seed@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "an_admitted_digest_is_made_zero": {
           "function": "rtdb_domain::birth_terms::statement::AdmittedDigest::new",
@@ -48173,8 +48173,8 @@
         "an_admitted_digest_reads_as_zero": {
           "function": "rtdb_domain::birth_terms::statement::AdmittedDigest::bytes",
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(admitted_digest => ensures admitted_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(admitted_digest => ensures admitted_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "an_audience_digest_is_made_zero": {
           "function": "rtdb_domain::birth_terms::statement::AudienceDigest::new",
@@ -48185,8 +48185,8 @@
         "an_audience_digest_reads_as_zero": {
           "function": "rtdb_domain::birth_terms::statement::AudienceDigest::bytes",
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(audience_digest => ensures audience_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(audience_digest => ensures audience_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         },
         "an_empty_feed_key_is_a_key": {
           "function": "rtdb_domain::birth::FeedKey::new",
@@ -50363,15 +50363,15 @@
         "told_through_loses_owner": {
           "function": "rtdb_erase_ledger::masking_mark::decision::ToldThrough::database",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "pub fn database(self) -> DatabaseId { self.database }\n}\n\n/// What the log tells of a mark that is gone:",
-          "replace": "pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }\n}\n\n/// What the log tells of a mark that is gone:",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(told_database => ensures told_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(told_database => ensures told_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }",
           "defect": "Discard the database that acknowledged the erase cut."
         },
         "proved_mark_loses_owner": {
           "function": "rtdb_erase_ledger::masking_mark::decision::ProvedMark::database",
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "pub fn database(self) -> DatabaseId { self.database }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures cuts(positions@",
-          "replace": "pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures cuts(positions@",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(marked_database => ensures marked_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(marked_database => ensures marked_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }",
           "defect": "Return a zero database identifier for a proved mark."
         },
         "erase_accepts_wrong_due": {

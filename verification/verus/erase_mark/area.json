@@ -67,8 +67,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "    pub fn through(self) -> u64 { self.through }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
-          "replace": "    pub fn through(self) -> u64 { self.through }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(told_database => ensures told_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(told_database => ensures told_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
         }
       ],
       "expect": [
@@ -84,8 +84,8 @@
       "mutate": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
-          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(marked_database => ensures marked_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { self.database }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(marked_database => ensures marked_database == self.owner()))]\n    pub fn database(self) -> DatabaseId { DatabaseId([0; 16]) }"
         }
       ],
       "expect": [

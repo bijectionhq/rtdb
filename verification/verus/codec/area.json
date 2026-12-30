@@ -987,8 +987,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "    }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(statement => ensures statement@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(statement => ensures statement@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
@@ -1021,8 +1021,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(audience_digest => ensures audience_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(audience_digest => ensures audience_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
@@ -1055,8 +1055,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceSalt {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(salt => ensures salt@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(salt => ensures salt@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
@@ -1089,8 +1089,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AudienceSeed {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(seed => ensures seed@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(seed => ensures seed@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [
@@ -1123,8 +1123,8 @@
       "mutate": [
         {
           "file": "rust/crates/domain/src/birth_terms/statement.rs",
-          "find": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
-          "replace": "impl AdmittedDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]\n    pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }\n\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(admitted_digest => ensures admitted_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { self.0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(admitted_digest => ensures admitted_digest@ == self.view()))]\n    pub fn bytes(self) -> [u8; 32] { [0; 32] }"
         }
       ],
       "expect": [

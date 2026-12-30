@@ -119,7 +119,7 @@ impl BirthStatement {
         if unset { None } else { Some(Self(bytes)) }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(statement => ensures statement@ == self.view()))]
     pub fn bytes(self) -> [u8; 32] { self.0 }
 }
 
@@ -128,7 +128,7 @@ impl AudienceDigest {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
     pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(audience_digest => ensures audience_digest@ == self.view()))]
     pub fn bytes(self) -> [u8; 32] { self.0 }
 }
 
@@ -137,7 +137,7 @@ impl AudienceSalt {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
     pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(salt => ensures salt@ == self.view()))]
     pub fn bytes(self) -> [u8; 32] { self.0 }
 }
 
@@ -146,7 +146,7 @@ impl AudienceSeed {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
     pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(seed => ensures seed@ == self.view()))]
     pub fn bytes(self) -> [u8; 32] { self.0 }
 }
 
@@ -155,7 +155,7 @@ impl AdmittedDigest {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.view() == bytes@))]
     pub fn new(bytes: [u8; 32]) -> Self { Self(bytes) }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.view()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(admitted_digest => ensures admitted_digest@ == self.view()))]
     pub fn bytes(self) -> [u8; 32] { self.0 }
 
     /// Whether Attach may bind an audience with the digest `bound` to the database that was prepared for this one.

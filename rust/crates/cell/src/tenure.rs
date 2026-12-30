@@ -341,8 +341,8 @@ impl SealedTenure {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.at(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(sealed_epoch =>
+        ensures sealed_epoch == self.at(),
     ))]
     pub fn epoch(self) -> u64 {
         self.epoch
@@ -363,8 +363,8 @@ impl SealedTenure {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Tenure {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        ensures out == self.at(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(confirmed_epoch =>
+        ensures confirmed_epoch == self.at(),
     ))]
     pub fn epoch(self) -> u64 {
         self.epoch
