@@ -172,9 +172,8 @@ pub fn replace_matches_expected(held: Option<u64>, expected: Option<u64>) -> boo
 }
 
 /// Decision after a dispatch probe settles without finding a live peer yet.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DispatchStepOutcome {
     NoEligibleMember,
     RetryOuter,
@@ -204,9 +203,8 @@ pub fn dispatch_settlement_outcome(
 }
 
 /// First-stage routing of a node's periodic membership refresh tick.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefreshAction {
     Follow,
     RefreshThenRecover,
@@ -266,9 +264,8 @@ pub fn should_skip_publish(
 }
 
 /// Compaction checkpoint and floor plan for a published membership summary.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CompactionPlan {
     pub compacts: bool,
     pub checkpoint: u64,

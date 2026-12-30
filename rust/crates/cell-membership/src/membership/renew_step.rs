@@ -249,9 +249,8 @@ pub fn renew_step<T: Clone>(
 }
 
 /// What the registers answered when a process that advertises itself asked for the media of its pool.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaAnswer {
     /// The pool is bound to the media that the process opened.
     Confirmed,
@@ -262,9 +261,8 @@ pub enum MediaAnswer {
 }
 
 /// What a process does after it asked whether it may enter its pool.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryStep {
     Enter,
     /// Ask again after a heartbeat.

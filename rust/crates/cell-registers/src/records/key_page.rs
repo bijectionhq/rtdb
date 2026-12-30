@@ -13,9 +13,8 @@ use rtdb_storage_encoding::page::Page;
 use {rtdb_scalar::text_order::{text_order, texts_compare_by_their_bytes}, core::cmp::Ordering, vstd::prelude::*};
 
 /// A key that does not follow the one before it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Disorder;
 
 pub struct KeyPage<'a> {

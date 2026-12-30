@@ -83,9 +83,8 @@ pub(crate) enum Family {
 }
 
 /// How a cut of the authority disposed of one record of the authority before it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // lean-link: control_words
 pub(crate) enum Disposed { Fenced, Retired, CarriedOn }
 
@@ -125,9 +124,8 @@ pub(crate) fn disposes(how: Disposed, family: Family, proved: bool) -> bool {
 }
 
 /// The place of a head: its version and its recorded end.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HeadPlace {
     pub(crate) version: u64,
     pub(crate) position: u64,

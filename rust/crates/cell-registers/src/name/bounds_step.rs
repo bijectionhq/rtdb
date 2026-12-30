@@ -38,9 +38,8 @@ pub(crate) fn data_pool_allowed(control: bool, ingress: bool) -> bool {
 }
 
 /// The limits of a dedicated reservation: how long an attempt takes, and the number and the length of what is in stock.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Charges {
     pub(crate) attempt_micros: u64,
     pub(crate) stock_count: u32,
@@ -161,8 +160,8 @@ pub(crate) fn kept_from(tip: u64, beyond: u64) -> u64 {
 }
 
 /// A list of revocations lacks one that this process has seen.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct LostRevocation;
 
 /// Whether a list of the revoked principals takes the place of the accepted one. `covers` says that it has every accepted

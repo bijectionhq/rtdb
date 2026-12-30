@@ -11,9 +11,8 @@ use super::lawful_step::Act;
 use vstd::prelude::*;
 
 /// Whether the selection of a Resume may be sealed over the suspension that it names.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Selection {
     Admitted,
     /// It holds another seal than the one kept with the suspension.
