@@ -4,6 +4,55 @@ extern crate self as rtdb_storage_encoding;
 extern crate self as rtdb_value;
 extern crate self as rtdb_domain;
 
+// Mount the same typed refusal path as the public retry API.
+extern crate self as serde_json;
+#[path = "../error_codes/carried.rs"]
+mod carried;
+pub use carried::Value;
+
+#[path = "../../../rust/crates/value/src/outcome.rs"]
+pub mod outcome;
+#[path = "../../../rust/crates/value/src/ending.rs"]
+pub mod ending;
+#[path = "../../../rust/crates/value/src/error/kind.rs"]
+pub mod kind;
+use kind::Overload;
+#[path = "../../../rust/crates/value/src/error_w43_step.rs"]
+mod error_w43_step;
+#[path = "../../../rust/crates/value/src/error_w46_step.rs"]
+mod error_w46_step;
+#[path = "../../../rust/crates/value/src/error/names.rs"]
+mod names;
+use names::ROW_PAGE_UNBOUNDED;
+#[path = "../../../rust/crates/value/src/error/same_kind.rs"]
+pub mod same_kind;
+#[path = "../../../rust/crates/value/src/error/public.rs"]
+pub mod public;
+#[path = "../../../rust/crates/value/src/error/code.rs"]
+pub mod code;
+#[path = "../../../rust/crates/value/src/error/key.rs"]
+pub mod key;
+#[path = "../../../rust/crates/value/src/error/diagnostics.rs"]
+pub mod diagnostics;
+#[path = "../../../rust/crates/value/src/error/reading.rs"]
+pub mod reading;
+#[path = "../../../rust/crates/value/src/error/anomaly.rs"]
+pub mod anomaly;
+
+pub use code::Code;
+pub use diagnostics::Diagnostics;
+pub use key::Key;
+pub use kind::Kind;
+pub use outcome::OutcomeEffect;
+pub mod error {
+    pub use crate::{Code, public, same_kind};
+    pub use crate::kind::{
+        BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, InterruptedKind, Kind, LimitKind, Overload,
+        RouteRefusal, UnavailableKind,
+    };
+    pub use crate::anomaly::{Anomaly, Result, Wording};
+}
+
 #[path = "../../../rust/crates/scalar/src/big_endian.rs"]
 mod big_endian;
 
@@ -28,7 +77,8 @@ mod ledger;
 
 #[path = "../../../rust/crates/domain/src/retry_identity/receipt.rs"]
 mod receipt;
-
+#[path = "../../../rust/crates/domain/src/retry_identity/checked.rs"]
+mod checked;
 
 #[path = "../../../rust/crates/frame-evidence/src/frame_header/plain_commitment.rs"]
 mod plain_commitment;

@@ -25,6 +25,10 @@
     "proof::receipt::hash": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::receipt::derive_with": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::receipt::derived": "rust/crates/domain/src/retry_identity/receipt.rs",
+    "proof::ledger::RetryIdentity::receipt": "rust/crates/domain/src/retry_identity/receipt.rs",
+    "proof::ledger::RetryIdentity::receipt_with": "rust/crates/domain/src/retry_identity/checked.rs",
+    "proof::checked::identity_result": "rust/crates/domain/src/retry_identity/checked.rs",
+    "proof::checked::invalid": "rust/crates/domain/src/retry_identity/checked.rs",
     "proof::ledger::receipt_from_digest": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::RetryIdentity::derive_key": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -201,6 +205,26 @@
       "defect": "Construct every receipt as a perpetual identity regardless of its original horizon.",
       "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "key.derive_key(digest)", "replace": "Ok(RetryIdentity::Perpetual(perpetual(digest)?))"}],
       "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "receipt_from_digest", "category": "postcondition not satisfied"}]
+    },
+    "public_receipt_omits_domain": {
+      "defect": "The public method derives a receipt for an empty domain.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "find": "self.receipt_with(domain, principal, receipt::derived)", "replace": "self.receipt_with(&[], principal, receipt::derived)"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "public_receipt_substitutes_principal": {
+      "defect": "The public method gives every principal the same receipt for a request.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "find": "self.receipt_with(domain, principal, receipt::derived)", "replace": "self.receipt_with(domain, &[0u8; 32], receipt::derived)"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "public_receipt_accepts_zero_digest": {
+      "defect": "The public method returns the request key even when its receipt digest is zero.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "find": "self.receipt_with(domain, principal, receipt::derived)", "replace": "Ok(self.clone())"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "function": "receipt", "category": "postcondition not satisfied"}]
+    },
+    "public_receipt_loses_refusal_message": {
+      "defect": "The public method strips the ledger's explanation of a refused receipt.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "find": "self.receipt_with(domain, principal, receipt::derived)", "replace": "match self.receipt_with(domain, principal, receipt::derived) { Err(mut error) => { error.message = None; Err(error) }, ok => ok }"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "function": "receipt", "category": "postcondition not satisfied"}]
     },
     "receipt_derives_outside_the_domain": {
       "defect": "The concrete derivation supplies an empty domain to the hash.",

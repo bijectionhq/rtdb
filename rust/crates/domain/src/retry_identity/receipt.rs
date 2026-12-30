@@ -11,6 +11,8 @@ use super::{ledger::{Invalid, RetryIdentity, receipt_from_digest}, receipt};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_storage_encoding::hashing::sha256;
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+use super::checked::INVALID_RETRY_IDENTITY;
 #[cfg(verus_keep_ghost)]
 use super::ledger::{deadline, nonzero};
 #[cfg(verus_keep_ghost)]
@@ -100,8 +102,17 @@ pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) ->
     derive_with(key, domain, principal, hash)
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl RetryIdentity {
     /// The key of the receipt that `principal`'s request under this key leaves, in the class and under the horizon of this one.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+        requires self.valid(),
+        ensures
+            out is Ok <==> nonzero(sha256(receipt_layout(domain@, principal@, self.wire()))),
+            out matches Ok(key) ==> key.valid() && deadline(key.wire()) == deadline(self.wire())
+                && key.wire() == lead(self.wire()) + sha256(receipt_layout(domain@, principal@, self.wire())),
+            out matches Err(error) ==> error.raised_by(INVALID_RETRY_IDENTITY) && error.message is Some,
+    ))]
     pub fn receipt(&self, domain: &[u8], principal: &Digest) -> rtdb_value::error::Result<Self> {
         self.receipt_with(domain, principal, receipt::derived)
     }
