@@ -10293,6 +10293,7 @@ rust/crates/embedded/src/decision_log.rs	checkpoint	shell	The sim-only log copie
 rust/crates/embedded/src/decision_log.rs	compaction_due	shell	The sim-only log has no segments to compact and always returns false.
 rust/crates/embedded/src/decision_log.rs	fmt	shell	words each refusal of the log, and what a declared loss covers
 rust/crates/embedded/src/decision_log.rs	new	shell	builds a decision between its prior tip and the one that after gives
+rust/crates/embedded/src/decision_log.rs	records_bytes	shell	DecisionLog defaults to recording serialized bytes, while the sim-only VolatileLog always reports that it discards them.
 rust/crates/embedded/src/decision_log.rs	replay	shell	The sim-only log retains no suffix and returns success without calling the visitor.
 rust/crates/embedded/src/decision_log.rs	settle	shell	The sim-only log returns Unsupported for every claim.
 rust/crates/embedded/src/decision_log.rs	unsettled	shell	The sim-only barrier always holds, so the log has no pending claim to return.
