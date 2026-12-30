@@ -66,6 +66,7 @@
     "proof::client_step::statement_budget_ns": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::client_identity": "rust/crates/session/src/txn/client_step.rs",
     "proof::client_step::send_result": "rust/crates/session/src/txn/client_step.rs",
+    "proof::client_step::wait_completed": "rust/crates/session/src/txn/client_step.rs",
     "proof::laws::events_have_one_order": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_first_output": "verification/verus/w17_c02_steps/laws.rs",
     "proof::laws::a_split_scan_finds_the_same_last_output": "verification/verus/w17_c02_steps/laws.rs",
@@ -76,6 +77,111 @@
     "proof::section_step::entry_output": "rust/crates/maintenance/src/key_tables/section_step.rs"
   },
   "controls": {
+    "complete_interrupted_wait": {
+      "defect": "Charge a retry wait even when sleep lost the race.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if slept { Ok(()) } else { Err(()) }", "replace": "Ok(())"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "wait_completed", "category": "postcondition not satisfied"}]
+    },
+    "reject_completed_wait": {
+      "defect": "Treat a completed sleep as interrupted.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if slept { Ok(()) } else { Err(()) }", "replace": "Err(())"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "wait_completed", "category": "postcondition not satisfied"}]
+    },
+    "cancel_before_deadline": {
+      "defect": "Report an elapsed deadline as cancellation before any uncertain send.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "(false, true) => Ending::Lapsed,", "replace": "(false, true) => Ending::Cancelled,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending", "category": "postcondition not satisfied"}]
+    },
+    "invent_uncertain_send": {
+      "defect": "Claim a write might still apply after cancellation before the first send.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "(false, false) => Ending::Cancelled,", "replace": "(false, false) => Ending::CancelledInDoubt,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending", "category": "postcondition not satisfied"}]
+    },
+    "forget_uncertain_send": {
+      "defect": "Report a definite cancellation while a send can still apply.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "(true, false) => Ending::CancelledInDoubt,", "replace": "(true, false) => Ending::Cancelled,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending", "category": "postcondition not satisfied"}]
+    },
+    "misreport_uncertain_deadline": {
+      "defect": "Preserve uncertainty but report cancellation when the deadline elapsed.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "(true, true) => Ending::LapsedInDoubt,", "replace": "(true, true) => Ending::CancelledInDoubt,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending", "category": "postcondition not satisfied"}]
+    },
+    "suppress_lapsed_wait": {
+      "defect": "Hide the retry wait after a definite deadline expiry.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::Lapsed | Ending::CancelledInDoubt | Ending::LapsedInDoubt => true,", "replace": "Ending::Lapsed => false,\n        Ending::CancelledInDoubt | Ending::LapsedInDoubt => true,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "tells_wait", "category": "postcondition not satisfied"}]
+    },
+    "uncapped_retry_window": {
+      "defect": "Let the retry key outlive its maximum lifetime.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => usual,\n    };\n    if asked < most { asked } else { most }", "replace": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => usual,\n    };\n    asked"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "minted_window", "category": "postcondition not satisfied"}]
+    },
+    "extend_untimed_key": {
+      "defect": "Give an untimed statement the maximum key lifetime instead of the usual one.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => usual,\n    };\n    if asked < most { asked } else { most }", "replace": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => most,\n    };\n    if asked < most { asked } else { most }"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "minted_window", "category": "postcondition not satisfied"}]
+    },
+    "ignore_positive_timeout": {
+      "defect": "Use the usual key lifetime even for a shorter explicit timeout.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(timeout) => if timeout == 0 { usual } else { timeout },\n        None => usual,\n    };\n    if asked < most { asked } else { most }", "replace": "pub(super) fn minted_window(statement: Option<u128>, usual: u128, most: u128) -> u128 {\n    let asked = match statement {\n        Some(_) => usual,\n        None => usual,\n    };\n    if asked < most { asked } else { most }"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "minted_window", "category": "postcondition not satisfied"}]
+    },
+    "lose_positive_horizon": {
+      "defect": "Expire keys at the epoch even for positive end times.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if end < 0 { 0 } else { end }", "replace": "0"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "minted_horizon", "category": "postcondition not satisfied"}]
+    },
+    "leak_cancelled_hint": {
+      "defect": "Return a retry hint for a cancellation before any uncertain send.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if tells_wait(end) { hint } else { None }", "replace": "hint"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "retry_hint", "category": "postcondition not satisfied"}]
+    },
+    "invent_wait_floor": {
+      "defect": "Charge a minimum wait when no retry hint was supplied.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(ns) => ns,\n        None => 0,", "replace": "Some(ns) => ns,\n        None => 1,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "wait_floor_ns", "category": "postcondition not satisfied"}]
+    },
+    "skip_permitted_wait": {
+      "defect": "Drop an authorized retry wait.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if allowed { Some(wait) } else { None }", "replace": "None"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "retry_wait", "category": "postcondition not satisfied"}]
+    },
+    "lose_cancelled_uncertainty": {
+      "defect": "Use a definite cancellation code while a write may still apply.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::CancelledInDoubt | Ending::LapsedInDoubt => uncertain,", "replace": "Ending::CancelledInDoubt => cancelled,\n        Ending::LapsedInDoubt => uncertain,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending_code", "category": "postcondition not satisfied"}]
+    },
+    "deadline_as_uncertain": {
+      "defect": "Report an undecided send on a definite deadline expiry.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::Lapsed => deadline,", "replace": "Ending::Lapsed => uncertain,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending_code", "category": "postcondition not satisfied"}]
+    },
+    "lose_cancelled_cause": {
+      "defect": "Describe a cancelled uncertain write as a timeout.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::CancelledInDoubt => cancelled_unknown,", "replace": "Ending::CancelledInDoubt => lapsed_unknown,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending_message", "category": "postcondition not satisfied"}]
+    },
+    "mislabel_definite_timeout": {
+      "defect": "Describe a definite timeout as cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Ending::Lapsed => lapsed,", "replace": "Ending::Lapsed => cancelled,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ending_message", "category": "postcondition not satisfied"}]
+    },
+    "share_client_ledger": {
+      "defect": "Route session keys through the client ledger.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "if resumable { client } else { session }", "replace": "client"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "ledger_kind", "category": "postcondition not satisfied"}]
+    },
+    "invent_statement_deadline": {
+      "defect": "Impose a one nanosecond statement budget when no timeout is set.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Some(duration_ns) => duration_ns,\n        None => 0,", "replace": "Some(duration_ns) => duration_ns,\n        None => 1,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "statement_budget_ns", "category": "postcondition not satisfied"}]
+    },
+    "lose_identity_refusal": {
+      "defect": "Report an identity validation error as a missing identity.",
+      "mutate": [{"file": "rust/crates/session/src/txn/client_step.rs", "find": "Err(error) => Err(Some(error)),", "replace": "Err(_) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/txn/client_step.rs", "function": "client_identity", "category": "postcondition not satisfied"}]
+    },
     "reverse_order_impossible": {
       "defect": "Forbid either ordering of distinct events.",
       "mutate": [{"file": "verification/verus/w17_c02_steps/laws.rs", "find": "!(section_step::before(one, other) && section_step::before(other, one))", "replace": "!(section_step::before(one, other) || section_step::before(other, one))"}],

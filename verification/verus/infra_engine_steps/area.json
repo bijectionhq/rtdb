@@ -109,6 +109,11 @@
     "proof::session_state_step::first_write": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::statement_failure": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::session_state_step::begin_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::connection_gate": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::refresh_result": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::floor_update": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::parameter_override": "rust/crates/session/src/session/state/session_state_step.rs",
+    "proof::session_state_step::statement_clock": "rust/crates/session/src/session/state/session_state_step.rs",
     "proof::laws::sealer_precheck_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::verify_read_outcome_fails_closed": "verification/verus/infra_engine_steps/laws.rs",
     "proof::laws::family_edges_limit_bounded": "verification/verus/infra_engine_steps/laws.rs",
@@ -117,6 +122,116 @@
     "proof::laws::commit_failed_states_partition": "verification/verus/infra_engine_steps/laws.rs"
   },
   "controls": {
+    "refuse_live_connection": {
+      "defect": "Refuse placement on a connection that is still live.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if cancelled { Err(()) } else { Ok(()) }", "replace": "Err(())"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "connection_gate", "category": "postcondition not satisfied"}]
+    },
+    "refresh_after_cancellation": {
+      "defect": "Report a cancelled credential refresh as successful.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => Err(None),", "replace": "None => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "refresh_result", "category": "postcondition not satisfied"}]
+    },
+    "discard_refresh_success": {
+      "defect": "Treat a successful refresh as cancellation.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(Ok(())) => Ok(()),", "replace": "Some(Ok(())) => Err(None),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "refresh_result", "category": "postcondition not satisfied"}]
+    },
+    "accept_refresh_refusal": {
+      "defect": "Continue after a credential refusal.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(Err(error)) => Err(Some(error)),", "replace": "Some(Err(_)) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "refresh_result", "category": "postcondition not satisfied"}]
+    },
+    "clear_granted_floor": {
+      "defect": "Clear a newly authorized read floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some((floor, Ok(()))) => Ok(Some(floor)),", "replace": "Some((_, Ok(()))) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "floor_update", "category": "postcondition not satisfied"}]
+    },
+    "clear_on_floor_refusal": {
+      "defect": "Translate a refused floor replacement into a successful clear.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some((_, Err(error))) => Err(error),", "replace": "Some((_, Err(_))) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "floor_update", "category": "postcondition not satisfied"}]
+    },
+    "retain_own_identity": {
+      "defect": "Keep an explicit override when the user repeats their own identity.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some((_, true)) | None => None,", "replace": "Some((value, true)) => Some(value),\n        None => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "parameter_override", "category": "postcondition not satisfied"}]
+    },
+    "pin_observed_time": {
+      "defect": "Prevent an observed clock from advancing to the capture floor.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => StatementClock::Observed(current),", "replace": "None => StatementClock::Pinned(current),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "statement_clock", "category": "postcondition not satisfied"}]
+    },
+    "substitute_current_time": {
+      "defect": "Keep the pin but replace its explicit instant with the current time.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(at) => StatementClock::Pinned(at),", "replace": "Some(_) => StatementClock::Pinned(current),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "statement_clock", "category": "postcondition not satisfied"}]
+    },
+    "begin_after_refusal": {
+      "defect": "Start a transaction despite an existing refusal.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Err(error) => Err(Some(error)),", "replace": "Err(_) => Ok(()),"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "begin_gate", "category": "postcondition not satisfied"}]
+    },
+    "lose_previous_key": {
+      "defect": "Forget the existing retry key when no replacement was declared.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => previous,", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "write_key", "category": "postcondition not satisfied"}]
+    },
+    "lose_session_floor": {
+      "defect": "Drop the session floor when the read has no pin.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => session,", "replace": "None => None,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "read_floor", "category": "postcondition not satisfied"}]
+    },
+    "finish_write_as_read": {
+      "defect": "Finish a writing transaction without committing its write.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "CommitPhase::Writing => CommitAction::CommitWrite,", "replace": "CommitPhase::Writing => CommitAction::FinishRead,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_action", "category": "postcondition not satisfied"}]
+    },
+    "commit_idle_session": {
+      "defect": "Attempt a write commit without an open transaction.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "CommitPhase::Idle => CommitAction::ReturnNoTransaction,", "replace": "CommitPhase::Idle => CommitAction::CommitWrite,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "commit_action", "category": "postcondition not satisfied"}]
+    },
+    "force_async_default": {
+      "defect": "Force asynchronous commit when the statement omits its preference.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "None => option_async,", "replace": "None => true,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "resolve_commit_async", "category": "postcondition not satisfied"}]
+    },
+    "rebind_same_database": {
+      "defect": "Allow an idle session to rebind to its current database.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "if same_database {", "replace": "if same_database && (txn_open || has_unit) {"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "database_change_gate", "category": "postcondition not satisfied"}]
+    },
+    "check_missing_zone": {
+      "defect": "Send a change without a named zone for zone validation.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "} else if named_zone {", "replace": "} else if !named_zone {"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "settings_change", "category": "postcondition not satisfied"}]
+    },
+    "reject_valid_snapshot": {
+      "defect": "Refuse a snapshot after a successful judgement.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "Some(Ok(())) | None => false,", "replace": "Some(Ok(())) => true,\n        None => false,"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "snapshot_refused", "category": "postcondition not satisfied"}]
+    },
+    "forget_previous_schemas": {
+      "defect": "Restart the search path charge at each schema.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "let Some(with_text) = previous.checked_add(text) else { return None };", "replace": "let with_text = text;"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "schema_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_snapshot_name": {
+      "defect": "Omit the snapshot name from retained memory.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "let Some(named) = previous.checked_add(name) else { return None };", "replace": "let named = previous;"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "snapshot_bytes", "category": "postcondition not satisfied"}]
+    },
+    "omit_snapshot_slots": {
+      "defect": "Skip the charge for all allocated instant slots.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "let Some(with_values) = named.checked_add(payload) else { return None };", "replace": "let with_values = named;"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "snapshot_bytes", "category": "postcondition not satisfied"}]
+    },
+    "forget_basis_zone": {
+      "defect": "Charge only the header and token for a basis with a retained time zone.",
+      "mutate": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "find": "zone.checked_add(256)", "replace": "0usize.checked_add(256)"}],
+      "expect": [{"file": "rust/crates/session/src/session/state/session_state_step.rs", "function": "basis_bytes", "category": "postcondition not satisfied"}]
+    },
     "sealed_family_trips_precheck": {
       "defect": "Treat an already sealed family as a reason to refuse a valid sealer.",
       "mutate": [{"file": "verification/verus/infra_engine_steps/laws.rs", "find": "!lineage_matches || !family_sealed,", "replace": "!lineage_matches || family_sealed,"}],

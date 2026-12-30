@@ -29,6 +29,7 @@
     "proof::carried::OpenWrite::is_confirmed": "verification/verus/session_values/proof.rs",
     "proof::submission_key::SubmissionKey::identity": "rust/crates/session/src/txn/submission_key.rs",
     "proof::submission_key::SubmissionKey::resumable": "rust/crates/session/src/txn/submission_key.rs",
+    "proof::submission_key::supplied_key": "rust/crates/session/src/txn/submission_key.rs",
     "proof::characteristics::TxnCharacteristics::read_only": "rust/crates/session/src/txn/characteristics.rs",
     "proof::characteristics::TxnCharacteristics::read_write": "rust/crates/session/src/txn/characteristics.rs",
     "proof::characteristics::TxnCharacteristics::key": "rust/crates/session/src/txn/characteristics.rs",
@@ -79,6 +80,11 @@
     "proof::timeout_step::shown_micros": "rust/crates/session/src/settings/timeout_step.rs"
   },
   "controls": {
+    "discard_supplied_key": {
+      "defect": "Drop the caller's retry identity and allow a fresh session key.",
+      "mutate": [{"file": "rust/crates/session/src/txn/submission_key.rs", "find": "Some(key) => Some(SubmissionKey::Client(key)),", "replace": "Some(_) => None,"}],
+      "expect": [{"file": "rust/crates/session/src/txn/submission_key.rs", "function": "supplied_key", "category": "postcondition not satisfied"}]
+    },
     "a_new_clock_is_frozen_at_the_epoch": {
       "defect": "A session starts with a fixed query instant.",
       "mutate": [
