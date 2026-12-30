@@ -8,6 +8,9 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::version_line::alignment": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::version": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
+    "proof::version_line::position": "rust/crates/frame-evidence/src/frame_header/version_line.rs",
     "proof::fork_catalog::judge": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
     "proof::laws::a_lost_child_leaves_a_sound_root": "verification/verus/fork_catalog/laws.rs",
     "proof::fork_catalog::read_version": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs",
@@ -15,6 +18,46 @@
     "proof::fork_catalog::hands_on_cut": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs"
   },
   "controls": {
+    "alignment_forgets_the_root_position": {
+      "defect": "The child uses the entire frontier as its offset even at a nonzero root position.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "let offset = version.checked_sub(at)?;", "replace": "let offset = version;"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "alignment", "category": "postcondition not satisfied"}]
+    },
+    "version_wraps_at_exhaustion": {
+      "defect": "A write past the last version wraps to zero.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "at.checked_add_signed(offset)", "replace": "match at.checked_add_signed(offset) { Some(v) => Some(v), None => Some(0) }"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
+    "the_inverse_adds_the_offset": {
+      "defect": "The inherited version moves forward a second time when mapped to a position.",
+      "mutate": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "find": "(version as i128) - (offset as i128)", "replace": "(version as i128) + (offset as i128)"}],
+      "expect": [{"file": "rust/crates/frame-evidence/src/frame_header/version_line.rs", "function": "position", "category": "postcondition not satisfied"}]
+    },
+    "the_root_uses_physical_coordinates_twice": {
+      "defect": "The inverse lookup treats the root position as its logical frontier.",
+      "mutate": [{"file": "verification/verus/fork_catalog/laws.rs", "find": "position(birth.frontier, offset)", "replace": "position(birth.at, offset)"}],
+      "expect": [{"file": "verification/verus/fork_catalog/laws.rs", "function": "a_child_writes_above_all_that_it_reads", "category": "assertion failed"}]
+    },
+    "an_older_read_is_mapped_as_the_frontier": {
+      "defect": "The child gives even a read below the start of its line the root position.",
+      "mutate": [{"file": "verification/verus/fork_catalog/laws.rs", "find": "position(read, offset)", "replace": "position(birth.frontier, offset)"}],
+      "expect": [{"file": "verification/verus/fork_catalog/laws.rs", "function": "a_child_writes_above_all_that_it_reads", "category": "assertion failed"}]
+    },
+    "an_inherited_read_must_precede_the_root": {
+      "defect": "The bound excludes a child that reads the root itself.",
+      "mutate": [{"file": "verification/verus/fork_catalog/laws.rs", "find": "assert(at <= birth.at);", "replace": "assert(at < birth.at);"}],
+      "expect": [{"file": "verification/verus/fork_catalog/laws.rs", "function": "a_child_writes_above_all_that_it_reads", "category": "assertion failed"}]
+    },
+    "the_frontier_can_lag_the_root": {
+      "defect": "The root is accepted even though its physical position exceeds the logical frontier.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs", "find": "if facts.frontier < facts.at {", "replace": "if false {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs", "function": "judge", "category": "postcondition not satisfied"}]
+    },
+    "the_inherited_loss_can_exceed_the_frontier": {
+      "defect": "A successor accepts an inherited cut beyond the root's frontier.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs", "find": "if facts.frontier < position {", "replace": "if false {"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs", "function": "judge", "category": "postcondition not satisfied"}]
+    },
     "a_child_writes_at_the_position_of_its_birth": {
       "defect": "The first version of a child is that of its root.",
       "mutate": [

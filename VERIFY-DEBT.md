@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Require version translation for fork roots and regional succession (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py`, `python3 -B verification/rtdb/run_area.py fork_catalog --full-controls` and `python3 -B verification/rtdb/run_area.py regional_succession --full-controls` centrally.
+  The laws check the coordinates supplied to the mounted helpers.
+  The callers still establish the root and certificate identities.
+
 - [ ] **test(bindings) Bind recovery bucket keys and retention to their allocation (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py recovery_bucket --full-controls` centrally.
   Three laws and 25 controls cover key ownership, schedule admission and clock boundaries.
