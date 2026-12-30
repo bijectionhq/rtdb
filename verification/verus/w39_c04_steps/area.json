@@ -343,8 +343,8 @@
       "mutate": [
         {
           "file": "rust/crates/client/src/capabilities_step.rs",
-          "find": "byte == 46 || byte == 45\n}\n\n/// Whether a set",
-          "replace": "byte == 46 || byte == 45 || byte == 44\n}\n\n/// Whether a set"
+          "find": "byte >= 48 && byte <= 57) || byte == 46 || byte == 45",
+          "replace": "byte >= 48 && byte <= 57) || byte == 46 || byte == 45 || byte == 44"
         }
       ],
       "expect": [

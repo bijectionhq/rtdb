@@ -142,8 +142,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/retirement_review_step.rs",
-          "find": "Some(through) => position <= through, None => false }\n}\n\n/// How many",
-          "replace": "Some(through) => position < through, None => false }\n}\n\n/// How many"
+          "find": "fn is_passed(position: u64, through: Option<u64>) -> bool {\n    match through { Some(through) => position <= through",
+          "replace": "fn is_passed(position: u64, through: Option<u64>) -> bool {\n    match through { Some(through) => position < through"
         }
       ],
       "expect": [
@@ -227,8 +227,8 @@
       "mutate": [
         {
           "file": "rust/crates/gc/src/retirement_review_step.rs",
-          "find": "        None => if reviewed { Told::Settled } else { Told::Nothing },\n    }\n}\n\n#[cfg(test)]",
-          "replace": "        None => Told::Settled,\n    }\n}\n\n#[cfg(test)]"
+          "find": "fn telling<T>(held: Option<T>, reviewed: bool) -> Told<T> {\n    match held {\n        Some(at) => Told::Waits(at),\n        None => if reviewed { Told::Settled } else { Told::Nothing },",
+          "replace": "fn telling<T>(held: Option<T>, reviewed: bool) -> Told<T> {\n    match held {\n        Some(at) => Told::Waits(at),\n        None => Told::Settled,"
         }
       ],
       "expect": [

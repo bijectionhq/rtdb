@@ -242,8 +242,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
-          "find": "match source { Source::Fields => 1, Source::Frames => 2 }\n}\n\n/// None",
-          "replace": "match source { Source::Fields => 1, Source::Frames => 1 }\n}\n\n/// None"
+          "find": "fn source_number(source: Source) -> i32 {\n    match source { Source::Fields => 1, Source::Frames => 2 }",
+          "replace": "fn source_number(source: Source) -> i32 {\n    match source { Source::Fields => 1, Source::Frames => 1 }"
         }
       ],
       "expect": [
@@ -276,8 +276,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/typed/series/series_step.rs",
-          "find": "match reading { Reading::Previous => 1, Reading::Next => 2, Reading::Linear => 3 }\n}\n\n/// None",
-          "replace": "match reading { Reading::Previous => 1, Reading::Next => 2, Reading::Linear => 2 }\n}\n\n/// None"
+          "find": "fn reading_number(reading: Reading) -> i32 {\n    match reading { Reading::Previous => 1, Reading::Next => 2, Reading::Linear => 3 }",
+          "replace": "fn reading_number(reading: Reading) -> i32 {\n    match reading { Reading::Previous => 1, Reading::Next => 2, Reading::Linear => 2 }"
         }
       ],
       "expect": [
