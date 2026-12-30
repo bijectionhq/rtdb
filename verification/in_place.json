@@ -99222,6 +99222,7 @@
         "rtdb_ipc::write_step::block_bound_bytes": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::byte_limit_admits_position": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::footer_reserve_bytes": "rust/crates/ipc/src/write_step.rs",
+        "rtdb_ipc::write_step::fragment_write_result": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::limited_write_fits": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::limited_written_count_valid": "rust/crates/ipc/src/write_step.rs",
         "rtdb_ipc::write_step::page_scratch_bytes": "rust/crates/ipc/src/write_step.rs",
@@ -100317,6 +100318,20 @@
           "file": "rust/crates/ipc/src/lib_w42_step.rs",
           "find": "    pad\n",
           "replace": "    _rest\n"
+        },
+        "fragment_write_loses_count": {
+          "function": "rtdb_ipc::write_step::fragment_write_result",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Ok(()) => Ok(bytes.len()),",
+          "replace": "Ok(()) => Ok(0usize),",
+          "defect": "Reports zero progress after a successful nonempty append."
+        },
+        "fragment_write_swallows_refusal": {
+          "function": "rtdb_ipc::write_step::fragment_write_result",
+          "file": "rust/crates/ipc/src/write_step.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(_) => Ok(bytes.len()),",
+          "defect": "Reports the entire slice as written after a refused append."
         },
         "w9_write_align64_returns_rem": {
           "function": "rtdb_ipc::write_step::alignment_padding_64",

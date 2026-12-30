@@ -27,8 +27,8 @@ impl AsRef<[u8]> for FragmentBytes {
 
 impl Write for FragmentBytes {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.bytes.append(bytes).map_err(io::Error::other)?;
-        Ok(bytes.len())
+        crate::write_step::fragment_write_result(self.bytes.append(bytes), bytes)
+            .map_err(io::Error::other)
     }
 
     fn flush(&mut self) -> io::Result<()> { Ok(()) }

@@ -1,4 +1,4 @@
-//! Pure verified state-decision and framing-arithmetic steps for `ipc/write.rs`.
+//! Pure write decisions and framing arithmetic for IPC writers and fragments.
 //!
 //! Covers output byte-limit enforcement, empty-sink verification, buffer/block/scratch
 //! and footer reservation arithmetic, canonical vs. standard stream writer selection,
@@ -11,6 +11,19 @@
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// A paid append accepts the entire slice or returns its refusal unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        appended is Ok ==> out == Ok(bytes@.len() as usize),
+        appended matches Err(reason) ==> out == Err(reason),
+))]
+pub(crate) fn fragment_write_result<E>(appended: Result<(), E>, bytes: &[u8]) -> Result<usize, E> {
+    match appended {
+        Ok(()) => Ok(bytes.len()),
+        Err(reason) => Err(reason),
+    }
+}
 
 /// Whether appending `len` bytes at `position` stays within `limit` without overflowing `u64`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

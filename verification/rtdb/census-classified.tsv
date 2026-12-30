@@ -19633,7 +19633,7 @@ rust/crates/ipc/src/fragment.rs	into_ipc_buffer	shell	transfers the fragment and
 rust/crates/ipc/src/fragment.rs	new	shell	creates an empty paid byte vector against the supplied budget
 rust/crates/ipc/src/fragment.rs	room_for	shell	forwards the byte count and result through PaidVec::room_for, where paid_step::wants and paid_step::retry_size decide growth and retry
 rust/crates/ipc/src/fragment.rs	truncate	shell	passes the requested length to PaidVec::truncate, retaining the buffer and its reservation
-rust/crates/ipc/src/fragment.rs	write	shell	appends the whole slice through PaidVec::append, maps a refusal to io::Error and reports the slice length on success
+rust/crates/ipc/src/fragment.rs	write	shell	passes PaidVec::append and the offered slice to write_step::fragment_write_result and wraps refusals in io::Error
 rust/crates/ipc/src/funded.rs	admit	shell	funded_step::extended and outgrows decide; grows the reservation
 rust/crates/ipc/src/funded.rs	after_metadata	shell	funded_step::after_message decides; reads the message and starts the digest with the length of the stream
 rust/crates/ipc/src/funded.rs	append_bytes	shell	reserves, then copies the bytes
