@@ -52726,6 +52726,300 @@
         "rtdb_erase_ledger::purge::purge_w31_step::physical_time": "rust/crates/erase-ledger/src/purge_w31_step.rs"
       },
       "controls": {
+        "an_erase_past_the_cut_is_included": {
+          "function": "rtdb_erase_ledger::carried::naming::should_include_position",
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "Some(ack) => position <= through && position <= ack,",
+          "replace": "Some(ack) => position <= ack,",
+          "defect": "Include an acknowledged erase that lies past the cut."
+        },
+        "the_acknowledged_erase_is_left_out": {
+          "function": "rtdb_erase_ledger::carried::naming::should_include_position",
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "Some(ack) => position <= through && position <= ack,",
+          "replace": "Some(ack) => position <= through && position < ack,",
+          "defect": "Leave out the erase at the acknowledged position itself."
+        },
+        "the_charge_stops_at_half_its_reach": {
+          "function": "rtdb_erase_ledger::closed_units::kept::price",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if beyond > 0x100_0000 {",
+          "replace": "if beyond > 0x80_0000 {",
+          "defect": "Charge the full ceiling from half the number of places on."
+        },
+        "a_paid_table_passes_its_limit": {
+          "function": "rtdb_erase_ledger::closed_units::kept::room",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if paid_for < most { paid_for } else { most }",
+          "replace": "paid_for",
+          "defect": "Let the memory paid for lift the table above its limit."
+        },
+        "unpaid_places_are_given": {
+          "function": "rtdb_erase_ledger::closed_units::kept::room",
+          "file": "rust/crates/erase-ledger/src/closed_units/kept.rs",
+          "find": "if paid_for < most { paid_for } else { most }",
+          "replace": "most",
+          "defect": "Give every place up to the limit, paid for or not."
+        },
+        "the_last_known_position_is_unanswered": {
+          "function": "rtdb_erase_ledger::closed_units::own::find",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "if closed || through <= known => Some(closed)",
+          "replace": "if closed || through < known => Some(closed)",
+          "defect": "Refuse to answer for runs that end where the reading ends."
+        },
+        "an_open_reading_never_advances": {
+          "function": "rtdb_erase_ledger::closed_units::own::keep",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "if held.closed || (!new.closed && new.through <= held.through) => held",
+          "replace": "if held.closed || !new.closed => held",
+          "defect": "Keep the older open reading when a later one arrives."
+        },
+        "a_closed_unit_opens_again": {
+          "function": "rtdb_erase_ledger::closed_units::own::keep",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "if held.closed || (!new.closed && new.through <= held.through) => held",
+          "replace": "if !new.closed && new.through <= held.through => held",
+          "defect": "Replace a closed unit by a later reading that found it open."
+        },
+        "an_exact_fit_is_divided": {
+          "function": "rtdb_erase_ledger::closed_units::own::next",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "lacked <= MOST_OWN - held {",
+          "replace": "lacked < MOST_OWN - held {",
+          "defect": "Divide a request that exactly fills the table."
+        },
+        "an_oversized_request_is_refused": {
+          "function": "rtdb_erase_ledger::closed_units::own::next",
+          "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
+          "find": "    } else {\n        Next::Divide",
+          "replace": "    } else {\n        Next::Refuse",
+          "defect": "Refuse a request that has to be divided."
+        },
+        "a_cache_of_another_length_matches": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::cache_matches_chain",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    chain_len == ledgers_len && all_serve && !any_lacks_runs\n}",
+          "replace": "    all_serve && !any_lacks_runs\n}",
+          "defect": "Accept a cache that holds another number of ledgers than the chain."
+        },
+        "the_own_ledger_is_inherited": {
+          "function": "rtdb_erase_ledger::erase_ledger::limits::inherited_range_valid",
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    if is_own || !is_new {",
+          "replace": "    if !is_new {",
+          "defect": "Accept the own ledger as an inherited range."
+        },
+        "an_erase_of_no_unit_needs_claims": {
+          "function": "rtdb_erase_ledger::finished::needs_claims",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    units > 0 && resolves == 0\n}",
+          "replace": "    resolves == 0\n}",
+          "defect": "Ask for claims when the erase touches no unit."
+        },
+        "other_metadata_is_covered": {
+          "function": "rtdb_erase_ledger::finished::receipt_covers_entry",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    same_ops_and_times && same_metadata && same_routers && discharged\n}",
+          "replace": "    same_ops_and_times && same_routers && discharged\n}",
+          "defect": "Cover an entry with other metadata."
+        },
+        "a_receipt_of_another_erase_is_valid": {
+          "function": "rtdb_erase_ledger::finished::receipt_is_valid",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    c.same_erase && c.replica_matches && c.not_retired && c.durable\n}",
+          "replace": "    c.replica_matches && c.not_retired && c.durable\n}",
+          "defect": "Accept the receipt of another erase."
+        },
+        "the_first_open_erase_counts_as_settled": {
+          "function": "rtdb_erase_ledger::finished::settled_prefix",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "if first == 0 { 0 } else { first - 1 }",
+          "replace": "if first == 0 { 0 } else { first }",
+          "defect": "Count the first open erase as part of the settled prefix."
+        },
+        "the_prefix_passes_what_was_asked": {
+          "function": "rtdb_erase_ledger::finished::settled_prefix",
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    if below < asked { below } else { asked }",
+          "replace": "    below",
+          "defect": "Report a settled prefix beyond the position that was asked for."
+        },
+        "a_listed_erase_reads_as_none": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::Listing::reads_as_never_erased",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "None => self.positions.len() == 0 }",
+          "replace": "None => true }",
+          "defect": "Ignore listed erases while nothing is retired."
+        },
+        "an_equal_retirement_replaces_the_mark": {
+          "function": "rtdb_erase_ledger::masking_mark::ledger::MaskingMark::over",
+          "file": "rust/crates/erase-ledger/src/masking_mark/ledger.rs",
+          "find": "if erase >= record.through { return self; }",
+          "replace": "if erase > record.through { return self; }",
+          "defect": "Take the entry count of a retirement that ends at the mark."
+        },
+        "an_open_register_is_written_again": {
+          "function": "rtdb_erase_ledger::masking_mark::register_step::opening",
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "Some(_) => Ruling::Keep,\n        None => Ruling::Write(MarkRegister { erase: None,",
+          "replace": "Some(_) => Ruling::Write(MarkRegister { erase: None, entries: 0, closed: false }),\n        None => Ruling::Write(MarkRegister { erase: None,",
+          "defect": "Reset the register that is open already."
+        },
+        "a_line_without_a_model_matches": {
+          "function": "rtdb_erase_ledger::retirement::head_step::router_evidence_matches",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "        has_models && has_line && line_matches\n",
+          "replace": "        has_line && line_matches\n",
+          "defect": "Accept a router line of an erase that names no model."
+        },
+        "a_mask_without_router_evidence_is_admitted": {
+          "function": "rtdb_erase_ledger::retirement::head_step::settled_mask_admitted",
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "is_settled && covers_entry && routers_ok && digest_matches\n}",
+          "replace": "is_settled && covers_entry && digest_matches\n}",
+          "defect": "Admit a settled mask without matching router evidence."
+        },
+        "an_endless_window_is_empty": {
+          "function": "rtdb_erase_ledger::retirement::window::after",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "{ window as i64 } else { i64::MAX };",
+          "replace": "{ window as i64 } else { 0 };",
+          "defect": "Treat a window too long to represent as no window."
+        },
+        "the_lease_is_not_awaited": {
+          "function": "rtdb_erase_ledger::retirement::window::due",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "if leased > due { due = leased; }",
+          "replace": "if leased < due { due = leased; }",
+          "defect": "Call an entry due before the lease of a decision is over."
+        },
+        "a_captured_answer_is_not_awaited": {
+          "function": "rtdb_erase_ledger::retirement::window::due",
+          "file": "rust/crates/erase-ledger/src/retirement/window.rs",
+          "find": "if inflight > due { due = inflight; }",
+          "replace": "if inflight < due { due = inflight; }",
+          "defect": "Call an entry due while a captured answer is still in flight."
+        },
+        "an_unsettled_unit_leaves_rows": {
+          "function": "rtdb_erase_ledger::settled::opening::leaves_rows",
+          "file": "rust/crates/erase-ledger/src/settled/opening.rs",
+          "find": "        Some(last) => position <= last,\n        None => false,",
+          "replace": "        Some(last) => position <= last,\n        None => true,",
+          "defect": "Report rows left at a position when no last position is known."
+        },
+        "the_root_of_another_database_answers": {
+          "function": "rtdb_erase_ledger::settled::roots::RootPastErases::through",
+          "file": "rust/crates/erase-ledger/src/settled/roots.rs",
+          "find": "if is_same(&self.database, database) && self.root.at == root.at && ",
+          "replace": "if self.root.at == root.at && ",
+          "defect": "Answer for the root of another database."
+        },
+        "a_backup_of_another_state_matches": {
+          "function": "rtdb_erase_ledger::purge::purge_step::backup_matches",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    state && time && punctured == 0",
+          "replace": "    time && punctured == 0",
+          "defect": "Accept a backup whose state differs."
+        },
+        "a_backup_of_another_time_matches": {
+          "function": "rtdb_erase_ledger::purge::purge_step::backup_matches",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    state && time && punctured == 0",
+          "replace": "    state && punctured == 0",
+          "defect": "Accept a backup whose time differs."
+        },
+        "a_missing_review_is_complete": {
+          "function": "rtdb_erase_ledger::purge::purge_step::complete_reviews",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    reviews == databases && listed && members",
+          "replace": "    reviews <= databases && listed && members",
+          "defect": "Call the reviews complete while one database has none."
+        },
+        "an_unlisted_review_is_complete": {
+          "function": "rtdb_erase_ledger::purge::purge_step::complete_reviews",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    reviews == databases && listed && members",
+          "replace": "    reviews == databases && members",
+          "defect": "Call the reviews complete without the listing."
+        },
+        "the_moment_of_observation_is_too_late": {
+          "function": "rtdb_erase_ledger::purge::purge_step::happened_by",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "        Some(at) => at <= observed,\n        None => true,",
+          "replace": "        Some(at) => at < observed,\n        None => true,",
+          "defect": "Refuse an event at the very moment of the observation."
+        },
+        "an_empty_inventory_is_accepted": {
+          "function": "rtdb_erase_ledger::purge::purge_step::inventory",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    distinct != 0 && databases == distinct && surfaces == named && base",
+          "replace": "    databases == distinct && surfaces == named && base",
+          "defect": "Accept an inventory that names no database."
+        },
+        "an_inventory_without_its_base_is_accepted": {
+          "function": "rtdb_erase_ledger::purge::purge_step::inventory",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    distinct != 0 && databases == distinct && surfaces == named && base",
+          "replace": "    distinct != 0 && databases == distinct && surfaces == named",
+          "defect": "Accept an inventory whose base is missing."
+        },
+        "an_unpunctured_replica_matches": {
+          "function": "rtdb_erase_ledger::purge::purge_step::replica_matches",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    punctured && state && time && count == objects",
+          "replace": "    state && time && count == objects",
+          "defect": "Accept a replica whose keys are not punctured."
+        },
+        "a_short_replica_matches": {
+          "function": "rtdb_erase_ledger::purge::purge_step::replica_matches",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    punctured && state && time && count == objects",
+          "replace": "    punctured && state && time && count <= objects",
+          "defect": "Accept a replica that lacks some of the objects."
+        },
+        "a_loss_without_a_region_is_valid": {
+          "function": "rtdb_erase_ledger::purge::purge_step::valid_loss",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    cell != 0 && region != 0 && !repeated",
+          "replace": "    cell != 0 && !repeated",
+          "defect": "Accept the loss of a cell that names no region."
+        },
+        "a_loss_without_a_cell_is_valid": {
+          "function": "rtdb_erase_ledger::purge::purge_step::valid_loss",
+          "file": "rust/crates/erase-ledger/src/purge_step.rs",
+          "find": "    cell != 0 && region != 0 && !repeated",
+          "replace": "    region != 0 && !repeated",
+          "defect": "Accept a loss that names no cell."
+        },
+        "an_unlisted_hold_without_a_date_stands": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::hold_stands",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "        None => listed,",
+          "replace": "        None => true,",
+          "defect": "Let an unlisted hold stand when it has no date."
+        },
+        "a_hold_from_now_does_not_stand": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::hold_stands",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "Some(at) => listed && at <= observed,",
+          "replace": "Some(at) => listed && at < observed,",
+          "defect": "Deny a hold that begins at the moment of the observation."
+        },
+        "a_line_settled_now_is_undated": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::line_dated",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "        Some(at) => at <= observed,\n        None => pending,",
+          "replace": "        Some(at) => at < observed,\n        None => pending,",
+          "defect": "Refuse a line that settled at the moment of the observation."
+        },
+        "an_open_region_is_settled": {
+          "function": "rtdb_erase_ledger::purge::purge_w31_step::local_settled",
+          "file": "rust/crates/erase-ledger/src/purge_w31_step.rs",
+          "find": "regions == 0 && holds == 0",
+          "replace": "holds == 0",
+          "defect": "Call the erase settled locally while a region is still open."
+        },
         "erase_ledger_empty_carry_misses_a_root": {
           "function": "rtdb_erase_ledger::settled::roots::carried_empty",
           "file": "rust/crates/erase-ledger/src/settled/roots.rs",
