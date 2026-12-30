@@ -72,6 +72,9 @@ assert_no_sancov "third-party registry" "$out"
 out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name example rust/vendor/example/src/lib.rs --crate-type lib)"
 assert_no_sancov "vendored dependency" "$out"
 
+out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name other "${TMPDIR_TEST}/rust/crates/other/src/lib.rs")"
+assert_no_sancov "another workspace with the same layout" "$out"
+
 # 5. Workspace library and integration test crates ARE instrumented.
 out="$(cd "$ROOT" && "$WRAPPER" "$FAKE_RUSTC" --crate-name rtdb_writer rust/crates/writer/src/lib.rs --crate-type lib)"
 assert_has_sancov "workspace lib" "$out"

@@ -31,9 +31,6 @@ run_rustc() {
     fi
 }
 
-workspace_root="${DST_WORKSPACE_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-workspace_crates_prefix="${workspace_root%/}/rust/crates/"
-
 crate_name=""
 source_file=""
 is_probe=0
@@ -115,6 +112,14 @@ elif [[ -n "$source_file" ]]; then
             abs_source="${PWD%/}/${source_file#./}"
             ;;
     esac
+    # Cargo passes absolute registry and git paths. Reject them before
+    # resolving the wrapper's directory or starting any subprocess.
+    case "$abs_source" in
+        */rust/crates/*) ;;
+        *) run_rustc "$@" ;;
+    esac
+    workspace_root="${DST_WORKSPACE_ROOT:-$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)}"
+    workspace_crates_prefix="${workspace_root%/}/rust/crates/"
     case "$abs_source" in
         "${workspace_crates_prefix}"*)
             should_instrument=1
