@@ -39,6 +39,56 @@
     "proof::laws::a_narrowed_grant_allows_no_more": "verification/verus/scope_verdict/laws.rs"
   },
   "controls": {
+    "closing_standing_resets_retirement": {
+      "defect": "Forget the retired epochs when closing a standing.",
+      "mutate": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "find": "fence: Some(fence), retired_through },", "replace": "fence: Some(fence), retired_through: 0 },"}],
+      "expect": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "function": "admission", "category": "postcondition not satisfied"}]
+    },
+    "serving_standing_resets_retirement": {
+      "defect": "Forget the retired epochs when the standing has no closing cut.",
+      "mutate": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "find": "None => WriterAdmission::Serving { retired_through },", "replace": "None => WriterAdmission::Serving { retired_through: 0 },"}],
+      "expect": [{"file": "rust/crates/cell-bridge/src/standing_admission/step.rs", "function": "admission", "category": "postcondition not satisfied"}]
+    },
+    "zero_retires_an_epoch": {
+      "defect": "Treat the initial retirement frontier as a completed retirement.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "find": "if retired != 0 && named <= retired { return", "replace": "if named <= retired { return"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "function": "scope_verdict", "category": "postcondition not satisfied"}]
+    },
+    "foreign_epoch_passes": {
+      "defect": "Accept any unretired epoch when a writer is in force.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "find": "if named != current || current == 0 { return", "replace": "if current == 0 { return"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "function": "scope_verdict", "category": "postcondition not satisfied"}]
+    },
+    "ordinary_call_claims_erasure": {
+      "defect": "Check every call as an erasure after the epoch checks.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "find": "if admits(suspended, erasure) { ScopeVerdict::Admitted }", "replace": "if admits(suspended, true) { ScopeVerdict::Admitted }"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "function": "scope_verdict", "category": "postcondition not satisfied"}]
+    },
+    "unnamed_snapshot_uses_zero": {
+      "defect": "Default an unnamed snapshot to epoch zero even when a writer is in force.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "find": "        None => current,", "replace": "        None => 0,"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "function": "snapshot_epoch", "category": "postcondition not satisfied"}]
+    },
+    "ordinary_transaction_needs_erase_rights": {
+      "defect": "Demand erase rights even if no branch erases.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "find": "-> bool {\n    !uses_erasure || erases\n}", "replace": "-> bool {\n    erases\n}"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/scope_step.rs", "function": "grant_covers", "category": "postcondition not satisfied"}]
+    },
+    "held_scope_rebound_on_reseat": {
+      "defect": "Replace a suspended grant's original scope with the new seat's identity.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs", "find": "Some(scope) => scope,\n                    None => ScopeRef", "replace": "Some(_) => ScopeRef { database_id, writer_epoch },\n                    None => ScopeRef"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs", "function": "to_admission", "category": "postcondition not satisfied"}]
+    },
+    "suspension_loses_fence_on_conversion": {
+      "defect": "Discard a decided fence while converting a suspended admission to a grant.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs", "find": "scope: Some(scope),\n                fence,", "replace": "scope: Some(scope),\n                fence: None,"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs", "function": "from_admission", "category": "postcondition not satisfied"}]
+    },
+    "second_narrowing_forgets_scope": {
+      "defect": "Drop a previously recorded scope when restricting an erase-only seat again.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs", "find": "                Self::ErasureOnly { retired_through, scope, fence }\n            }", "replace": "                Self::ErasureOnly { retired_through, scope: None, fence }\n            }"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/writer_admission/seat_grant.rs", "function": "narrow", "category": "postcondition not satisfied"}]
+    },
     "a_narrowed_grant_allows_as_much": {
       "defect": "Let a narrowed grant clear every call that the wide one cleared.",
       "mutate": [{"file": "verification/verus/scope_verdict/laws.rs", "find": "clears(after is Suspended, erasure) ==> clears(before is Suspended, erasure)", "replace": "clears(before is Suspended, erasure) ==> clears(after is Suspended, erasure)"}],

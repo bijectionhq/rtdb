@@ -31,6 +31,54 @@
     "proof::laws::a_capability_of_another_pool_is_refused": "verification/verus/writer_access/laws.rs"
   },
   "controls": {
+    "unnamed_pool_request_enters": {
+      "defect": "Let a pooled request use its grant without naming the database.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "Some(false) => Entry::NeedsName,", "replace": "Some(false) => granted,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "function": "enter", "category": "postcondition not satisfied"}]
+    },
+    "direct_request_needs_a_pool_name": {
+      "defect": "Require a database name even outside pool ingress.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "None => granted,", "replace": "None => Entry::NeedsName,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "function": "enter", "category": "postcondition not satisfied"}]
+    },
+    "epoch_bound_retry_wakes": {
+      "defect": "Reopen for erasure after suspension even when the caller named a writer epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "if suspended && !at_epoch => Some(WriterPurpose::Erasure)", "replace": "if suspended => Some(WriterPurpose::Erasure)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "function": "reopens", "category": "postcondition not satisfied"}]
+    },
+    "any_refusal_wakes": {
+      "defect": "Retry an epochless erase after a refusal unrelated to suspension.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "if suspended && !at_epoch => Some(WriterPurpose::Erasure)", "replace": "if !at_epoch => Some(WriterPurpose::Erasure)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "function": "reopens", "category": "postcondition not satisfied"}]
+    },
+    "retry_opens_for_serving": {
+      "defect": "Return a serving writer on a retry reserved for erasure.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "if suspended && !at_epoch => Some(WriterPurpose::Erasure)", "replace": "if suspended && !at_epoch => Some(WriterPurpose::Serving)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "function": "reopens", "category": "postcondition not satisfied"}]
+    },
+    "read_requires_all_rows": {
+      "defect": "Deny a filtered grant by requiring whole database access for a read.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "find": "grant: Grant::Read, whole: false, opens: if speculative", "replace": "grant: Grant::Read, whole: true, opens: if speculative"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/writer_step.rs", "function": "read_needs", "category": "postcondition not satisfied"}]
+    },
+    "status_uses_floor_policy": {
+      "defect": "Classify an erasure status query as an unkeyed change in the refusal table.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "Verb::Query\n        | Verb::Changes", "replace": "Verb::Query => Work::Changes,\n        Verb::Changes"}],
+      "expect": [
+        {"file": "verification/verus/writer_access/laws.rs", "function": "writer_refusals_follow_the_call", "category": "assertion failed"},
+        {"file": "verification/verus/writer_access/laws.rs", "function": "a_change_asks_for_a_writing_grant", "category": "assertion failed"}
+      ]
+    },
+    "submit_is_unkeyed_in_refusal_table": {
+      "defect": "Classify a transaction as an unkeyed change while retaining keyed status checks.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "Verb::Transact | Verb::TxStatus => Work::ChangesUnderKey,", "replace": "Verb::Transact => Work::Changes,\n        Verb::TxStatus => Work::ChangesUnderKey,"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "writer_refusals_follow_the_call", "category": "assertion failed"}]
+    },
+    "floor_is_keyed_in_refusal_table": {
+      "defect": "Apply keyed retry semantics to a retention floor advance.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/protocol/verb/table.rs", "find": "Verb::AdvanceRetentionFloor => Work::Changes,", "replace": "Verb::AdvanceRetentionFloor => Work::ChangesUnderKey,"}],
+      "expect": [{"file": "verification/verus/writer_access/laws.rs", "function": "writer_refusals_follow_the_call", "category": "assertion failed"}]
+    },
     "refuse_as_query": {
       "defect": "Apply the query retry policy to every writer call.",
       "mutate": [{"file": "verification/verus/writer_access/laws.rs", "find": "    let verb = verb_of(call);", "replace": "    let verb = Verb::Query;"}],
