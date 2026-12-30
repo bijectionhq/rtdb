@@ -890,6 +890,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): require ten sparse walk contracts in keyed_index (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
+  Confirm solver evidence for the ten newly required functions and the named postcondition failures for all 24 new controls.
+  Least certain is `sparse_swapped`, whose contract reads its rows through the new spec function `slot_at_key`.
+
 - [ ] **test(bindings): require 12 slot rotation contracts in keyed_index (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
   Confirm solver evidence for the 12 newly required functions and the named postcondition failures for all 25 new controls.
   Least certain are the controls that leave a parameter or a binding unused, which must still compile.

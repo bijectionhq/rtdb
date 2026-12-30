@@ -515,6 +515,16 @@
     "proof::keyed::oracle::rotation_page": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::rotation_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::rotation_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_front": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_back": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_rest": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_turns": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_hint": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_exhausted": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_member": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_swapped": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::sparse_draw": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::adjacent_back_skip": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::adjacent_back_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::mirrored_row_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -4088,6 +4098,126 @@
       "defect": "Accept any second key.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(row_key(page.0), row_key(page.1)) == (first, second)", "replace": "row_key(page.0) == first"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "rotation_front", "category": "postcondition not satisfied"}]
+    },
+    "sparse_front_prefers_the_second_slot": {
+      "defect": "Return the entry at one before the entry at zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "first_slot(zero, one, maximum)", "replace": "first_slot(one, zero, maximum)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_front", "category": "postcondition not satisfied"}]
+    },
+    "sparse_front_reads_from_the_back": {
+      "defect": "Return the last entry as the first.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "first_slot(zero, one, maximum)", "replace": "first_slot(maximum, one, zero)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_front", "category": "postcondition not satisfied"}]
+    },
+    "sparse_back_reads_from_the_front": {
+      "defect": "Return the first entry as the last.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "first_slot(hits.2, hits.1, hits.0)", "replace": "first_slot(hits.0, hits.1, hits.2)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_back", "category": "postcondition not satisfied"}]
+    },
+    "sparse_back_prefers_the_middle_slot": {
+      "defect": "Return the entry at one before the entry at the maximum key.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "first_slot(hits.2, hits.1, hits.0)", "replace": "first_slot(hits.1, hits.2, hits.0)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_back", "category": "postcondition not satisfied"}]
+    },
+    "sparse_rest_keeps_the_drawn_entry": {
+      "defect": "Leave the drawn entry among the rest.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((removed, _)) => slot_edit(rows, removed, None),", "replace": "Some(_) => rows,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_rest", "category": "postcondition not satisfied"}]
+    },
+    "sparse_rest_replaces_the_drawn_entry": {
+      "defect": "Put the drawn key in place of the drawn value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some((removed, _)) => slot_edit(rows, removed, None),", "replace": "Some((removed, _)) => slot_edit(rows, removed, Some(removed)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_rest", "category": "postcondition not satisfied"}]
+    },
+    "sparse_rest_clears_without_a_hit": {
+      "defect": "Drop every entry when nothing was drawn.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "None => rows,", "replace": "None => (None, None, None),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_rest", "category": "postcondition not satisfied"}]
+    },
+    "sparse_step_accepts_an_unchanged_size": {
+      "defect": "Accept a drawn entry that leaves the size unchanged.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "Some(_) => before != 0 && after == before - 1,", "replace": "Some(_) => before != 0 && after == before,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_step", "category": "postcondition not satisfied"}]
+    },
+    "sparse_step_accepts_an_early_end": {
+      "defect": "Accept an empty draw while one entry remains.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "None => before == 0 && after == 0,", "replace": "None => before <= 1 && after == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_step", "category": "postcondition not satisfied"}]
+    },
+    "sparse_turns_inverts_the_first_turn": {
+      "defect": "Invert the first turn of the plan.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(plan % 2 != 0, plan % 4 > 1, plan % 8 > 3)", "replace": "(plan % 2 == 0, plan % 4 > 1, plan % 8 > 3)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_turns", "category": "postcondition not satisfied"}]
+    },
+    "sparse_turns_misses_the_second_bit": {
+      "defect": "Miss the second turn when only its bit is set.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(plan % 2 != 0, plan % 4 > 1, plan % 8 > 3)", "replace": "(plan % 2 != 0, plan % 4 > 2, plan % 8 > 3)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_turns", "category": "postcondition not satisfied"}]
+    },
+    "sparse_turns_misses_the_third_bit": {
+      "defect": "Miss the third turn when only its bit is set.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "(plan % 2 != 0, plan % 4 > 1, plan % 8 > 3)", "replace": "(plan % 2 != 0, plan % 4 > 1, plan % 8 > 4)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_turns", "category": "postcondition not satisfied"}]
+    },
+    "sparse_hint_counts_an_entry_already_drawn": {
+      "defect": "Judge the hint as if one entry were already drawn.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "walk_hint(size, 0, hint)", "replace": "walk_hint(size, 1, hint)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_hint", "category": "postcondition not satisfied"}]
+    },
+    "sparse_hint_ignores_the_upper_bound": {
+      "defect": "Accept an upper bound below the size.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "walk_hint(size, 0, hint)", "replace": "walk_hint(size, 0, (hint.0, None))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_hint", "category": "postcondition not satisfied"}]
+    },
+    "sparse_exhausted_with_one_entry_left": {
+      "defect": "Call the walk exhausted while one entry remains.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_count(rows) == 0 && walk_exhausted(front, back)", "replace": "slot_count(rows) <= 1 && walk_exhausted(front, back)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_exhausted", "category": "postcondition not satisfied"}]
+    },
+    "sparse_exhausted_with_one_end_drawn": {
+      "defect": "Call the walk exhausted when only one end is empty.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_count(rows) == 0 && walk_exhausted(front, back)", "replace": "slot_count(rows) == 0 && (front.is_none() || back.is_none())"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_exhausted", "category": "postcondition not satisfied"}]
+    },
+    "sparse_member_accepts_one_agreement": {
+      "defect": "Accept a member when only one of the two comparisons holds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_key(hit) == shared && shared == local", "replace": "row_key(hit) == shared || shared == local"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_member", "category": "postcondition not satisfied"}]
+    },
+    "sparse_member_accepts_a_missing_local_member": {
+      "defect": "Accept a hit that the local set does not hold.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_key(hit) == shared && shared == local", "replace": "row_key(hit) == shared && (local.is_none() || shared == local)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_member", "category": "postcondition not satisfied"}]
+    },
+    "sparse_swapped_keeps_the_first_slot": {
+      "defect": "Leave the entry at zero in place when it is swapped.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_value(rows, swap_key(0, left, right)),", "replace": "slot_value(rows, 0),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_swapped", "category": "postcondition not satisfied"}]
+    },
+    "sparse_swapped_keeps_the_middle_slot": {
+      "defect": "Leave the entry at one in place when it is swapped.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_value(rows, swap_key(1, left, right)),", "replace": "slot_value(rows, 1),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_swapped", "category": "postcondition not satisfied"}]
+    },
+    "sparse_swapped_reads_the_middle_slot_as_the_last": {
+      "defect": "Read the last slot from the key that one is swapped with.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "slot_value(rows, swap_key(u32::MAX, left, right)),", "replace": "slot_value(rows, swap_key(1, left, right)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_swapped", "category": "postcondition not satisfied"}]
+    },
+    "sparse_draw_accepts_another_entry": {
+      "defect": "Accept an entry other than the expected one when the order holds.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "observed == expected && match (prior, observed) {", "replace": "observed == expected || match (prior, observed) {"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_draw", "category": "postcondition not satisfied"}]
+    },
+    "sparse_draw_reverses_the_order": {
+      "defect": "Require a backward walk to ascend and a forward walk to descend.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if back { old_key > key } else { key > old_key }", "replace": "if back { key > old_key } else { old_key > key }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_draw", "category": "postcondition not satisfied"}]
+    },
+    "sparse_draw_repeats_a_key_forward": {
+      "defect": "Accept the prior key again in a forward walk.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "if back { old_key > key } else { key > old_key }", "replace": "if back { old_key > key } else { key >= old_key }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "sparse_draw", "category": "postcondition not satisfied"}]
     },
     "rotation_back_reads_the_first_hit": {
       "defect": "Expect the first key of the page in place of the last.",
