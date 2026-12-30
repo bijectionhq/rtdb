@@ -567,6 +567,15 @@ No evidence of a foreign head is judged again on the way.
 | `hold-private-rewind` · a Drop judges unread restore evidence under the counter decision | DELETED with the hidden restore. `terminal-successor` holds the counter decision over unread ledgers. |
 | `kept-evidence` · `overtaken_checkpoint`, `finish_from_receipt` and `read` judge kept evidence | DELETED with these functions. `flush.rs` and `restore.rs` of the writer are no exceptions any more, so the rule over all crates refuses such a judgment there. |
 
+## Drops and parked receipts on the scoped log
+
+| Rule | Disposition |
+| --- | --- |
+| `terminal-successor` · a Drop without a corroborated held batch binds its incident and ends only at a tail that Logkeeper certifies | REPLACED. The takeover of the log fences its writer, and the rule on an undisputed Drop holds that the tail is read behind it. `suspension` holds that the order names the observed quarantine, and `drop-deadline` that the end keeps it. The new rule holds that the end is written over the judged record, at the end that the route read. |
+| `terminal-successor` · a Drop under a restore ends the base that the ledger, the standing and the order were judged on | DELETED with the hidden restore. The new rule above holds that a Drop judges and ends one record. |
+| `seal-evidence` · a parked seal must match the committed checkpoint and hold the cut; a fork uses the parent parked seal if the keepers no longer hold it | DELETED. A fork reads its parent through a reader of the log or of the durable root, and looks for no seal. The rule on a parked head holds that a kept receipt is shown only for its database, position and writer epoch. |
+| `erase-retirement` · archived retries resume closure and review without another rebuild | REBOUND to `review_images`. |
+
 ## Replay, awake recovery and version lines on the scoped log
 
 A writer now replays its log through one ordered read, and its open of the log fences whoever still writes there.

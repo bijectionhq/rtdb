@@ -746,7 +746,7 @@ class HistoryShellTests(ShellCase):
             ("archived retries resume closure and review without another rebuild",
              "current.reader_leases_expired(lower),", "true,"),
             ("archived retries resume closure and review without another rebuild",
-             "self.review_member_images(member, None, issuer, position).await?;", ""),
+             "self.review_images(member, issuer, position).await?;", ""),
             ("terminal admission reads the archive after complete registration",
              "archive.read(issuer, erased.position).await?.is_some()", "false"),
             ("a failed audit is recorded under its pass before the proposal is withdrawn",

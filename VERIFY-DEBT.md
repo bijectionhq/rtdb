@@ -14378,3 +14378,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   Nothing was compiled, tested or proved, and no gate ran, so each expected diagnostic is a claim.
   A throwaway text search found each edit once in its source, in the function that must fail. The control counts in `TRACE.md` were set from the registers by script, not by its renderer.
   - [ ] Run these Verus areas with their controls, and `python3 -B verification/rtdb/check_verus_bindings.py`: `effect_kind`, `w13_c05_steps`, `w14_c05_steps`, `w14_c06_steps`, `w15_c08_steps`, `w15_c09_steps`, `w23_c02_steps`, `w23_c19_steps`, `w26_c09_steps`.
+- **fix(preflight): five shell laws follow Drops, parked receipts and archived erase reviews on the scoped log (2026-12-30, by reading).** One is rebound to the renamed image review and one is replaced by the end of a Drop. Three go with their mechanism, and `SHELL-LAWS.md` names what holds the rest.
+  Nothing was compiled, tested or proved, and no gate ran. A text search listed the names that a required law uses and no source holds, and the new pattern was compared with its source by reading.
+  Left red, because nothing shows that the behaviour was meant to go:
+  the law of `seal-evidence` that a parked fence answer verifies against trusted keeper identities, since `batch_end` checks only the signature of the writer;
+  the law of `group-commit` on the first record of a continuing segment, since `replay.rs` still reads `FlushCut::Boundary` and `spec/writer.allium` still asks for the boundary cut;
+  the law of `inherited-restore` on the durable birth copy, which waits for the decision noted above.
+  - [ ] Decide whether those three behaviours come back or their laws go.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.

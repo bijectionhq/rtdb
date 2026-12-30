@@ -244,15 +244,6 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
-      ],
-      "require": {
-        "a parked seal must match the committed checkpoint and hold the cut": "(?s)let CheckpointEvidence::Committed \\{ batch_seal, \\.\\. \\} = &checkpoint\\.evidence else \\{ return Ok\\(None\\) \\};.*?if kept\\.opens_checkpoint\\(checkpoint, at\\) \\{\\s+return Ok\\(Some\\(kept\\)\\);.*?if !batch_seal\\.holds\\(at\\) \\{\\s+return Ok\\(None\\);\\s+\\}.*?let witness = WriterSeal \\{ genesis: segment\\.genesis, seal: Some\\(\\*batch_seal\\) \\};\\s+if !witness\\.opens_checkpoint\\(checkpoint, at\\) \\{ return Err\\(evidence_mismatch\\(\\)\\); \\}",
-        "a fork uses the parent parked seal if the keepers no longer hold it": "if\\s+let\\s+Some\\(\\(genesis,\\s+seal\\)\\)\\s+=\\s+log\\.seal_holding_from\\(observed, at\\)\\.await\\.map_err\\(log_error\\)\\?\\.into_option_or_loss\\(\\)\\? \\{\\s+return Ok\\(Some\\(WriterSeal \\{ genesis, seal: Some\\(seal\\) \\}\\)\\);\\s+\\}\\s+if let Some\\(seal\\) = self\\.parked_seal_at\\(db,\\s+\\&observed\\.head\\.value,\\s+at\\)\\.await"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/cell/src/lifecycle/acts/terminal.rs"
       ],
       "require": {
