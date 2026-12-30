@@ -91744,6 +91744,118 @@
           "find": "} else if withdraw_beside_claims(named, late) {",
           "replace": "} else if !withdraw_beside_claims(named, late) {",
           "defect": "Withdraws the name of a ring that must keep it."
+        },
+        "a_checkpoint_without_a_position_stands_for_a_cut": {
+          "function": "rtdb_gc::checkpoint_step::stands_for",
+          "file": "rust/crates/gc/src/checkpoint_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n",
+          "defect": "Accept a checkpoint that names no position."
+        },
+        "a_collection_at_its_deadline_is_past": {
+          "function": "rtdb_gc::collection_step::is_past",
+          "file": "rust/crates/gc/src/collection_step.rs",
+          "find": "    match lower { Some(lower) => lower > deadline, None => false }\n",
+          "replace": "    match lower { Some(lower) => lower >= deadline, None => false }\n",
+          "defect": "Call a collection past at the deadline itself."
+        },
+        "coverage_ranges_descend": {
+          "function": "rtdb_gc::coverage::coverage_step::range_ordered",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "    if left.0 == right.0 { left.1 <= right.1 } else { left.0 < right.0 }\n",
+          "replace": "    if left.0 == right.0 { left.1 <= right.1 } else { left.0 > right.0 }\n",
+          "defect": "Accept ranges in descending order."
+        },
+        "a_missing_incident_matches_any_end": {
+          "function": "rtdb_gc::coverage::coverage_step::incident_matches",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n",
+          "defect": "Match an end with an incident that was not recorded."
+        },
+        "an_ending_without_a_drop_has_a_drop_end": {
+          "function": "rtdb_gc::coverage::coverage_step::drop_end",
+          "file": "rust/crates/gc/src/coverage_step.rs",
+          "find": "        Some(Ending::Other) | None => None,\n",
+          "replace": "        Some(Ending::Other) | None => Some(0),\n",
+          "defect": "Read a drop at position zero from an ending that is no drop."
+        },
+        "a_spent_import_is_under_way": {
+          "function": "rtdb_gc::disposal_evidence_step::import",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    } else if begun && !spent {\n",
+          "replace": "    } else if begun {\n",
+          "defect": "Hold a spent import as one that is under way."
+        },
+        "an_inventory_with_progress_is_empty": {
+          "function": "rtdb_gc::disposal_evidence_step::inventory_empty",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "    objects == 0 && progress == 0 && ledger == 0\n",
+          "replace": "    objects == 0 && ledger == 0\n",
+          "defect": "Call an inventory empty while its disposal still has progress."
+        },
+        "a_disposal_without_a_record_is_of_any_end": {
+          "function": "rtdb_gc::disposal_evidence_step::of_end",
+          "file": "rust/crates/gc/src/disposal_evidence_step.rs",
+          "find": "fn of_end(recorded: Option<u64>, end: u64) -> bool {\n    match recorded {\n        Some(recorded) => recorded == end,\n        None => false",
+          "replace": "fn of_end(recorded: Option<u64>, end: u64) -> bool {\n    match recorded {\n        Some(recorded) => recorded == end,\n        None => true",
+          "defect": "Match any end where no disposal was recorded."
+        },
+        "a_retirement_without_an_ending_disagrees": {
+          "function": "rtdb_gc::disposal_evidence_w29_step::retirement_agrees",
+          "file": "rust/crates/gc/src/disposal_evidence_w29_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n",
+          "defect": "Report a disagreement where no ending was compared."
+        },
+        "a_pass_without_condemned_objects_runs_at_once": {
+          "function": "rtdb_gc::pass_step::runs_again",
+          "file": "rust/crates/gc/src/pass_step.rs",
+          "find": "        None => next,\n",
+          "replace": "        None => i64::MIN,\n",
+          "defect": "Run the next pass at once where nothing is condemned."
+        },
+        "a_possible_erase_waits_for_its_family": {
+          "function": "rtdb_gc::owed_erase_w34_step::told_wait",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
+          "find": "        Some(wait) => if impossible { wait } else { owed },\n",
+          "replace": "        Some(wait) => wait,\n",
+          "defect": "Tell the wait of the family for an erase that is possible."
+        },
+        "an_unmarked_ledger_starts_below_its_root": {
+          "function": "rtdb_gc::owed_erase_w34_step::unnamed_above",
+          "file": "rust/crates/gc/src/owed_erase_w34_step.rs",
+          "find": "        None => rooted,\n",
+          "replace": "        None => 0,\n",
+          "defect": "Start at zero, below the root, where no mark is held."
+        },
+        "a_counted_retirement_is_late": {
+          "function": "rtdb_gc::retirement_review_step::is_late",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "    match counted { Some(counted) => !counted, None => true }\n",
+          "replace": "    match counted { Some(counted) => counted, None => true }\n",
+          "defect": "Call a counted retirement late and an uncounted one in time."
+        },
+        "a_review_without_an_end_passed_every_position": {
+          "function": "rtdb_gc::retirement_review_step::is_passed",
+          "file": "rust/crates/gc/src/retirement_review_step.rs",
+          "find": "fn is_passed(position: u64, through: Option<u64>) -> bool {\n    match through { Some(through) => position <= through, None => false",
+          "replace": "fn is_passed(position: u64, through: Option<u64>) -> bool {\n    match through { Some(through) => position <= through, None => true",
+          "defect": "Call every position passed where no review has ended."
+        },
+        "the_first_position_of_a_lost_suffix_is_skipped": {
+          "function": "rtdb_gc::owed_erase_step::first_lost",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 0",
+          "replace": "fn first_lost(durable: Option<u64>) -> u64 {\n    match durable {\n        None => 1",
+          "defect": "Skip position zero of a log with nothing durable."
+        },
+        "a_family_with_a_gap_is_flagged_as_covered": {
+          "function": "rtdb_gc::owed_erase_step::flagged_family",
+          "file": "rust/crates/gc/src/owed_erase_step.rs",
+          "find": "    match coverage { Some(all) => all, None => false }\n",
+          "replace": "    match coverage { Some(_) => true, None => false }\n",
+          "defect": "Call a family covered whatever its coverage says."
         }
       },
       "left_out": {
@@ -216909,6 +217021,258 @@
           "find": "Self::from_position(end.database(), epoch, end.through())",
           "replace": "Self::from_position(end.database(), rtdb_storage_encoding::coord::WriterEpoch(end.through().0), end.through())",
           "defect": "Takes the position of the cursor for the tenure of the writer."
+        },
+        "an_archived_page_is_cut_at_its_end_again": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::page_cut",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    if partial && after <= limit { Some(after) } else if after < limit { Some(limit) } else { None }\n",
+          "replace": "    if partial && after <= limit { Some(after) } else if after <= limit { Some(limit) } else { None }\n",
+          "defect": "Cut a page at the limit that the last page already reached."
+        },
+        "an_owner_without_a_hint_is_refused": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::accepts_owner",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "None => true",
+          "replace": "None => false",
+          "defect": "Refuse an overlapping owner that no hint names."
+        },
+        "an_idle_cut_starts_below_its_cursor": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::idle_lower",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    let cursor = if after > limit { after } else { limit };\n",
+          "replace": "    let cursor = if after > limit { limit } else { after };\n",
+          "defect": "Start an idle cut at the lower of the cursor and the limit."
+        },
+        "a_busy_cut_tells_the_time_of_a_checkpoint": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::tells_time",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "    timed || match checkpoint { Some(end) => idle && at <= end, None => false }\n",
+          "replace": "    timed || match checkpoint { Some(end) => at <= end, None => false }\n",
+          "defect": "Let a cut that is not idle tell a time from the checkpoint."
+        },
+        "a_standing_collection_floor_is_forgotten": {
+          "function": "rtdb_writer::pipeline::cut_evidence::home_archive::home_archive_step::collection_floor",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/home_archive_step.rs",
+          "find": "Some(version) => version",
+          "replace": "Some(_) => 0",
+          "defect": "Read a standing collection floor as zero."
+        },
+        "a_marker_at_one_has_no_source_end": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::source_end",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "if marker == 0 {",
+          "replace": "if marker <= 1 {",
+          "defect": "Deny the source end below a marker at position one."
+        },
+        "a_marker_without_a_record_counts_as_recorded": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::already_recorded",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "fn already_recorded(held: Option<u64>, marker: u64) -> bool { match held { Some(at) => at >= marker, None => false",
+          "replace": "fn already_recorded(held: Option<u64>, marker: u64) -> bool { match held { Some(at) => at >= marker, None => true",
+          "defect": "Call a marker recorded where no record is held."
+        },
+        "a_target_without_an_inherited_birth_is_covered": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::through_birth",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "fn through_birth(target: u64, inherited: Option<u64>) -> bool { match inherited { Some(birth) => target <= birth, None => false",
+          "replace": "fn through_birth(target: u64, inherited: Option<u64>) -> bool { match inherited { Some(birth) => target <= birth, None => true",
+          "defect": "Call a target covered by a birth that was never inherited."
+        },
+        "a_floor_is_inherited_without_its_birth": {
+          "function": "rtdb_writer::pipeline::restore::restore_evidence_step::inherited_floor",
+          "file": "rust/crates/writer/src/pipeline/restore_evidence_step.rs",
+          "find": "_ => None",
+          "replace": "_ => Some(floor)",
+          "defect": "Inherit a floor that is not the birth."
+        },
+        "a_frame_without_a_time_matches_any_claim": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::frame_time_matches",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "None => false",
+          "replace": "None => true",
+          "defect": "Accept a claimed time for a frame that records none."
+        },
+        "the_first_witnessed_sample_does_not_advance": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::advances",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "fn advances(latest: Option<i64>, sample: i64) -> bool { match latest { None => true",
+          "replace": "fn advances(latest: Option<i64>, sample: i64) -> bool { match latest { None => false",
+          "defect": "Refuse the first sample of a witnessed time."
+        },
+        "a_witness_without_a_carrier_cannot_fold": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::can_fold",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "fn can_fold(carrier: Option<u64>, at: u64) -> bool { match carrier { None => true",
+          "replace": "fn can_fold(carrier: Option<u64>, at: u64) -> bool { match carrier { None => false",
+          "defect": "Refuse to fold where no carrier is held."
+        },
+        "a_missing_time_carrier_is_committed": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::committed",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "None => false",
+          "replace": "None => true",
+          "defect": "Report a carrier as committed where there is none."
+        },
+        "a_reseal_forgets_another_carrier": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::after_reseal",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "fn after_reseal(carrier: Option<u64>, at: u64) -> Option<u64> { match carrier { Some(position) if position == at => None, _ => carrier",
+          "replace": "fn after_reseal(carrier: Option<u64>, at: u64) -> Option<u64> { match carrier { Some(position) if position == at => None, _ => None",
+          "defect": "Drop a carrier at another position than the resealed one."
+        },
+        "a_withdrawal_forgets_a_carrier_below_the_head": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::after_withdrawal",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "fn after_withdrawal(carrier: Option<u64>, head: u64) -> Option<u64> { match carrier { Some(position) if position > head => None, _ => carrier",
+          "replace": "fn after_withdrawal(carrier: Option<u64>, head: u64) -> Option<u64> { match carrier { Some(position) if position > head => None, _ => None",
+          "defect": "Drop a carrier that the withdrawn head still covers."
+        },
+        "a_head_time_is_lost_without_a_replayed_one": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::recorded_floor",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "fn recorded_floor(replayed: Option<i64>, head: Option<i64>) -> Option<i64> {\n    match (replayed, head) {\n        (Some(a), Some(b)) => if a < b { head } else { replayed },\n        (None, _) => head",
+          "replace": "fn recorded_floor(replayed: Option<i64>, head: Option<i64>) -> Option<i64> {\n    match (replayed, head) {\n        (Some(a), Some(b)) => if a < b { head } else { replayed },\n        (None, _) => None",
+          "defect": "Forget the time of the head where the replay found none."
+        },
+        "a_pending_time_ends_without_a_record": {
+          "function": "rtdb_writer::witnessed_time::witnessed_time_step::still_pending",
+          "file": "rust/crates/writer/src/witnessed_time_step.rs",
+          "find": "fn still_pending(recorded: Option<i64>, pending: i64) -> bool { match recorded { None => true",
+          "replace": "fn still_pending(recorded: Option<i64>, pending: i64) -> bool { match recorded { None => false",
+          "defect": "Call a pending time settled where nothing was recorded."
+        },
+        "a_withheld_range_loses_its_new_end": {
+          "function": "rtdb_writer::home_log::home_log_step::withheld_end",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "_ => through",
+          "replace": "_ => 0",
+          "defect": "Forget the end of a newly withheld range."
+        },
+        "the_first_landed_position_does_not_advance": {
+          "function": "rtdb_writer::home_log::home_log_step::advances_last",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "None => true",
+          "replace": "None => false",
+          "defect": "Refuse the first position of a log."
+        },
+        "a_withheld_end_is_lost_without_a_landing": {
+          "function": "rtdb_writer::home_log::home_log_step::settled_end",
+          "file": "rust/crates/writer/src/home_log_step.rs",
+          "find": "        None => withheld,\n",
+          "replace": "        None => None,\n",
+          "defect": "Forget the withheld end where nothing has landed."
+        },
+        "every_comparable_basis_is_equal": {
+          "function": "rtdb_writer::exact_mirror::exact_mirror_step::comparable",
+          "file": "rust/crates/writer/src/exact_mirror_step.rs",
+          "find": "    match order { Some(o) => Ok(o), None => Err(Miss::Incomparable) }\n",
+          "replace": "    match order { Some(_) => Ok(Ordering::Equal), None => Err(Miss::Incomparable) }\n",
+          "defect": "Report any comparable basis as equal to the mirror."
+        },
+        "a_superseded_binding_hides_the_serving_epoch": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::bound_epoch",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "        _ => Binding::Superseded(serving),\n",
+          "replace": "        _ => Binding::Superseded(None),\n",
+          "defect": "Refuse a superseded binding without the epoch that serves."
+        },
+        "a_new_packet_does_not_miss_its_quorum": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::check_packet",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "    } else if quorum {\n",
+          "replace": "    } else if quorum && replayed {\n",
+          "defect": "Report a new packet without its quorum as unproven."
+        },
+        "a_generation_goes_on_without_a_server": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::generation_ended",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "        None => true,\n",
+          "replace": "        None => false,\n",
+          "defect": "Keep a generation in force where nothing serves."
+        },
+        "the_current_epoch_is_another_epoch": {
+          "function": "rtdb_writer::pipeline::adapter_submit::submit_step::other_epoch",
+          "file": "rust/crates/writer/src/pipeline/adapter_submit/submit_step.rs",
+          "find": "        _ => None,\n",
+          "replace": "        _ => asked,\n",
+          "defect": "Report the current epoch as another one."
+        },
+        "a_missing_witness_is_judged_again": {
+          "function": "rtdb_writer::pipeline::backup::backup_step::is_judged_again_in_vain",
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "fn is_judged_again_in_vain(newest: Option<i64>, judged: Option<i64>) -> bool {\n    match (newest, judged) {\n        (None, _) => true",
+          "replace": "fn is_judged_again_in_vain(newest: Option<i64>, judged: Option<i64>) -> bool {\n    match (newest, judged) {\n        (None, _) => false",
+          "defect": "Judge a backup again without any witness."
+        },
+        "a_feed_ends_at_the_restorable_time": {
+          "function": "rtdb_writer::pipeline::backup::backup_step::is_outside",
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "    time < from || (!feed && time > through)\n",
+          "replace": "    time < from || time > through\n",
+          "defect": "Put a time that a feed still covers outside the range."
+        },
+        "a_pin_of_another_class_is_renewed": {
+          "function": "rtdb_writer::pipeline::backup::backup_step::renews",
+          "file": "rust/crates/writer/src/pipeline/backup_step.rs",
+          "find": "    held.0 == asked.0 && same_cursor && same_class\n",
+          "replace": "    held.0 == asked.0 && same_cursor\n",
+          "defect": "Renew a pin under another class."
+        },
+        "a_backup_without_a_feed_asks_for_a_cursor": {
+          "function": "rtdb_writer::pipeline::backup::backup_w33_step::bounds_asked",
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "fn bounds_asked(feed: Option<(u64, i64)>, expires: i64) -> (Option<u64>, i64) {\n    match feed {\n        Some((cursor, until)) => (Some(cursor), until),\n        None => (None, expires)",
+          "replace": "fn bounds_asked(feed: Option<(u64, i64)>, expires: i64) -> (Option<u64>, i64) {\n    match feed {\n        Some((cursor, until)) => (Some(cursor), until),\n        None => (Some(0), expires)",
+          "defect": "Ask for the cursor zero where no feed was named."
+        },
+        "a_pin_without_an_enrollment_is_enrolled": {
+          "function": "rtdb_writer::pipeline::backup::backup_w33_step::is_enrolled",
+          "file": "rust/crates/writer/src/pipeline/backup_w33_step.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n",
+          "defect": "Accept an acknowledgement where no enrollment is held."
+        },
+        "a_cursor_forgets_the_time_it_holds": {
+          "function": "rtdb_writer::pipeline::backup::backup_w41_step::held_time",
+          "file": "rust/crates/writer/src/pipeline/backup/backup_w41_step.rs",
+          "find": "fn held_time(time: Option<i64>) -> i64 {\n    match time {\n        Some(time) => time",
+          "replace": "fn held_time(time: Option<i64>) -> i64 {\n    match time {\n        Some(_) => i64::MIN",
+          "defect": "Read a held time as the earliest one."
+        },
+        "a_short_page_is_resumed": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::resume",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "    if rows == requested { last } else { None }\n",
+          "replace": "    if rows == requested { last } else { last }\n",
+          "defect": "Resume the walk behind a page that was not full."
+        },
+        "an_applied_page_appends_nothing": {
+          "function": "rtdb_writer::pipeline::bound_reclaim::walk_step::settle",
+          "file": "rust/crates/writer/src/pipeline/bound_reclaim/walk_step.rs",
+          "find": "        Page::Applied => true,\n",
+          "replace": "        Page::Applied => false,\n",
+          "defect": "Report an applied page as one that appended nothing."
+        },
+        "a_seed_cursor_stands_behind_its_page": {
+          "function": "rtdb_writer::pipeline::bound_seed::bound_seed_step::page_cursor",
+          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
+          "find": "    if rows != 0 && rows == limit { Some(rows - 1) } else { None }\n",
+          "replace": "    if rows != 0 && rows == limit { Some(rows) } else { None }\n",
+          "defect": "Place the cursor of a full page one row behind its last."
+        },
+        "a_refused_seed_page_has_a_result": {
+          "function": "rtdb_writer::pipeline::bound_seed::bound_seed_step::page_result",
+          "file": "rust/crates/writer/src/pipeline/bound_seed_step.rs",
+          "find": "    if applied { Some(cursor.is_none()) } else { None }\n",
+          "replace": "    if applied { Some(cursor.is_none()) } else { Some(false) }\n",
+          "defect": "Report progress for a page that was not applied."
+        },
+        "every_listed_holder_is_the_last": {
+          "function": "rtdb_writer::pipeline::cut_evidence::holder_step::looks_behind",
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/holder_step.rs",
+          "find": "        Some(at) => at < listed && listed - at == 1,\n",
+          "replace": "        Some(at) => at < listed && listed - at >= 1,\n",
+          "defect": "Look behind the list from a holder that is not its last."
         }
       },
       "left_out": {

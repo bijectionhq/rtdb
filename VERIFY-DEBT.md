@@ -14817,3 +14817,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   So each edit breaks another arm, argument or bound of a decision for which this register held one planted error, and equals no single edit that a register held before.
   A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `restore-plan` and `sql-indexes`.
+- **test(in-place): 52 planted errors, in 36 functions of `writer` and 16 of `gc` (2026-12-30, by reading).** A text search by name and by place found no contracted function with a verified body that lacks a control, here or in an area.
+  So each edit breaks an arm, argument or bound of a decision that no edit in a register broke in that way, and equals no single edit that a register held before.
+  A text search found each edit once, inside the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for `writer` and `gc`.
