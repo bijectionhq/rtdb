@@ -174386,6 +174386,34 @@
           "replace": "ensures coefficients::written(limbs, 6) == rtdb_scalar::limbs::low(limbs, 6),",
           "defect": "Require signed and unsigned readings to agree even when the sign bit is set."
         },
+        "first_rows_omits_totality": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::compares",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures before(a, b) || before(b, a),\n{\n    reveal(ranks);\n",
+          "replace": "ensures before(a, b) || before(b, a),\n{\n",
+          "defect": "Leave comparability of row ranks opaque."
+        },
+        "first_rows_omits_transitivity": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::follows",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "ensures before(a, c),\n{\n    reveal(ranks);\n",
+          "replace": "ensures before(a, c),\n{\n",
+          "defect": "Leave transitivity of row ranks opaque."
+        },
+        "first_rows_omits_reverse_chain": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::the_places_have_an_order",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "        follows(before, *c, *b, *a);\n",
+          "replace": "",
+          "defect": "Omit the reversed comparison chain for the latest-first heap."
+        },
+        "first_rows_omits_root_bound": {
+          "function": "rtdb_storage_encoding::algebra::first_rows::the_root_is_the_latest",
+          "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
+          "find": "    root_is_least(order, heap);\n",
+          "replace": "",
+          "defect": "Locate the root row without proving its rank against all heap entries."
+        },
         "later_agrees_with_before": {
           "function": "rtdb_storage_encoding::algebra::first_rows::total_later_tells",
           "file": "rust/crates/storage-encoding/src/algebra/first_rows.rs",
@@ -174512,6 +174540,20 @@
           "replace": "ensures *out != self.0",
           "defect": "Expose bytes different from the stored identifier."
         },
+        "cut_omits_rejected_tail": {
+          "function": "rtdb_storage_encoding::algebra::cut::pages_filter",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "            pages_filter(rest, passes, at);\n",
+          "replace": "",
+          "defect": "Discard a failing final item without proving the filter result on the remaining page."
+        },
+        "cut_omits_filtered_prefix": {
+          "function": "rtdb_storage_encoding::algebra::cut::pages_join",
+          "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
+          "find": "    pages_filter(items, passes, at);\n",
+          "replace": "",
+          "defect": "Reassemble the pages without relating the first page to the filter."
+        },
         "boundary_includes_first_failure": {
           "function": "rtdb_storage_encoding::algebra::cut::boundary_cuts",
           "file": "rust/crates/storage-encoding/src/algebra/cut.rs",
@@ -174526,12 +174568,89 @@
           "replace": "    at\n}",
           "defect": "Discard the last passing version along with its predecessors."
         },
+        "fold_omits_right_prefix": {
+          "function": "rtdb_storage_encoding::algebra::fold::parts_join",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "        parts_join(total, by, of, left, rest);\n",
+          "replace": "",
+          "defect": "Skip the induction step on the right sequence without its last row."
+        },
+        "fold_omits_addition_laws": {
+          "function": "rtdb_storage_encoding::algebra::fold::adding_is_lawful",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures lawful(adding()),\n{\n    reveal(lawful);\n",
+          "replace": "ensures lawful(adding()),\n{\n",
+          "defect": "Leave the identity and associativity obligations for addition opaque."
+        },
+        "fold_omits_sequence_laws": {
+          "function": "rtdb_storage_encoding::algebra::fold::joining_is_lawful",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "ensures lawful(joining::<R>()),\n{\n    reveal(lawful);\n",
+          "replace": "ensures lawful(joining::<R>()),\n{\n",
+          "defect": "Prove the sequence equations without unfolding the monoid predicate."
+        },
+        "fold_omits_suffix_sign": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_part_fits",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "    a_total_is_no_debt(total, of, rows.skip(count));\n",
+          "replace": "",
+          "defect": "Leave the suffix total without a lower bound when comparing the prefix to the whole."
+        },
+        "fold_omits_sum_composition": {
+          "function": "rtdb_storage_encoding::algebra::fold::sums_join",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "    parts_join(summing(), adding(), amount(), left, right);\n",
+          "replace": "",
+          "defect": "Skip the step that combines the two sums across concatenation."
+        },
+        "fold_omits_head_split": {
+          "function": "rtdb_storage_encoding::algebra::fold::sum_from_the_front",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "    sums_join(one, amounts.skip(1));\n",
+          "replace": "",
+          "defect": "Identify the singleton sum without joining it to the remaining amounts."
+        },
+        "fold_omits_prefix_limit": {
+          "function": "rtdb_storage_encoding::algebra::fold::a_part_of_a_sum_fits",
+          "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
+          "find": "    a_part_fits(summing(), amount(), amounts, count);\n",
+          "replace": "",
+          "defect": "Show that summation folds without deriving the prefix bound."
+        },
         "parts_join_reverses_inputs": {
           "function": "rtdb_storage_encoding::algebra::fold::parts_join",
           "file": "rust/crates/storage-encoding/src/algebra/fold.rs",
           "find": "ensures total(left + right) == combined(by, total(left), total(right)),",
           "replace": "ensures total(left + right) == combined(by, total(right), total(left)),",
           "defect": "Reverse the parts of a fold whose operation need not commute."
+        },
+        "heap_omits_totality": {
+          "function": "rtdb_storage_encoding::algebra::heap::comparable",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures no_later(order, a, b) || no_later(order, b, a),\n{\n    reveal(lawful);\n",
+          "replace": "ensures no_later(order, a, b) || no_later(order, b, a),\n{\n",
+          "defect": "Compare two keys without exposing totality of the order."
+        },
+        "heap_omits_transitivity": {
+          "function": "rtdb_storage_encoding::algebra::heap::chained",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "ensures no_later(order, a, c),\n{\n    reveal(lawful);\n",
+          "replace": "ensures no_later(order, a, c),\n{\n",
+          "defect": "Compose two heap comparisons without exposing transitivity."
+        },
+        "heap_omits_child_edge": {
+          "function": "rtdb_storage_encoding::algebra::heap::root_is_no_later",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "        chained(order, heads[0], heads[parent(index)], heads[index]);\n",
+          "replace": "",
+          "defect": "Stop the root comparison at the parent of the requested head."
+        },
+        "heap_omits_all_heads": {
+          "function": "rtdb_storage_encoding::algebra::heap::root_is_least",
+          "file": "rust/crates/storage-encoding/src/algebra/heap.rs",
+          "find": "        root_is_no_later(order, heads, i);\n",
+          "replace": "",
+          "defect": "Skip the path comparison for an arbitrary heap position."
         },
         "heap_chain_reverses_endpoints": {
           "function": "rtdb_storage_encoding::algebra::heap::chained",
@@ -174546,6 +174665,83 @@
           "find": "if precedes(right_key, child_key) {",
           "replace": "if precedes(child_key, right_key) {",
           "defect": "Select the later child when both children are present."
+        },
+        "join_omits_reflexivity": {
+          "function": "rtdb_storage_encoding::algebra::join::covers_itself",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, a, a),\n{\n    reveal(lawful);\n",
+          "replace": "ensures covers(on, a, a),\n{\n",
+          "defect": "Omit the preorder law that makes each value cover itself."
+        },
+        "join_omits_transitivity": {
+          "function": "rtdb_storage_encoding::algebra::join::covers_through",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, a, c),\n{\n    reveal(lawful);\n",
+          "replace": "ensures covers(on, a, c),\n{\n",
+          "defect": "Leave the two covering edges uncomposed."
+        },
+        "join_omits_upper_bound": {
+          "function": "rtdb_storage_encoding::algebra::join::join_covers",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, join(on, a, b), a), covers(on, join(on, a, b), b),\n{\n    reveal(lawful);\n",
+          "replace": "ensures covers(on, join(on, a, b), a), covers(on, join(on, a, b), b),\n{\n",
+          "defect": "Leave both operands without the upper bound law."
+        },
+        "join_omits_least_bound": {
+          "function": "rtdb_storage_encoding::algebra::join::join_is_least",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures covers(on, high, join(on, a, b)),\n{\n    reveal(lawful);\n",
+          "replace": "ensures covers(on, high, join(on, a, b)),\n{\n",
+          "defect": "Omit the law that puts the join below every common bound."
+        },
+        "join_omits_reverse_bound": {
+          "function": "rtdb_storage_encoding::algebra::join::join_commutes",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "    join_is_least(on, b, a, join(on, a, b));\n",
+          "replace": "",
+          "defect": "Establish only one direction of coverage between the two operand orders."
+        },
+        "join_omits_smaller_join": {
+          "function": "rtdb_storage_encoding::algebra::join::join_rises",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "    join_is_least(on, a, b, more);\n",
+          "replace": "",
+          "defect": "Bound each smaller operand without bounding their join."
+        },
+        "join_omits_initial_value": {
+          "function": "rtdb_storage_encoding::algebra::join::raises_cover",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "        covers_through(on, top, below, start);\n",
+          "replace": "",
+          "defect": "Lose coverage of the starting value on the final raise."
+        },
+        "join_omits_last_raise": {
+          "function": "rtdb_storage_encoding::algebra::join::raises_are_least",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "        join_is_least(on, raised_by(on, start, rest), marks.last(), high);\n",
+          "replace": "",
+          "defect": "Bound the prefix without extending the bound to the final mark."
+        },
+        "join_omits_reverse_inclusion": {
+          "function": "rtdb_storage_encoding::algebra::join::order_is_irrelevant",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "    more_marks_cover(on, start, second, first);\n",
+          "replace": "",
+          "defect": "Use only one inclusion between reordered mark sequences."
+        },
+        "join_omits_prefix_bound": {
+          "function": "rtdb_storage_encoding::algebra::join::more_marks_cover",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "    raises_are_least(on, start, fewer, top);\n",
+          "replace": "",
+          "defect": "Cover each mark of the smaller sequence without bounding its result."
+        },
+        "join_omits_mark_laws": {
+          "function": "rtdb_storage_encoding::algebra::join::marks_are_lawful",
+          "file": "rust/crates/storage-encoding/src/algebra/join.rs",
+          "find": "ensures lawful(marks()),\n{\n    reveal(lawful);\n",
+          "replace": "ensures lawful(marks()),\n{\n",
+          "defect": "Leave the join laws for optional marks opaque."
         },
         "join_bounded_by_left": {
           "function": "rtdb_storage_encoding::algebra::join::join_covers",
