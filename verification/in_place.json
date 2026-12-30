@@ -157047,9 +157047,30 @@
         "session_charged_settings_defect": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
           "file": "rust/crates/session/src/session/state.rs",
-          "find": "match charge {\n            Ok(settings) => Ok((settings, placement)),",
-          "replace": "match charge {\n            Ok(settings) => Ok((settings, None)),",
+          "find": "if let Some(next) = placement { *service = next; }",
+          "replace": "if let Some(_next) = placement {}",
           "defect": "Install settings for another database without its placement."
+        },
+        "session_keeps_old_settings": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "*current = settings;",
+          "replace": "let _settings = settings;",
+          "defect": "Report success without installing the charged settings."
+        },
+        "session_rebinds_on_charge_failure": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(reason) => { if let Some(next) = placement { *service = next; } Err(reason) }",
+          "defect": "Change the database placement despite returning the settings reservation failure."
+        },
+        "session_hides_settings_charge_failure": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Err(reason) => Err(reason),",
+          "replace": "Err(_reason) => Ok(()),",
+          "defect": "Report a refused settings reservation as a successful update."
         },
         "session_charged_floor_defect": {
           "function": "rtdb_session::session::state::install_step::charged_floor",

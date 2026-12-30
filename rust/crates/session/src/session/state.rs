@@ -42,13 +42,24 @@ mod install_step {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures match charge {
-            Ok(settings) => out == Ok((settings, placement)),
-            Err(reason) => out == Err(reason),
+            Ok(settings) => out == Ok(()) && *final(current) == settings &&
+                match placement {
+                    Some(next) => *final(service) == next,
+                    None => *final(service) == *old(service),
+                },
+            Err(reason) => out == Err(reason) && *final(current) == *old(current)
+                && *final(service) == *old(service),
         },
     ))]
-    pub(super) fn charged_settings<S, P, E>(charge: Result<S, E>, placement: Option<P>) -> Result<(S, Option<P>), E> {
+    pub(super) fn charged_settings<S, P, E>(
+        current: &mut S, service: &mut P, charge: Result<S, E>, placement: Option<P>,
+    ) -> Result<(), E> {
         match charge {
-            Ok(settings) => Ok((settings, placement)),
+            Ok(settings) => {
+                if let Some(next) = placement { *service = next; }
+                *current = settings;
+                Ok(())
+            }
             Err(reason) => Err(reason),
         }
     }
@@ -395,10 +406,7 @@ impl SessionState {
             SettingsPlan::Rebind => Some(self.service.rebind(next.database())?),
         };
         let charge = HeldSettings::charge(next, self.service.memory());
-        let (settings, placement) = install_step::charged_settings(charge, placement)?;
-        if let Some(placement) = placement { self.service = placement; }
-        self.settings = settings;
-        Ok(())
+        install_step::charged_settings(&mut self.settings, &mut self.service, charge, placement)
     }
     /// What the open transaction holds of the settings and its access, or what one that begins now takes.
     fn scope(&self) -> Scope {

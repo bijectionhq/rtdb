@@ -26628,7 +26628,7 @@ rust/crates/session/src/session/state.rs	record_tx_error	shell	delegates pure se
 rust/crates/session/src/session/state.rs	renew_work	shell	Installs the child selected by renewed_work and binds the watch to the current token.
 rust/crates/session/src/session/state.rs	reopen_writing_linearizable	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	replace_all	shell	Dispatches settings_change to clock refusal, zone validation or replacement.
-rust/crates/session/src/session/state.rs	replace_settings	shell	Uses settings_plan to rebind and charged_settings to install the placement only with its charged settings.
+rust/crates/session/src/session/state.rs	replace_settings	shell	Rebinds when settings_plan requests it and passes both fields to charged_settings to preserve them on reservation failure.
 rust/crates/session/src/session/state.rs	replace_zoned	shell	Applies the settings after zone_change permits the move.
 rust/crates/session/src/session/state.rs	require_accepted	shell	Renders the cause through failure_reason and attaches the key from request_access.
 rust/crates/session/src/session/state.rs	require_access	shell	Maps write_access refusal to the read-only anomaly.
