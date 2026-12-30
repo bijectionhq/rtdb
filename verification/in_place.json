@@ -7888,6 +7888,13 @@
           "find": "certified || owned || page.inherited",
           "replace": "certified || page.inherited"
         },
+        "an_owner_below_the_end_proves_it": {
+          "function": "rtdb_adapter_services::verbs::change_step::proves_its_end",
+          "file": "rust/crates/adapter-services/src/verbs/change_step.rs",
+          "find": "let owned = match page.owner { Some(at) => at == page.through,",
+          "replace": "let owned = match page.owner { Some(at) => at <= page.through,",
+          "defect": "Take an owner's record before the end as proof of the end."
+        },
         "change_owner_must_exceed_page": {
           "function": "rtdb_adapter_services::verbs::change_step::owner_proves",
           "file": "rust/crates/adapter-services/src/verbs/change_step.rs",
@@ -10125,6 +10132,13 @@
           "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
           "find": "if at > 0 && digest == 32 {",
           "replace": "if at > 0 {"
+        },
+        "a_birth_anchors_at_the_genesis": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::anchoring",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "Anchor::Birth => if at > 0 { Anchoring::Birth } else { Anchoring::Refused },",
+          "replace": "Anchor::Birth => Anchoring::Birth,",
+          "defect": "Accept a birth as the anchor of position zero."
         },
         "w18_c10_dir_exact_cut": {
           "function": "rtdb_adapter_services::verbs::directory::directory_step::exact_cut",
@@ -27876,6 +27890,13 @@
           "find": "if routed { Need::Compare } else { Need::Ended }",
           "replace": "if routed { Need::Compare } else { Need::Create }"
         },
+        "an_unknown_name_is_created_without_a_declared_pool": {
+          "function": "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::need",
+          "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
+          "find": "None => if declared_pool { Need::Create } else { Need::Moving },",
+          "replace": "None => Need::Create,",
+          "defect": "Create a database that no declaration gave a pool."
+        },
         "w34_c05_genesis_progress": {
           "function": "rtdb_cell::lifecycle::desk::genesis::genesis_w34_step::progress",
           "file": "rust/crates/cell/src/lifecycle/desk/genesis/genesis_w34_step.rs",
@@ -32484,6 +32505,13 @@
           "find": "{ return None; }\n    Some(match attempt",
           "replace": "{ return Some(0); }\n    Some(match attempt"
         },
+        "a_late_attempt_waits_half_as_long": {
+          "function": "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::pause_after",
+          "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
+          "find": "_ => 6_400 }",
+          "replace": "_ => 3_200 }",
+          "defect": "Stop the growth of the pause one attempt early."
+        },
         "w17_c04_receipt_reclamation_policy_widened": {
           "function": "rtdb_cell_registers::records::receipt_reclamation::receipt_reclamation_step::policy_widened",
           "file": "rust/crates/cell-registers/src/records/receipt_reclamation/receipt_reclamation_step.rs",
@@ -33199,6 +33227,13 @@
           "replace": "        Family::Revocations => scans.born,\n        Family::Receipts => scans.receipts,\n        Family::RevocationFolds",
           "defect": "Uses the routed birth scan for a terminal revocation."
         },
+        "receipts_are_judged_by_the_publication_scan": {
+          "function": "rtdb_cell_registers::records::authority_cut::authority_cut_w42_step::scan_for",
+          "file": "rust/crates/cell-registers/src/records/authority_cut/authority_cut_w42_step.rs",
+          "find": "pub(super) fn scan_for<T>(family: Family, scans: Scans<T>) -> T {\n    match family {\n        Family::Issuance | Family::Ingress | Family::Egress | Family::Relays => scans.issuance,\n        Family::Grants => scans.grants,\n        Family::Births => scans.births,\n        Family::Publications => scans.publications,\n        Family::Revocations => scans.revocations,\n        Family::Receipts => scans.receipts,",
+          "replace": "pub(super) fn scan_for<T>(family: Family, scans: Scans<T>) -> T {\n    match family {\n        Family::Issuance | Family::Ingress | Family::Egress | Family::Relays => scans.issuance,\n        Family::Grants => scans.grants,\n        Family::Births => scans.births,\n        Family::Publications => scans.publications,\n        Family::Revocations => scans.revocations,\n        Family::Receipts => scans.publications,",
+          "defect": "Judge the receipts by the scan of the publications."
+        },
         "w43-a04-standing-closing-cut": {
           "function": "rtdb_cell_registers::standing::standing_w43_step::closing_cut",
           "file": "rust/crates/cell-registers/src/standing/standing_w43_step.rs",
@@ -33332,6 +33367,13 @@
           "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
           "find": "    } else if !is_routed && is_moving_lifecycle && incarnation_matches && pool_eq_to && principal_matches {",
           "replace": "    } else if !is_routed && is_moving_lifecycle && incarnation_matches && pool_eq_to {"
+        },
+        "a_name_at_its_target_opens_a_move": {
+          "function": "rtdb_cell_registers::records::names::names_step::named_move_action",
+          "file": "rust/crates/cell-registers/src/records/names/names_step.rs",
+          "find": "pub fn named_move_action(\n    is_routed: bool,\n    is_moving_lifecycle: bool,\n    incarnation_matches: bool,\n    pool_eq_to: bool,\n    principal_matches: bool,\n) -> NamedMoveAction {\n    if is_routed && incarnation_matches {\n        if pool_eq_to {",
+          "replace": "pub fn named_move_action(\n    is_routed: bool,\n    is_moving_lifecycle: bool,\n    incarnation_matches: bool,\n    pool_eq_to: bool,\n    principal_matches: bool,\n) -> NamedMoveAction {\n    if is_routed && incarnation_matches {\n        if !pool_eq_to {",
+          "defect": "Open a move for a name that is at its target already."
         },
         "w9_names_next_gen_allows_zero": {
           "function": "rtdb_cell_registers::records::names::names_step::next_generation_u64",
@@ -35038,6 +35080,13 @@
           "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
           "find": "(at == opening && !held) || ",
           "replace": ""
+        },
+        "a_last_group_of_another_cut_is_taken": {
+          "function": "rtdb_changes::changes::assembly::assembly_page_step::next_group",
+          "file": "rust/crates/changes/src/changes/assembly_page_step.rs",
+          "find": "(at == high && !same_cut)",
+          "replace": "(at == high && same_cut)",
+          "defect": "Take a group at the page's end under another cut."
         },
         "w28_c09_assembly_page_pays": {
           "function": "rtdb_changes::changes::assembly::assembly_page_step::pays",
@@ -41052,6 +41101,13 @@
           "find": "            } else if children == 0 {\n                Plan::Nothing\n",
           "replace": "            } else if children == 0 {\n                Plan::Unpacked\n",
           "defect": "An empty list sends the whole column to the cell writer."
+        },
+        "a_missing_cell_pads_a_width_of_zero": {
+          "function": "rtdb_columnar::values_funded::values_funded_w29_step::packed_cell",
+          "file": "rust/crates/columnar/src/values_funded/values_funded_w29_step.rs",
+          "find": "Some(most) if most > 0 => Plan::Pad(most as usize),",
+          "replace": "Some(most) if most >= 0 => Plan::Pad(most as usize),",
+          "defect": "Pad a missing cell where the width is zero."
         },
         "w29_c12_packed_lists_padding_bound": {
           "function": "rtdb_columnar::values_funded::values_funded_w29_step::padding_bound",
@@ -55066,6 +55122,13 @@
           "find": "        || (is_bitwise && (left_null || right_null))\n}",
           "replace": "        || false\n}"
         },
+        "a_null_over_a_column_ends_the_arithmetic": {
+          "function": "rtdb_eval::run_step::binary_literal_null_short_circuit",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "pub(crate) fn binary_literal_null_short_circuit(\n    is_arith: bool,\n    is_rel_or_concat: bool,\n    is_bitwise: bool,\n    left_null: bool,\n    right_null: bool,\n    left_scalar: bool,\n    right_scalar: bool,\n    left_selects: bool,\n) -> bool {\n    (is_arith && ((left_null && right_scalar)",
+          "replace": "pub(crate) fn binary_literal_null_short_circuit(\n    is_arith: bool,\n    is_rel_or_concat: bool,\n    is_bitwise: bool,\n    left_null: bool,\n    right_null: bool,\n    left_scalar: bool,\n    right_scalar: bool,\n    left_selects: bool,\n) -> bool {\n    (is_arith && ((left_null || right_scalar)",
+          "defect": "End an arithmetic over a scalar that is not null."
+        },
         "eval_cancel_check_never_fires": {
           "function": "rtdb_eval::run_step::cancellation_check_due",
           "file": "rust/crates/eval/src/run_step.rs",
@@ -55149,6 +55212,13 @@
           "file": "rust/crates/eval/src/run_step.rs",
           "find": "        UnaryPredKind::IsNotNull if present => Some(true),",
           "replace": "        UnaryPredKind::IsNotNull if present => Some(false),"
+        },
+        "a_present_value_is_null": {
+          "function": "rtdb_eval::run_step::unary_static_result",
+          "file": "rust/crates/eval/src/run_step.rs",
+          "find": "UnaryPredKind::IsNullOrUnknown if present => Some(false),",
+          "replace": "UnaryPredKind::IsNullOrUnknown if present => Some(true),",
+          "defect": "Answer that a value which is always present is null."
         },
         "eval_unknown_as_written_ignores_selects": {
           "function": "rtdb_eval::run_step::unknown_as_written_decision",
@@ -56362,6 +56432,13 @@
           "file": "rust/crates/flight-sql/src/flight_step.rs",
           "find": "        SessionOptionKind::Unknown => Some(1),",
           "replace": "        SessionOptionKind::Unknown => None,"
+        },
+        "a_named_catalog_must_also_be_empty": {
+          "function": "rtdb_flight_sql::flight_step::set_session_option_error",
+          "file": "rust/crates/flight-sql/src/flight_step.rs",
+          "find": "pub(crate) fn set_session_option_error(\n    kind: SessionOptionKind,\n    is_string: bool,\n    value_matches: bool,\n    is_empty: bool,\n) -> Option<i32> {\n    match kind {\n        SessionOptionKind::Catalog => {\n            if is_string && (is_empty || value_matches)",
+          "replace": "pub(crate) fn set_session_option_error(\n    kind: SessionOptionKind,\n    is_string: bool,\n    value_matches: bool,\n    is_empty: bool,\n) -> Option<i32> {\n    match kind {\n        SessionOptionKind::Catalog => {\n            if is_string && (is_empty && value_matches)",
+          "defect": "Refuse the catalog that the session already has."
         },
         "flight_ticket_announced_includes_inspect": {
           "function": "rtdb_flight_sql::flight_step::ticket_has_announced_columns",
@@ -63573,6 +63650,13 @@
           "replace": "Asked::ReachedBy(cut) => span.marker <= cut,",
           "defect": "Require the cut to reach the marker even when it already reaches the cap."
         },
+        "a_span_that_ends_at_the_window_is_within_it": {
+          "function": "rtdb_fold_persisted::history::restore::lookup::Asked::holds",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "    pub fn holds(self, span: UndoneSpan) -> bool {\n        match self {\n            Asked::Undone(version) => span.contains(version),\n            Asked::MarkedBy(version) => span.marker <= version,\n            Asked::MarkedAfter(version) => version < span.marker,\n            Asked::RestoredTo(version) => span.cap == version && version < span.marker,\n            Asked::ReachedBy(cut) => span.reaches(cut),\n            Asked::Within { first, through } => span.cap < through && first < span.marker,",
+          "replace": "    pub fn holds(self, span: UndoneSpan) -> bool {\n        match self {\n            Asked::Undone(version) => span.contains(version),\n            Asked::MarkedBy(version) => span.marker <= version,\n            Asked::MarkedAfter(version) => version < span.marker,\n            Asked::RestoredTo(version) => span.cap == version && version < span.marker,\n            Asked::ReachedBy(cut) => span.reaches(cut),\n            Asked::Within { first, through } => span.cap < through && first <= span.marker,",
+          "defect": "Pick a span whose marker is the first position asked for."
+        },
         "restore_discard_match": {
           "function": "rtdb_fold_persisted::history::restore::lookup::scan",
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
@@ -65240,6 +65324,13 @@
           "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
           "find": "self.owner != 0 && self.owner != self.source && named && self.cut_of == self.source",
           "replace": "self.owner != 0 && self.owner != self.source && named && self.cut_of != self.source"
+        },
+        "an_import_past_its_start_is_at_its_cut": {
+          "function": "rtdb_fold_persisted::durable_roots::root_identity::Import::is_at_its_cut",
+          "file": "rust/crates/fold-persisted/src/durable_roots/root_identity.rs",
+          "find": "    pub(super) fn is_at_its_cut(&self) -> bool {\n        let named = match self.lost { Some(lost) => lost != 0, None => true };\n        self.owner != 0 && self.owner != self.source && named && self.cut_of == self.source\n            && self.through == 0 && self.frontier",
+          "replace": "    pub(super) fn is_at_its_cut(&self) -> bool {\n        let named = match self.lost { Some(lost) => lost != 0, None => true };\n        self.owner != 0 && self.owner != self.source && named && self.cut_of == self.source\n            && self.frontier",
+          "defect": "Accept an import that already holds positions of its own."
         },
         "fold_persisted_pins": {
           "function": "rtdb_fold_persisted::durable_roots::root_identity::pins",
@@ -77443,6 +77534,13 @@
           "replace": "least.0 < valid_from.0",
           "defect": "Reject a row starting exactly at the least valid time."
         },
+        "a_leaf_drops_a_row_that_ends_at_its_bound": {
+          "function": "rtdb_format::page_instants::LeafTimes::hold",
+          "file": "rust/crates/format/src/page_instants.rs",
+          "find": "valid_to.0 <= most.0",
+          "replace": "valid_to.0 < most.0",
+          "defect": "Refuse a row whose valid time ends at the greatest end of the leaf."
+        },
         "format_reversed_valid_span": {
           "function": "rtdb_format::page_instants::LeafTimes::valid",
           "file": "rust/crates/format/src/page_instants.rs",
@@ -82749,6 +82847,13 @@
           "find": "9 => ScalarType::Utf8,\n        10 => ScalarType::Binary,",
           "replace": "9 => ScalarType::Binary,\n        10 => ScalarType::Utf8,"
         },
+        "a_null_column_has_no_values_at_all": {
+          "function": "rtdb_format::columns::columns_step::simple_of",
+          "file": "rust/crates/format/src/columns_step.rs",
+          "find": "1 => return Some(Simple::Null),",
+          "replace": "1 => return Some(Simple::Nothing),",
+          "defect": "Read the tag of a null column as a column of nothing."
+        },
         "w21_c01_columns_stored": {
           "function": "rtdb_format::columns::columns_step::stored",
           "file": "rust/crates/format/src/columns_step.rs",
@@ -83627,6 +83732,13 @@
           "replace": "fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 1,",
           "defect": "Gives the id and the system time one tag."
         },
+        "a_units_column_takes_an_unassigned_tag": {
+          "function": "rtdb_format::event_columns::EventColumn::tag",
+          "file": "rust/crates/format/src/event_columns.rs",
+          "find": "    fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 0,\n            Self::SystemFrom => 1,\n            Self::ValidFrom => 2,\n            Self::ValidTo => 3,\n            Self::Op => 4,\n            Self::Recency => 5,\n            Self::EntityKey => 6,\n            Self::CommitPosition => 7,\n            Self::Origin => 8,\n            Self::EventPosition => 9,\n            Self::Units => 11,",
+          "replace": "    fn tag(self) -> u8 {\n        match self {\n            Self::Iid => 0,\n            Self::SystemFrom => 1,\n            Self::ValidFrom => 2,\n            Self::ValidTo => 3,\n            Self::Op => 4,\n            Self::Recency => 5,\n            Self::EntityKey => 6,\n            Self::CommitPosition => 7,\n            Self::Origin => 8,\n            Self::EventPosition => 9,\n            Self::Units => 10,",
+          "defect": "Tag the units column with a number that names no column."
+        },
         "a_retry_horizon_may_be_required": {
           "function": "rtdb_format::event_columns::admits",
           "file": "rust/crates/format/src/event_columns.rs",
@@ -83934,6 +84046,13 @@
           "find": "field::take(input, 4 * count)",
           "replace": "field::take(input, 2 * count)",
           "defect": "Consume only two bytes per four-byte run."
+        },
+        "a_bitmap_leaves_its_last_byte": {
+          "function": "rtdb_format::bloom::layout::take_body",
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "find": "field::take(input, 8192)",
+          "replace": "field::take(input, 8191)",
+          "defect": "Take one byte less than the bitmap holds."
         },
         "format_bloom_lows_admit": {
           "function": "rtdb_format::bloom::low_values::Lows::admit",
@@ -85201,6 +85320,13 @@
           "find": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,",
           "replace": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor <= end,",
           "defect": "Reads a file whose last version ended at the floor."
+        },
+        "an_undated_file_is_skipped": {
+          "function": "rtdb_format_keys::dated_file::may_hold",
+          "file": "rust/crates/format-keys/src/dated_file.rs",
+          "find": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => true,",
+          "replace": "pub(crate) fn may_hold(end: Option<i64>, floor: i64) -> bool {\n    match end {\n        Some(end) => floor < end,\n        None => false,",
+          "defect": "Skip a file whose end nobody knows."
         },
         "a_letter_counts_from_zero": {
           "function": "rtdb_format_keys::key_number::count_of",
@@ -86839,6 +86965,13 @@
           "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
           "find": "1 => DecisionKind::Submit",
           "replace": "1 => DecisionKind::Register"
+        },
+        "a_collection_place_reads_as_a_witness": {
+          "function": "rtdb_frame_evidence::frame_header::local::LocalPlace::of_tag",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "5 => DecisionKind::Collection,",
+          "replace": "5 => DecisionKind::Witness,",
+          "defect": "Read the place of a collection as one of a witness."
         },
         "w12_chain_page_finish_allows_empty_more": {
           "function": "rtdb_frame_evidence::chain_page::ChainPage::finish",
@@ -90698,6 +90831,13 @@
           "find": "Some((amount / 1_000_000_000, (amount % 1_000_000_000) as u32))",
           "replace": "Some((amount / 1_000_000_000, 0))"
         },
+        "milliseconds_leave_microseconds": {
+          "function": "rtdb_grpc::deadline::deadline_step::span",
+          "file": "rust/crates/grpc/src/deadline_step.rs",
+          "find": "((amount % 1_000) * 1_000_000) as u32",
+          "replace": "((amount % 1_000) * 1_000) as u32",
+          "defect": "Count the rest of a deadline in milliseconds as microseconds."
+        },
         "w22_c07_deadline_stated": {
           "function": "rtdb_grpc::deadline::deadline_step::stated",
           "file": "rust/crates/grpc/src/deadline_step.rs",
@@ -91207,6 +91347,13 @@
           "file": "rust/crates/guidance/src/guidance_step.rs",
           "find": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        0\n",
           "replace": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        1\n"
+        },
+        "fifteen_hits_fall_in_the_next_bucket": {
+          "function": "rtdb_guidance::guidance_step::afl_bucket",
+          "file": "rust/crates/guidance/src/guidance_step.rs",
+          "find": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        0\n    } else if count == 1 {\n        1\n    } else if count == 2 {\n        2\n    } else if count == 3 {\n        4\n    } else if count <= 7 {\n        8\n    } else if count <= 15 {",
+          "replace": "pub const fn afl_bucket(count: u8) -> u8 {\n    if count == 0 {\n        0\n    } else if count == 1 {\n        1\n    } else if count == 2 {\n        2\n    } else if count == 3 {\n        4\n    } else if count <= 7 {\n        8\n    } else if count < 15 {",
+          "defect": "Count fifteen hits in the bucket above their own."
         },
         "w9_guidance_clamp_deduper_capacity_allows_zero": {
           "function": "rtdb_guidance::guidance_step::clamp_deduper_capacity",
@@ -92799,6 +92946,13 @@
           "find": "1 => Some(Scope::Database),",
           "replace": "1 => Some(Scope::RetryDigest),",
           "defect": "Reads the tag of Database as RetryDigest."
+        },
+        "the_time_of_a_cut_is_read_as_its_cell": {
+          "function": "rtdb_history::proto::restore_scope_change::scope_field",
+          "file": "rust/crates/history/src/proto/restore_scope_change.rs",
+          "find": "7 => Some(Scope::CutTime),",
+          "replace": "7 => Some(Scope::Cell),",
+          "defect": "Read the time of a cut into the field of its cell."
         },
         "history_evidence_key": {
           "function": "rtdb_history::proto::restore_scope_change::evidence_key",
@@ -96163,6 +96317,13 @@
           "find": "        1 => Some(100_000_000),",
           "replace": "        1 => Some(10_000_000),"
         },
+        "a_nanosecond_counts_ten": {
+          "function": "rtdb_host_config::config::config_step::duration_fraction_scale",
+          "file": "rust/crates/host-config/src/config/config_step.rs",
+          "find": "9 => Some(1),",
+          "replace": "9 => Some(10),",
+          "defect": "Scale nine fraction digits as if there were eight."
+        },
         "w11_cfg_nanos_parts_wrong_frac": {
           "function": "rtdb_host_config::config::config_step::non_negative_duration_nanos_parts",
           "file": "rust/crates/host-config/src/config/config_step.rs",
@@ -96755,6 +96916,13 @@
           "find": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry",
           "replace": "{\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Directory(Directory::Lineages),\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),\n        Keys::SessionState => Area::Pool(PoolKeys::SessionState),\n    }\n}\n\n/// Whether the entry"
         },
+        "one_due_signing_key_reaches_every_one": {
+          "function": "rtdb_iam::key_home::key_home_w40_step::area_of",
+          "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
+          "find": "pub(crate) fn area_of(keys: Keys) -> Area {\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::DueSigning),",
+          "replace": "pub(crate) fn area_of(keys: Keys) -> Area {\n    match keys {\n        Keys::All(_) => Area::Whole,\n        Keys::Lineages => Area::Directory(Directory::Lineages),\n        Keys::Custody => Area::Custody,\n        Keys::Keyrings => Area::Directory(Directory::Keyrings),\n        Keys::LineageKeks => Area::Directory(Directory::LineageKeks),\n        Keys::Tokens => Area::Tokens,\n        Keys::Recovery => Area::Directory(Directory::Recovery),\n        Keys::EveryDueSigning => Area::Pool(PoolKeys::EveryDueSigning),\n        Keys::DueSigning => Area::Pool(PoolKeys::EveryDueSigning),",
+          "defect": "Widen the due signing key of one pool to every pool."
+        },
         "w40-c03-key-home-home-of": {
           "function": "rtdb_iam::key_home::key_home_w40_step::home_of",
           "file": "rust/crates/iam/src/key_home/key_home_w40_step.rs",
@@ -96784,6 +96952,13 @@
           "file": "rust/crates/iam/src/iam_w41_step.rs",
           "find": "        2 => Some(CellSection::LogBucket),",
           "replace": "        2 => Some(CellSection::Bucket),"
+        },
+        "the_follower_section_repeats_the_worker": {
+          "function": "rtdb_iam::iam_w41_step::cell_section",
+          "file": "rust/crates/iam/src/iam_w41_step.rs",
+          "find": "6 => Some(CellSection::MemberFollower),",
+          "replace": "6 => Some(CellSection::MemberWorker),",
+          "defect": "Write the worker's section again in place of the follower's."
         },
         "w41-c02-iam-resource-key": {
           "function": "rtdb_iam::iam_w41_step::resource_key",
@@ -113698,6 +113873,13 @@
           "find": "        (Stored::FixedBytes, Wanted::Bytes) => true,",
           "replace": "        (Stored::FixedBytes, Wanted::Bytes) => false,"
         },
+        "a_null_fits_only_a_required_column": {
+          "function": "rtdb_pg_codec::output::arrow::arrow_step::fits",
+          "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
+          "find": "(Stored::Null, _) => nullable,",
+          "replace": "(Stored::Null, _) => !nullable,",
+          "defect": "Accept a null where the column requires a value."
+        },
         "w16_c08_arrow_hex_digit": {
           "function": "rtdb_pg_codec::output::arrow::arrow_step::hex_digit",
           "file": "rust/crates/pg-codec/src/output/arrow/arrow_step.rs",
@@ -115341,6 +115523,13 @@
           "find": "        b'\"' => JsonEscape::Quote,",
           "replace": "        b'\"' => JsonEscape::Plain,"
         },
+        "a_space_is_escaped_as_a_control_byte": {
+          "function": "rtdb_plan::explain_step::json_escape_class",
+          "file": "rust/crates/plan/src/explain_step.rs",
+          "find": "b if b < 32 => JsonEscape::ControlHex,",
+          "replace": "b if b <= 32 => JsonEscape::ControlHex,",
+          "defect": "Escape a space as a control byte."
+        },
         "explain_list_view_step_inverts_space": {
           "function": "rtdb_plan::explain_step::list_view_step",
           "file": "rust/crates/plan/src/explain_step.rs",
@@ -115765,6 +115954,13 @@
           "file": "rust/crates/plan/src/filter_carry.rs",
           "find": "if bounded { Carry::Nothing } else { Carry::SameColumn }",
           "replace": "Carry::SameColumn"
+        },
+        "an_aggregate_keeps_the_column_of_its_input": {
+          "function": "rtdb_plan::filter_carry::carry",
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Operator::Aggregate => Carry::Copied,",
+          "replace": "Operator::Aggregate => Carry::SameColumn,",
+          "defect": "Carry a filter over an aggregate without its copied column."
         },
         "plan_filter_ignores_set_position": {
           "function": "rtdb_plan::filter_carry::hands_down",
@@ -116372,6 +116568,13 @@
           "file": "rust/crates/plan/src/expr_step.rs",
           "find": "    } else if !is_cardinality && is_nth && arg_count == 2 && is_i64_series && !is_nothing_type {\n        SeriesIndexRewrite::Nth",
           "replace": "    } else if !is_cardinality && is_nth && arg_count == 2 && is_i64_series && !is_nothing_type {\n        SeriesIndexRewrite::Cardinality"
+        },
+        "a_cardinality_of_two_arguments_is_rewritten": {
+          "function": "rtdb_plan::expr_step::series_index_rewrite",
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "if is_cardinality && arg_count == 1 &&",
+          "replace": "if is_cardinality && arg_count >= 1 &&",
+          "defect": "Rewrite a cardinality call that has a second argument."
         },
         "w10_expr_shifted_operand_ignores_narrow": {
           "function": "rtdb_plan::expr_step::shifted_operand_needs_cast",
@@ -122891,6 +123094,13 @@
           "file": "rust/crates/query/src/judge/evidence.rs",
           "find": "Some(at) => since < at && at <= through, None => true };\n    let wholesale",
           "replace": "Some(at) => at <= through, None => true };\n    let wholesale"
+        },
+        "a_redaction_at_the_end_is_out_of_the_window": {
+          "function": "rtdb_query::judge::evidence::is_of_window",
+          "file": "rust/crates/query/src/judge/evidence.rs",
+          "find": "let redacted = match redacted { Some(at) => at <= through,",
+          "replace": "let redacted = match redacted { Some(at) => at < through,",
+          "defect": "Leave a redaction at the last position out of the window."
         },
         "a_coverage_reaches_elsewhere": {
           "function": "rtdb_query::changes::coverage::Coverage::reach",
@@ -134357,6 +134567,13 @@
           "find": "(None, Some(_)) => false,",
           "replace": "(None, Some(_)) => true,"
         },
+        "a_longer_interval_is_within_a_shorter_one": {
+          "function": "rtdb_read::filter::valid::ValidSelect::within",
+          "file": "rust/crates/read/src/filter/valid.rs",
+          "find": "(Some(to), Some(end)) => to <= end,",
+          "replace": "(Some(to), Some(end)) => end <= to,",
+          "defect": "Say that an interval is within one that ends before it."
+        },
         "a_present_select_stays_a_point": {
           "function": "rtdb_read::filter::valid::ValidSelect::span",
           "file": "rust/crates/read/src/filter/valid.rs",
@@ -136049,6 +136266,13 @@
           "file": "rust/crates/read/src/spatial/spatial_w45_step.rs",
           "find": "Self::Within => TopologyPredicate::Within,",
           "replace": "Self::Within => TopologyPredicate::Contains,"
+        },
+        "a_cover_is_asked_as_a_containment": {
+          "function": "rtdb_read::spatial::spatial_w45_step::SpatialRelation::predicate",
+          "file": "rust/crates/read/src/spatial/spatial_w45_step.rs",
+          "find": "Self::Covers => TopologyPredicate::Covers,",
+          "replace": "Self::Covers => TopologyPredicate::Contains,",
+          "defect": "Ask a covering shape for its interior alone."
         },
         "w45-a19-route": {
           "function": "rtdb_read::filter::leaf::leaf_w45_step::route",
@@ -142911,6 +143135,13 @@
           "replace": "Part::Object => 6,",
           "defect": "Counts one more field than an object has."
         },
+        "a_bucket_part_states_one_field_less": {
+          "function": "rtdb_recovery_proof::cose::cose_step::part_fields",
+          "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
+          "find": "Part::Bucket => 9,",
+          "replace": "Part::Bucket => 8,",
+          "defect": "State one field less than a bucket has."
+        },
         "w18_c02_cose_rows_of": {
           "function": "rtdb_recovery_proof::cose::cose_step::rows_of",
           "file": "rust/crates/recovery-proof/src/cose/cose_step.rs",
@@ -146079,6 +146310,13 @@
           "find": "        9 => Some(Kind::Varied(Varied::Text)),\n",
           "replace": "        9 => Some(Kind::Varied(Varied::Bytes)),\n"
         },
+        "a_duration_tag_reads_as_an_instant": {
+          "function": "rtdb_scalar::scalar_key::scalar_key_step::kind_of",
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "14 => Some(Kind::Fixed(Fixed::Duration)),",
+          "replace": "14 => Some(Kind::Fixed(Fixed::Instant)),",
+          "defect": "Read the tag of a duration as an instant."
+        },
         "w39_c04_scalar_last_pair": {
           "function": "rtdb_scalar::scalar_key::scalar_key_step::last_pair",
           "file": "rust/crates/scalar/src/scalar_key_step.rs",
@@ -146132,6 +146370,13 @@
           "file": "rust/crates/scalar/src/scalar_key_step.rs",
           "find": "        Kind::Fixed(Fixed::Integer) => 4,\n",
           "replace": "        Kind::Fixed(Fixed::Integer) => 5,\n"
+        },
+        "a_duration_key_takes_an_unread_tag": {
+          "function": "rtdb_scalar::scalar_key::scalar_key_step::tag_of",
+          "file": "rust/crates/scalar/src/scalar_key_step.rs",
+          "find": "Kind::Fixed(Fixed::Duration) => 14,",
+          "replace": "Kind::Fixed(Fixed::Duration) => 11,",
+          "defect": "Tag a duration with a number that no reader knows."
         },
         "w39_c04_scalar_word_128": {
           "function": "rtdb_scalar::scalar_key::scalar_key_step::word_128",
@@ -146203,6 +146448,13 @@
           "find": "None => if absorbs(conjunctive, held) { left } else { None },",
           "replace": "None => None,",
           "defect": "Leaves a connective open whose left operand has decided it."
+        },
+        "two_known_sides_swap_their_connective": {
+          "function": "rtdb_scalar::truth::connected",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "if conjunctive { and(held, other) } else { or(held, other) }",
+          "replace": "if conjunctive { or(held, other) } else { and(held, other) }",
+          "defect": "Join two known sides by the other connective."
         },
         "the_second_failure_is_reported": {
           "function": "rtdb_scalar::truth::joined",
@@ -149214,6 +149466,13 @@
           "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
           "find": "        Wants::Positive => match cell { Cell::Int(count) => count > 0, _ => false },\n        Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match",
           "replace": "        Wants::Positive => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Natural => match cell { Cell::Int(count) => count >= 0, _ => false },\n        Wants::Exact => match"
+        },
+        "an_exact_argument_refuses_a_null": {
+          "function": "rtdb_series::series_query::series_query_w40_step::fits",
+          "file": "rust/crates/series/src/series_query/series_query_w40_step.rs",
+          "find": "Cell::Null | Cell::Text => true,",
+          "replace": "Cell::Text => true,",
+          "defect": "Refuse a null where an exact argument may be one."
         },
         "w40-c02-series-query-follows": {
           "function": "rtdb_series::series_query::series_query_w40_step::follows",
@@ -155954,6 +156213,13 @@
           "find": "N::LocalTimestamp => B::LocalTimestamp,",
           "replace": "N::LocalTimestamp => B::CurrentTimestamp,"
         },
+        "a_local_date_reads_the_zoned_date": {
+          "function": "rtdb_sql::expression::call_step::niladic_function",
+          "file": "rust/crates/sql/src/expression/call_step.rs",
+          "find": "N::LocalDate => B::LocalDate,",
+          "replace": "N::LocalDate => B::CurrentDate,",
+          "defect": "Read a local date as the current one."
+        },
         "sql_local_timestamp_defaults_precision": {
           "function": "rtdb_sql::expression::call_step::temporal_syntax_step",
           "file": "rust/crates/sql/src/expression/call_step.rs",
@@ -158048,6 +158314,13 @@
           "file": "rust/crates/sql-syntax/src/precedence.rs",
           "find": "pub fn left(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 45,",
           "replace": "pub fn left(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 40,"
+        },
+        "a_json_operator_binds_as_a_sign": {
+          "function": "rtdb_sql_syntax::precedence::left",
+          "file": "rust/crates/sql-syntax/src/precedence.rs",
+          "find": "pub fn left(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 45,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 95,",
+          "replace": "pub fn left(level: Level) -> u8 {\n    match level {\n        Level::Or => 10,\n        Level::And => 20,\n        Level::Not => 30,\n        Level::Comparison => 40,\n        Level::Pattern => 45,\n        Level::Bitwise => 60,\n        Level::Additive => 70,\n        Level::Multiplicative => 80,\n        Level::Sign => 90,\n        Level::Json => 90,",
+          "defect": "Bind a JSON operator no tighter than a sign."
         },
         "right_associative": {
           "function": "rtdb_sql_syntax::precedence::right",
@@ -162591,6 +162864,13 @@
           "find": "Scalar::Binary(_) => 6,",
           "replace": "Scalar::Binary(_) => 5,",
           "defect": "Assign binary keys the UTF-8 variant tag."
+        },
+        "a_decimal_key_ties_with_a_wide_integer": {
+          "function": "rtdb_storage_encoding::index_key::order::variant",
+          "file": "rust/crates/storage-encoding/src/index_key/order.rs",
+          "find": "Scalar::Decimal(_, _, _) => 10,",
+          "replace": "Scalar::Decimal(_, _, _) => 9,",
+          "defect": "Order a decimal under the tag of a 128-bit integer."
         },
         "encoding_timestamp_descending": {
           "function": "rtdb_storage_encoding::index_key::order::compare_scalars",
@@ -167972,6 +168252,13 @@
           "replace": "network_octet(first, index - 8)",
           "defect": "Repeat the high UUID word in the low half."
         },
+        "the_first_half_of_a_uuid_is_the_second": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_uuid_octet",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "network_octet(first, index)",
+          "replace": "network_octet(second, index)",
+          "defect": "Draw both halves of a UUID from the second word."
+        },
         "id_oracle_draw_integer_octet_fault": {
           "function": "rtdb_storage_encoding::id::oracle::draw_integer_octet",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
@@ -167986,12 +168273,26 @@
           "replace": "0 => 1, 1 => 100, _ => 100",
           "defect": "Read the hundreds digit twice."
         },
+        "a_keyword_digit_starts_below_zero": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_keyword_octet",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "    48 + ((word / divisor) % 10) as u8",
+          "replace": "    47 + ((word / divisor) % 10) as u8",
+          "defect": "Write each digit one byte below its own."
+        },
         "id_oracle_draw_keyword_byte_fault": {
           "function": "rtdb_storage_encoding::id::oracle::draw_keyword_byte",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
           "find": "if index == 0 { b'k' }",
           "replace": "if index == 0 { b'K' }",
           "defect": "Change the generated keyword prefix."
+        },
+        "a_drawn_keyword_reverses_its_digits": {
+          "function": "rtdb_storage_encoding::id::oracle::draw_keyword_byte",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "draw_keyword_octet(word, width - index - 1)",
+          "replace": "draw_keyword_octet(word, index - 1)",
+          "defect": "Write the digits of a keyword from the last one."
         },
         "id_oracle_boundary_width_fault": {
           "function": "rtdb_storage_encoding::id::oracle::boundary_width",
@@ -168000,12 +168301,26 @@
           "replace": "index < 54 { width == 15 }",
           "defect": "Truncate fixed UUID fixtures by one byte."
         },
+        "a_boundary_case_past_the_corpus_is_taken": {
+          "function": "rtdb_storage_encoding::id::oracle::boundary_width",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "index < 63 && width <= 2",
+          "replace": "width <= 2",
+          "defect": "Accept a case past the last one of the corpus."
+        },
         "id_oracle_corpus_count_fault": {
           "function": "rtdb_storage_encoding::id::oracle::corpus_count",
           "file": "rust/crates/storage-encoding/src/id/oracle.rs",
           "find": "2 => 21, 3 => 4, 4 => 9",
           "replace": "2 => 21, 3 => 9, 4 => 4",
           "defect": "Swap the fixed binary and UUID counts."
+        },
+        "a_string_corpus_lacks_a_fixed_case": {
+          "function": "rtdb_storage_encoding::id::oracle::corpus_count",
+          "file": "rust/crates/storage-encoding/src/id/oracle.rs",
+          "find": "0 => 15, 1 => 14,",
+          "replace": "0 => 14, 1 => 14,",
+          "defect": "Expect one fixed case less for the first tag."
         },
         "keyed_oracle_sparse_rank_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::sparse_rank",
@@ -172949,6 +173264,13 @@
           "replace": "pub(super) fn reverse_time_count(hits: usize, last: Option<i64>, previous: Option<i64>, earliest: Option<i64>) -> bool {\n    match hits {\n        0 => last.is_none() && previous.is_none() && earliest.is_none(),\n        1 => last.is_some() && previous.is_none() && earliest.is_none(),\n        2 => last.is_none() && previous.is_some() && earliest.is_none(),\n        3 => last.is_some() && previous.is_some() && earliest.is_some(),\n        _ => false,\n    }\n}",
           "defect": "Drops the last instant in a two-hit window."
         },
+        "an_empty_reverse_walk_keeps_an_earliest_time": {
+          "function": "rtdb_storage_encoding::keyed::oracle::reverse_time_count",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "0 => last.is_none() && previous.is_none() && earliest.is_none(),",
+          "replace": "0 => last.is_none() && previous.is_none(),",
+          "defect": "Accept an earliest time where the walk hit nothing."
+        },
         "keyed_oracle_neighbor_span": {
           "function": "rtdb_storage_encoding::keyed::oracle::neighbor_span",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -173698,6 +174020,13 @@
           "replace": "pub(super) fn endpoint_write_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 3 && prior.is_none(),\n        3 => size == 3 && prior == Some(10),\n        _ => false,\n    }\n}",
           "defect": "Reports the replacement as the displaced value."
         },
+        "a_second_endpoint_write_adds_nothing": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_write_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "pub(super) fn endpoint_write_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),",
+          "replace": "pub(super) fn endpoint_write_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 1 && prior.is_none(),",
+          "defect": "Expect the second write to add no entry."
+        },
         "keyed_oracle_endpoint_take_result": {
           "function": "rtdb_storage_encoding::keyed::oracle::endpoint_take_result",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -173712,12 +174041,26 @@
           "replace": "pub(super) fn endpoint_entry_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 1 && prior.is_none(),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 2 && prior.is_none(),\n        3 => size == 3 && prior.is_none(),\n        4 => size == 3 && prior == Some(u32::MAX),\n        _ => false,\n    }\n}",
           "defect": "Treats repeated zero insertion as fresh."
         },
+        "the_greatest_entry_reads_the_least_value": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_entry_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "4 => size == 3 && prior == Some(u32::MAX),",
+          "replace": "4 => size == 3 && prior == Some(0),",
+          "defect": "Expect the value of the least key at the greatest one."
+        },
         "keyed_oracle_endpoint_removal_result": {
           "function": "rtdb_storage_encoding::keyed::oracle::endpoint_removal_result",
           "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
           "find": "pub(super) fn endpoint_removal_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 2 && prior == Some(0),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 1 && prior == Some(u32::MAX),\n        3 => size == 0 && prior == Some(1),\n        4 => size == 0 && prior.is_none(),\n        _ => false,\n    }\n}",
           "replace": "pub(super) fn endpoint_removal_result(step: usize, prior: Option<u32>, size: usize) -> bool {\n    match step {\n        0 => size == 2 && prior == Some(0),\n        1 => size == 2 && prior.is_none(),\n        2 => size == 1 && prior == Some(u32::MAX),\n        3 => size == 0 && prior.is_none(),\n        4 => size == 0 && prior.is_none(),\n        _ => false,\n    }\n}",
           "defect": "Misses the first removal of the last member."
+        },
+        "a_first_removal_takes_two_entries": {
+          "function": "rtdb_storage_encoding::keyed::oracle::endpoint_removal_result",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "0 => size == 2 && prior == Some(0),",
+          "replace": "0 => size == 1 && prior == Some(0),",
+          "defect": "Expect the first removal to take two entries."
         },
         "keyed_oracle_endpoint_snapshot": {
           "function": "rtdb_storage_encoding::keyed::oracle::endpoint_snapshot",
@@ -178851,6 +179194,13 @@
           "find": "{ Parsed::Fits } else { Parsed::Unread }",
           "replace": "{ Parsed::Fits } else { Parsed::Outside }"
         },
+        "the_greatest_byte_is_outside": {
+          "function": "rtdb_storage_encoding::numeric::numeric_step::parsed",
+          "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
+          "find": "value <= 0x7f {",
+          "replace": "value < 0x7f {",
+          "defect": "Refuse the greatest number that a byte holds."
+        },
         "w17_c06_numeric_within_long": {
           "function": "rtdb_storage_encoding::numeric::numeric_step::within_long",
           "file": "rust/crates/storage-encoding/src/numeric/numeric_step.rs",
@@ -179060,6 +179410,13 @@
           "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
           "find": "        ColumnKind::UInt16 => Some(KeyWidth::UInt16),",
           "replace": "        ColumnKind::UInt16 => Some(KeyWidth::Int16),"
+        },
+        "the_widest_unsigned_key_is_signed": {
+          "function": "rtdb_storage_encoding::column_type::column_type_step::dictionary_keys",
+          "file": "rust/crates/storage-encoding/src/column_type/column_type_step.rs",
+          "find": "ColumnKind::UInt64 => Some(KeyWidth::UInt64),",
+          "replace": "ColumnKind::UInt64 => Some(KeyWidth::Int64),",
+          "defect": "Read an unsigned dictionary key as a signed one."
         },
         "w20_c01_column_type_run_ends": {
           "function": "rtdb_storage_encoding::column_type::column_type_step::run_ends",
@@ -180277,6 +180634,13 @@
           "find": "ExtensionType::Uuid => \"arrow.uuid\",",
           "replace": "ExtensionType::Uuid => \"uuid\",",
           "defect": "Writes the bare legacy UUID name."
+        },
+        "a_set_is_spelled_as_a_keyword": {
+          "function": "rtdb_storage_encoding::extension::extension_w43_step::spelling",
+          "file": "rust/crates/storage-encoding/src/extension_w43_step.rs",
+          "find": "ExtensionType::Set => \"rtdb.set\",",
+          "replace": "ExtensionType::Set => \"rtdb.keyword\",",
+          "defect": "Spell a set as a keyword."
         },
         "w43-a17-client-input-unsigned-bits": {
           "function": "rtdb_storage_encoding::client_input::client_input_w43_step::unsigned_bits",
@@ -184058,6 +184422,13 @@
           "file": "rust/crates/telemetry/src/logging/logging_step.rs",
           "find": "        Some(LineForm::Json)\n",
           "replace": "        None\n"
+        },
+        "a_text_form_ignores_its_last_letter": {
+          "function": "rtdb_telemetry::logging::logging_step::line_form",
+          "file": "rust/crates/telemetry/src/logging/logging_step.rs",
+          "find": "value[2] == b'x' && value[3] == b't' {",
+          "replace": "value[2] == b'x' {",
+          "defect": "Read any word of four letters that starts with `tex` as text."
         },
         "w15_c03_logging_logger_char": {
           "function": "rtdb_telemetry::logging::logging_step::logger_char",
@@ -202261,6 +202632,13 @@
           "replace": "        Overload::Erase => \"rtdb/overloaded-erase\",\n        Overload::Pins => \"rtdb/overloaded-erase\",",
           "defect": "Reports pin pressure as erase pressure."
         },
+        "an_io_lane_overload_is_named_an_erase": {
+          "function": "rtdb_value::error::error_w43_step::overload_code",
+          "file": "rust/crates/value/src/error_w43_step.rs",
+          "find": "pub(super) const fn overload_code(dimension: Overload) -> &'static str {\n    match dimension {\n        Overload::AwakeState => \"rtdb/overloaded-awake-state\",\n        Overload::WakesInFlight => \"rtdb/overloaded-wakes-in-flight\",\n        Overload::Forks => \"rtdb/overloaded-forks\",\n        Overload::Connections => \"rtdb/overloaded-connections\",\n        Overload::ShareStreams => \"rtdb/overloaded-share-streams\",\n        Overload::ShareBytes => \"rtdb/overloaded-share-bytes\",\n        Overload::UnpublishedBytes => \"rtdb/overloaded-unpublished-bytes\",\n        Overload::CompactionBacklog => \"rtdb/overloaded-compaction-backlog\",\n        Overload::IoLane => \"rtdb/overloaded-io-lane\",",
+          "replace": "pub(super) const fn overload_code(dimension: Overload) -> &'static str {\n    match dimension {\n        Overload::AwakeState => \"rtdb/overloaded-awake-state\",\n        Overload::WakesInFlight => \"rtdb/overloaded-wakes-in-flight\",\n        Overload::Forks => \"rtdb/overloaded-forks\",\n        Overload::Connections => \"rtdb/overloaded-connections\",\n        Overload::ShareStreams => \"rtdb/overloaded-share-streams\",\n        Overload::ShareBytes => \"rtdb/overloaded-share-bytes\",\n        Overload::UnpublishedBytes => \"rtdb/overloaded-unpublished-bytes\",\n        Overload::CompactionBacklog => \"rtdb/overloaded-compaction-backlog\",\n        Overload::IoLane => \"rtdb/overloaded-erase\",",
+          "defect": "Name an overloaded lane as an overloaded erase."
+        },
         "w46-a09-error-has-detail": {
           "function": "rtdb_value::error::error_w46_step::has_detail",
           "file": "rust/crates/value/src/error_w46_step.rs",
@@ -203580,6 +203958,13 @@
           "replace": "Self::Unknown => 0,",
           "defect": "The transport reports an unknown status as success."
         },
+        "a_data_loss_is_numbered_as_unavailable": {
+          "function": "rtdb_wire::plain::plain_step::Code::number_step",
+          "file": "rust/crates/wire/src/plain/plain_step.rs",
+          "find": "Self::DataLoss => 15,",
+          "replace": "Self::DataLoss => 14,",
+          "defect": "Send a data loss under the number of a transient failure."
+        },
         "w38_c04_plain_code_of": {
           "function": "rtdb_wire::plain::plain_step::code_of",
           "file": "rust/crates/wire/src/plain/plain_step.rs",
@@ -203734,6 +204119,13 @@
           "replace": "LimitKind::PinCount => 10,",
           "defect": "Writes the limit of pins with a number that no reader knows."
         },
+        "a_record_limit_is_sent_as_a_series_limit": {
+          "function": "rtdb_wire::error_codec::table::limit_number",
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "LimitKind::RecordSize => 16,",
+          "replace": "LimitKind::RecordSize => 17,",
+          "defect": "Send the limit of a record as the limit of a series."
+        },
         "an_effect_already_in_doubt_is_not_marked": {
           "function": "rtdb_wire::error_codec::table::marks_prior_use_unknown",
           "file": "rust/crates/wire/src/error_codec/table.rs",
@@ -203782,6 +204174,13 @@
           "find": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },",
           "replace": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Message } else { WireFieldKind::Map },",
           "defect": "Charges a map as a message and a message as a map."
+        },
+        "a_string_field_is_read_as_bytes": {
+          "function": "rtdb_wire::fields_rule::field_kind_of",
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },\n        9 => WireFieldKind::String,",
+          "replace": "pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {\n    match proto_type {\n        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },\n        9 => WireFieldKind::Bytes,",
+          "defect": "Skip the text check of a string field."
         },
         "a_single_field_grows_no_list": {
           "function": "rtdb_wire::fields_rule::listed_bytes",
@@ -213004,6 +213403,13 @@
           "file": "rust/crates/xtql/src/xtql_step.rs",
           "find": "            b'M' => Some(5),\n            b'S' => Some(6),",
           "replace": "            b'M' => Some(1),\n            b'S' => Some(6),"
+        },
+        "a_week_ranks_as_a_day": {
+          "function": "rtdb_xtql::xtql_step::iso_unit_rank",
+          "file": "rust/crates/xtql/src/xtql_step.rs",
+          "find": "b'W' => Some(2),",
+          "replace": "b'W' => Some(3),",
+          "defect": "Rank the week of a duration with its day."
         },
         "xtql_nesting_allows_limit": {
           "function": "rtdb_xtql::xtql_step::nesting_depth_allowed",
