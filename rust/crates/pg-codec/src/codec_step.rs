@@ -16,8 +16,7 @@ pub(crate) const MICROS_PER_DAY: i64 = 86_400_000_000;
 pub(crate) const MAX_NUMERIC_TEXT_DIGITS: usize = 64;
 
 /// Pure wire-format tag matching PostgreSQL format codes 0 (text) and 1 (binary).
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum WireFormat {
     Text,
@@ -25,8 +24,7 @@ pub(crate) enum WireFormat {
 }
 
 /// Pure length check outcome for fixed-width PostgreSQL binary values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum BinaryLengthVerdict {
     Truncated,
