@@ -14,6 +14,11 @@
     "proof::laws::the_owners_of_both_views_stay_held": "verification/verus/shared_once/laws.rs"
   },
   "controls": {
+    "a_repeat_is_still_once": {
+      "defect": "Add an item whose thing the list already holds and still count each once.",
+      "mutate": [{"file": "rust/crates/blob/src/io_region/shared.rs", "find": "if once_each(list) && !holds(list, one.leads_to()) {", "replace": "if once_each(list) {"}],
+      "expect": [{"file": "rust/crates/blob/src/io_region/shared.rs", "function": "one_more", "category": "assertion failed"}]
+    },
     "a_slot_is_taken_twice": {
       "defect": "A slot that both sources hold is merged twice into each read.",
       "mutate": [

@@ -15,6 +15,11 @@
     "proof::demand::rank_grows": "rust/crates/storage-encoding/src/demand.rs"
   },
   "controls": {
+    "rank_without_induction": {
+      "defect": "Compare the ranks of distant rows without the rows between them.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/demand.rs", "find": "    if row < later { rank_grows(asking, row, later - 1); }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/demand.rs", "function": "rank_grows", "category": "postcondition not satisfied"}]
+    },
     "a_row_reads_its_neighbours_bit": {
       "defect": "A row asks where the row before it does.",
       "mutate": [

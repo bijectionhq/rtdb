@@ -24,6 +24,11 @@
     "proof::laws::a_merge_that_is_passed_over_was_seen": "verification/verus/trie_place/laws.rs"
   },
   "controls": {
+    "a_third_key_is_apart_unseen": {
+      "defect": "Set a third key apart that was never compared with the second.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie_place.rs", "find": "requires apart(first, second), apart(second, third),", "replace": "requires apart(first, second),"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie_place.rs", "function": "apart_goes_on", "category": "assertion failed"}]
+    },
     "sibling_loses_bucket": {
       "defect": "Return the parent path in the bucket of the original trie.",
       "mutate": [{"file": "verification/verus/trie_place/laws.rs", "find": "assert(four@[bucket as int]@ == part@);", "replace": "assert(four@[bucket as int]@ == parent@);"}],

@@ -28,6 +28,11 @@
     "proof::chain::is_born_above": "rust/crates/unit-store/src/lineage/chain.rs"
   },
   "controls": {
+    "the_links_after_a_removal_are_lost": {
+      "defect": "Lose the links that stood after the one removed.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/chain.rs", "find": "        if i > at { assert(rest.remove(at)[i - 1] == link); }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/chain.rs", "function": "removed", "category": "assertion failed"}]
+    },
     "a_taken_link_is_not_told": {
       "defect": "the link that was taken is not told",
       "mutate": [

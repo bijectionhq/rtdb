@@ -20,6 +20,16 @@
     "proof::drain_step::gates": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"
   },
   "controls": {
+    "unknown_units_are_named": {
+      "defect": "Gate named units while the units of the hold are unknown.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "else if named { Gates::HeldUnits }", "replace": "else if !named { Gates::HeldUnits }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "gates", "category": "postcondition not satisfied"}]
+    },
+    "an_open_slot_is_left": {
+      "defect": "Let an instance leave a slot that is still open.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "{ closed && hold.handed }", "replace": "{ hold.handed }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "leaves_slot", "category": "postcondition not satisfied"}]
+    },
     "a_handed_hold_gates_nothing": {
       "defect": "The rule stops to gate a hold once it is on the record, before the custodian decided.",
       "mutate": [

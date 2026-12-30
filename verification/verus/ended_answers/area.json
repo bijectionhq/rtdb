@@ -30,6 +30,16 @@
     "proof::laws::both_fences_preserve_the_authenticated_body": "verification/verus/ended_answers/laws.rs"
   },
   "controls": {
+    "a_cut_ends_after_its_slash": {
+      "defect": "Count the slash of a listed name as part of its cut.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/held_answers_step.rs", "find": "return Some(at);", "replace": "return Some(at + 1);"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/held_answers_step.rs", "function": "cut_end", "category": "postcondition not satisfied"}]
+    },
+    "the_first_floor_ends_nothing": {
+      "defect": "Skip the pass at the first floor above zero.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/held_answers_step.rs", "find": "floor != 0", "replace": "floor > 1"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/held_answers_step.rs", "function": "ends_any", "category": "postcondition not satisfied"}]
+    },
     "skip_the_first_retirement": {
       "defect": "The pass and its contract both skip floor one, even though cut zero has ended.",
       "mutate": [

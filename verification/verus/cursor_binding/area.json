@@ -28,6 +28,11 @@
     "proof::binding::a_seal_names_one_page": "rust/crates/read/src/query/binding.rs"
   },
   "controls": {
+    "rankings_of_two_lengths_share_a_seal": {
+      "defect": "Split a sealed text whose rankings differ in length.",
+      "mutate": [{"file": "rust/crates/read/src/query/binding.rs", "find": "        rankings.0.len() == rankings.1.len(),\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/read/src/query/binding.rs", "function": "a_seal_names_one_page", "category": "precondition not satisfied"}]
+    },
     "a_cursor_of_another_reader_goes_on": {
       "defect": "The digest is not compared, so a cursor goes on for a reader with other rights or for another request.",
       "mutate": [

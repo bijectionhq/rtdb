@@ -13,6 +13,11 @@
     "proof::spill_frames::start_of": "rust/crates/query-operators/src/spill_frames.rs"
   },
   "controls": {
+    "a_torn_file_reads_whole": {
+      "defect": "Read back a frame that the file does not hold whole.",
+      "mutate": [{"file": "rust/crates/query-operators/src/spill_frames.rs", "find": "        extent_of(from, has_marker, length).1 <= file,\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/query-operators/src/spill_frames.rs", "function": "what_is_written_is_read", "category": "postcondition not satisfied"}]
+    },
     "the_marker_takes_no_room": {
       "defect": "A page is read from inside its marker.",
       "mutate": [

@@ -22,6 +22,11 @@
     "proof::laws::one_sort_kind_is_one_read": "verification/verus/key_kind/laws.rs"
   },
   "controls": {
+    "a_byte_is_laid_out_as_a_short": {
+      "defect": "Lay a one-byte integer out as a two-byte integer.",
+      "mutate": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "find": "ScalarType::I8 => Layout::I8,", "replace": "ScalarType::I8 => Layout::I16,"}],
+      "expect": [{"file": "rust/crates/plan/src/physical/projection_step.rs", "function": "layout_step", "category": "postcondition not satisfied"}]
+    },
     "window_reads_wider_integers": {
       "defect": "A 32-bit physical column binds a 64-bit window reader.",
       "mutate": [{"file": "rust/crates/query-operators/src/window/order/layout_step.rs", "find": "C::Int32 => K::I32,", "replace": "C::Int32 => K::I64,"}],

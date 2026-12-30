@@ -23,6 +23,11 @@
     "proof::laws::a_breach_survives_in_both_seal_and_log": "verification/verus/suspended_drop/laws.rs"
   },
   "controls": {
+    "a_longer_scan_releases_no_more": {
+      "defect": "Expect a scan that reaches further to release no more.",
+      "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "    requires shorter <= through,\n", "replace": ""}],
+      "expect": [{"file": "verification/verus/suspended_drop/laws.rs", "function": "a_short_scan_preserves_the_longer_release", "category": "assertion failed"}]
+    },
     "a_gap_counts_as_erasure": {
       "defect": "The missing suffix counts as an erasure-only reading.",
       "mutate": [{

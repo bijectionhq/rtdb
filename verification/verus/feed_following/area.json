@@ -20,6 +20,11 @@
     "proof::laws::no_run_outlasts_its_refusals": "verification/verus/feed_following/laws.rs"
   },
   "controls": {
+    "an_actor_starts_broken": {
+      "defect": "Start the actor in a state that does not hold its invariant.",
+      "mutate": [{"file": "rust/crates/effects/src/actor/exclusive.rs", "find": "requires runs(states, messages), states[0].holds(), count <= messages.len(),", "replace": "requires runs(states, messages), count <= messages.len(),"}],
+      "expect": [{"file": "rust/crates/effects/src/actor/exclusive.rs", "function": "every_turn_keeps_the_invariant", "category": "postcondition not satisfied"}]
+    },
     "driver_pauses_without_a_refusal": {
       "defect": "The driver starts a pause after every turn, even when the refusal count is zero.",
       "mutate": [{

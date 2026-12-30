@@ -15,6 +15,11 @@
     "proof::production::cuts_answer": "rust/crates/storage-encoding/src/index_key/cut.rs"
   },
   "controls": {
+    "an_inequality_has_one_range": {
+      "defect": "Claim that one range answers an inequality.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/index_key/cut.rs", "find": "    requires !(relation is NotEq),\n    ensures\n        (keeps_above(", "replace": "    ensures\n        (keeps_above("}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/index_key/cut.rs", "function": "cuts_answer", "category": "postcondition not satisfied"}]
+    },
     "a_strict_start_reads_the_bound": {
       "defect": "A `>` range starts before the entries of its bound, so it reads the rows equal to it.",
       "mutate": [

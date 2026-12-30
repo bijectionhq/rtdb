@@ -20,6 +20,11 @@
     "proof::physical_step::scan_bounds_step": "rust/crates/plan/src/physical_step.rs"
   },
   "controls": {
+    "a_flipped_comparison_keeps_its_side": {
+      "defect": "Report a bound on the left as if the column stood there.",
+      "mutate": [{"file": "rust/crates/plan/src/physical_step.rs", "find": "Some((false, id, n))", "replace": "Some((true, id, n))"}],
+      "expect": [{"file": "rust/crates/plan/src/physical_step.rs", "function": "row_number_key", "category": "postcondition not satisfied"}]
+    },
     "top_k_repeats_the_primary_key": {
       "defect": "The caller admits the same complete orders, but copies the first key into the tie breaker.",
       "mutate": [{

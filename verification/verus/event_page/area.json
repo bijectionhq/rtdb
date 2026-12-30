@@ -25,6 +25,11 @@
     "proof::laws::a_position_reads_back": "verification/verus/event_page/laws.rs"
   },
   "controls": {
+    "rank_without_induction": {
+      "defect": "Compare the ranks of distant rows without the rows between them.",
+      "mutate": [{"file": "rust/crates/format/src/batch/legs.rs", "find": "    if i < j { rank_grows(rows, leg, i, j - 1); }\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/batch/legs.rs", "function": "rank_grows", "category": "postcondition not satisfied"}]
+    },
     "the_first_put_skips_a_document": {
       "defect": "Claim that no put reads the first document of the leg.",
       "mutate": [

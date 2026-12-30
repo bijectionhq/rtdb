@@ -15,6 +15,11 @@
     "proof::laws::a_settled_log_gives_no_reason": "verification/verus/member_log/laws.rs"
   },
   "controls": {
+    "a_paid_job_keeps_the_log_open": {
+      "defect": "Keep the log open for a job that owes nothing.",
+      "mutate": [{"file": "verification/verus/member_log/laws.rs", "find": "    requires !paid(owing),\n{\n    let before = joined(first, owing);", "replace": "{\n    let before = joined(first, owing);"}],
+      "expect": [{"file": "verification/verus/member_log/laws.rs", "function": "an_owing_job_keeps_the_log_open", "category": "assertion failed"}]
+    },
     "one_job_logs_for_another": {
       "defect": "The punctures that one job logged count for a job that logged none.",
       "mutate": [

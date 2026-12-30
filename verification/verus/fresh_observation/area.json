@@ -16,6 +16,11 @@
     "proof::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs"
   },
   "controls": {
+    "a_passed_end_is_still_ahead": {
+      "defect": "Leave one microsecond to an end that already passed.",
+      "mutate": [{"file": "rust/crates/scalar/src/timestamp.rs", "find": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 0 }", "replace": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 1 }"}],
+      "expect": [{"file": "rust/crates/scalar/src/timestamp.rs", "function": "micros_until", "category": "postcondition not satisfied"}]
+    },
     "the_echoed_challenge_is_dropped": {
       "defect": "An answer that echoes a challenge is judged as one without it.",
       "mutate": [

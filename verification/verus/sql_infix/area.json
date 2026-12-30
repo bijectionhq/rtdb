@@ -31,6 +31,11 @@
     "proof::infix_step::JsonAccess::returns_text": "rust/crates/sql/src/infix_step.rs"
   },
   "controls": {
+    "an_operator_takes_its_own_level_again": {
+      "defect": "Let the right operand of an operator take another operator of its level.",
+      "mutate": [{"file": "rust/crates/sql-syntax/src/precedence.rs", "find": "{ Some(right(level)) }", "replace": "{ Some(left(level)) }"}],
+      "expect": [{"file": "rust/crates/sql-syntax/src/precedence.rs", "function": "operand_floor", "category": "postcondition not satisfied"}]
+    },
     "strict_comparison_skips_byte_order": {
       "defect": "A strict less-than comparison skips the mixed byte order used by the inclusive comparison.",
       "mutate": [{"file":"rust/crates/sql/src/infix_step.rs","find":"matches!(op, Plan::Lt | Plan::LtEq | Plan::Gt | Plan::GtEq) && mixed()","replace":"matches!(op, Plan::LtEq | Plan::Gt | Plan::GtEq) && mixed()"}],

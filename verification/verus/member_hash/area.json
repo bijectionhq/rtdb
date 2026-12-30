@@ -16,6 +16,11 @@
     "proof::production::sum_is_total": "rust/crates/query-operators/src/keys/member_hash.rs"
   },
   "controls": {
+    "the_rest_of_the_members_is_unproved": {
+      "defect": "Reduce the total of a set without the total of its other members.",
+      "mutate": [{"file": "rust/crates/query-operators/src/keys/member_hash.rs", "find": "        sum_is_total(rest);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/query-operators/src/keys/member_hash.rs", "function": "sum_is_total", "category": "postcondition not satisfied"}]
+    },
     "the_interval_swaps_its_first_two_fields": {
       "defect": "Mix the day before the month in the interval hash.",
       "mutate": [

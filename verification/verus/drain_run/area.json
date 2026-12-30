@@ -19,6 +19,11 @@
     "proof::laws::a_raised_floor_leaves_its_collection_due": "verification/verus/drain_run/laws.rs"
   },
   "controls": {
+    "a_cut_in_flight_is_parked": {
+      "defect": "Let a park cut its root while another cut is in flight.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/flush/root_basis.rs", "find": "if head.rows_wait || head.times_wait || head.cutting {", "replace": "if head.rows_wait || head.times_wait {"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/flush/root_basis.rs", "function": "park_check", "category": "postcondition not satisfied"}]
+    },
     "a_run_begins_with_the_root": {
       "defect": "A run waits for the root of a head that it never flushed.",
       "mutate": [

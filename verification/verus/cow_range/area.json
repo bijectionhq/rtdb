@@ -16,6 +16,11 @@
     "proof::laws::a_key_has_one_child": "verification/verus/cow_range/laws.rs"
   },
   "controls": {
+    "a_child_is_its_own_neighbour": {
+      "defect": "Compare a child with itself instead of with a later child.",
+      "mutate": [{"file": "verification/verus/cow_range/laws.rs", "find": "        ordered(rows), 0 <= i < j < rows.len(),\n        !lex::before(rows[i].1, key), !lex::before(key, rows[j].0),", "replace": "        ordered(rows), 0 <= i <= j < rows.len(),\n        !lex::before(rows[i].1, key), !lex::before(key, rows[j].0),"}],
+      "expect": [{"file": "verification/verus/cow_range/laws.rs", "function": "a_key_has_one_child", "category": "precondition not satisfied"}]
+    },
     "a_range_starts_at_the_first_row": {
       "defect": "A range of a leaf starts at its first row.",
       "mutate": [

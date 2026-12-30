@@ -23,6 +23,11 @@
     "proof::laws::a_joined_change_adds_what_is_new": "verification/verus/stepped_line/laws.rs"
   },
   "controls": {
+    "the_earlier_changes_are_unproved": {
+      "defect": "Cut a line at a position without the changes before the last.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/history/stepped_line.rs", "find": "            reached_are_upto(rest, through, count);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/history/stepped_line.rs", "function": "reached_are_upto", "category": "postcondition not satisfied"}]
+    },
     "stepped_line_first_in_base": {
       "defect": "The first change leaves the history without advancing the base.",
       "mutate": [{"file": "verification/verus/stepped_line/laws.rs", "find": "stepped(step(base, changes[0].1), changes.skip(1), step)", "replace": "stepped(base, changes.skip(1), step)"}],

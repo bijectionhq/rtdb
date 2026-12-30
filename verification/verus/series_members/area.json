@@ -30,6 +30,11 @@
     "proof::series_members::carry_nanos": "rust/crates/lang/src/series_members.rs"
   },
   "controls": {
+    "the_place_past_the_end_is_an_element": {
+      "defect": "Name an element one past the end of the list.",
+      "mutate": [{"file": "rust/crates/lang/src/places.rs", "find": "subscript - base < count as i128", "replace": "subscript - base <= count as i128"}],
+      "expect": [{"file": "rust/crates/lang/src/places.rs", "function": "element_index", "category": "postcondition not satisfied"}]
+    },
     "a_rising_series_leaves_out_its_start": {
       "defect": "Claim that each member of a rising series lies above its start, though the first member is the start.",
       "mutate": [

@@ -22,6 +22,11 @@
     "proof::laws::a_row_with_a_wanted_value_satisfies_the_membership": "verification/verus/page_skip/laws.rs"
   },
   "controls": {
+    "a_refuted_part_is_unproved": {
+      "defect": "Refute a conjunction without refuting the part that fails.",
+      "mutate": [{"file": "verification/verus/page_skip/laws.rs", "find": "            a_refuted_test_fails(tests@[i], sees, meets, accepts);\n            assert(!holds(tests@[i], accepts));", "replace": "            assert(!holds(tests@[i], accepts));"}],
+      "expect": [{"file": "verification/verus/page_skip/laws.rs", "function": "a_refuted_test_fails", "category": "assertion failed"}]
+    },
     "every_page_leaves_a_value_out": {
       "defect": "Claim that a page has fewer values than rows, also where each row has one.",
       "mutate": [

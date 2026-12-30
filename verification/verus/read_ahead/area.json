@@ -17,6 +17,11 @@
     "proof::laws::two_pages_fit_and_go": "verification/verus/read_ahead/laws.rs"
   },
   "controls": {
+    "the_later_pages_are_unproved": {
+      "defect": "Take the first page from the total without the total of the later pages.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs", "find": "        first_ends(sizes.drop_last());\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs", "function": "first_ends", "category": "postcondition not satisfied"}]
+    },
     "a_large_page_never_starts": {
       "defect": "A page above the bound waits though nothing is in flight.",
       "mutate": [

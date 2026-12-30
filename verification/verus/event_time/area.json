@@ -68,6 +68,11 @@
     "proof::header::EventHeader::rank": "rust/crates/storage-encoding/src/time/header.rs"
   },
   "controls": {
+    "a_passed_end_is_still_ahead": {
+      "defect": "Leave one microsecond to an end that already passed.",
+      "mutate": [{"file": "rust/crates/scalar/src/timestamp.rs", "find": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 0 }", "replace": "if self.0 < end.0 { (end.0 as i128 - self.0 as i128) as u64 } else { 1 }"}],
+      "expect": [{"file": "rust/crates/scalar/src/timestamp.rs", "function": "micros_until", "category": "postcondition not satisfied"}]
+    },
     "epoch_round_trip_drops_the_fraction": {
       "defect": "Return the whole second and lose the offset of a microsecond within it.",
       "mutate": [{"file": "verification/verus/event_time/laws.rs", "find": "    read\n}", "replace": "    Timestamp::epoch_micros(seconds, 0)\n}"}],

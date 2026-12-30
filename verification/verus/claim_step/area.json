@@ -30,6 +30,11 @@
     "proof::laws::a_claim_that_moves_with_its_decision_holds_at_the_new_time": "verification/verus/claim_step/laws.rs"
   },
   "controls": {
+    "a_row_lives_at_its_expiry": {
+      "defect": "Keep a row live at the instant it expires.",
+      "mutate": [{"file": "rust/crates/domain/src/liveness.rs", "find": "Some(end) => end > at,", "replace": "Some(end) => end >= at,"}],
+      "expect": [{"file": "rust/crates/domain/src/liveness.rs", "function": "expiry_live_at", "category": "postcondition not satisfied"}]
+    },
     "split_outside_the_span": {
       "defect": "Split a span at an instant after its end.",
       "mutate": [{"file": "verification/verus/claim_step/laws.rs", "find": "start <= split <= end", "replace": "start <= split, start <= end"}],

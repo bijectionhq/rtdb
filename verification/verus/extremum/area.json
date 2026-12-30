@@ -18,6 +18,11 @@
     "proof::production::zeros_are_transitive": "rust/crates/scalar/src/extremum.rs"
   },
   "controls": {
+    "zeros_need_the_second_step": {
+      "defect": "Order the first and third zero without comparing the second with the third.",
+      "mutate": [{"file": "rust/crates/scalar/src/extremum.rs", "find": "        zero_order(Order::Equal, b, c) != Order::Greater,\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/scalar/src/extremum.rs", "function": "zeros_are_transitive", "category": "postcondition not satisfied"}]
+    },
     "the_zeros_tie": {
       "defect": "MIN over 0.0 and -0.0 is the one that comes first.",
       "mutate": [

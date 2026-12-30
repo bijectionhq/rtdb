@@ -27,6 +27,16 @@
     "proof::laws::every_row_is_on_a_page": "verification/verus/page_cut/laws.rs"
   },
   "controls": {
+    "the_earlier_cuts_are_unproved": {
+      "defect": "Follow two runs of cuts without the cuts before the last.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "        cuts_go_on(ids, weights, limit, left, right.drop_last(), from);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "cuts_go_on", "category": "postcondition not satisfied"}]
+    },
+    "the_earlier_weights_are_unproved": {
+      "defect": "Bound the weight of a prefix without the rows before the last.",
+      "mutate": [{"file": "rust/crates/format/src/trie/page_cut.rs", "find": "        weights_only_add(weights.drop_last(), count);\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/format/src/trie/page_cut.rs", "function": "weights_only_add", "category": "postcondition not satisfied"}]
+    },
     "rejected_cuts_still_bound_pages": {
       "defect": "The page bound admits a rejected sequence of cuts.",
       "mutate": [

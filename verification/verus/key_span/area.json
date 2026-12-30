@@ -39,6 +39,11 @@
     "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs"
   },
   "controls": {
+    "a_walk_stops_at_any_key": {
+      "defect": "Stop a walk at a key that still lies in the span.",
+      "mutate": [{"file": "verification/verus/key_span/laws.rs", "find": "requires lex::before(key@, later@), !ends_above(span.high(), key@),", "replace": "requires lex::before(key@, later@),"}],
+      "expect": [{"file": "verification/verus/key_span/laws.rs", "function": "a_walk_stops_past_the_last_key", "category": "assertion failed"}]
+    },
     "the_expected_key_is_not_cut": {
       "defect": "The whole expected key names the group in place of its prefix.",
       "mutate": [

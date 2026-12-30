@@ -15,6 +15,11 @@
     "proof::laws::a_count_past_every_number_is_the_greatest": "verification/verus/ledger_held/laws.rs"
   },
   "controls": {
+    "an_erase_is_counted_apart": {
+      "defect": "Bound a ledger that the counted erase did not make.",
+      "mutate": [{"file": "verification/verus/ledger_held/laws.rs", "find": "requires is_joined(before, added, after), before.total()", "replace": "requires before.total()"}],
+      "expect": [{"file": "verification/verus/ledger_held/laws.rs", "function": "an_erase_takes_no_more_than_was_counted", "category": "assertion failed"}]
+    },
     "erase_units_not_counted": {
       "defect": "Leave out the units that the family owes for the erase.",
       "mutate": [{"file": "verification/verus/ledger_held/laws.rs", "find": "held.erase_units = units;", "replace": "held.erase_units = 0;"}],

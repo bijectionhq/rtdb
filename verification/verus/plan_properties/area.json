@@ -50,6 +50,11 @@
     "proof::section_access::order_refusal": "rust/crates/typed-plan/src/section_access.rs"
   },
   "controls": {
+    "a_view_forgets_its_evidence": {
+      "defect": "Call a view plain although it needs scoped evidence.",
+      "mutate": [{"file": "rust/crates/typed-plan/src/algebra/properties.rs", "find": "requires scopable(held), !obligations(held).requires_scoped_evidence,", "replace": "requires scopable(held),"}],
+      "expect": [{"file": "rust/crates/typed-plan/src/algebra/properties.rs", "function": "a_view_without_evidence_is_plain", "category": "postcondition not satisfied"}]
+    },
     "a_join_forgets_a_reader": {
       "defect": "A join of a table with row labels and one without is taken for public.",
       "mutate": [

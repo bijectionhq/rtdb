@@ -56,6 +56,11 @@
     "proof::laws::an_invalid_region_cannot_survive_as_detail": "verification/verus/w24_c18_steps/laws.rs"
   },
   "controls": {
+    "a_full_claim_opens_a_table": {
+      "defect": "Open one table more than a claim may hold.",
+      "mutate": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "find": "count < MAX_CLAIM_TABLES", "replace": "count <= MAX_CLAIM_TABLES"}],
+      "expect": [{"file": "rust/crates/domain/src/claim/footprint/limits.rs", "function": "may_open_table", "category": "postcondition not satisfied"}]
+    },
     "shared_directory_means_zero": {
       "defect": "Assume matching directory names always identify partition zero.",
       "mutate": [{"file": "verification/verus/w24_c18_steps/laws.rs", "find": "ensures a == b", "replace": "ensures a == 0 && b == 0"}],

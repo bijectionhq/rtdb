@@ -21,6 +21,11 @@
     "proof::laws::a_row_that_can_join_is_seen": "verification/verus/footprint_touch/laws.rs"
   },
   "controls": {
+    "every_row_is_foreign": {
+      "defect": "Call a row foreign that the footprint draws.",
+      "mutate": [{"file": "verification/verus/footprint_touch/laws.rs", "find": "made_by_read(parts@, asked, reached), !draws(parts@, asked, reached), asked.grows ==> reached,\n{\n    let out = touches(parts, asked);\n    assert(!out);", "replace": "made_by_read(parts@, asked, reached), asked.grows ==> reached,\n{\n    let out = touches(parts, asked);\n    assert(!out);"}],
+      "expect": [{"file": "verification/verus/footprint_touch/laws.rs", "function": "a_foreign_row_touches_nothing", "category": "assertion failed"}]
+    },
     "a_standing_place_is_not_planned": {
       "defect": "The plan ignores that the enumeration found the place.",
       "mutate": [

@@ -14,6 +14,11 @@
     "proof::laws::a_conservative_page_is_opened": "verification/verus/zone_skip/laws.rs"
   },
   "controls": {
+    "the_empty_slot_is_closed": {
+      "defect": "Find an empty slot among the closed ones.",
+      "mutate": [{"file": "verification/verus/zone_skip/laws.rs", "find": "requires slots & !closed == 0, slots & slot == slot, slot != 0,", "replace": "requires slots & !closed == 0, slots & slot == slot,"}],
+      "expect": [{"file": "verification/verus/zone_skip/laws.rs", "function": "a_closed_slot", "category": "postcondition not satisfied"}]
+    },
     "each_page_is_skipped": {
       "defect": "a page is skipped although it may have an answer",
       "mutate": [
