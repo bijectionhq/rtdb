@@ -5,8 +5,6 @@
 //! The bridge lends each callback its input slices and output storage only for that call.
 
 use std::{cell::Cell, ffi::c_void};
-use parking_lot::Mutex;
-use zeroize::Zeroizing;
 use crate::{RtdbSlice, errors, fault::{Answer, Fault}};
 
 /// Names a key of the host for one of its callbacks.
@@ -54,6 +52,7 @@ thread_local! {
 }
 
 /// Refuses a call that a callback makes on its own thread. It could wait for a lock that its caller holds.
+#[forbid(unsafe_code)]
 pub(crate) fn refuse_reentry() -> Answer<()> {
     if IN_CALLBACK.get() {
         return Err(Fault::refused(errors::REENTRANT_CALL, "A callback of the keystore must not call the library"));
@@ -61,6 +60,7 @@ pub(crate) fn refuse_reentry() -> Answer<()> {
     Ok(())
 }
 
+#[forbid(unsafe_code)]
 fn in_callback<T>(call: impl FnOnce() -> T) -> T {
     let before = IN_CALLBACK.replace(true);
     let answer = call();
@@ -68,96 +68,116 @@ fn in_callback<T>(call: impl FnOnce() -> T) -> T {
     answer
 }
 
+#[forbid(unsafe_code)]
 fn borrowed(bytes: &[u8]) -> RtdbSlice { RtdbSlice { data: bytes.as_ptr(), length: bytes.len() } }
 
 /// A key of the host.
 pub(crate) struct HostKey<'a> { pub id: &'a [u8], pub algorithm: u32 }
 
-/// Ownership begins before the remaining callbacks are validated.
-struct HostContext<'call> {
-    _scope: crate::boundary::CallScope<'call>,
-    ctx: *mut c_void,
-    release: Release,
-}
+pub(crate) use callbacks::Bridge;
 
-enum Request<'a> {
-    Wrap { directory_key: &'a [u8; 32], out: &'a mut [u8], written: &'a mut usize },
-    Unwrap { wrapped: &'a [u8], out: &'a mut [u8; 32] },
-}
+// Only adoption can pair a host context with the callbacks that operate on it.
+mod callbacks {
+    use parking_lot::Mutex;
+    use zeroize::Zeroizing;
 
-pub(crate) struct Bridge<'call> {
-    host: HostContext<'call>,
-    wrap: Wrap,
-    unwrap: Unwrap,
-    /// The host answers one call at a time.
-    calling: Mutex<()>,
-}
+    use super::{Answer, Fault, HostKey, MAX_WRAPPED, Release, RtdbKey, RtdbKeystore, Unwrap, Wrap};
+    use super::{borrowed, c_void, errors, in_callback};
 
-impl<'call> Bridge<'call> {
-    /// Consumes the call's one offer of a host context before validating callbacks.
-    #[forbid(unsafe_code)]
-    pub(crate) fn adopt(argument: crate::boundary::Argument<'call, *const RtdbKeystore>) -> Answer<Self> {
-        let (RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. }, scope) = argument.into_keystore()?;
-        let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
-        let release = release.ok_or_else(|| invalid("The keystore has no release"))?;
-        let host = HostContext { _scope: scope, ctx, release };
-        let (Some(_), Some(_), Some(wrap), Some(unwrap)) = (sign, agree, wrap, unwrap) else {
-            return Err(invalid("Only destroy may be null"));
-        };
-        Ok(Self { host, wrap, unwrap, calling: Mutex::new(()) })
+    /// Ownership begins before the remaining callbacks are validated.
+    struct HostContext<'call> {
+        _scope: crate::boundary::CallScope<'call>,
+        ctx: *mut c_void,
+        release: Release,
     }
 
-    fn call(&self, key: &HostKey<'_>, context: &[u8], request: Request<'_>) -> Answer<()> {
-        let key = RtdbKey { id: borrowed(key.id), algorithm: key.algorithm };
-        let context = borrowed(context);
-        let _calling = self.calling.lock();
-        // SAFETY: the bridge owns the live context and serializes its callbacks.
-        // Each request lends disjoint buffers through the call. The host writes
-        // at most the supplied capacity for wrap and exactly 32 bytes for unwrap.
-        #[allow(unsafe_code)]
-        let status = in_callback(|| unsafe {
-            match request {
-                Request::Wrap { directory_key, out, written } => {
-                    (self.wrap)(self.host.ctx, key, context, directory_key.as_ptr(), out.as_mut_ptr(), out.len(), written)
+    enum Request<'a> {
+        Wrap { directory_key: &'a [u8; 32], out: &'a mut [u8; MAX_WRAPPED], written: &'a mut usize },
+        Unwrap { wrapped: &'a [u8], out: &'a mut [u8; 32] },
+    }
+
+    pub(crate) struct Bridge<'call> {
+        host: HostContext<'call>,
+        wrap: Wrap,
+        unwrap: Unwrap,
+        /// The host answers one call at a time.
+        calling: Mutex<()>,
+    }
+
+    impl<'call> Bridge<'call> {
+        /// Consumes the call's one offer of a host context before validating callbacks.
+        #[forbid(unsafe_code)]
+        pub(crate) fn adopt(argument: crate::boundary::Argument<'call, *const RtdbKeystore>) -> Answer<Self> {
+            let (RtdbKeystore { ctx, release, sign, agree, wrap, unwrap, .. }, scope) = argument.into_keystore()?;
+            let invalid = |message: &'static str| Fault::refused(errors::INVALID_KEYSTORE, message);
+            let release = release.ok_or_else(|| invalid("The keystore has no release"))?;
+            let host = HostContext { _scope: scope, ctx, release };
+            let (Some(_), Some(_), Some(wrap), Some(unwrap)) = (sign, agree, wrap, unwrap) else {
+                return Err(invalid("Only destroy may be null"));
+            };
+            Ok(Self { host, wrap, unwrap, calling: Mutex::new(()) })
+        }
+
+        fn call(&self, key: &HostKey<'_>, context: &[u8], request: Request<'_>) -> Answer<()> {
+            #[forbid(unsafe_code)]
+            let (key, context, _calling) = (
+                RtdbKey { id: borrowed(key.id), algorithm: key.algorithm },
+                borrowed(context),
+                self.calling.lock(),
+            );
+            // SAFETY: the bridge owns the live context and serializes its callbacks.
+            // Each request lends disjoint buffers through the call. The host writes
+            // at most the supplied capacity for wrap and exactly 32 bytes for unwrap.
+            #[allow(unsafe_code)]
+            let status = in_callback(|| unsafe {
+                match request {
+                    Request::Wrap { directory_key, out, written } => {
+                        (self.wrap)(self.host.ctx, key, context, directory_key.as_ptr(), out.as_mut_ptr(), out.len(), written)
+                    }
+                    Request::Unwrap { wrapped, out } => {
+                        (self.unwrap)(self.host.ctx, key, context, borrowed(wrapped), out.as_mut_ptr())
+                    }
                 }
-                Request::Unwrap { wrapped, out } => {
-                    (self.unwrap)(self.host.ctx, key, context, borrowed(wrapped), out.as_mut_ptr())
+            });
+            #[forbid(unsafe_code)]
+            {
+                match status {
+                    0 => Ok(()),
+                    1 => Err(Fault::refused(errors::KEYSTORE_REFUSED, "The keystore refused the call")),
+                    status => Err(Fault::failed(errors::KEYSTORE_FAILED, format!("The keystore answered {status}"))),
                 }
             }
-        });
-        match status {
-            0 => Ok(()),
-            1 => Err(Fault::refused(errors::KEYSTORE_REFUSED, "The keystore refused the call")),
-            status => Err(Fault::failed(errors::KEYSTORE_FAILED, format!("The keystore answered {status}"))),
+        }
+
+        #[forbid(unsafe_code)]
+        pub(crate) fn wrap(&self, key: &HostKey<'_>, context: &[u8], directory_key: &[u8; 32]) -> Answer<Vec<u8>> {
+            let mut wrapped = Box::new([0; MAX_WRAPPED]);
+            let mut written = 0;
+            self.call(key, context, Request::Wrap { directory_key, out: &mut wrapped, written: &mut written })?;
+            if written == 0 || written > MAX_WRAPPED {
+                return Err(Fault::failed(errors::KEYSTORE_FAILED, "The keystore wrote no wrapped key, or one that is too long"));
+            }
+            let wrapped: Box<[u8]> = wrapped;
+            let mut wrapped = wrapped.into_vec();
+            wrapped.truncate(written);
+            Ok(wrapped)
+        }
+
+        #[forbid(unsafe_code)]
+        pub(crate) fn unwrap(&self, key: &HostKey<'_>, context: &[u8], wrapped: &[u8]) -> Answer<Zeroizing<[u8; 32]>> {
+            let mut directory_key = Zeroizing::new([0; 32]);
+            self.call(key, context, Request::Unwrap { wrapped, out: &mut directory_key })?;
+            Ok(directory_key)
         }
     }
 
-    #[forbid(unsafe_code)]
-    pub(crate) fn wrap(&self, key: &HostKey<'_>, context: &[u8], directory_key: &[u8; 32]) -> Answer<Vec<u8>> {
-        let mut wrapped = vec![0; MAX_WRAPPED];
-        let mut written = 0;
-        self.call(key, context, Request::Wrap { directory_key, out: &mut wrapped, written: &mut written })?;
-        if written == 0 || written > MAX_WRAPPED {
-            return Err(Fault::failed(errors::KEYSTORE_FAILED, "The keystore wrote no wrapped key, or one that is too long"));
+    impl Drop for HostContext<'_> {
+        fn drop(&mut self) {
+            // SAFETY: adoption acquired this context once. Exclusive drop follows
+            // the last callback, including when validation refused the table.
+            #[allow(unsafe_code)]
+            in_callback(|| unsafe { (self.release)(self.ctx) });
         }
-        wrapped.truncate(written);
-        Ok(wrapped)
-    }
-
-    #[forbid(unsafe_code)]
-    pub(crate) fn unwrap(&self, key: &HostKey<'_>, context: &[u8], wrapped: &[u8]) -> Answer<Zeroizing<[u8; 32]>> {
-        let mut directory_key = Zeroizing::new([0; 32]);
-        self.call(key, context, Request::Unwrap { wrapped, out: &mut directory_key })?;
-        Ok(directory_key)
-    }
-}
-
-impl Drop for HostContext<'_> {
-    fn drop(&mut self) {
-        // SAFETY: adoption acquired this context once. Exclusive drop follows
-        // the last callback, including when validation refused the table.
-        #[allow(unsafe_code)]
-        in_callback(|| unsafe { (self.release)(self.ctx) });
     }
 }
 
@@ -243,6 +263,29 @@ mod tests {
         assert_eq!(seen.released.load(Ordering::Relaxed), 1);
         assert_eq!(seen.guarded_releases.load(Ordering::Relaxed), 1);
         assert!(refuse_reentry().is_ok());
+    }
+
+    #[test]
+    fn wrap_lends_the_full_abi_capacity_and_accepts_the_last_byte() {
+        unsafe extern "C" fn fill(
+            _: *mut c_void, _: RtdbKey, _: RtdbSlice, _: *const u8, out: *mut u8, capacity: usize, written: *mut usize,
+        ) -> i32 {
+            if capacity != 4096 { return 3; }
+            // SAFETY: the bridge lends capacity writable bytes and a separate length slot.
+            unsafe {
+                out.write_bytes(0xa5, capacity);
+                *written = capacity;
+            }
+            0
+        }
+
+        let seen = Seen::default();
+        let keys = RtdbKeystore { wrap: Some(fill), ..callbacks(&seen) };
+        let key = HostKey { id: b"host", algorithm: WRAP_AES_256_GCM };
+        // SAFETY: the table and Seen remain live through release.
+        let wrapped = unsafe { with_keys(&keys, |bridge| bridge.unwrap().wrap(&key, b"context", &[7; 32])) };
+        assert_eq!(wrapped.unwrap(), vec![0xa5; 4096]);
+        assert_eq!(seen.released.load(Ordering::Relaxed), 1);
     }
 
     #[test]
