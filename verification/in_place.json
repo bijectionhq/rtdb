@@ -327,6 +327,7 @@
         "rtdb_adapter_api::typed::spatial_step::relation_tag_step": "rust/crates/adapter-api/src/typed/spatial_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::predicate_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::filter_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+        "rtdb_adapter_api::typed::encode::shape_step::rank_page_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::row_page_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::join_source_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
         "rtdb_adapter_api::typed::encode::shape_step::series_direction_step": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
@@ -1211,6 +1212,34 @@
           "find": "key, side: *side }",
           "replace": "key, side: KeysetSide::After }",
           "defect": "Encode an inclusive upper bound as an exclusive lower bound."
+        },
+        "adapter_rank_page_text_index": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::rank_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "source: RankSource::Text(query),",
+          "replace": "source: RankSource::Text(index),",
+          "defect": "Search the index name instead of the supplied text."
+        },
+        "adapter_rank_page_vector_bound": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::rank_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "near: *near, within: *within",
+          "replace": "near: *near, within: None",
+          "defect": "Drop the vector distance ceiling."
+        },
+        "adapter_rank_page_vector_mode": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::rank_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "near: *near, within: *within",
+          "replace": "near: None, within: *within",
+          "defect": "Forget explicit exact ranking on the left of a join."
+        },
+        "adapter_rank_page_spatial_limit": {
+          "function": "rtdb_adapter_api::typed::encode::shape_step::rank_page_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/shape_step.rs",
+          "find": "limit: *limit, after, source: RankSource::Spatial(area)",
+          "replace": "limit: 0, after, source: RankSource::Spatial(area)",
+          "defect": "Replace a spatial page limit with the default."
         },
         "adapter_row_page_drops_stamp": {
           "function": "rtdb_adapter_api::typed::encode::shape_step::row_page_step",

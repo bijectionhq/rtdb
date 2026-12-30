@@ -2,12 +2,12 @@
 
 use rtdb_read::{
     filter::{Column, Filter, KeyInputs, Keyset, KeysetSide, OrderKey},
-    query::{Projection, SeriesDirection, Shape, SpatialArea},
+    query::{Nearness, Projection, RankedCursor, SeriesDirection, Shape, SpatialArea},
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use rtdb_schema::model::Value;
+use rtdb_schema::model::{F32, F64, Value};
 use super::super::comparison_step;
 use super::encode_step::{self, JoinSource};
 
@@ -119,6 +119,62 @@ pub(super) fn row_page_step(shape: &Shape) -> Option<(&Projection, u32, RowSourc
         | Shape::Total { .. } | Shape::Text { .. } | Shape::Vector { .. } | Shape::Spatial { .. }
         | Shape::Fuse { .. } | Shape::SpatialJoin { .. } | Shape::CorrelatedSpatialJoin { .. }
         | Shape::NearestJoin { .. } => None,
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum RankSource<'a> {
+    Text(&'a String),
+    Vector { probe: &'a [F32], near: Option<Nearness>, within: Option<F64> },
+    Spatial(&'a SpatialArea),
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) struct RankPage<'a> {
+    pub index: &'a String,
+    pub project: &'a Projection,
+    pub limit: u32,
+    pub after: &'a Option<RankedCursor>,
+    pub source: RankSource<'a>,
+}
+
+/// A standalone ranking and the left ranking of a join carry the same page.
+/// Fusion has component predicates and cannot stand for a single ranking.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match *shape {
+        Shape::Text { index, query, project, limit, after } =>
+            out matches Some(page) && *page.index == index && *page.project == project
+                && page.limit == limit && *page.after == after
+                && (page.source matches RankSource::Text(text) && *text == query),
+        Shape::Vector { index, vector, near, project, limit, after, within } =>
+            out matches Some(page) && *page.index == index && *page.project == project
+                && page.limit == limit && *page.after == after
+                && (page.source matches RankSource::Vector { probe, near: mode, within: bound }
+                    && probe@ == vector@ && mode == near && bound == within),
+        Shape::Spatial { index, area, project, limit, after } =>
+            out matches Some(page) && *page.index == index && *page.project == project
+                && page.limit == limit && *page.after == after
+                && (page.source matches RankSource::Spatial(region) && *region == area),
+        _ => out is None,
+    },
+))]
+pub(super) fn rank_page_step(shape: &Shape) -> Option<RankPage<'_>> {
+    match shape {
+        Shape::Text { index, query, project, limit, after } => Some(RankPage {
+            index, project, limit: *limit, after, source: RankSource::Text(query),
+        }),
+        Shape::Vector { index, vector, near, project, limit, after, within } => Some(RankPage {
+            index, project, limit: *limit, after,
+            source: RankSource::Vector { probe: vector.as_slice(), near: *near, within: *within },
+        }),
+        Shape::Spatial { index, area, project, limit, after } => Some(RankPage {
+            index, project, limit: *limit, after, source: RankSource::Spatial(area),
+        }),
+        Shape::Fuse { .. } | Shape::Rows { .. } | Shape::UnitRows { .. } | Shape::PrimaryRows { .. }
+        | Shape::StrictScan { .. } | Shape::Describe | Shape::InstantSeries { .. } | Shape::Count
+        | Shape::CompleteCount | Shape::CountContributors(_) | Shape::Aggregate { .. }
+        | Shape::CompleteGroups { .. } | Shape::Total { .. } | Shape::SpatialJoin { .. }
+        | Shape::CorrelatedSpatialJoin { .. } | Shape::NearestJoin { .. } => None,
     }
 }
 

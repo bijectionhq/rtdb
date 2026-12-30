@@ -427,7 +427,7 @@ fn join_right_to_wire(right: &JoinRight) -> Result<proto::query::spatial_join::R
 }
 
 /// Keep the row order distinct from text queries and reject nested compositions before encoding.
-fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
+fn join_selection_to_wire(shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
     use encode_step::JoinSelection;
     use proto::query::nearest_join::Left;
     match encode_step::join_selection_step(shape_step::join_source_step(shape), rtdb_read::query::JOIN_LEFT_ROWS, super::JOIN_ROWS.as_bytes()) {
@@ -436,22 +436,33 @@ fn join_selection_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::
             query: serde_json::to_string(order).map_err(|_| invalid("invalid join row order"))?,
             project: Some(projection_to_wire(project)), limit, after: None,
         })),
-        JoinSelection::Rank(rank) => nearest_rank_to_wire(query, rank),
+        JoinSelection::Rank(rank) => {
+            rank.join_left_limit().map_err(Status::invalid_argument)?;
+            let page = shape_step::rank_page_step(rank).ok_or_else(|| invalid("invalid join left ranking"))?;
+            single_rank_to_wire(page)
+        }
         JoinSelection::Reserved => Err(invalid("reserved join row tag")),
         JoinSelection::Unsupported => Err(invalid("a join left page requires ordered rows or a single ranking without a cursor")),
     }
 }
 
-fn nearest_rank_to_wire(query: &Query, shape: &Shape) -> Result<proto::query::nearest_join::Left, Status> {
-    use proto::query::{Shape as Wire, nearest_join::Left};
-    shape.join_left_limit().map_err(Status::invalid_argument)?;
-    let ranked = Query { predicate: query.predicate.clone(), shape: shape.clone(), staged: Default::default(), section_after: None };
-    match ranked_shape(&ranked)? {
-        Some(Wire::Text(text)) => Ok(Left::Text(text)),
-        Some(Wire::Vector(vector)) => Ok(Left::Vector(vector)),
-        Some(Wire::Spatial(spatial)) => Ok(Left::Spatial(spatial)),
-        _ => Err(invalid("invalid join left ranking")),
-    }
+fn single_rank_to_wire(page: shape_step::RankPage<'_>) -> Result<proto::query::nearest_join::Left, Status> {
+    use proto::query::{self as q, nearest_join::Left};
+    use shape_step::RankSource;
+    let index = page.index.clone();
+    let project = Some(projection_to_wire(page.project));
+    let limit = page.limit;
+    let after = page.after.as_ref().map(ranked_cursor_to_wire);
+    Ok(match page.source {
+        RankSource::Text(query) => Left::Text(q::Text { index, query: query.clone(), project, limit, after }),
+        RankSource::Vector { probe, near, within } => Left::Vector(q::Vector {
+            index, vector: probe.iter().map(|value| value.0).collect(), project, limit, after,
+            nearness: near.map(nearness_to_wire), within: within.map(|distance| distance.0),
+        }),
+        RankSource::Spatial(area) => Left::Spatial(q::Spatial {
+            index, area: Some(area_to_wire(area)?), project, limit, after,
+        }),
+    })
 }
 
 /// Encode a typed query with a previously sealed section continuation when the read is resumed.
@@ -538,32 +549,8 @@ fn aggregate_shape(shape: &Shape) -> Option<proto::query::Shape> {
 }
 
 fn ranked_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
-    use proto::query as q;
-    let projected = |project: &Projection| Some(projection_to_wire(project));
+    use proto::query::{self as q, nearest_join::Left};
     Ok(Some(match &query.shape {
-        Shape::Text { index, query, project, limit, after } => q::Shape::Text(q::Text {
-            index: index.clone(),
-            query: query.clone(),
-            project: projected(project),
-            limit: *limit,
-            after: after.as_ref().map(ranked_cursor_to_wire),
-        }),
-        Shape::Vector { index, vector, near, project, limit, after, within } => q::Shape::Vector(q::Vector {
-            index: index.clone(),
-            vector: vector.iter().map(|value| value.0).collect(),
-            project: projected(project),
-            limit: *limit,
-            nearness: near.map(nearness_to_wire),
-            after: after.as_ref().map(ranked_cursor_to_wire),
-            within: within.map(|within| within.0),
-        }),
-        Shape::Spatial { index, area, project, limit, after } => q::Shape::Spatial(q::Spatial {
-            index: index.clone(),
-            area: Some(area_to_wire(area)?),
-            project: projected(project),
-            limit: *limit,
-            after: after.as_ref().map(ranked_cursor_to_wire),
-        }),
         Shape::Fuse { components, limit, after } => {
             query.check_fuse().map_err(rtdb_wire::status::Status::invalid_argument)?;
             q::Shape::Fuse(q::Fuse {
@@ -571,7 +558,14 @@ fn ranked_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
                 limit: *limit, after: after.as_ref().map(ranked_cursor_to_wire),
             })
         }
-        _ => return Ok(None),
+        shape => {
+            let Some(page) = shape_step::rank_page_step(shape) else { return Ok(None) };
+            match single_rank_to_wire(page)? {
+                Left::Text(text) => q::Shape::Text(text),
+                Left::Vector(vector) => q::Shape::Vector(vector),
+                Left::Spatial(spatial) => q::Shape::Spatial(spatial),
+            }
+        }
     }))
 }
 
@@ -594,25 +588,25 @@ fn join_shape(query: &Query) -> Result<Option<proto::query::Shape>, Status> {
                 .ok_or_else(|| invalid("missing correlated spatial origin"))?;
             let code = spatial_relation_to_wire(*relation, *distance_m)?;
             correlated_join_to_wire(
-                query, left, format!("{}{code}:{origin}", super::JOIN_REGION), right,
+                left, format!("{}{code}:{origin}", super::JOIN_REGION), right,
                 *distance_m, *limit, after.as_ref(),
             )?
         }
         Shape::NearestJoin { left, origin, right, radius_m, per, after } => {
             let origin = join_name_step(origin, JoinName::NearestOrigin(super::JOIN_REGION.as_bytes()))
                 .ok_or_else(|| invalid("reserved correlated spatial origin"))?;
-            correlated_join_to_wire(query, left, origin.to_owned(), right, *radius_m, *per, after.as_ref())?
+            correlated_join_to_wire(left, origin.to_owned(), right, *radius_m, *per, after.as_ref())?
         }
         _ => return Ok(None),
     }))
 }
 
 fn correlated_join_to_wire(
-    query: &Query, left: &Shape, origin: String, right: &JoinRight,
+    left: &Shape, origin: String, right: &JoinRight,
     radius: Option<super::F64>, per: u32, after: Option<&rtdb_read::query::JoinCursor>,
 ) -> Result<proto::query::Shape, Status> {
     Ok(proto::query::Shape::NearestJoin(proto::query::NearestJoin {
-        left: Some(join_selection_to_wire(query, left)?),
+        left: Some(join_selection_to_wire(left)?),
         origin,
         right: Some(join_right_to_wire(right)?),
         radius_m: radius.map(|distance| distance.0),
@@ -727,6 +721,35 @@ mod tests {
         let ranking = text("rows2");
         assert!(matches!(select(&ranking), JoinSelection::Rank(original) if original == &ranking));
         assert!(matches!(select(&Shape::Count), JoinSelection::Unsupported));
+    }
+
+    #[test]
+    fn exact_vector_pages_keep_the_same_probe_and_ceiling_on_a_join() {
+        use proto::query::{Shape as Wire, nearest_join::Left};
+        use rtdb_schema::model::{F32, F64, TableName};
+
+        let query = Query {
+            predicate: Predicate {
+                table: TableName::new("app", "vectors").unwrap(),
+                partition_in: BTreeSet::new(), partition_prefixes: BTreeSet::new(),
+                valid: ValidSelect::All, filter: None,
+            },
+            shape: Shape::Vector {
+                index: "embedding".into(), vector: vec![F32(1.0), F32(-0.5)],
+                near: Some(Nearness::Exact), within: Some(F64(0.0)),
+                project: Projection::Expiry, limit: 3, after: None,
+            },
+            staged: Default::default(), section_after: None,
+        };
+        let Some(Wire::Vector(page)) = query_to_wire(&query, None).unwrap().shape else { panic!() };
+        assert_eq!(page.index, "embedding");
+        assert_eq!(page.vector, vec![1.0, -0.5]);
+        assert_eq!(page.nearness, Some(nearness_to_wire(Nearness::Exact)));
+        assert_eq!(page.within, Some(0.0));
+        assert_eq!(page.project, Some(projection_to_wire(&Projection::Expiry)));
+        assert_eq!(page.limit, 3);
+        assert_eq!(join_selection_to_wire(&query.shape).unwrap(), Left::Vector(page));
+        assert!(shape_step::rank_page_step(&Shape::Fuse { components: vec![], limit: 3, after: None }).is_none());
     }
 
     #[test]

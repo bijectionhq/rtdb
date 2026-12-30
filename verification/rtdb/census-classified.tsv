@@ -676,24 +676,24 @@ rust/crates/adapter-api/src/typed/encode.rs	join_area_to_wire	shell	gives each a
 rust/crates/adapter-api/src/typed/encode.rs	join_cursor_to_wire	shell	copies the fields of a cursor
 rust/crates/adapter-api/src/typed/encode.rs	join_left_to_wire	shell	Encodes the ranked or ordered position of the left side.
 rust/crates/adapter-api/src/typed/encode.rs	join_right_to_wire	shell	maps the parts of the right side
-rust/crates/adapter-api/src/typed/encode.rs	join_selection_to_wire	shell	Renders the ordered row fields or passes the original ranking selected by join_selection_step to its page checks.
+rust/crates/adapter-api/src/typed/encode.rs	join_selection_to_wire	shell	Renders ordered rows or checks join_left_limit before encoding the original rank_page_step selection.
 rust/crates/adapter-api/src/typed/encode.rs	join_shape	shell	Passes each correlated origin through join_name_step before encoding its relation and operands.
 rust/crates/adapter-api/src/typed/encode.rs	keyset_bound_to_wire	shell	Projects the order and passes the encoded key and original side to wire_keyset_step.
 rust/crates/adapter-api/src/typed/encode.rs	measure_to_wire	shell	one wire form for each measure
 rust/crates/adapter-api/src/typed/encode.rs	membership_range_to_wire	shell	maps the two optional endpoints through membership_tuple_to_wire
 rust/crates/adapter-api/src/typed/encode.rs	membership_tuple_to_wire	shell	maps each tuple element through value_to_wire
-rust/crates/adapter-api/src/typed/encode.rs	nearest_rank_to_wire	shell	Checks join_left_limit and projects ranked_shape into a single ranking for the shared join envelope.
 rust/crates/adapter-api/src/typed/encode.rs	nearness_to_wire	shell	packs the exact marker or supplied recall value into the vector oneof
 rust/crates/adapter-api/src/typed/encode.rs	order_to_wire	shell	copies each column and sort direction into a protobuf order key
 rust/crates/adapter-api/src/typed/encode.rs	predicate_to_wire	shell	passes the encoded table, places, families, time and filter to guarded_message
 rust/crates/adapter-api/src/typed/encode.rs	projection_to_wire	shell	packs all, expiry or column names into the corresponding projection oneof
 rust/crates/adapter-api/src/typed/encode.rs	query_to_wire	shell	Checks the continuation before projecting the shape and keeps Describe outside the data envelope.
 rust/crates/adapter-api/src/typed/encode.rs	rank_to_wire	shell	one wire form for each ranking
-rust/crates/adapter-api/src/typed/encode.rs	ranked_shape	shell	Copies ranking parameters and checks fusion before encoding its components.
+rust/crates/adapter-api/src/typed/encode.rs	ranked_shape	shell	Checks fusion before encoding its components and renders single rankings selected by rank_page_step.
 rust/crates/adapter-api/src/typed/encode.rs	registry_to_wire	shell	copies the fields of a registry
 rust/crates/adapter-api/src/typed/encode.rs	row_shape	shell	Renders the projection, limit and page source selected by row_page_step with the corresponding keyset or cell window.
 rust/crates/adapter-api/src/typed/encode.rs	selection_to_wire	shell	Copies the selection and renders the ID flag and optional column list from change_fields.
 rust/crates/adapter-api/src/typed/encode.rs	selector_to_wire	shell	one wire form for each selector
+rust/crates/adapter-api/src/typed/encode.rs	single_rank_to_wire	shell	Copies the page and operands selected by rank_page_step into the shared text, vector or spatial payload.
 rust/crates/adapter-api/src/typed/encode.rs	spatial_relation_to_wire	shell	Checks the supplied distance before encoding the relation with relation_tag_step.
 rust/crates/adapter-api/src/typed/encode.rs	staged_to_wire	shell	Encodes only the rows or series returned by staged_step and renders its mixed overlay refusal.
 rust/crates/adapter-api/src/typed/encode.rs	summary_shape	shell	Projects counts, ranges, live minima, contributor handles and expiry bounds.
