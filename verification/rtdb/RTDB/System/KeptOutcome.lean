@@ -283,6 +283,17 @@ theorem applied_iff_success (reply : Reply) (maintains publishes : Bool) :
       kindOf reply maintains publishes ∈ [Kind.append, Kind.maintenance, Kind.publication] := by
   cases reply <;> cases maintains <;> cases publishes <;> simp [wasApplied, kindOf]
 
+/-- A guard commitment leaves the premises out of the replayable submission. -/
+def exposesWhole (reply : Reply) (guarded : Bool) : Bool :=
+  wasApplied reply && !guarded
+
+theorem whole_iff_unguarded_success (reply : Reply) (guarded maintains publishes : Bool) :
+    exposesWhole reply guarded = true ↔
+      kindOf reply maintains publishes ∈ [Kind.append, Kind.maintenance, Kind.publication] ∧
+      guarded = false := by
+  rw [← applied_iff_success reply maintains publishes]
+  simp [exposesWhole]
+
 /-- What a record of the log carries, and the stored field that tells it. -/
 inductive Carries (Op : Type)
   /-- No transaction batch: a beacon, a reservation or an extension by its header, a restore by its section. -/

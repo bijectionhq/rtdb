@@ -12,5 +12,12 @@
     "find": "Answered::Full => false,",
     "replace": "Answered::Full => true,",
     "theorem": "link_was_applied"
+  },
+  {
+    "name": "a_guarded_application_reads_as_whole",
+    "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+    "find": "was_applied(answered) && !guarded",
+    "replace": "was_applied(answered) && guarded",
+    "theorem": "link_sole_spec"
   }
 ]

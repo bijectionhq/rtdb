@@ -207951,6 +207951,7 @@
         "rtdb_tx_derive::family::request::kept_arm::Answered::kept": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::kept_arm::applied": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::kept_arm::kind_of": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+        "rtdb_tx_derive::family::request::kept_arm::sole": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
         "rtdb_tx_derive::family::request::placed::bind": "rust/crates/tx-derive/src/family/request/placed.rs",
         "rtdb_tx_derive::family::request::placed::split_place": "rust/crates/tx-derive/src/family/request/placed.rs",
         "rtdb_tx_derive::family::request::recorded::precomputed_fields": "rust/crates/tx-derive/src/family/request/recorded.rs",
@@ -209310,6 +209311,13 @@
           "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "find": "        Answered::Applied => Some(ops),",
           "replace": "        Answered::Applied => None,"
+        },
+        "tx_sole_accepts_denials": {
+          "function": "rtdb_tx_derive::family::request::kept_arm::sole",
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "Answered::Applied => if guarded { None } else { Some(submit) },\n        Answered::Full | Answered::Refused => None,",
+          "replace": "Answered::Applied => if guarded { None } else { Some(submit) },\n        Answered::Full | Answered::Refused => Some(submit),",
+          "defect": "A denied submission is exposed as a whole applied submission."
         },
         "tx_precomputed_fields": {
           "function": "rtdb_tx_derive::family::request::recorded::precomputed_fields",

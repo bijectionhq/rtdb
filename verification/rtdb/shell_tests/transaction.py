@@ -2632,6 +2632,9 @@ class TransactionShellTests(ShellCase):
              "Self::body_of(request, canonical, answered, precomputed)", "Self::body_of(request, canonical, answered, None)"),
             ("the recorded body selects the supplied commitments using the retained arm decision",
              "precomputed_fields(kept, parts.premises, parts.primary)", "precomputed_fields(!kept, parts.premises, parts.primary)"),
+            ("whole submission selection uses the recorded answer and guard commitment",
+             "kept_arm::sole(self.answered, self.premises.is_some(), &self.submit)",
+             "kept_arm::sole(self.answered, false, &self.submit)"),
             ("an ordinary request leaves its commitment alone",
              "chain_update(canonical.as_bytes())", "chain_update([])"),
         ):

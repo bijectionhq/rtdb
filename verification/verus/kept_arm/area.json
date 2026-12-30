@@ -1,5 +1,5 @@
 {
-  "summary": "Classify recorded submissions by outcome, principal and publication manifest.",
+  "summary": "Classify recorded submissions and select applied operations and whole unguarded submissions.",
   "caller_sources": [
     "rust/crates/tx-derive/src/family/request/recorded.rs"
   ],
@@ -9,6 +9,7 @@
   "required_functions": {
     "proof::kept_arm::Answered::kept": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::kept_arm::applied": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+    "proof::kept_arm::sole": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::kept_arm::kind_of": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
     "proof::laws::only_an_applied_client_submission_is_an_append": "verification/verus/kept_arm/laws.rs"
   },
@@ -43,6 +44,23 @@
         {
           "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
           "function": "applied",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tx_sole_ignores_guards": {
+      "defect": "A record missing its guard premises returns a whole submission.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "find": "Answered::Applied => if guarded { None } else { Some(submit) },",
+          "replace": "Answered::Applied => Some(submit),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/request/kept_arm.rs",
+          "function": "sole",
           "category": "postcondition not satisfied"
         }
       ]

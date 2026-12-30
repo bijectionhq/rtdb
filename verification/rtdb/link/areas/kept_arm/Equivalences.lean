@@ -1,8 +1,7 @@
 import RTDB.Link.Generated
 import RTDB.System.KeptOutcome
 
-/-! `tx-derive/src/family/request/kept_arm.rs` `kind`, the contract of `kind_of` in Verus area `kept_arm`, is Lean
-`RTDB.System.KeptOutcome.kindOf`. -/
+/-! The Verus area `kept_arm` classifies a recorded answer and selects its applied operations and whole submission. -/
 
 namespace RTDB.Link.kept_arm
 
@@ -30,7 +29,13 @@ theorem link_was_applied (answered : KeptOutcome.Reply) :
     was_applied (answeredOf answered) = KeptOutcome.wasApplied answered := by
   cases answered <;> simp [was_applied, answeredOf, KeptOutcome.wasApplied]
 
+theorem link_sole_spec (answered : KeptOutcome.Reply) (guarded : Bool) :
+    sole_spec (answeredOf answered) guarded = KeptOutcome.exposesWhole answered guarded := by
+  cases answered <;> cases guarded <;>
+    simp [sole_spec, was_applied, answeredOf, KeptOutcome.exposesWhole, KeptOutcome.wasApplied]
+
 #print axioms link_kind
 #print axioms link_was_applied
+#print axioms link_sole_spec
 
 end RTDB.Link.kept_arm

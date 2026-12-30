@@ -116,8 +116,7 @@ impl RecordedSubmission {
     pub fn kept_ops(&self) -> &[Mutation] { &self.submit.ops }
 
     pub fn sole(&self) -> Option<&Submit> {
-        (self.answered == Answered::Applied && self.premises.is_none())
-            .then_some(&self.submit)
+        kept_arm::sole(self.answered, self.premises.is_some(), &self.submit)
     }
 
     /// The commitment to every part, the kept arm's from the arm itself.
@@ -411,6 +410,25 @@ mod tests {
             assert_eq!(submission.answered, answered);
             assert_eq!(crate::adapter::recorded_fingerprint(submission).unwrap(), whole, "{answered:?}");
             assert_eq!(opened.encode(), recorded);
+        }
+    }
+
+    #[test]
+    fn only_an_unguarded_application_returns_the_whole_submission() {
+        let guarded = guarded_delete();
+        let mut unguarded = guarded_delete();
+        unguarded.adapter.as_mut().unwrap().submit.guards.clear();
+        for request in [&guarded, &unguarded] {
+            let submit = &request.adapter.as_ref().unwrap().submit;
+            let parts = commitments(submit);
+            for answered in [Answered::Applied, Answered::Full, Answered::Refused] {
+                let expected = (answered == Answered::Applied && submit.guards.is_empty()).then_some(submit);
+                for supplied in [None, Some(&parts)] {
+                    let record = RecordedRequest::of_adapter_with_commitments(request, answered, supplied).unwrap();
+                    let opened = record.decode().unwrap();
+                    assert_eq!(opened.submission().unwrap().sole(), expected, "{answered:?}");
+                }
+            }
         }
     }
 

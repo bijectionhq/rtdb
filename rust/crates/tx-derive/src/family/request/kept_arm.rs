@@ -1,7 +1,6 @@
 //! Which arm of a submission its record keeps, when that arm reads as applied, and what kind of record it is.
 //!
-//! `verification/verus/kept_arm` mounts this file; the link area `kept_arm` proves `kind` equal to Lean
-//! `RTDB.System.KeptOutcome.kindOf`.
+//! The Verus and link areas `kept_arm` connect these decisions to `RTDB.System.KeptOutcome`.
 
 #![allow(unexpected_cfgs)]
 
@@ -50,6 +49,11 @@ pub(crate) open spec fn was_applied(answered: Answered) -> bool {
     }
 }
 
+// lean-link: kept_arm = RTDB.System.KeptOutcome.exposesWhole
+pub(crate) open spec fn sole_spec(answered: Answered, guarded: bool) -> bool {
+    was_applied(answered) && !guarded
+}
+
 /// `maintains` says that the principal is the writer's own, `publishes` that the submission names a manifest.
 // lean-link: kept_arm = RTDB.System.KeptOutcome.kindOf
 pub(crate) open spec fn kind(answered: Answered, maintains: bool, publishes: bool) -> SubmissionKind {
@@ -83,6 +87,17 @@ impl Answered {
 pub(super) fn applied<T>(answered: Answered, ops: &[T]) -> Option<&[T]> {
     match answered {
         Answered::Applied => Some(ops),
+        Answered::Full | Answered::Refused => None,
+    }
+}
+
+/// A guard commitment stands in for premises missing from the recorded submission.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == if sole_spec(answered, guarded) { Some(submit) } else { None },
+))]
+pub(super) fn sole<T>(answered: Answered, guarded: bool, submit: &T) -> Option<&T> {
+    match answered {
+        Answered::Applied => if guarded { None } else { Some(submit) },
         Answered::Full | Answered::Refused => None,
     }
 }
