@@ -209,8 +209,11 @@ No proofs or negative controls ran.
   Evidence at `55ada49984` (2026-12-14): all 408 shell rules pass, and `--selftest` ran 878 tests OK with 9 skipped.
 - [ ] `dev/lint-vocabulary.sh` with fresh Cargo metadata, `python3 tools/crate-graph/persisted.py --check`, and `python3 -I -B tools/crate-graph/ideal.py --self-test` and `--check`.
   `ideal.py --self-test` passed at `55ada49984` (2026-12-14).
-  At `30c65e002101` (2026-12-30), `python3 -I -B tools/crate-graph/meta_from_manifests.py | python3 -I -B tools/crate-graph/ideal.py --meta -` exited 0.
-  The 133 workspace members agreed with the lockfile on direct dependencies and exact pins, and every dependency reference among the 611 locked packages identified one package.
+  At `31fa639fafa6` (2026-12-30), `python3 -I -B tools/crate-graph/meta_from_manifests.py | python3 -I -B tools/crate-graph/ideal.py --meta -` exited 0.
+  The 133 workspace members agreed with the lockfile on direct dependencies and exact pins.
+  A read-only Python audit found all 611 locked packages reachable and matched all 4,327 dependency references to declarations in workspace and cached manifests or the registry index (`termcolor` 1.2.0).
+  All 455 registry checksums matched the local index, and the 23 Git packages matched the Datum and Logkeeper pins.
+  Applying `ideal.forbidden_edges` to those locked paths found no additional forbidden library dependencies.
   Cargo feature resolution and the resolved graph remain unverified until `cargo metadata --locked --format-version 1` and `python3 -I -B tools/crate-graph/ideal.py --check` run.
 - [ ] `lake build` in `verification/rtdb`, with `RTDB.Trust.ReceiptScope`, and the `lean-authz-receipt-scope-*` cases in `verification/cases/lean-AuthzReceiptScope.json`.
   Needs a machine: the cases run through `verification/run.py`, with its artifacts. The queue builds the module.
