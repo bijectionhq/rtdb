@@ -292,3 +292,60 @@ pub(super) fn split_membership(whole: bool, left: bool, right: bool) -> bool {
 pub(super) fn complementary_ranges(at_or_above: bool, below: bool, suffix: bool) -> bool {
     below != suffix && suffix == at_or_above
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (kept > 0 && tag <= 4 && (tag == 2 ==> kept == 9) && (tag == 3 ==> kept == 17)),
+))]
+pub(super) fn prefix_shape(tag: u8, kept: usize) -> bool {
+    kept != 0 && payload_width(tag, kept - 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (kept > 0 && ((tag <= 1 && utf8) || (tag == 2 && kept == 9)
+        || (tag == 3 && kept == 17) || tag == 4)),
+))]
+pub(super) fn prefix_decodable(tag: u8, kept: usize, utf8: bool) -> bool {
+    prefix_shape(tag, kept) && text_decodable(tag, utf8)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (decoded == (if valid { Some(tag) } else { None }) && invalid_handle == !valid),
+))]
+pub(super) fn prefix_result(valid: bool, tag: u8, decoded: Option<u8>, invalid_handle: bool) -> bool {
+    if valid { decoded == Some(tag) && !invalid_handle } else { decoded.is_none() && invalid_handle }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (less == (kept < length) && equal == (kept == length)),
+))]
+pub(super) fn prefix_order(kept: usize, length: usize, less: bool, equal: bool) -> bool {
+    (less, equal) == (length > kept, length == kept)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (accepted == (kept < length) && refused == (length <= kept)),
+))]
+pub(super) fn prefix_interval(kept: usize, length: usize, accepted: bool, refused: bool) -> bool {
+    encoded_bounds_result(kept < length, accepted, refused)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (prefix_low && !prefix_high && !full_low && full_high),
+))]
+pub(super) fn prefix_partition(prefix_low: bool, prefix_high: bool, full_low: bool, full_high: bool) -> bool {
+    complementary_ranges(false, prefix_low, prefix_high) && complementary_ranges(true, full_low, full_high)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (encoded == kept && same_bytes && same_tag),
+))]
+pub(super) fn prefix_round_trip(kept: usize, encoded: usize, same_bytes: bool, same_tag: bool) -> bool {
+    same_tag && same_bytes && kept == encoded
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (kept == width + 1 && matches),
+))]
+pub(super) fn prefix_payload(kept: usize, width: usize, matches: bool) -> bool {
+    kept > 0 && width == kept - 1 && matches
+}

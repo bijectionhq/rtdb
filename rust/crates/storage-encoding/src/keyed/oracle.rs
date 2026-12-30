@@ -11379,3 +11379,113 @@ pub(super) fn prefix_split_scan(
 ) -> bool {
     clipped == first && next == suffix && prefix_join(lower, suffix) == first
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rows.1, rows.2, rows.0),
+))]
+pub(super) fn rotate_slots(rows: Slots) -> Slots {
+    (rows.1, rows.2, rows.0)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(map).held(0), old(map).held(1), old(map).held(u32::MAX)),
+        forall|k: u32| #[trigger] final(map).held(k) ==
+            (if k == 0 { out.1 } else if k == 1 { out.2 } else if k == u32::MAX { out.0 } else { old(map).held(k) }),
+))]
+pub(super) fn rotate_rows<M: Rows<u32, u32>>(map: &mut M) -> Slots {
+    let front = swap_rows(map, 0, 1);
+    let back = swap_rows(map, 1, u32::MAX);
+    (front.0, front.1, back.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (old(set).has(0), old(set).has(1), old(set).has(u32::MAX)),
+        forall|k: u32| #[trigger] final(set).has(k) ==
+            (if k == 0 { out.1 } else if k == 1 { out.2 } else if k == u32::MAX { out.0 } else { old(set).has(k) }),
+))]
+pub(super) fn rotate_members<S: Members<u32>>(set: &mut S) -> (bool, bool, bool) {
+    let front = swap_members(set, 0, 1);
+    let back = swap_members(set, 1, u32::MAX);
+    (front.0, front.1, back.1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (local == (indexed(rows.0), indexed(rows.1), indexed(rows.2)) && local == shared),
+))]
+pub(super) fn rotation_record(rows: Slots, local: (bool, bool, bool), shared: (bool, bool, bool)) -> bool {
+    shared == local && local == (
+        odd_payload(rows.0).is_some(), odd_payload(rows.1).is_some(), odd_payload(rows.2).is_some(),
+    )
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if key == 0 { 1u32 } else if key == 1 { u32::MAX } else if key == u32::MAX { 0u32 } else { key }),
+))]
+pub(super) fn rotation_source(key: u32) -> u32 {
+    swap_key(swap_key(key, 1, u32::MAX), 0, 1)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (map.held(key) == prior.held(
+        if key == 0 { 1u32 } else if key == 1 { u32::MAX } else if key == u32::MAX { 0u32 } else { key })),
+))]
+pub(super) fn rotated_read<M: Tables<u32, u32>, N: Tables<u32, u32>>(map: &M, prior: &N, key: u32) -> bool {
+    read_value(map, key) == read_value(prior, rotation_source(key))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((forall|k: u32| !#[trigger] set.has(k)) ==
+        (!indexed(rows.0) && !indexed(rows.1) && !indexed(rows.2))),
+))]
+pub(super) fn rotation_empty<S: EmptyGroup<u32>>(set: &S, rows: Slots) -> bool {
+    let empty = odd_payload(rows.0).is_none() && odd_payload(rows.1).is_none() && odd_payload(rows.2).is_none();
+    set.is_none() == empty
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_map == (rows.0 == rows.1 && rows.1 == rows.2)
+        && same_local == (indexed(rows.0) == indexed(rows.1) && indexed(rows.1) == indexed(rows.2))
+        && same_shared == same_local),
+))]
+pub(super) fn rotation_snapshot(rows: Slots, same_map: bool, same_local: bool, same_shared: bool) -> bool {
+    let a = odd_payload(rows.0).is_some();
+    let b = odd_payload(rows.1).is_some();
+    let c = odd_payload(rows.2).is_some();
+    same_map == (rotate_slots(rows) == rows) && same_shared == same_local && same_local == (a == b && a == c)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (match first { Some((k, _)) => Some(k), None => after }),
+))]
+pub(super) fn rotation_cursor(after: Option<u32>, first: SlotHit) -> Option<u32> {
+    match first { Some((key, _)) => Some(key), None => after }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (page == (first, second, third)
+        && (second is Some ==> first is Some && first->Some_0.0 < second->Some_0.0)
+        && (third is Some ==> second is Some && second->Some_0.0 < third->Some_0.0)),
+))]
+pub(super) fn rotation_page(page: SlotHits, first: SlotHit, second: SlotHit, third: SlotHit) -> bool {
+    slot_order(page) && (first, second, third) == page
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (first == (match page.0 { Some((k, _)) => Some(k), None => None })
+        && second == (match page.1 { Some((k, _)) => Some(k), None => None })),
+))]
+pub(super) fn rotation_front(page: SlotHits, first: Option<u32>, second: Option<u32>) -> bool {
+    (row_key(page.0), row_key(page.1)) == (first, second)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (last == (match (page.2, page.1, page.0) {
+        (Some((k, _)), _, _) => Some(k),
+        (_, Some((k, _)), _) => Some(k),
+        (_, _, Some((k, _))) => Some(k),
+        _ => None,
+    })),
+))]
+pub(super) fn rotation_back(page: SlotHits, last: Option<u32>) -> bool {
+    row_key(first_slot(page.2, page.1, page.0)) == last
+}

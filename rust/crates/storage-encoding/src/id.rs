@@ -589,6 +589,40 @@ mod typed_range_tests {
     }
 
     #[test]
+    fn handle_prefixes_preserve_the_tag_and_split_at_the_complete_identity() {
+        for id in boundaries() {
+            let bytes = id.handle_bytes();
+            let tag = oracle::entity_tag(&id);
+            let upper = TypedRange::between(&id, None).unwrap();
+            for kept in 0..=bytes.len() {
+                let prefix = &bytes[..kept];
+                assert_eq!(Handle::split(prefix).is_some(), oracle::prefix_shape(tag, kept));
+                let utf8 = prefix.get(1..).is_some_and(|p| std::str::from_utf8(p).is_ok());
+                let decoded = EntityId::from_handle_bytes(prefix);
+                assert!(oracle::prefix_result(
+                    oracle::prefix_decodable(tag, kept, utf8), tag, decoded.as_ref().ok().map(oracle::entity_tag),
+                    decoded.as_ref().is_err_and(|e| e.code == rtdb_value::errors::INVALID_HANDLE),
+                ), "{prefix:?}");
+                let Ok(short) = decoded else { continue };
+                let mut word = [0; 8];
+                let (kind, payload) = short.handle_parts(&mut word);
+                let encoded = short.handle_bytes();
+                assert!(oracle::prefix_payload(kept, payload.len(), prefix.get(1..) == Some(payload)));
+                assert!(oracle::prefix_round_trip(kept, encoded.len(), encoded.as_slice() == prefix, kind == tag));
+                assert!(oracle::prefix_order(kept, bytes.len(), short < id, short == id));
+                let lower = TypedRange::between(&short, Some(&id));
+                assert!(oracle::prefix_interval(kept, bytes.len(), lower.is_ok(),
+                    lower.as_ref().is_err_and(|e| e.code == rtdb_value::errors::INVALID_TYPED_RANGE)));
+                if let Ok(lower) = lower {
+                    assert!(oracle::prefix_partition(
+                        lower.contains(&short), upper.contains(&short), lower.contains(&id), upper.contains(&id),
+                    ));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn borrowed_handle_parts_match_the_complete_encoding() {
         for id in boundaries() {
             let mut word = [0xff; 8];

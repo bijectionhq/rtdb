@@ -1767,6 +1767,57 @@ mod tests {
     }
 
     #[test]
+    fn three_rotations_restore_sparse_rows_and_both_odd_indexes() {
+        let all_odd = (Some(7), Some(9), Some(11));
+        for mut rows in oracle::slot_cases().into_iter().chain([all_odd]) {
+            let mut map = imbl::OrdMap::<u32, u32>::new();
+            let (mut local, empty) = oracle::new_group::<u32, BTreeSet<u32>>();
+            assert!(empty);
+            let (mut shared, empty) = oracle::new_group::<u32, imbl::OrdSet<u32>>();
+            assert!(empty);
+            for key in oracle::slot_keys() {
+                oracle::seed_odd_index(&mut map, &mut local, &mut shared, key, oracle::slot_value(rows, key));
+            }
+            let original = (map.clone(), local.clone(), shared.clone());
+            for _ in 0..3 {
+                let saved = (map.clone(), local.clone(), shared.clone());
+                let prior = oracle::rotate_rows(&mut map);
+                let a = oracle::rotate_members(&mut local);
+                let b = oracle::rotate_members(&mut shared);
+                assert_eq!(prior, rows);
+                assert!(oracle::rotation_record(prior, a, b));
+                assert!(oracle::rotation_snapshot(rows, map == saved.0, local == saved.1, shared == saved.2));
+                rows = oracle::rotate_slots(rows);
+                let tree: BTreeMap<_, _> = map.iter().map(oracle::copy_row).collect();
+                assert!(oracle::slot_map_state(&map, rows, map.len()));
+                assert!(oracle::rotation_empty(&local, rows));
+                assert!(oracle::rotation_empty(&shared, rows));
+                for key in [0, 1, 2, u32::MAX] {
+                    assert!(oracle::rotated_read(&tree, &saved.0, key));
+                    assert!(oracle::indexed_probe(&map, &local, key, oracle::slot_value(rows, key), shared.contains(&key)));
+                }
+                for after in oracle::slot_cuts() {
+                    for through in oracle::slot_cuts() {
+                        let page = oracle::slot_page(oracle::eligible_slots(rows, after, through, true));
+                        let scan = |cut: Option<u32>| oracle::copy_hit(tree.first_where(
+                            cut.as_ref(), through.as_ref(), |k, _| local.holds(k),
+                        ));
+                        let first = scan(after);
+                        let next = oracle::rotation_cursor(after, first);
+                        let second = scan(next);
+                        let third = scan(oracle::rotation_cursor(next, second));
+                        assert!(oracle::rotation_page(page, first, second, third));
+                        let mut keys = shared.iter().copied().filter(|k| oracle::in_range(*k, after, through));
+                        assert!(oracle::rotation_back(page, keys.clone().next_back()));
+                        assert!(oracle::rotation_front(page, keys.next(), keys.next()));
+                    }
+                }
+            }
+            assert_eq!((map, local, shared), original);
+        }
+    }
+
+    #[test]
     fn swapping_rows_permutes_the_odd_index_and_reverses_exactly() {
         assert!(!oracle::odd_descent(Some(1), 1, Some(7)));
         assert!(!oracle::odd_descent(Some(2), 1, None));
