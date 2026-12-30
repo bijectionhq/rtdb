@@ -12,7 +12,7 @@ use vstd::prelude::*;
 /// ask more or keep more takes [`Self::may_hold`].
 #[must_use]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Walked<T, G = ()> {
     /// Every link was followed.
     Whole(T),

@@ -22,7 +22,7 @@ use vstd::prelude::*;
 
 /// The position of the newest root, the archive's retired prefix and the inclusive ranges of its packs in manifest order.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Eq, PartialEq))]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Certified {
     pub root: Option<u64>,
     pub retired: u64,
