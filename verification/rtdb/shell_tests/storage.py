@@ -1381,6 +1381,19 @@ class StorageShellTests(ShellCase):
             ("the batch writes delete units beside the documents only for permitted operations",
              'let mut builder = BinaryBuilder::with_capacity(events.len(), bytes);\n    for event in events { builder.append_option(event.delete_units()); }',
              'let mut builder = BinaryBuilder::with_capacity(events.len(), bytes);\n    for event in events { builder.append_option(None); }'),
+            ("a funded batch writes delete units only after each is checked against its operation",
+             'delete_units_bytes);\n            for event in events { builder.append_option(event.delete_units()); }',
+             'delete_units_bytes);\n            for _ in events { builder.append_option(None::<&[u8]>); }'),
+            ("a funded batch writes delete units only after each is checked against its operation",
+             '-> Result<usize> {\n    events.iter().try_fold(0usize, |total, event| {\n'
+             '        let Some(units) = event.delete_units() else { return Ok(total) };\n'
+             '        if !page_rules::may_name_units(op_leg(event.header().op)) {',
+             '-> Result<usize> {\n    events.iter().try_fold(0usize, |total, event| {\n'
+             '        let Some(units) = event.delete_units() else { return Ok(total) };\n'
+             '        if false {'),
+            ("a funded batch writes delete units only after each is checked against its operation",
+             'batch.append_evidence(events, delete_units_bytes, has_retry_horizons, memory)?;',
+             'batch.append_evidence(events, 0, has_retry_horizons, memory)?;'),
             ("the reader validates every present unit list against its operation and encoding",
              'view.validate_delete_units()?;', ''),
             ("the stored delete units field selects the units role",
