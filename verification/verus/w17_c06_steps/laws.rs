@@ -1,6 +1,6 @@
-//! Composition laws for the decisions used by the six production callers.
+//! Composition laws for the decisions used by the production callers.
 
-use crate::{duty_step, hash_spill_step, numeric_step, retained_step, staging_step, subquery_step};
+use crate::{hash_spill_step, intake_step::nonempty_window_spec, numeric_step, retained_step, staging_step, subquery_step};
 use vstd::prelude::*;
 
 verus! {
@@ -73,22 +73,23 @@ proof fn one_clause_is_enough_to_refuse_a_row(clauses: subquery_step::Clauses)
 {
 }
 
-/// The depth of a pipeline is a fixed point, and a log that takes more never has fewer batches in flight.
-proof fn a_deeper_log_never_has_fewer_batches(asked: int, more: int)
-    requires 0 <= more,
+/// Normalizing a window twice preserves its capacity and increasing the request never shrinks it.
+proof fn a_deeper_log_never_has_fewer_batches(asked: usize, larger: usize)
+    requires asked <= larger,
     ensures
-        duty_step::depth(duty_step::depth(asked)) == duty_step::depth(asked),
-        duty_step::depth(asked) <= duty_step::depth(asked + more),
+        nonempty_window_spec(nonempty_window_spec(asked)) == nonempty_window_spec(asked),
+        1 <= nonempty_window_spec(asked) <= nonempty_window_spec(larger),
 {
 }
 
-/// The bytes of all batches in flight, capped, are never more than those of the deepest pipeline.
-proof fn the_batches_in_flight_stay_under_the_deepest_charge(asked: int, each: int)
-    requires 0 <= each,
-    ensures hash_spill_step::capped(duty_step::depth(asked) * each) <= hash_spill_step::capped(4 * each),
+/// Dispatch into a free slot keeps the capped charge within the full window's charge.
+proof fn the_batches_in_flight_stay_under_the_deepest_charge(in_flight: usize, slots: usize, each: int)
+    requires in_flight < nonempty_window_spec(slots), 0 <= each,
+    ensures hash_spill_step::capped((in_flight + 1) * each) <= hash_spill_step::capped(nonempty_window_spec(slots) * each),
 {
-    let depth = duty_step::depth(asked);
-    assert(depth * each <= 4 * each) by (nonlinear_arith) requires depth <= 4, 0 <= each;
+    let depth = nonempty_window_spec(slots) as int;
+    assert((in_flight + 1) * each <= depth * each) by (nonlinear_arith)
+        requires in_flight + 1 <= depth, 0 <= each;
 }
 
 }

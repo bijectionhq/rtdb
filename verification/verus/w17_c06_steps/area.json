@@ -6,7 +6,8 @@
     "rust/crates/fold-persisted/src/history/staging.rs",
     "rust/crates/fold-persisted/src/durable_roots/retained.rs",
     "rust/crates/sql/src/subquery.rs",
-    "rust/crates/writer/src/pipeline/writer.rs"
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
   ],
   "flags": [
     "--edition",
@@ -64,6 +65,7 @@
     "proof::duty_step::is_due": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
     "proof::duty_step::told": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
     "proof::duty_step::offers_again": "rust/crates/writer/src/pipeline/writer/duty_step.rs",
+    "proof::intake_step::nonempty_window": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs",
     "proof::laws::a_wider_integer_holds_what_a_narrower_one_does": "verification/verus/w17_c06_steps/laws.rs",
     "proof::laws::the_digit_of_a_size_is_no_exponent": "verification/verus/w17_c06_steps/laws.rs",
     "proof::laws::a_number_that_was_meant_is_not_lost": "verification/verus/w17_c06_steps/laws.rs",
@@ -77,6 +79,66 @@
     "proof::laws::the_batches_in_flight_stay_under_the_deepest_charge": "verification/verus/w17_c06_steps/laws.rs"
   },
   "controls": {
+    "w17_c06_window_floor": {
+      "defect": "Allocate two slots for an empty request.",
+      "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs", "find": "if slots < 1 { 1 } else { slots }", "replace": "if slots < 1 { 2 } else { slots }"}],
+      "expect": [{"file": "rust/crates/writer/src/pipeline/writer/submission/intake_step.rs", "function": "nonempty_window", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_integer_width": {
+      "defect": "Claim that every short integer fits in a byte.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "Held::Short, value) ==> numeric_step::holds(numeric_step::Held::Int, value)", "replace": "Held::Short, value) ==> numeric_step::holds(numeric_step::Held::Byte, value)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "a_wider_integer_holds_what_a_narrower_one_does", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_digit_floor": {
+      "defect": "Exclude one from the recognized digits.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "digit_from(byte, 48)", "replace": "digit_from(byte, 50)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "the_digit_of_a_size_is_no_exponent", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_literal_infinity": {
+      "defect": "Classify an explicit infinity as numeric overflow.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "lost(infinite, false, zero, false)", "replace": "lost(infinite, true, zero, false)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "a_number_that_was_meant_is_not_lost", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_last_charge": {
+      "defect": "Omit the last charge from the combined sum.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "capped(held + more + last)", "replace": "capped(held + more)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "a_capped_sum_forgets_its_steps", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_spill_growth": {
+      "defect": "Subtract additional bytes from the spill estimate.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "leaves(estimate + more, limit, pages + 1, rows)", "replace": "leaves(estimate - more, limit, pages + 1, rows)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "an_input_that_leaves_memory_stays_out", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_restore_boundary": {
+      "defect": "Accept a restore cut at the release position.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "== (at < position)", "replace": "== (at <= position)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "a_recorded_ending_stands", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_receipt_cut": {
+      "defect": "Claim that a receipt can never stand with either cut shape.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "&& staging_step::stands(cause, None, position)", "replace": "|| staging_step::stands(cause, None, position)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "a_cause_takes_a_cut_always_or_never", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_undeclared_loss": {
+      "defect": "Discard the observed loss count before checking the birth.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "Losses::Undeclared, found, stated", "replace": "Losses::Undeclared, 0, stated"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "an_undeclared_loss_refuses_the_path", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_over_clause": {
+      "defect": "Drop the window clause from the function decision.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "over: true, ..clauses", "replace": "over: false, ..clauses"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "one_clause_is_enough_to_refuse_a_row", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_window_order": {
+      "defect": "Require a strict increase even when zero and one both normalize to one.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "nonempty_window_spec(asked) <= nonempty_window_spec(larger)", "replace": "nonempty_window_spec(asked) < nonempty_window_spec(larger)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "a_deeper_log_never_has_fewer_batches", "category": "postcondition not satisfied"}]
+    },
+    "w17_c06_dispatch_charge": {
+      "defect": "Charge two new batches when dispatching into the last free slot.",
+      "mutate": [{"file": "verification/verus/w17_c06_steps/laws.rs", "find": "capped((in_flight + 1) * each)", "replace": "capped((in_flight + 2) * each)"}],
+      "expect": [{"file": "verification/verus/w17_c06_steps/laws.rs", "function": "the_batches_in_flight_stay_under_the_deepest_charge", "category": "postcondition not satisfied"}]
+    },
     "w17_c06_numeric_is_lost": {
       "defect": "Loses a zero that was read as a zero.",
       "mutate": [

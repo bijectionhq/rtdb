@@ -12,6 +12,8 @@ mod retained_step;
 mod subquery_step;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/duty_step.rs"]
 mod duty_step;
+#[path = "../../../rust/crates/writer/src/pipeline/writer/submission/intake_step.rs"]
+mod intake_step;
 
 mod laws;
 

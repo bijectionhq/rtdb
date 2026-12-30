@@ -24,7 +24,7 @@ fn strict_scan_handoff(before: u64, after: u64, prior_cut: bool, next_cut: bool)
 }
 
 /// Among real inherited cuts, the signed endpoint is exactly the one that admits an exact read.
-proof fn exact_birth_is_the_last_inherited_cut(position: u64, stated: Option<i64>, through: u64, signed: i64)
+proof fn exact_birth_is_the_last_inherited_cut(position: u64, stated: Option<i64>, through: u64, signed: Option<i64>)
     ensures
         certificate_step::at_birth(position, stated, through, signed) <==> (
             position > 0 && certificate_step::within_birth(position, stated, through, signed) && position == through
@@ -34,11 +34,14 @@ proof fn exact_birth_is_the_last_inherited_cut(position: u64, stated: Option<i64
 {
 }
 
-/// The birth record signs no time for an earlier position.
-proof fn inherited_time_is_free_only_below_birth(position: u64, through: u64, signed: i64)
+/// Earlier positions allow any time, but the endpoint must also match an absent time.
+proof fn inherited_time_is_free_only_below_birth(position: u64, through: u64, signed: Option<i64>)
     requires position > 0,
     ensures
-        certificate_step::within_birth(position, None, through, signed) <==> position < through,
+        certificate_step::within_birth(position, None, through, signed)
+            <==> (position < through || (position == through && signed is None)),
+        forall|stated: Option<i64>| #[trigger] certificate_step::within_birth(through, stated, through, signed)
+            <==> stated == signed,
         position < through ==> (forall|stated: Option<i64>|
             #[trigger] certificate_step::within_birth(position, stated, through, signed)),
 {

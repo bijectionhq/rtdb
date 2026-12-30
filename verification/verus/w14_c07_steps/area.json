@@ -136,6 +136,56 @@
     "proof::process_step::owns_domain": "rust/crates/host/src/process/process_step.rs"
   },
   "controls": {
+    "w14_c07_exact_prefix": {
+      "defect": "Allow an inherited prefix to count as an exact birth read.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "&& position == through\n        ),", "replace": "&& position <= through\n        ),"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "exact_birth_is_the_last_inherited_cut", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_unsigned_endpoint": {
+      "defect": "Reject an absent time even when the endpoint has no signed time.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "(position < through || (position == through && signed is None))", "replace": "(position < through)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "inherited_time_is_free_only_below_birth", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_origin_resume": {
+      "defect": "Let a zero cursor stand in for positive progress.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "above(position, after), after > 0", "replace": "above(position, after), after == 0"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "inherited_page_never_stands_at_the_origin", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_origin_anchor": {
+      "defect": "Require an anchor at the origin.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "bare(false, frame, sealed)", "replace": "bare(true, frame, sealed)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "origin_carries_bare_evidence", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_known_rows": {
+      "defect": "Require both join directions to gain known rows when the inputs differ.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "needs_known(left, right) || vectorized_filter_step::needs_known(right, left)", "replace": "needs_known(left, right) && vectorized_filter_step::needs_known(right, left)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "join_gains_known_rows_on_one_side_only", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_page_fit": {
+      "defect": "Exclude pages that exactly fill the merge budget.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "used + first + second <= limit", "replace": "used + first + second < limit"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "pages_admitted_in_turn_fit_together", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_two_tasks": {
+      "defect": "Exclude a two-task limit from multi-task merges.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "most >= 2", "replace": "most > 2"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "several_tasks_are_never_one", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_limit_tie": {
+      "defect": "Require distinct results when both inputs hit the same limit.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "least(small, limit) <= process_step::least(large, limit)", "replace": "least(small, limit) < process_step::least(large, limit)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "stated_limits_keep_their_order", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_right_precedence": {
+      "defect": "Reuse the current precedence as the right operand minimum.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "!query_step::binds(precedence, (precedence + 1) as u8)", "replace": "!query_step::binds(precedence, precedence)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "right_operand_excludes_its_own_precedence", "category": "postcondition not satisfied"}]
+    },
+    "w14_c07_system_axis": {
+      "defect": "Classify the system axis as plain.",
+      "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "(false, false, false)", "replace": "(false, false, true)"}],
+      "expect": [{"file": "verification/verus/w14_c07_steps/laws.rs", "function": "a_plain_axis_is_the_only_one", "category": "postcondition not satisfied"}]
+    },
     "owner_coalesces_absence_to_zero": {
       "defect": "Treat an unsigned history time as a signed zero.",
       "mutate": [{"file": "verification/verus/w14_c07_steps/laws.rs", "find": "owner_history(epoch, None, stated_epoch, stated, candidate)", "replace": "owner_history(epoch, Some(0), stated_epoch, stated, candidate)"}],
