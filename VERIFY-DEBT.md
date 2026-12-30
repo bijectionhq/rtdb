@@ -14987,3 +14987,8 @@ Verify directory create and restart, independent wall and monotonic clock overri
   A text search found each edit once in its source. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   `key_order` still has no control in the area: it takes no input, so no false case of it could be shown by reading.
   - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for the two areas.
+- **test(bindings): require control settlement and key-order evidence and add 24 controls (2026-12-30, by reading).**
+  The new founder law requires a matching signature to settle even when a mutation changes both the contract and implementation to reject every entry.
+  The control_words area now also requires ordered and settled from the mounted key-order module.
+  No gate, compiler or prover ran. The three baselines and expected diagnostics remain unverified.
+  - [ ] Run `python3 -B verification/rtdb/check_verus_bindings.py`, then `python3 verification/rtdb/run_area.py <area> --full-controls` for `control_settlement`, `control_words` and `control_heard`.

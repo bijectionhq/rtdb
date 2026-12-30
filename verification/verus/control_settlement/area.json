@@ -11,10 +11,19 @@
   ],
   "required_functions": {
     "proof::settlement::entry_settles": "rust/crates/cell-registers/src/settlement.rs",
+    "proof::laws::a_current_signature_settles_the_entry": "verification/verus/control_settlement/laws.rs",
     "proof::laws::an_entry_settles_at_the_revision_it_landed_under": "verification/verus/control_settlement/laws.rs",
     "proof::laws::an_overtaken_entry_is_signed_anew": "verification/verus/control_settlement/laws.rs"
   },
   "controls": {
+    "no_signature_ever_settles": {
+      "defect": "The decision and its contract require another signature even at the current revision.",
+      "mutate": [
+        {"file": "rust/crates/cell-registers/src/settlement.rs", "find": "    ensures out == (signed == current),", "replace": "    ensures !out,"},
+        {"file": "rust/crates/cell-registers/src/settlement.rs", "find": "    signed == current\n}", "replace": "    false\n}"}
+      ],
+      "expect": [{"file": "verification/verus/control_settlement/laws.rs", "function": "a_current_signature_settles_the_entry", "category": "assertion failed"}]
+    },
     "entry_settled_under_another_revision": {
       "defect": "A founder entry settles under a revision that did not sign it.",
       "mutate": [
@@ -42,6 +51,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/control_settlement/laws.rs",
+          "function": "a_current_signature_settles_the_entry",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/control_settlement/laws.rs",
           "function": "an_entry_settles_at_the_revision_it_landed_under",

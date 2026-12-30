@@ -5,6 +5,11 @@ use vstd::prelude::*;
 
 verus! {
 
+pub fn a_current_signature_settles_the_entry(current: u64) {
+    let settles = entry_settles(current, current);
+    assert(settles);
+}
+
 /// Revisions only grow, so an entry settles only if the revision that signed it was current when the entry landed.
 pub fn an_entry_settles_at_the_revision_it_landed_under(signed: u64, landed: u64, current: u64)
     requires signed <= landed, landed <= current,

@@ -16,6 +16,26 @@
     "proof::laws::no_doubt_without_silence": "verification/verus/control_heard/laws.rs"
   },
   "controls": {
+    "retry_an_answer": {
+      "defect": "The node asks another process after receiving an answer.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "find": "Reply::Answered => Heard::Settled,", "replace": "Reply::Answered => Heard::AskNext,"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "function": "hears", "category": "postcondition not satisfied"}]
+    },
+    "silence_finishes_the_request": {
+      "defect": "The node reports settlement when no answer arrived.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "find": "Reply::Silent => return (Self(true), Heard::AskNext),", "replace": "Reply::Silent => return (Self(true), Heard::Settled),"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "function": "hears", "category": "postcondition not satisfied"}]
+    },
+    "an_answer_erases_prior_doubt": {
+      "defect": "A reply clears the uncertainty left by a silent process.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "find": "        (self, heard)", "replace": "        (Self(false), heard)"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "function": "hears", "category": "postcondition not satisfied"}]
+    },
+    "doubt_without_a_silent_attempt": {
+      "defect": "An unrecorded refusal casts doubt on a request even when all processes answered.",
+      "mutate": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "find": "Reply::RefusedUnrecorded => if self.0 { Heard::Refused { doubted: true } } else { Heard::Settled },", "replace": "Reply::RefusedUnrecorded => Heard::Refused { doubted: self.0 },"}],
+      "expect": [{"file": "rust/crates/cell/src/peer/heard_step.rs", "function": "hears", "category": "postcondition not satisfied"}]
+    },
     "a_request_begins_in_doubt": {
       "defect": "A request that no process left unanswered begins in doubt.",
       "mutate": [

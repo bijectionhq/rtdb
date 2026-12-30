@@ -31,6 +31,8 @@
     "proof::kek_order_step::ordering": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "proof::kek_order_step::successor": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "proof::kek_order_step::telling": "rust/crates/cell-registers/src/records/kek_order_step.rs",
+    "proof::kek_order_step::settled": "rust/crates/cell-registers/src/records/kek_order_step.rs",
+    "proof::kek_order_step::ordered": "rust/crates/cell-registers/src/records/kek_order_step.rs",
     "proof::laws::a_running_seat_is_given_only_to_its_holder": "verification/verus/control_words/laws.rs",
     "proof::laws::only_an_ended_lease_is_left_out": "verification/verus/control_words/laws.rs",
     "proof::laws::the_floor_waits_for_every_older_append": "verification/verus/control_words/laws.rs",
@@ -41,6 +43,101 @@
     "proof::roster_step::retire_checkpoint": "rust/crates/cell-registers/src/records/roster_step.rs"
   },
   "controls": {
+    "discard_applied_order": {
+      "defect": "Settlement loses the order it just wrote.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "find": "Exchange::Applied(row) => Ok(Some(row)),", "replace": "Exchange::Applied(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "discard_kept_order": {
+      "defect": "Settlement hides an order already present in the register.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "find": "Exchange::Kept(held) => Ok(held),", "replace": "Exchange::Kept(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "reject_existing_witness": {
+      "defect": "An order requires a fresh write even when the exchange kept a witness.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "find": "match settled(result) {", "replace": "let result = match result { Exchange::Kept(_) => Exchange::Kept(None), other => other };\n    match settled(result) {"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "function": "ordered", "category": "postcondition not satisfied"}]
+    },
+    "omit_first_order": {
+      "defect": "An empty register never gets its first order.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "find": "if stands { Ruling::Keep } else { Ruling::Write(()) }", "replace": "Ruling::Keep"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "function": "ordering", "category": "postcondition not satisfied"}]
+    },
+    "omit_first_observation": {
+      "defect": "The first observation of an untold order is discarded.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "find": "if told { Ruling::Keep } else { Ruling::Write(order) }", "replace": "Ruling::Keep"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "function": "telling", "category": "postcondition not satisfied"}]
+    },
+    "wrap_last_generation": {
+      "defect": "A replacement after the last generation reuses generation zero.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "find": "if replaced == u32::MAX { None }", "replace": "if replaced == u32::MAX { Some(0) }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/kek_order_step.rs", "function": "successor", "category": "postcondition not satisfied"}]
+    },
+    "replay_changed_revisions": {
+      "defect": "A different revision list counts as a replay after a generation change.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "same_revisions && held != expected", "replace": "held != expected"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "replay_candidate", "category": "postcondition not satisfied"}]
+    },
+    "start_with_a_wait": {
+      "defect": "The new generation inherits a deadline before its first round.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "NextFloor { floor, closes_after_micros: None }", "replace": "NextFloor { floor, closes_after_micros: Some(0) }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "opening_floor", "category": "postcondition not satisfied"}]
+    },
+    "skip_the_term": {
+      "defect": "The acceptance window accounts for clock lag alone.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "hi_micros as i128 + term_micros as i128 + behind_micros as i128", "replace": "hi_micros as i128 + behind_micros as i128"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "last_acceptance", "category": "postcondition not satisfied"}]
+    },
+    "overflow_reopens_the_window": {
+      "defect": "An unrepresentable deadline becomes the earliest possible instant.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "if last > i64::MAX as i128 { i64::MAX }", "replace": "if last > i64::MAX as i128 { i64::MIN }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "last_acceptance", "category": "postcondition not satisfied"}]
+    },
+    "close_from_first_lower_bound": {
+      "defect": "The first round starts the wait at its lower bound.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "Some(last_acceptance(hi_micros, term_micros, behind_micros))", "replace": "Some(last_acceptance(lo_micros, term_micros, behind_micros))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "settling", "category": "postcondition not satisfied"}]
+    },
+    "finish_from_later_upper_bound": {
+      "defect": "A round that overlaps the deadline advances the floor.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "if wait_complete(lo_micros, closes)", "replace": "if wait_complete(hi_micros, closes)"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "settling", "category": "postcondition not satisfied"}]
+    },
+    "advance_on_open": {
+      "defect": "The first observation advances the floor before the wait begins.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "floor: held.floor, closes_after_micros: Some(last_acceptance(", "replace": "floor: held.generation, closes_after_micros: Some(last_acceptance("}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "settling", "category": "postcondition not satisfied"}]
+    },
+    "keep_completed_wait": {
+      "defect": "The floor advances without clearing its deadline.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "find": "NextFloor { floor: held.generation, closes_after_micros: None }", "replace": "NextFloor { floor: held.generation, closes_after_micros: Some(closes) }"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/admission_floor_step.rs", "function": "settling", "category": "postcondition not satisfied"}]
+    },
+    "renew_absent_seat": {
+      "defect": "A caller can renew a registration missing from the roster.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "        None => !names_one,\n    };", "replace": "        None => true,\n    };"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "seating", "category": "postcondition not satisfied"}]
+    },
+    "block_named_holder": {
+      "defect": "The registration holder cannot renew its seat.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "Some(seat) if names_one => seat.named,", "replace": "Some(_) if names_one => false,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "seating", "category": "postcondition not satisfied"}]
+    },
+    "absence_grants_authority": {
+      "defect": "Missing settlement evidence authorizes log retirement.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "matches!(named, Some(true))", "replace": "!matches!(named, Some(false))"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "settled_for_node", "category": "postcondition not satisfied"}]
+    },
+    "retire_unknown_delta": {
+      "defect": "A delta with no version is treated as covered.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "None => false,\n        Some(entry) => entry <= floor,", "replace": "None => true,\n        Some(entry) => entry <= floor,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "retire_delta", "category": "postcondition not satisfied"}]
+    },
+    "retire_unknown_checkpoint": {
+      "defect": "A checkpoint with no version is treated as obsolete.",
+      "mutate": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "find": "None => false,\n        Some(view) => view < floor,", "replace": "None => true,\n        Some(view) => view < floor,"}],
+      "expect": [{"file": "rust/crates/cell-registers/src/records/roster_step.rs", "function": "retire_checkpoint", "category": "postcondition not satisfied"}]
+    },
     "a_stranger_is_named_as_the_holder": {
       "defect": "The seat is said to name the node that asks for it.",
       "mutate": [
