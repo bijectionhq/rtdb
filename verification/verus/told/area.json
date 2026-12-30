@@ -3914,6 +3914,261 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_kept_key_is_no_bound": {
+      "defect": "A stored end of a key range is read as no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "Some(Bound::Key(key)) => Some(Some(key)),",
+          "replace": "Some(Bound::Key(_)) => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "key_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_instant_is_the_time_of_the_transaction": {
+      "defect": "A guard that was stored for one instant is read as one for the time of the transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "Some(At::Micros(at)) => Some(Some(at)),",
+          "replace": "Some(At::Micros(_)) => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "valid_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_prefix_is_the_whole_value": {
+      "defect": "A group that was stored by a prefix is read as one by the whole value.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "Some(Width::PrefixBytes(bytes)) => Some(Some(bytes)),",
+          "replace": "Some(Width::PrefixBytes(_)) => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "group_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_time_of_the_transaction_is_stored_as_zero": {
+      "defect": "A guard at the time of the transaction is stored as one at instant zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "None => At::TransactionTime(EmptyType {})",
+          "replace": "None => At::Micros(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "valid_at_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_value_is_stored_as_an_empty_prefix": {
+      "defect": "A group by the whole value is stored as one by an empty prefix.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "find": "None => Width::WholeValue(EmptyType {})",
+          "replace": "None => Width::PrefixBytes(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/said_limits.rs",
+          "function": "group_width_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_instant_is_an_offset": {
+      "defect": "A stored instant that bounds a removal is read as an offset from the commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "find": "Some(retract_bound::Kind::At(at)) => Some(Reach::To(Instant::At(at))),",
+          "replace": "Some(retract_bound::Kind::At(at)) => Some(Reach::To(Instant::CommitTime { plus_micros: at })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_tells_an_instant_as_an_offset": {
+      "defect": "An instant that bounds a removal is stored as an offset from the commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "find": "Reach::To(Instant::At(at)) => retract_bound::Kind::At(at),",
+          "replace": "Reach::To(Instant::At(at)) => retract_bound::Kind::CommitTimePlusMicros(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "function": "bound_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_end_is_for_ever": {
+      "defect": "A valid time that was stored with an end is read as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "find": "Some(typed_valid_time::End::To(to)) => Some(Reach::To(*to)),",
+          "replace": "Some(typed_valid_time::End::To(_)) => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "function": "valid_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_ends_a_valid_time_without_an_end": {
+      "defect": "A valid time without an end is stored as one that ends at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "find": "Reach::Everything => typed_valid_time::End::Unbounded(Empty {}),",
+          "replace": "Reach::Everything => typed_valid_time::End::To(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/kept_fields.rs",
+          "function": "valid_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_end_removes_every_sample": {
+      "defect": "A removal of samples that was stored with an end is read as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/folded_fields.rs",
+          "find": "Some(span::End::ToMicros(to)) => Some(Some(*to)),",
+          "replace": "Some(span::End::ToMicros(_)) => Some(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/folded_fields.rs",
+          "function": "series_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_record_ends_a_removal_without_an_end": {
+      "defect": "A removal of samples without an end is stored as one that ends at zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/folded_fields.rs",
+          "find": "None => span::End::Unbounded(span::Unbounded {})",
+          "replace": "None => span::End::ToMicros(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/folded_fields.rs",
+          "function": "span_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_row_loses_its_version": {
+      "defect": "A masked row whose version is whole is read as one without a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "fn masked_row(wire: MaskedRowEntry) -> MaskedFields {\n    let MaskedRowEntry {\n        schema, table, generation, place, cell, row, version_time, version_ordinal, deadline, projections, groups, version_position,\n    } = wire;\n    let version = match (version_time, version_position, version_ordinal) {\n        (Some(time), Some(version), Some(ordinal)) => Some(Mark { time, version, ordinal }),",
+          "replace": "fn masked_row(wire: MaskedRowEntry) -> MaskedFields {\n    let MaskedRowEntry {\n        schema, table, generation, place, cell, row, version_time, version_ordinal, deadline, projections, groups, version_position,\n    } = wire;\n    let version = match (version_time, version_position, version_ordinal) {\n        (Some(_), Some(_), Some(_)) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_torn_exact_mark_is_whole": {
+      "defect": "A mark that lost its ordinal is read as one with ordinal zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "fn exact_mark(wire: MaskedVersionMark) -> Option<Mark> {\n    let MaskedVersionMark { time, ordinal, version } = wire;\n    match (time, version, ordinal) {\n        (Some(time), Some(version), Some(ordinal)) => Some(Mark { time, version, ordinal }),\n        _ => None,",
+          "replace": "fn exact_mark(wire: MaskedVersionMark) -> Option<Mark> {\n    let MaskedVersionMark { time, ordinal, version } = wire;\n    match (time, version, ordinal) {\n        (Some(time), Some(version), Some(ordinal)) => Some(Mark { time, version, ordinal }),\n        (Some(time), Some(version), None) => Some(Mark { time, version, ordinal: 0 }),\n        _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "exact_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_mark_is_torn": {
+      "defect": "A subject that never had a mark is refused as one whose mark is torn.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "(None, None, None) => Told::Nothing,",
+          "replace": "(None, None, None) => Told::Torn,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_without_a_version_covers_nothing": {
+      "defect": "A root whose version is its position is refused as one without a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "find": "fn covered_version(through: u64, told: Option<u64>) -> Option<u64> {\n    match told {\n        None => Some(through),",
+          "replace": "fn covered_version(through: u64, told: Option<u64>) -> Option<u64> {\n    match told {\n        None => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "function": "covered_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

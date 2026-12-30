@@ -890,6 +890,15 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- **test(controls): 57 planted errors in stored words, read pieces, kept limits and fork selection (2026-12-30, by reading).** A text search found no required function without a control in some register.
+  These edits therefore break another arm or condition of 50 functions, nearly all of which had one control in their body.
+  They are in `stored_words` (22), `told` (15), `read_pieces` (9), `settled_values` (5), `w22_c01_steps` (4) and `effect_kind` (2).
+  All edit a body whose contract is written apart from it. None gives the same source as a single edit of the same area.
+  Functions under `dual_spec` were passed over, because an edit of such a body changes its contract too.
+  A text search found each edit once, in the function that must fail.
+  Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 -B verification/rtdb/run_area.py <area> --full-controls` for the six areas.
+
 - [ ] **test(bindings): require named probes and lookups in keyed_index and challenge 44 guidance and lookup decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `keyed_index` and `w9_we_steps`.
   Confirm the baseline proves `probe_named` and `lookup_named`, and each new control fails only the named function's postcondition.
 

@@ -533,6 +533,380 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_id_column_is_stored_as_the_units": {
+      "defect": "A predicate on the row id is stored as one on its erasure units.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "Column::Id => ColumnKind::Id(Empty {}),",
+          "replace": "Column::Id => ColumnKind::Units(Empty {}),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_is_stored_as_an_end": {
+      "defect": "A predicate on the expiry is stored as one on the end of the valid time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "Column::Expires => ColumnKind::Expires(Empty {}),",
+          "replace": "Column::Expires => ColumnKind::ValidTo(Empty {}),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_units_are_read_as_the_id": {
+      "defect": "A stored predicate on the erasure units is read as one on the row id.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "fn column_said(kind: ColumnKind) -> Column {\n    match kind {\n        ColumnKind::Id(_) => Column::Id,\n        ColumnKind::Units(_) => Column::Units,",
+          "replace": "fn column_said(kind: ColumnKind) -> Column {\n    match kind {\n        ColumnKind::Id(_) => Column::Id,\n        ColumnKind::Units(_) => Column::Id,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "column_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_is_stored_as_unequal": {
+      "defect": "An equality is stored as its negation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "Compare::Eq => CompareOp::Eq as i32",
+          "replace": "Compare::Eq => CompareOp::Ne as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loose_comparison_is_stored_as_a_strict_one": {
+      "defect": "A lower bound that includes its value is stored as one that leaves it out.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "Compare::Ge => CompareOp::Ge as i32",
+          "replace": "Compare::Ge => CompareOp::Gt as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "at_most_is_read_as_less": {
+      "defect": "A stored upper bound that includes its value is read as one that leaves it out.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "if code == CompareOp::Le as i32 { return Some(Compare::Le); }",
+          "replace": "if code == CompareOp::Le as i32 { return Some(Compare::Lt); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "compare_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unequal_is_read_as_equal": {
+      "defect": "A stored inequality is read as an equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "if code == CompareOp::Ne as i32 { return Some(Compare::Ne); }",
+          "replace": "if code == CompareOp::Ne as i32 { return Some(Compare::Eq); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "compare_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_through_a_row_begins_after_it": {
+      "defect": "A keyset side that ends at the row is stored as the side after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "KeysetSide::Through => proto::KeysetSide::Through as i32",
+          "replace": "KeysetSide::Through => proto::KeysetSide::After as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "after_a_row_is_read_as_through_it": {
+      "defect": "The stored side after a row is read as the side that ends at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "if code == proto::KeysetSide::After as i32 { return Some(KeysetSide::After); }",
+          "replace": "if code == proto::KeysetSide::After as i32 { return Some(KeysetSide::Through); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "side_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clamp_is_stored_as_a_refusal": {
+      "defect": "A total that clamps is stored as one that refuses.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "Overflow::Clamp => proto::Overflow::Clamp as i32",
+          "replace": "Overflow::Clamp => proto::Overflow::Refuse as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "overflow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_read_as_a_clamp": {
+      "defect": "A total that was stored to refuse is read as one that clamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "if code == proto::Overflow::Refuse as i32 { return Some(Overflow::Refuse); }",
+          "replace": "if code == proto::Overflow::Refuse as i32 { return Some(Overflow::Clamp); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "overflow_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_share_is_folded": {
+      "defect": "A policy that drops an expired share is stored as one that folds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "OnExpire::Drop => ExpiryWord::Drop as i32",
+          "replace": "OnExpire::Drop => ExpiryWord::Fold as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "on_expire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_drop_is_read_as_a_fold": {
+      "defect": "A stored policy that drops an expired share is read as one that folds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "if code == ExpiryWord::Drop as i32 { return Some(OnExpire::Drop); }",
+          "replace": "if code == ExpiryWord::Drop as i32 { return Some(OnExpire::Fold); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "on_expire_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "seconds_are_stored_as_milliseconds": {
+      "defect": "A column of seconds is stored as one of milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "TimeUnit::Second => proto::TimeUnit::Second as i32",
+          "replace": "TimeUnit::Second => proto::TimeUnit::Millisecond as i32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "time_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "microseconds_are_read_as_milliseconds": {
+      "defect": "A stored column of microseconds is read as one of milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "if code == proto::TimeUnit::Microsecond as i32 { return Some(TimeUnit::Microsecond); }",
+          "replace": "if code == proto::TimeUnit::Microsecond as i32 { return Some(TimeUnit::Millisecond); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "time_unit_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_is_stored_as_an_offset": {
+      "defect": "A fixed instant is stored as an offset from the commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "Instant::At(at) => InstantKind::At(at),",
+          "replace": "Instant::At(at) => InstantKind::CommitTimePlusMicros(at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_instant_is_read_as_an_offset": {
+      "defect": "A stored instant is read as an offset from the commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "fn instant_said(kind: InstantKind) -> Instant {\n    match kind {\n        InstantKind::At(at) => Instant::At(at),",
+          "replace": "fn instant_said(kind: InstantKind) -> Instant {\n    match kind {\n        InstantKind::At(at) => Instant::CommitTime { plus_micros: at },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "instant_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earliest_time_is_stored_as_a_latest": {
+      "defect": "A window that begins at a time is stored as one that ends at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "HistoryWindow::NotBefore(not_before) => history_window::Kind::NotBefore(not_before.0),",
+          "replace": "HistoryWindow::NotBefore(not_before) => history_window::Kind::Before(not_before.0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earliest_time_is_read_as_a_latest": {
+      "defect": "A stored window that begins at a time is read as one that ends at it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "history_window::Kind::NotBefore(not_before) => Ok(HistoryWindow::NotBefore(Timestamp(not_before)))",
+          "replace": "history_window::Kind::NotBefore(not_before) => Ok(HistoryWindow::Before(Timestamp(not_before)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "window_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_version_is_stored_as_one_instant": {
+      "defect": "A selection of every valid time is stored as one instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "ValidSelect::All => SelectKind::All(Empty {}),",
+          "replace": "ValidSelect::All => SelectKind::At(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "valid_select",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_present_is_read_as_an_instant": {
+      "defect": "A stored selection from the present on is read as one instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "SelectKind::Present(at) => Ok(ValidSelect::Present(at)),",
+          "replace": "SelectKind::Present(at) => Ok(ValidSelect::At(at)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "valid_select_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partitioned_table_is_stored_as_a_home_table": {
+      "defect": "The column that places the rows of a table is not stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "find": "PlacementClass::PartitionBy { column } => PlacementKind::PartitionBy(column.clone()),",
+          "replace": "PlacementClass::PartitionBy { .. } => PlacementKind::Home(Empty {}),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/family/words.rs",
+          "function": "placement",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

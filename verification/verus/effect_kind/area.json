@@ -459,6 +459,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_erasure_is_reported_as_a_deletion": {
+      "defect": "The erasure of a row is told as a deletion, which keeps its history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
+          "find": "Self::Erase { .. } => EffectKind::Erase,",
+          "replace": "Self::Erase { .. } => EffectKind::Delete,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
+          "function": "kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expiry_is_reported_as_a_deletion": {
+      "defect": "The fold of an expired share is told as the deletion of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
+          "find": "Self::FoldExpired { .. } => EffectKind::FoldExpired,",
+          "replace": "Self::FoldExpired { .. } => EffectKind::Delete,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx-derive/src/record_effect/recorded.rs",
+          "function": "kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

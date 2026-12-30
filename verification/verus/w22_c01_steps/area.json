@@ -633,6 +633,74 @@
       "defect": "An event whose mark was found again is still refused.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "find": "=> Ok((event, mark, refusal)),", "replace": "=> Err(refusal),"}],
       "expect": [{"file": "rust/crates/fold-persisted/src/unread_cell/evidence.rs", "function": "recover", "category": "postcondition not satisfied"}]
+    },
+    "w22_c01_selection_precedes_every_version": {
+      "defect": "A later version takes the place of the first that was seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "Some(held) => at < held",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_selects_a_row_outside": {
+      "defect": "A row that the filter excludes is selected.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "Some(within) => within",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "selects_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_takes_a_version_refused": {
+      "defect": "A version that was refused at its place is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "Some(taken) => taken",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "takes_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w22_c01_selection_keeps_the_entries_left_out": {
+      "defect": "The entries that were not selected are kept, and the selected ones are dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "find": "if selected { Some(entry) }",
+          "replace": "if !selected { Some(entry) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/selection_step.rs",
+          "function": "kept_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

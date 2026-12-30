@@ -457,6 +457,91 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_named_version_moves_forward": {
+      "defect": "The last version that names a selected row takes the place of the oldest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "self.named = Some(oldest(self.named, at));",
+          "replace": "self.named = Some(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "see",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_version_moves_forward": {
+      "defect": "The last version that stands for a selected put takes the place of the oldest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "self.standing = Some(oldest(self.standing, at));",
+          "replace": "self.standing = Some(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "see",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_needs_both_kinds_of_version": {
+      "defect": "A place with a version of one kind alone is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "self.named.is_some() || self.standing.is_some()",
+          "replace": "self.named.is_some() && self.standing.is_some()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "is_selected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_that_names_a_selected_row_is_left_out": {
+      "defect": "The fork leaves out a version that names a selected row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "if names_selected { return true; }",
+          "replace": "if names_selected { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_without_a_named_version_is_lost": {
+      "defect": "The version that stands for a selected put is left out where no version names a selected row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "find": "Some(named) => at.0 < named.0, None => true",
+          "replace": "Some(named) => at.0 < named.0, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/selection/versions.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

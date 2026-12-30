@@ -298,6 +298,159 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_known_clock_is_forgotten": {
+      "defect": "A log that has a batch is answered as one without a batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "Some(at) => at,",
+          "replace": "Some(_) => i64::MIN,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "clock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_piece_that_was_read_is_asked_again": {
+      "defect": "A piece that this round read is refused as unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "Some(held) => Ok(held),",
+          "replace": "Some(_) => Err(Refusal::EvidenceUnavailable),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_defined_table_is_answered_as_empty": {
+      "defect": "A table that is defined is answered as one without rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "if !defined { return Ok(&[]); }",
+          "replace": "if defined { return Ok(&[]); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "of_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_count_is_lost": {
+      "defect": "The versions that were counted beyond a row are answered as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "Some(held) => *held,",
+          "replace": "Some(_) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "counted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retired_changes_may_come_later": {
+      "defect": "Changes that can never be told are answered as ones that a later attempt may read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "fn changes<'a, K, V, M: Tables<K, Result<V, ChangeError>>, N: FnOnce()>(\n    read: &'a M, key: &K, lacks: N,\n) -> Result<&'a V, ChangeError> {\n    match read.get(key) {\n        Some(Ok(told)) => Ok(told),\n        Some(Err(error)) => Err(*error),",
+          "replace": "fn changes<'a, K, V, M: Tables<K, Result<V, ChangeError>>, N: FnOnce()>(\n    read: &'a M, key: &K, lacks: N,\n) -> Result<&'a V, ChangeError> {\n    match read.get(key) {\n        Some(Ok(told)) => Ok(told),\n        Some(Err(_)) => Err(ChangeError::Unavailable),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_selection_is_an_invalid_guard": {
+      "defect": "A guard whose history could not be told is refused as an invalid one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "fn selection<'a, K, V, M: Tables<K, Result<V, IndexedGuardError>>, N: FnOnce()>(\n    read: &'a M, key: &K, lacks: N,\n) -> Result<&'a V, IndexedGuardError> {\n    match read.get(key) {\n        Some(Ok(told)) => Ok(told),\n        Some(Err(error)) => Err(*error),",
+          "replace": "fn selection<'a, K, V, M: Tables<K, Result<V, IndexedGuardError>>, N: FnOnce()>(\n    read: &'a M, key: &K, lacks: N,\n) -> Result<&'a V, IndexedGuardError> {\n    match read.get(key) {\n        Some(Ok(told)) => Ok(told),\n        Some(Err(_)) => Err(IndexedGuardError::InvalidPredicate),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "selection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_key_has_no_holder": {
+      "defect": "A unique key that has holders is answered as free.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "Some(held) => Ok(*held),",
+          "replace": "Some(_) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "holders",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_unit_is_open": {
+      "defect": "A unit that was read as closed is answered as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "Some(closed) => Ok(*closed),",
+          "replace": "Some(_) => Ok(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_awaited_unit_is_answered_as_unread": {
+      "defect": "The refusals of an awaited unit and of an unread one change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "find": "if awaited.holds(unit) { later() } else { unread() }",
+          "replace": "if awaited.holds(unit) { unread() } else { later() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/read_pieces.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
