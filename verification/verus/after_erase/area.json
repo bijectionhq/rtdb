@@ -9,6 +9,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/changes/src/changes.rs"
+  ],
   "required_functions": {
     "proof::after_erase::after_erase": "rust/crates/changes/src/changes/after_erase.rs",
     "proof::laws::an_erased_image_is_never_put_again": "verification/verus/after_erase/laws.rs",

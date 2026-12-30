@@ -5,6 +5,10 @@
     "--triggers-mode",
     "silent"
   ],
+  "caller_sources": [
+    "rust/crates/adapter-api/src/evidence/answer.rs",
+    "rust/crates/adapter-api/src/evidence/cut.rs"
+  ],
   "required_functions": {
     "proof::committed_answer": "verification/verus/answer_evidence/proof.rs",
     "proof::judge::committed_only": "rust/crates/adapter-api/src/evidence/cut/judge.rs",

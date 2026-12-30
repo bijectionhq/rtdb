@@ -9,6 +9,9 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs"
+  ],
   "required_functions": {
     "proof::opening::unreported": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",
     "proof::opening::Reported::starting_at": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/opening.rs",

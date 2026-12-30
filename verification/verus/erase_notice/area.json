@@ -11,6 +11,11 @@
     "--verify-module",
     "laws"
   ],
+  "caller_sources": [
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
+    "rust/crates/adapter-feeds/src/feeds/feed.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+  ],
   "required_functions": {
     "proof::erase_notice::erase_notice": "rust/crates/changes/src/changes/erase_notice.rs",
     "proof::laws::a_reader_who_may_hold_the_row_is_told": "verification/verus/erase_notice/laws.rs",

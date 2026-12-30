@@ -11,6 +11,14 @@
     "--verify-module",
     "erase_marks"
   ],
+  "caller_sources": [
+    "rust/crates/adapter-feeds/src/feeds/adapter_changes.rs",
+    "rust/crates/fold-persisted/src/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/budget.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/records.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/revisions.rs",
+    "rust/crates/fold-persisted/src/timeseries_store/sample_retention.rs"
+  ],
   "required_functions": {
     "proof::erase_marks::spanned_by_one_more": "rust/crates/changes/src/changes/erase_marks.rs",
     "proof::feed_end::FeedEnd::at": "rust/crates/changes/src/changes/feed_end.rs",

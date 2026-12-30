@@ -5,6 +5,12 @@
     "--triggers-mode",
     "silent"
   ],
+  "caller_sources": [
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/head_reads.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_feed.rs",
+    "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription.rs"
+  ],
   "required_functions": {
     "proof::head_read::FeedPoint::covers": "rust/crates/pool-feed/src/head_read.rs",
     "proof::head_read::HeadReads::default": "rust/crates/pool-feed/src/head_read.rs",
