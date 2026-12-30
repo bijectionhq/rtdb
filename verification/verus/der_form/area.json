@@ -36,6 +36,23 @@
     "proof::laws::a_key_has_one_algorithm": "verification/verus/der_form/laws.rs"
   },
   "controls": {
+    "one_form_is_asked_twice": {
+      "defect": "The second algorithm is asked with the form of the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "find": "is_key(spki, other)",
+          "replace": "is_key(spki, one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/der_form/laws.rs",
+          "function": "a_key_has_one_algorithm",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_longer_length": {
       "defect": "A length in more bytes than it needs is read, so one certificate has many forms.",
       "mutate": [

@@ -79,6 +79,40 @@
     "proof::refusal_step::missing_leaf": "rust/crates/adapter-api/src/status/refusal_step.rs"
   },
   "controls": {
+    "plain_pressure_is_an_overload": {
+      "defect": "Ordinary pressure is told as an overload, and the code of its producer is lost.",
+      "mutate": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "find": "pressure(crate::error::BusyKind::ResourceExhausted, None, code)",
+          "replace": "pressure(crate::error::BusyKind::Overloaded(dimension), None, code)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "adapter_overload_crosses",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_current_version_is_lost": {
+      "defect": "A rejected grant root is told without the current version.",
+      "mutate": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "find": "Some(id), Some(version), current, pool)",
+          "replace": "Some(id), Some(version), None, pool)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "grant_root_fields_cross",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "wire_unknown_receipt": {
       "defect": "Turn a missing receipt position into a definitive conflict.",
       "mutate": [

@@ -23,6 +23,40 @@
     "proof::laws::no_test_waits_past_the_most": "verification/verus/key_waits/laws.rs"
   },
   "controls": {
+    "another_time_begins_the_wait_again": {
+      "defect": "One more refusal begins the wait again at its first length.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_waits/laws.rs",
+          "find": "doubled(first, times + 1, most)",
+          "replace": "doubled(first, 0, most)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_waits/laws.rs",
+          "function": "a_time_more_waits_no_less",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_time_since_the_last_test_is_lost": {
+      "defect": "The next test is judged as if the last one had just begun.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_waits/laws.rs",
+          "find": "Some((alike, since))",
+          "replace": "Some((alike, 0))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_waits/laws.rs",
+          "function": "no_test_waits_past_the_most",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "zero_initial_multiplier": {
       "defect": "The wait multiplier starts at zero, so doubling can never yield a positive wait.",
       "mutate": [{

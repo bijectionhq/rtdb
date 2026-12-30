@@ -28,6 +28,23 @@
     "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
   },
   "controls": {
+    "a_union_source_is_forgotten": {
+      "defect": "An array from a union is taken for one without legs to decode.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "find": "mask_evidence(masked, true)",
+          "replace": "mask_evidence(masked, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "function": "collapsed_union_needs_its_legs",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_null_target_is_taken_as_another_type": {
       "defect": "A replacement by Null is judged as one by a type that holds values.",
       "mutate": [

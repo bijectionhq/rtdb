@@ -14,6 +14,23 @@
     "proof::laws::less_is_answered_too": "verification/verus/index_answer/laws.rs"
   },
   "controls": {
+    "a_flat_index_is_asked_as_a_learned_one": {
+      "defect": "A row in a flat index is given the entry of a learned one.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_answer/laws.rs",
+          "find": "posting(operand, dimensions, true)",
+          "replace": "posting(operand, dimensions, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_answer/laws.rs",
+          "function": "each_row_has_an_entry",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_count_misses_writes": {
       "defect": "A count by the entries is taken although a write is not in the index yet.",
       "mutate": [

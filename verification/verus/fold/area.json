@@ -184,6 +184,23 @@
     "proof::laws::a_skipped_decision_is_not_shown": "verification/verus/fold/laws.rs"
   },
   "controls": {
+    "the_log_head_is_taken_as_the_frontier": {
+      "defect": "The aligned frontier is judged in place of the raw log head.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "find": "readiness(frontier, head, true, None, frontier, false)",
+          "replace": "readiness(frontier, frontier, true, None, frontier, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "function": "the_raw_log_head_regresses_a_fresh_reader",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_unapplied_record_is_taken_as_applied": {
       "defect": "The position of the record stands in for the one that was applied.",
       "mutate": [

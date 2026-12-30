@@ -32,6 +32,23 @@
     "proof::laws::an_erase_in_the_undone_interval_keeps_the_marker": "verification/verus/feed_end/laws.rs"
   },
   "controls": {
+    "the_floor_is_the_newer_mark": {
+      "defect": "The marks before the newest erase are dropped ahead of the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "find": "more.kept(floor, u64::MAX)",
+          "replace": "more.kept(later, u64::MAX)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "an_older_mark_stays_until_the_floor_passes_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_erase_told_as_lost_history": {
       "defect": "An erase ends the feed, and the reader is told that the history below the head is gone, so it skips versions that stand.",
       "mutate": [

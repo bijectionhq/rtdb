@@ -15,6 +15,23 @@
     "proof::fork_catalog::hands_on_cut": "rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs"
   },
   "controls": {
+    "a_child_writes_at_the_position_of_its_birth": {
+      "defect": "The first version of a child is that of its root.",
+      "mutate": [
+        {
+          "file": "verification/verus/fork_catalog/laws.rs",
+          "find": "version(birth.at + 1, offset)",
+          "replace": "version(birth.at, offset)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fork_catalog/laws.rs",
+          "function": "a_child_writes_above_all_that_it_reads",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_shared_catalog_of_another_time": {
       "defect": "A shared catalog capped at another time than the cut is taken.",
       "mutate": [

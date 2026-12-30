@@ -18,6 +18,23 @@
     "proof::laws::a_leg_is_found_by_its_id": "verification/verus/decoder_types/laws.rs"
   },
   "controls": {
+    "refused_leg_ids_are_taken": {
+      "defect": "Ids that do not name each leg once are taken as those of a union.",
+      "mutate": [
+        {
+          "file": "verification/verus/decoder_types/laws.rs",
+          "find": "if leg_ids(ids, legs)",
+          "replace": "if !leg_ids(ids, legs)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decoder_types/laws.rs",
+          "function": "a_leg_is_found_by_its_id",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_integer_of_seven_bits": {
       "defect": "An integer of 7 bits is a type.",
       "mutate": [

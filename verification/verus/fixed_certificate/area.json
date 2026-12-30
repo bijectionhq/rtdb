@@ -18,6 +18,40 @@
     "proof::laws::no_change_is_slept_through": "verification/verus/fixed_certificate/laws.rs"
   },
   "controls": {
+    "the_hand_off_waits_for_the_end": {
+      "defect": "A certificate serves until its end, without the lead of the hand-off.",
+      "mutate": [
+        {
+          "file": "verification/verus/fixed_certificate/laws.rs",
+          "find": "phase(now, hand_off, not_after);\n    assert(now + lead",
+          "replace": "phase(now, not_after, not_after);\n    assert(now + lead"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fixed_certificate/laws.rs",
+          "function": "it_hands_off_before_the_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_next_change_is_asked_too_late": {
+      "defect": "The next change is asked at a later time, so the hand-off is slept through.",
+      "mutate": [
+        {
+          "file": "verification/verus/fixed_certificate/laws.rs",
+          "find": "next_change(now, hand_off, not_after)",
+          "replace": "next_change(between, hand_off, not_after)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fixed_certificate/laws.rs",
+          "function": "no_change_is_slept_through",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_hand_off_starts_at_the_end": {
       "defect": "The lead is left out.",
       "mutate": [

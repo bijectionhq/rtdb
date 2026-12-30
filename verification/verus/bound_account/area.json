@@ -54,6 +54,23 @@
     "proof::laws::a_credit_after_a_debt_pays_the_parent": "verification/verus/bound_account/laws.rs"
   },
   "controls": {
+    "a_debt_is_judged_as_no_change": {
+      "defect": "A credit is judged as if it changed nothing, so the parent is not paid.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_account/laws.rs",
+          "find": "block.credits_the_parent(delta)",
+          "replace": "block.credits_the_parent(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_account/laws.rs",
+          "function": "a_credit_after_a_debt_pays_the_parent",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_absent_block_grants_headroom": {
       "defect": "An absent block gives its owner spendable headroom.",
       "mutate": [

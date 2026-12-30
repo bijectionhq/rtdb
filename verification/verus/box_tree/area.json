@@ -155,6 +155,23 @@
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
   "controls": {
+    "a_box_is_met_with_itself": {
+      "defect": "The second box is compared with itself in place of the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "let other = boxes_meet(b, a);",
+          "replace": "let other = boxes_meet(b, b);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "meeting_is_symmetric",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "geometry_edges_past_seam": {
       "defect": "Treats Cartesian coordinates east of 180 as wrapped longitudes.",
       "mutate": [

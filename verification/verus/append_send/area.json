@@ -19,6 +19,23 @@
     "proof::send_step::ticket_step": "rust/crates/writer/src/pipeline/writer/append/send_step.rs"
   },
   "controls": {
+    "the_time_since_the_round_is_dropped": {
+      "defect": "A claim is judged without the time that passed since its round.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_send/laws.rs",
+          "find": "claim_holds(upper, passed, end)",
+          "replace": "claim_holds(upper, 0, end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_send/laws.rs",
+          "function": "a_claim_that_holds_covers_the_true_time",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "writer_reuses_seal_across_epochs": {
       "defect": "Matching generation bytes let another writer reuse the seal.",
       "mutate": [{

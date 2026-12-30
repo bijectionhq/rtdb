@@ -24,6 +24,23 @@
     "proof::laws::a_directory_has_one_stored_form": "verification/verus/dod_directory/laws.rs"
   },
   "controls": {
+    "the_order_of_the_codes_is_inverted": {
+      "defect": "A directory is written with the opposite order flag.",
+      "mutate": [
+        {
+          "file": "verification/verus/dod_directory/laws.rs",
+          "find": "write_directory(&mut out, ordered, entries.as_slice(), data);\n    assert(out@ =~= stored(",
+          "replace": "write_directory(&mut out, !ordered, entries.as_slice(), data);\n    assert(out@ =~= stored("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dod_directory/laws.rs",
+          "function": "a_written_directory_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "unordered_bounded_stream": {
       "defect": "An unordered stream can satisfy a bounded request.",
       "mutate": [

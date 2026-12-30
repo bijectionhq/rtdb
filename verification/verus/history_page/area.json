@@ -27,6 +27,40 @@
     "proof::page_step::marker_can_undo": "rust/crates/cell/src/seal_history/page_step.rs"
   },
   "controls": {
+    "a_packet_follows_the_start_of_the_last": {
+      "defect": "A packet is taken behind the first position of the one before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_page/laws.rs",
+          "find": "follows(one.1, other.0)",
+          "replace": "follows(one.0, other.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_page/laws.rs",
+          "function": "nothing_is_left_out",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_marker_of_the_caller_is_dropped": {
+      "defect": "The history begins at the last restore in place of the marker that was given.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_page/laws.rs",
+          "find": "begin(Some(marker), floor, last)",
+          "replace": "begin(None, floor, last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_page/laws.rs",
+          "function": "a_marker_below_the_floor_is_taken",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_page_ends_where_it_begins": {
       "defect": "The page is asked to end where it begins.",
       "mutate": [

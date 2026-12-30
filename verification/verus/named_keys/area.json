@@ -50,6 +50,23 @@
     "proof::laws::a_member_is_found_by_its_node": "verification/verus/named_keys/laws.rs"
   },
   "controls": {
+    "a_met_key_is_told_as_new": {
+      "defect": "A key that was met is told as new, and a new one as met.",
+      "mutate": [
+        {
+          "file": "rust/crates/schema/src/seen.rs",
+          "find": "        found\n    }",
+          "replace": "        !found\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/schema/src/seen.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_sweep_merges_unrelated_rows": {
       "defect": "A page treats every pair of rows as equal.",
       "mutate": [

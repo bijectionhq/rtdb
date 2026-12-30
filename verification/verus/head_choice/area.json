@@ -22,6 +22,23 @@
     "proof::laws::a_stopped_writer_does_not_say_that_it_writes": "verification/verus/head_choice/laws.rs"
   },
   "controls": {
+    "a_lagging_node_confirms_as_the_seat": {
+      "defect": "A node that is not the seat confirms a time that can still change.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_choice/laws.rs",
+          "find": "instant_head(last, asked, false, now)",
+          "replace": "instant_head(last, asked, true, now)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_choice/laws.rs",
+          "function": "a_lagging_head_answers_no_time_that_can_still_change",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_stop_of_a_writer_is_left_out": {
       "defect": "The reason that stopped the writes is left out.",
       "mutate": [

@@ -41,6 +41,40 @@
     "proof::laws::names_what_its_body_reads": "verification/verus/header_commitment/laws.rs"
   },
   "controls": {
+    "another_decision_names_the_header": {
+      "defect": "Another decision is taken as recorded once the first one is.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "find": "if names_decision(header, other)",
+          "replace": "if names_decision(header, body)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "function": "opened_names_recorded",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_foreign_decision_is_not_asked": {
+      "defect": "A header is opened by its own decision in place of the foreign one.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "find": "names_decision(&header, other)",
+          "replace": "names_decision(&header, body)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "function": "foreign_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_parts_of_a_body_are_dropped": {
       "defect": "the parts of a body that is still to be encoded are dropped",
       "mutate": [

@@ -14,6 +14,23 @@
     "proof::contents::locate_iid": "verification/verus/live_iid_contents/contents.rs"
   },
   "controls": {
+    "the_offset_counts_from_the_first_row": {
+      "defect": "The row itself is given as its offset in the chunk.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_address.rs",
+          "find": "Some((index, row - chunks[index].0))",
+          "replace": "Some((index, row))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/row_address.rs",
+          "function": "last_started_chunk",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "read_first_cell": {
       "defect": "The payload reader uses the first IID in the owning chunk for every row.",
       "mutate": [

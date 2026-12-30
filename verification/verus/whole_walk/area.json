@@ -61,6 +61,23 @@
     "proof::listing::ListContinuation::precedes": "rust/crates/blob/src/object/listing.rs"
   },
   "controls": {
+    "an_empty_cursor_continues_the_listing": {
+      "defect": "An empty cursor is accepted as a continuation.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "find": "if token.is_empty() { return false; }",
+          "replace": "if token.is_empty() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/listing.rs",
+          "function": "accept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_late_page_refusal_is_lost": {
       "defect": "The reader drops the refusal when a page arrives after the listing ends.",
       "mutate": [

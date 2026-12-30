@@ -21,6 +21,23 @@
     "proof::laws::a_row_that_can_join_is_seen": "verification/verus/footprint_touch/laws.rs"
   },
   "controls": {
+    "a_standing_place_is_not_planned": {
+      "defect": "The plan ignores that the enumeration found the place.",
+      "mutate": [
+        {
+          "file": "verification/verus/footprint_touch/laws.rs",
+          "find": "plans(by, place, stood)",
+          "replace": "plans(by, place, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/footprint_touch/laws.rs",
+          "function": "a_place_that_stood_is_planned",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_named_rows_are_dropped": {
       "defect": "A change at a place whose rows the answer read leaves the answer standing.",
       "mutate": [

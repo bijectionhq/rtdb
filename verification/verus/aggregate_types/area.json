@@ -18,6 +18,23 @@
     "proof::laws::an_aggregate_has_one_kind": "verification/verus/aggregate_types/laws.rs"
   },
   "controls": {
+    "an_integer_leg_is_taken_as_a_decimal": {
+      "defect": "The integer leg of a mixed sum is counted as a second decimal.",
+      "mutate": [
+        {
+          "file": "verification/verus/aggregate_types/laws.rs",
+          "find": "include_scalar(first, &ScalarType::I64)",
+          "replace": "include_scalar(first, &decimal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/aggregate_types/laws.rs",
+          "function": "mixed_sum_keeps_its_promoted_digits",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "an_unsigned_leg_is_admitted_as_signed": {
       "defect": "Unsigned inputs enter the signed and decimal promotion path.",
       "mutate": [{"file":"rust/crates/sql/src/expression/sum_step.rs","find":"ScalarType::I64 => SumInputs::Integers,","replace":"ScalarType::I64 | ScalarType::U64 => SumInputs::Integers,"}],

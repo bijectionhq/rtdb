@@ -15,6 +15,23 @@
     "proof::laws::an_entry_that_comes_back_moves_nothing": "verification/verus/commit_walk/laws.rs"
   },
   "controls": {
+    "a_met_answer_is_taken_as_standing": {
+      "defect": "An answer whose range was written is taken as one that stands.",
+      "mutate": [
+        {
+          "file": "verification/verus/commit_walk/laws.rs",
+          "find": "if !meets(ranges, written)",
+          "replace": "if meets(ranges, written)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/commit_walk/laws.rs",
+          "function": "an_answer_that_stands_was_not_written",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_first_entry_is_not_asked": {
       "defect": "A commit whose first entry changes an answer leaves the answer standing.",
       "mutate": [

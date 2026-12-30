@@ -16,6 +16,23 @@
     "proof::timestamp::Timestamp::micros_until": "rust/crates/scalar/src/timestamp.rs"
   },
   "controls": {
+    "the_echoed_challenge_is_dropped": {
+      "defect": "An answer that echoes a challenge is judged as one without it.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_observation/laws.rs",
+          "find": "asked.judge(echoed, None)",
+          "replace": "asked.judge(None, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_observation/laws.rs",
+          "function": "an_undated_answer_is_checked_for_its_challenge_first",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "second_challenge_unanswered": {
       "defect": "Count an answer for a challenge that it does not echo.",
       "mutate": [{"file": "verification/verus/fresh_observation/laws.rs", "find": "        answers(first, echoed, first_time),\n        answers(second, echoed, second_time),\n", "replace": "        answers(first, echoed, first_time),\n"}],

@@ -24,6 +24,40 @@
     "proof::laws::widening_twice_changes_nothing": "verification/verus/catalog_grain/laws.rs"
   },
   "controls": {
+    "unpublished_times_are_judged": {
+      "defect": "The times before publication are taken for the published ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_grain/laws.rs",
+          "find": "all_coarse(published, grain)",
+          "replace": "all_coarse(times, grain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_grain/laws.rs",
+          "function": "merged_times_survive_publication",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_end_is_widened_from_the_start": {
+      "defect": "The second widening of an end begins at the widened start.",
+      "mutate": [
+        {
+          "file": "verification/verus/catalog_grain/laws.rs",
+          "find": "ceil(high, grain)",
+          "replace": "ceil(low, grain)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/catalog_grain/laws.rs",
+          "function": "widening_twice_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "upper_time_rounded_down": {
       "defect": "Round the upper end of the range down, below times that it covered.",
       "mutate": [{"file": "verification/verus/catalog_grain/laws.rs", "find": "(floor(from, grain), ceil(to, grain))", "replace": "(floor(from, grain), floor(to, grain))"}],

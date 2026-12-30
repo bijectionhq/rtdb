@@ -13,6 +13,23 @@
     "proof::laws::another_first_byte_is_at_home": "verification/verus/anchored_request/laws.rs"
   },
   "controls": {
+    "a_place_is_split_from_the_payload": {
+      "defect": "The place is read from the payload in place of the bound request.",
+      "mutate": [
+        {
+          "file": "verification/verus/anchored_request/laws.rs",
+          "find": "split_place(tag, bytes.as_slice())",
+          "replace": "split_place(tag, payload)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/anchored_request/laws.rs",
+          "function": "a_bound_request_names_its_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "the_place_is_written_after_the_encoding": {
       "defect": "The place follows the encoding, so a reader takes the encoding's first bytes as the place.",
       "mutate": [

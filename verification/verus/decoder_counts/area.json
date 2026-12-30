@@ -18,6 +18,23 @@
     "proof::counts::taken": "rust/crates/arrow-ipc/src/reader/counts.rs"
   },
   "controls": {
+    "rows_and_nulls_are_exchanged": {
+      "defect": "The nulls of a column are read as its rows, and its rows as its nulls.",
+      "mutate": [
+        {
+          "file": "verification/verus/decoder_counts/laws.rs",
+          "find": "(rows(length), rows(nulls))",
+          "replace": "(rows(nulls), rows(length))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decoder_counts/laws.rs",
+          "function": "a_column_that_is_accepted_has_its_sizes",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_negative_length_is_a_size": {
       "defect": "A negative number of rows is cast to a size.",
       "mutate": [

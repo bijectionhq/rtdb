@@ -24,6 +24,57 @@
     "proof::asked::shares_stream": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs"
   },
   "controls": {
+    "a_batch_confirms_its_own_time": {
+      "defect": "A stored batch is compared with its own time, so another time is confirmed.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_asked/proof.rs",
+          "find": "asked::confirms(held, other)",
+          "replace": "asked::confirms(held, time)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_asked/proof.rs",
+          "function": "stored_batch_is_confirmed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_restore_keeps_the_cached_row": {
+      "defect": "A cached row is answered as if no restore had taken it back.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_asked/proof.rs",
+          "find": "asked::cached_answer(Some(Some(row)), Some(through))",
+          "replace": "asked::cached_answer(Some(Some(row)), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_asked/proof.rs",
+          "function": "a_restore_requires_a_new_predecessor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_staged_view_is_taken_as_shared": {
+      "defect": "A view with staged rows populates the shared index.",
+      "mutate": [
+        {
+          "file": "verification/verus/batch_asked/proof.rs",
+          "find": "asked::shared_basis(overlays, staged,",
+          "replace": "asked::shared_basis(overlays, false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/batch_asked/proof.rs",
+          "function": "a_staged_view_reads_its_own_stream",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_batch_is_written_in_milliseconds": {
       "defect": "A flush gives the stored time the wrong unit.",
       "mutate": [{"file": "rust/crates/fold-persisted/src/persisted/batch_times/asked.rs", "find": "Some((position, time, TimeUnit::Microsecond))", "replace": "Some((position, time, TimeUnit::Millisecond))"}],

@@ -19,6 +19,40 @@
     "proof::laws::blocks_stay_within_the_stated_length": "verification/verus/buffer_layout/laws.rs"
   },
   "controls": {
+    "the_prefix_stays_in_the_content": {
+      "defect": "The content of a compressed buffer still holds the stated length.",
+      "mutate": [
+        {
+          "file": "verification/verus/buffer_layout/laws.rs",
+          "find": "&body[place.start + 8..place.end]",
+          "replace": "&body[place.start..place.end]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/buffer_layout/laws.rs",
+          "function": "a_buffer_is_cut_from_its_body",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_block_is_counted_twice": {
+      "defect": "The first block is counted again in place of the second.",
+      "mutate": [
+        {
+          "file": "verification/verus/buffer_layout/laws.rs",
+          "find": "decoded_after(held, second, expected)",
+          "replace": "decoded_after(held, first, expected)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/buffer_layout/laws.rs",
+          "function": "blocks_stay_within_the_stated_length",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_buffer_passes_the_end_of_its_body": {
       "defect": "A buffer that ends behind its body is taken.",
       "mutate": [

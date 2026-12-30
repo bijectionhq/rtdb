@@ -24,6 +24,23 @@
     "proof::laws::a_handle_is_registered_or_renewed": "verification/verus/feed_admission/laws.rs"
   },
   "controls": {
+    "a_renewal_is_judged_as_a_registration": {
+      "defect": "The renewal of a handle is judged as its registration.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_admission/laws.rs",
+          "find": "names_authority(held, true)",
+          "replace": "names_authority(held, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_admission/laws.rs",
+          "function": "a_handle_is_registered_or_renewed",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_live_interest_is_not_told": {
       "defect": "A registration is judged as if no interest had its id.",
       "mutate": [

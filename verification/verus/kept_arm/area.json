@@ -13,6 +13,23 @@
     "proof::laws::only_an_applied_client_submission_is_an_append": "verification/verus/kept_arm/laws.rs"
   },
   "controls": {
+    "a_publication_is_not_told": {
+      "defect": "An applied publication is recorded as an append.",
+      "mutate": [
+        {
+          "file": "verification/verus/kept_arm/laws.rs",
+          "find": "kind_of(answered, maintains, publishes)",
+          "replace": "kind_of(answered, maintains, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/kept_arm/laws.rs",
+          "function": "only_an_applied_client_submission_is_an_append",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "tx_applied": {
       "defect": "An applied batch loses every operation on replay.",
       "mutate": [

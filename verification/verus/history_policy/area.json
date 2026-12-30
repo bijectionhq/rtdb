@@ -12,6 +12,23 @@
     "proof::laws::a_window_that_was_set_cuts_no_horizon": "verification/verus/history_policy/laws.rs"
   },
   "controls": {
+    "a_longer_window_lifts_the_cap": {
+      "defect": "The cap grows with a window that is longer than an hour.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_policy/laws.rs",
+          "find": "if window < hour {",
+          "replace": "if window > hour {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_policy/laws.rs",
+          "function": "a_window_that_was_set_cuts_no_horizon",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_short_window_is_set": {
       "defect": "A window of ten minutes is set, and every key with a longer horizon is refused.",
       "mutate": [

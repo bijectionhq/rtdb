@@ -17,6 +17,23 @@
     "proof::member_step::reservation_expired": "rust/crates/writer/src/pipeline/writer/decisions/member_step.rs"
   },
   "controls": {
+    "a_staged_decision_excuses_the_cut": {
+      "defect": "Reads of another cut are brought forward as if a decision had been staged.",
+      "mutate": [
+        {
+          "file": "verification/verus/group_member/laws.rs",
+          "find": "brings_forward(read_at, mark, same_cut, false)",
+          "replace": "brings_forward(read_at, mark, same_cut, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/group_member/laws.rs",
+          "function": "unchanged_reads_belong_to_the_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reads_of_another_branch": {
       "defect": "Reads of another cut at the same position are used although nothing was staged since.",
       "mutate": [

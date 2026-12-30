@@ -14,6 +14,23 @@
     "proof::laws::a_value_has_one_distance": "verification/verus/int_step/laws.rs"
   },
   "controls": {
+    "the_second_value_follows_the_start": {
+      "defect": "The second distance is added to the start in place of the first value.",
+      "mutate": [
+        {
+          "file": "verification/verus/int_step/laws.rs",
+          "find": "follow(first, b)",
+          "replace": "follow(before, b)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/int_step/laws.rs",
+          "function": "a_column_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_value_wraps": {
       "defect": "A distance that leads past the greatest value reads as a small one.",
       "mutate": [

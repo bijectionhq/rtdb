@@ -13,6 +13,40 @@
     "proof::laws::a_second_move_is_refused": "verification/verus/keyed_row/laws.rs"
   },
   "controls": {
+    "a_row_moves_without_its_delete": {
+      "defect": "The row is put at its old place, and never deleted, before it moves.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_row/laws.rs",
+          "find": "note(None, false, old, PlacedWrite::Delete)",
+          "replace": "note(None, false, old, PlacedWrite::Put)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_row/laws.rs",
+          "function": "a_delete_then_a_put_moves_the_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_first_put_is_noted_as_a_delete": {
+      "defect": "The first put of a row is noted as its delete, so a second place is allowed.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyed_row/laws.rs",
+          "find": "note(None, false, old, PlacedWrite::Put)",
+          "replace": "note(None, false, old, PlacedWrite::Delete)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_row/laws.rs",
+          "function": "a_put_at_a_second_place_without_a_delete_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "revival_forgets_the_vacancy": {
       "defect": "A put at the current place starts a fresh row and loses the place it moved from.",
       "mutate": [

@@ -39,6 +39,40 @@
     "proof::lex_native::compare": "rust/crates/scalar/src/lex_native.rs"
   },
   "controls": {
+    "the_expected_key_is_not_cut": {
+      "defect": "The whole expected key names the group in place of its prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_span/laws.rs",
+          "find": "group_part(Some(expected), Some(width))",
+          "replace": "group_part(Some(expected), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_span/laws.rs",
+          "function": "equal_keys_select_the_same_group",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_closed_range_is_taken_as_open": {
+      "defect": "A range that holds no key is taken as one that holds its first.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_span/laws.rs",
+          "find": "if span.is_open()",
+          "replace": "if !span.is_open()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_span/laws.rs",
+          "function": "a_closed_range_holds_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_scan_sentinel_becomes_a_closed_end": {
       "defect": "An unbounded scan is compared against a count with an explicitly empty upper bound.",
       "mutate": [{"file": "verification/verus/key_span/laws.rs", "find": "if hi.len() == 0 { None } else { Some(hi) }", "replace": "Some(hi)"}],

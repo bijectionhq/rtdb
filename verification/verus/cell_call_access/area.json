@@ -21,6 +21,23 @@
     "proof::laws::each_act_is_ordered_with_its_own_bit": "verification/verus/cell_call_access/laws.rs"
   },
   "controls": {
+    "rights_and_access_bits_are_exchanged": {
+      "defect": "The signed rights are judged as access bits, and the bits as rights.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "find": "lifecycle_admits(reach, rights, bits, access);\n    assert(allowed ==>",
+          "replace": "lifecycle_admits(reach, bits, rights, access);\n    assert(allowed ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_call_access/laws.rs",
+          "function": "a_served_verb_has_its_access",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "reader_gets_suspend": {
       "defect": "Add the suspend bit to read and write access.",
       "mutate": [

@@ -207,6 +207,40 @@
     "proof::window::HistoryWindow::judge": "rust/crates/submit/src/submit/window.rs"
   },
   "controls": {
+    "a_reopened_account_keeps_its_old_maximum": {
+      "defect": "A reopened account keeps the maximum of the deleted one.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "resized(max, free, debt, next);\n    assert(crate::pool::conserves(next, 0, free, debt));",
+          "replace": "resized(max, free, debt, max);\n    assert(crate::pool::conserves(next, 0, free, debt));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "a_deleted_account_answers_as_an_absent_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_moved_account_keeps_its_old_maximum": {
+      "defect": "An account in use is not resized to its next maximum.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "resized(max, free, debt, next);\n    assert(crate::pool::conserves(next, blocks, free, debt));",
+          "replace": "resized(max, free, debt, max);\n    assert(crate::pool::conserves(next, blocks, free, debt));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "account_moves",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "settle_first_group": {
       "defect": "Charge every group the settled change of group zero.",
       "mutate": [
