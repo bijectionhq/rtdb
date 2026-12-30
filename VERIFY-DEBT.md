@@ -13992,15 +13992,12 @@ Verify directory create and restart, independent wall and monotonic clock overri
     The record includes all 72 functions of `id/oracle.rs`, `calendar::physical::encode`, `keyed::enter_persistent` and `keyed::leave_persistent`.
     At `9929caa84b4`, one planted error per function broke each of those 75 proofs at its named target.
     The other in-place controls remain unchecked by this run.
-  - On 2026-12-30 at `0cd6ffb985e`, single-threaded Cargo Verus verified all 3,021 required functions in 231 modules with zero errors.
-    The 49 additional functions in `keyed/oracle.rs` check guarded undo, paired edits, snapshots, scan traces and the results of adapter calls.
+  - On 2026-12-30 at `72dfecca6ba`, single-threaded Cargo Verus verified all 3,033 required functions in 231 modules with zero errors.
+    The 61 additions in `keyed/oracle.rs` check guarded undo, paired edits, snapshots, scan traces, adapter observations and prefix replay.
     These checks do not prove the collection implementations below.
-    At `d3be0e2a7b9`, Verus rejected 179 planted errors at their named functions.
-    They cover all 72 identity oracles, all 49 new keyed oracles with 90 errors, and 17 functions in `keyed.rs`.
-    At `54193546c1f`, Verus rejected five more mutations in `stored_key`, `accept_entry`, `enter_persistent`, `leave_persistent` and `calendar::physical::encode`.
-    The two runs cover 143 distinct functions with 184 mutations.
-  - At `72dfecca6ba`, single-threaded Cargo Verus verified all 3,033 required functions in 231 modules with zero errors.
-    Verus rejected 191 mutations at their named functions, including one for each of the 12 prefix replay and scan contracts from `ab06556fe6e`.
+    Verus rejected 191 planted errors at their named functions and five more at `b16bc98e7e5` on the same crate source.
+    The 196 controls cover all 72 identity oracles, all 61 additions, all 21 required functions in `keyed.rs` and `calendar::physical::encode`.
+    The other in-place controls were not run in this pass.
   - [ ] The 12 adapters of `keyed::believed` still owe their trait contracts.
     `BTreeMap::get` and the three methods of `BTreeSet` need a lawful order and `btree_map_inv` or `btree_set_inv` in the traits, and so in their callers in `erase-ledger`, `reclaim-ledger`, `tx`, `fold-core` and `fold-persisted`.
     `first_where` and the seven `imbl` methods need verified range and persistent collection operations.
