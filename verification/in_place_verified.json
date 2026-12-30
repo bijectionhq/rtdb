@@ -33458,11 +33458,11 @@
       }
     },
     "rust/crates/domain": {
-      "revision": "b33b3c0af3b017a10ac4baeaa4f3459298dfb162",
+      "revision": "3232669d0426dad054e59c469a2fe992429e018e",
       "verus": "0.2026.11.20.9da409b",
-      "source": "faf2cb2570888b8feec85c4db42208140f95de1452030dd7c3e460de72937a12",
-      "interface": "f42af12199f054422196b167f3875ee277004d70366edb31d2aa02df1f5dcfa0",
-      "proof_interface": "0287c0c68282c5f8b3e50b158053f9f6b498c15b1c77b3805ca724bc2ceb9046",
+      "source": "1870662fe07d969332cca8f60520447b840990cfed409b0a9ee104f4f697b8a3",
+      "interface": "9cdf7c08711c3098af4c006c93e49027e10c359ebe79a3bfba0602afa84b3d11",
+      "proof_interface": "b1d5a81dabdafdfee2f47b5afc5973b1c7db7e8f6a566127a529d451b3fb8ac8",
       "modules": {
         "audience_step": {
           "body": "b2ae9b16c83969ff57805c474dbb6f4a974177a682e5e641cad31269fb8476e5",
