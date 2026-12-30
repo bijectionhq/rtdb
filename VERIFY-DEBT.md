@@ -2066,6 +2066,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
     `seat-roll`: the node roll sends the writer an ordered command.
     `seat-roll`: the lifecycle tears down a fenced or lost roll and never tries it again in place.
     `seat-roll`: a takeover asks the keepers for their open votes once, before it seals over the segment.
+  Already passed on these inputs: `link/seat_ownership`.
 
 ## RG-833 certified Cell projection
 
@@ -14371,6 +14372,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] From `verification/rtdb`, run `lake build RTDB`, `python3 audit_axioms.py --selftest` and `python3 audit_axioms.py --module RTDB.Contract.LogRefinement` to check elaboration and axiom dependencies against Datum `a58cd60a9528` and Logkeeper `d96f14b7bed2`.
   - [ ] From the repository root, run `python3 verification/rtdb/link/run.py --area erase_acknowledgement --area peer_expiry --area pin_charge --area reclaim_kernel_step --area witness_selection` for the moved Lean references.
   - [ ] Run `cargo test --locked -p rtdb-log` to check the revised lockfile and Logkeeper integration.
+  Already passed on these inputs: `link/reclaim_kernel_step`.
 
 - [ ] Pass 30A, shared hosted cell fixture (unverified)
   Exercise the cell test-support and host fixtures with simulated clocks, custom keyrings, placed settings, shared due reporting, merge configuration, lease expiry and erasure incidents.
