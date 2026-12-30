@@ -126,11 +126,6 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
         }
     }
 
-    #[cfg(not(feature = "verus"))]
-    pub(crate) open spec fn serving(self) -> Option<u64> {
-        self.serving_spec()
-    }
-
     /// The seat this database opened, while it holds one.
     pub(crate) open spec fn opened_spec(self) -> Option<O> {
         match self {
