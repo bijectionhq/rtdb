@@ -4876,8 +4876,8 @@
     "a_request_raises_the_work_ceiling": {
       "function": "bijection_geometry::admission_step::work_clamp_limit",
       "file": "datum/geometry/src/admission_step.rs",
-      "find": "if requested < max_limit",
-      "replace": "if requested > max_limit",
+      "find": "if requested < max_limit { requested } else { max_limit }",
+      "replace": "requested",
       "defect": "Lets a caller ask for more work than the tier allows."
     },
     "the_peak_is_the_smaller_amount": {
@@ -5072,8 +5072,8 @@
     "a_place_off_the_earth": {
       "function": "bijection_geometry::surface_step::is_place",
       "file": "datum/geometry/src/surface_step.rs",
-      "find": "!geographic || on_earth",
-      "replace": "!geographic || !on_earth",
+      "find": "finite && (!geographic || on_earth)",
+      "replace": "finite",
       "defect": "A latitude beyond the pole is probed."
     },
     "the_last_corner_follows_itself": {
