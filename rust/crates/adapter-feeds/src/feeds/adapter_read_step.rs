@@ -13,9 +13,8 @@
 use vstd::prelude::*;
 
 /// Fast-path classification before scanning per-trie unit filters for active erasures.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActiveErasureCheck {
     Active,
     Inactive,
@@ -23,9 +22,8 @@ pub enum ActiveErasureCheck {
 }
 
 /// Gate deciding whether an HLL column sketch can answer a distinct-count query.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HllDistinctGate {
     Zero,
     Stale,

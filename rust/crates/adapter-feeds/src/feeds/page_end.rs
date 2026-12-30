@@ -10,9 +10,8 @@ use rtdb_query::changes::Reach;
 use vstd::prelude::*;
 
 /// The first position at which something ends the feed. No page holds it or what follows it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeedStop {
     pub at: u64,
     /// A drop of a table ends it, which the reader may be told by name.
@@ -20,9 +19,8 @@ pub struct FeedStop {
 }
 
 /// What the reader of a page gets.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageEnd {
     /// The groups of the page. `more`: they are not all that was asked for.
     Answers { more: bool },
@@ -61,9 +59,8 @@ pub(super) fn before_stop(stop: Option<FeedStop>, at: u64) -> bool {
     }
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum GroupStep {
     Omit,
     Resume,
@@ -123,9 +120,8 @@ fn a_page_before_a_stop_says_that_there_is_more_and_the_next_one_is_refused() {
     assert_eq!(page_end(first_stop(None, None), false, true), PageEnd::Answers { more: false });
 }
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PageBound {
     Inverted,
     Ahead,
