@@ -2089,7 +2089,7 @@ The table says what is registered. A run record says what passed.
 | [`w31_c08_steps`](../verus/w31_c08_steps/area.json) | 7 | 7 | `rust/crates/session/src/portable/portable_w31_step.rs`, `rust/crates/tx/src/transact/decide/decide_w31_step.rs` |
 | [`w31_c09_steps`](../verus/w31_c09_steps/area.json) | 7 | 7 | `rust/crates/tx/src/transact/adapter_resolve/rows/rows_w31_step.rs` |
 | [`w31_c10_steps`](../verus/w31_c10_steps/area.json) | 2 | 3 | `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w31_step.rs` |
-| [`w32_c01_steps`](../verus/w32_c01_steps/area.json) | 7 | 8 | `rust/crates/embedded/src/capability/capability_step.rs`, `rust/crates/embedded/src/limits_step.rs` |
+| [`w32_c01_steps`](../verus/w32_c01_steps/area.json) | 11 | 12 | `rust/crates/embedded/src/capability/capability_step.rs`, `rust/crates/embedded/src/limits_step.rs` |
 | [`w32_c03_steps`](../verus/w32_c03_steps/area.json) | 8 | 10 | `rust/crates/embedded/src/decision_log_step.rs` |
 | [`w32_c04_steps`](../verus/w32_c04_steps/area.json) | 14 | 14 | `rust/crates/adapter-feeds/src/feeds/adapter_read/adapter_read_w32_step.rs`, `rust/crates/embedded/src/site/site_step.rs`, `rust/crates/tx/src/transact/adapter_resolve/replay/replay_w32_step.rs`, `rust/crates/writer/src/pipeline/writer/decisions/decisions_w32_step.rs` |
 | [`w32_c05_steps`](../verus/w32_c05_steps/area.json) | 24 | 24 | `rust/crates/embedded/src/journal/journal_step.rs`, `rust/crates/query/src/sections/read/read_w32_step.rs` |

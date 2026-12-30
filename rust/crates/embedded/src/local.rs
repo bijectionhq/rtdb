@@ -258,11 +258,16 @@ impl Local {
         Ok(())
     }
 
+    fn append_body(&self, entry: &Entry) -> Result<Vec<u8>, SubmitError> {
+        let body = encode(entry).map_err(SubmitError::Storage)?;
+        if !limits_step::fits(body.len() as u64, self.log.append_limit() as u64) { return Err(SubmitError::TooLarge); }
+        Ok(body)
+    }
+
     fn publish(
         &mut self, entry: Entry, next: Engine, reducing: bool, prepared: Option<Box<rtdb_tx::transact::PreparedAppend>>,
     ) -> Result<Tip, SubmitError> {
-        let body = encode(&entry).map_err(SubmitError::Storage)?;
-        if !limits_step::fits(body.len() as u64, self.log.append_limit() as u64) { return Err(SubmitError::TooLarge); }
+        let body = self.append_body(&entry)?;
         let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
             .ok_or_else(|| SubmitError::Storage(corrupt()))?;
         let expected = decision.next();

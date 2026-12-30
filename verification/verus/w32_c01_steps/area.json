@@ -2,6 +2,7 @@
   "summary": "Embedded capabilities and admission under the append and checkpoint image limits.",
   "caller_sources": [
     "rust/crates/embedded/src/capability.rs",
+    "rust/crates/embedded/src/checkpoint.rs",
     "rust/crates/embedded/src/database.rs",
     "rust/crates/embedded/src/local.rs",
     "rust/crates/embedded/src/registered.rs"
@@ -20,6 +21,10 @@
     "proof::limits_step::fits": "rust/crates/embedded/src/limits_step.rs",
     "proof::limits_step::image_limit": "rust/crates/embedded/src/limits_step.rs",
     "proof::limits_step::removal_only": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::same_checkpoint_base": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::incremental_write": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::same_table_layout": "rust/crates/embedded/src/limits_step.rs",
+    "proof::limits_step::same_stream_layout": "rust/crates/embedded/src/limits_step.rs",
     "proof::laws::submission_fits": "verification/verus/w32_c01_steps/laws.rs"
   },
   "controls": {
@@ -109,6 +114,74 @@
         {
           "file": "rust/crates/embedded/src/limits_step.rs",
           "function": "removal_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_same_checkpoint_base": {
+      "defect": "Reuse a measured base after a lineage mask change.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    floor && signed_from && erases && erased && lineage\n",
+          "replace": "    floor && signed_from && erases && erased\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_checkpoint_base",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_incremental_write": {
+      "defect": "Charge renewed tables as appends.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    !redefined && !renewed\n",
+          "replace": "    !redefined\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "incremental_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_same_table_layout": {
+      "defect": "Reuse a stream after a placement change.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    types && declarations && placement\n",
+          "replace": "    types && declarations\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_table_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "embedded_same_stream_layout": {
+      "defect": "Charge rows with new fields against the old layout.",
+      "mutate": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "find": "    !redacted && known_fields\n",
+          "replace": "    !redacted\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/embedded/src/limits_step.rs",
+          "function": "same_stream_layout",
           "category": "postcondition not satisfied"
         }
       ]

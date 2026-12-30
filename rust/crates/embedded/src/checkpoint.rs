@@ -21,7 +21,7 @@ use rtdb_tx::{transact::TransactState, typed::{Index, places_key}};
 use rtdb_value::{error::Result, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
-use crate::{engine::{Engine, invalid}, erased::Erased, fold_step};
+use crate::{engine::{Engine, invalid}, erased::Erased, fold_step, limits_step};
 
 /// A bound on the same bincode image that capture would produce. Only the installed
 /// head owns it. A candidate shares the unchanged table layouts until the barrier.
@@ -69,11 +69,12 @@ impl ImageBound {
     /// one signed address record, one digest, one live batch and its table writes.
     pub fn advance(mut self, db: &Engine, next: &Engine, write: Option<&StagedWrite>) -> Option<Self> {
         let head = next.head();
-        if next.retained_floor() != db.retained_floor()
-            || head.meta.index().addresses_signed_from() != db.head().meta.index().addresses_signed_from()
-            || !db.erases.ptr_eq(&next.erases) || !db.erased.ptr_eq(&next.erased)
-            || !Arc::ptr_eq(db.head().snapshot().lineage_erasures(), head.snapshot().lineage_erasures())
-        {
+        if !limits_step::same_checkpoint_base(
+            next.retained_floor() == db.retained_floor(),
+            head.meta.index().addresses_signed_from() == db.head().meta.index().addresses_signed_from(),
+            db.erases.ptr_eq(&next.erases), db.erased.ptr_eq(&next.erased),
+            Arc::ptr_eq(db.head().snapshot().lineage_erasures(), head.snapshot().lineage_erasures()),
+        ) {
             return None;
         }
         let registers = head.meta.checkpoint_bytes_without_addresses().ok()?;
@@ -81,18 +82,40 @@ impl ImageBound {
         self.bytes = self.bytes.checked_sub(self.registers_without_addresses)?.checked_add(registers)?.checked_add(3 * WORD)?;
         self.registers_without_addresses = registers;
         let Some(write) = write else { return Some(self) };
-        if next.redefined() || write.renews_tables() { return None; }
+        if !limits_step::incremental_write(next.redefined(), write.renews_tables()) { return None; }
+        self.charge_addresses(next)?;
+        self.charge_batch(db, next, write)?;
+        self.charge_tables(db, next, write)?;
+        Some(self)
+    }
+
+    fn charge_addresses(&mut self, next: &Engine) -> Option<()> {
+        let head = next.head();
         let at = next.cut().basis.version();
         for record in head.meta.index().row_addresses(at..=at) {
             // RowAddressHistory repeats RowAddresses::to_proto verbatim. Allow a
             // protobuf key and length plus widening of the payload and section lengths.
             self.bytes = self.bytes.checked_add(record.encode().ok()?.len() as u64)?.checked_add(5 + 3 * 10)?;
         }
-        let batch = head.live().batches().get(&at.0)?;
+        Some(())
+    }
+
+    fn charge_batch(&mut self, db: &Engine, next: &Engine, write: &StagedWrite) -> Option<()> {
+        let at = next.cut().basis.version();
+        let batch = next.head().live().batches().get(&at.0)?;
         let commit = next.commits.get(&at.0)?;
-        // Two map counts, followed by the new key/value pairs. An index delta
-        // belongs wholly to this batch. Never charge a section repair as a delta.
-        for (key, entries) in write.index() {
+        Self::check_delta(db, at, write.index())?;
+        // Two map counts, followed by the new key/value pairs.
+        let added = (at.0, commit, at.0, batch.t, &batch.labels, write.index());
+        let size = bincode::DefaultOptions::new().serialized_size(&added).ok()?;
+        self.bytes = self.bytes.checked_add(2 * WORD)?.checked_add(size)?;
+        Some(())
+    }
+
+    // An index delta belongs wholly to this batch.
+    // Never charge a section repair as a delta.
+    fn check_delta(db: &Engine, at: Version, index: &IndexDelta) -> Option<()> {
+        for (key, entries) in index {
             if entries.iter().any(|entry| entry.at != at.0) { return None; }
             let live = db.head().live();
             if live.head_sections(key).any(|s| !s.is_empty())
@@ -101,16 +124,19 @@ impl ImageBound {
                 return None;
             }
         }
-        let added = (at.0, commit, at.0, batch.t, &batch.labels, write.index());
-        let size = bincode::DefaultOptions::new().serialized_size(&added).ok()?;
-        self.bytes = self.bytes.checked_add(2 * WORD)?.checked_add(size)?;
+        Some(())
+    }
+
+    fn charge_tables(&mut self, db: &Engine, next: &Engine, write: &StagedWrite) -> Option<()> {
+        let head = next.head();
         for (name, change) in write.tables() {
             let before = db.head().live().tables().get(name)?;
             let after = head.live().tables().get(name)?;
-            if !identical_types(before.column_types(), after.column_types())
-                || before.declared_columns() != after.declared_columns()
-                || db.head().snapshot().placement(name) != head.snapshot().placement(name)
-            {
+            if !limits_step::same_table_layout(
+                identical_types(before.column_types(), after.column_types()),
+                before.declared_columns() == after.declared_columns(),
+                db.head().snapshot().placement(name) == head.snapshot().placement(name),
+            ) {
                 return None;
             }
             if let Some(rows) = change.batch() {
@@ -118,7 +144,7 @@ impl ImageBound {
                 self.bytes = self.bytes.checked_add(growth)?;
             }
         }
-        Some(self)
+        Some(())
     }
 }
 
@@ -147,6 +173,15 @@ impl StreamBound {
     fn append(&mut self, db: &Engine, name: &TableRef, table: &LiveTable, rows: &IndexBatch) -> Option<u64> {
         let types = table.column_types();
         if types.is_empty() || !types.values().all(additive) { return None; }
+        let events = Self::retained_events(db, name, rows)?;
+        let delta = IndexBatch::copy_page_events(&events, types, db.state.memory()).ok()?;
+        // A new optional column or union leg would change the old rows' layout.
+        let known = delta.arrow().schema().fields().iter().all(|field| self.fields.contains(field.name()));
+        if !limits_step::same_stream_layout(delta.view().has_redacted_leg(), known) { return None; }
+        self.charge_events(&delta)
+    }
+
+    fn retained_events(db: &Engine, name: &TableRef, rows: &IndexBatch) -> Option<Vec<PageEvent>> {
         let memory = db.state.memory();
         let events = rows.view().page_events().ok()?;
         let masks = db.head().snapshot().lineage_erasures();
@@ -155,13 +190,10 @@ impl StreamBound {
                 return None;
             }
         }
-        let delta = IndexBatch::copy_page_events(&events, types, memory).ok()?;
-        // A new optional column or union leg would change the old rows' layout.
-        if delta.view().has_redacted_leg()
-            || delta.arrow().schema().fields().iter().any(|field| !self.fields.contains(field.name()))
-        {
-            return None;
-        }
+        Some(events)
+    }
+
+    fn charge_events(&mut self, delta: &IndexBatch) -> Option<u64> {
         // stored_bytes charges the document recursively, including validity,
         // offsets and dense union tags, plus both variable evidence payloads
         // and 160 bytes per event for all fixed and optional header columns.
@@ -382,15 +414,20 @@ fn capture_frozen(
         if !db.head().live().tables().get(name).is_some_and(|live| Arc::ptr_eq(live, table)) {
             streams.remove(name);
         }
-        for (key, section) in frozen.sections(name) {
-            for entry in section.entries() {
-                let batch = batches.get_mut(&entry.at).ok_or_else(invalid)?;
-                batch.index.entry(key.clone()).or_default().push(entry.clone());
-            }
-        }
+        capture_sections(frozen, name, batches)?;
     }
     // A surviving key can bring back old index events filtered by Unnamed in another table.
     if omitted { streams.clear(); }
+    Ok(())
+}
+
+fn capture_sections(frozen: &FrozenLive, name: &TableRef, batches: &mut BTreeMap<u64, Batch>) -> Result<()> {
+    for (key, section) in frozen.sections(name) {
+        for entry in section.entries() {
+            let batch = batches.get_mut(&entry.at).ok_or_else(invalid)?;
+            batch.index.entry(key.clone()).or_default().push(entry.clone());
+        }
+    }
     Ok(())
 }
 
