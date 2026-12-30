@@ -211,7 +211,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`keyed-changes`](shells/keyed-changes.json) | 4 | 0 | - | `adapter-feeds`, `history` |
 | [`keyed-merge-carriage`](shells/keyed-merge-carriage.json) | 1 | 0 | - | `fold-persisted` |
 | [`keyed-placed-erasure`](shells/keyed-placed-erasure.json) | 2 | 0 | - | `fold-persisted`, `tx` |
-| [`keyring-lease`](shells/keyring-lease.json) | 94 | 1 | - | `cell-registers`, `domain`, `erasure`, `keys`, `read-token`, `reclaim-ledger`, `scratch`, `seal`, `session`, `token-issuer`, `unit-store`, `writer`, every crate |
+| [`keyring-lease`](shells/keyring-lease.json) | 97 | 1 | - | `cell-registers`, `domain`, `erasure`, `keys`, `read-token`, `reclaim-ledger`, `scratch`, `seal`, `session`, `token-issuer`, `unit-store`, `writer`, every crate |
 | [`lazy-mask-per-unit`](shells/lazy-mask-per-unit.json) | 2 | 0 | - | `erase-ledger`, `unit-store` |
 | [`ledger-partition-follows-place`](shells/ledger-partition-follows-place.json) | 1 | 0 | - | `erase-ledger` |
 | [`lifecycle-receipts`](shells/lifecycle-receipts.json) | 85 | 7 | - | `adapter-services`, `cell-registers`, `cell`, `domain`, `trust`, `writer` |
@@ -387,7 +387,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`sql-pinned-capture`](shells/sql-pinned-capture.json) | 31 | 1 | - | `cell`, `fold-persisted`, `plan`, `query-scan`, `query`, `sql-indexes` |
 | [`sql-preparation-handoff`](shells/sql-preparation-handoff.json) | 6 | 0 | - | `pgwire`, `session` |
 | [`stage-leases`](shells/stage-leases.json) | 21 | 1 | - | `fold-persisted`, `query`, `tx`, `writer-index`, `writer` |
-| [`staged-publication`](shells/staged-publication.json) | 141 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx-contract`, `tx-derive`, `tx`, `writer-index`, `writer` |
+| [`staged-publication`](shells/staged-publication.json) | 142 | 4 | - | `adapter-api`, `adapter-services`, `database`, `domain`, `erasure`, `fold-persisted`, `maintenance`, `reclaim-ledger`, `tx-contract`, `tx-derive`, `tx`, `writer-index`, `writer` |
 | [`staged-remote`](shells/staged-remote.json) | 1 | 0 | - | `writer-index` |
 | [`staging-disposal`](shells/staging-disposal.json) | 19 | 0 | - | `blob`, `cell`, `erasure`, `reclaim-ledger`, `unit-store` |
 | [`standing`](shells/standing.json) | 27 | 1 | - | `cell-registers`, `cell`, `tx`, `writer` |

@@ -633,6 +633,7 @@ rust/crates/blob/src/io_region/shared.rs	shared_once	verus	keep	r-w1-core	What a
 rust/crates/blob/src/key.rs	page_reach	verus	keep	r-w3-reclaim	Physical family storage keys, buffer supply and ordering for candidate subtraction	design	active
 rust/crates/blob/src/key.rs	w22_c13_steps	verus	keep	r-w1-core	W22-C13: Canonical write fields, route batches, unread incidents, submission commitments, storage paths and scoped holds. (w22_c13_steps)	inferred	active
 rust/crates/blob/src/key/order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/blob/src/key/order.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	Compare object keys by the bytes of their text in deletion evidence.	design	active
 rust/crates/blob/src/key/path.rs	key_needs	verus	retire	r-w1-core	Retired with the key_needs area	design	retired
 rust/crates/blob/src/key/path.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/blob/src/key/path.rs	page_reach	verus	keep	r-w3-reclaim	Canonical name validation, containment, qualification and provider listing projection	design	active
@@ -7350,6 +7351,7 @@ rust/crates/scalar/src/byte_order_keys.rs	erase_mark	verus	keep	r-w1-core	Compar
 rust/crates/scalar/src/byte_order_keys.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/scalar/src/byte_order_keys.rs	family_end	verus	keep	r-w1-core	Lawful byte array order for family database identifiers.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	feed_spans	verus	keep	r-w2-fold	Feed scans preserve inclusive id coverage and half-open key ranges through coalescing, membership and row selection.	inferred	active
 rust/crates/scalar/src/byte_order_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/byte_order_keys.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
@@ -7387,6 +7389,7 @@ rust/crates/scalar/src/byte_order_keys.rs	page_note	verus	keep	r-w4-query	PAGE-N
 rust/crates/scalar/src/byte_order_keys.rs	primary_walk	verus	keep	r-w4-query	RTDB.Read.VisibleWindow (primary_at_closure), RTDB.Query.RangeObservation (continuation_eq): PRIMARY-WALK-1..27, a primary page misses no stored key it calls settled, a seek and a point read report every key they pass, a page without a continuation is the last, and a chain delivers each slice once	design	active
 rust/crates/scalar/src/byte_order_keys.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	ranked_window	verus	retire	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	retired
+rust/crates/scalar/src/byte_order_keys.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	Lawful byte order for database identifiers and object keys in deletion evidence.	design	active
 rust/crates/scalar/src/byte_order_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/byte_order_keys.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/scalar/src/byte_order_keys.rs	run_read	verus	keep	r-w4-query	RUN-READ-1..2: a read of a stored run gets every entry of its range that the run holds (run_read)	design	active
@@ -7575,6 +7578,7 @@ rust/crates/scalar/src/lex.rs	erase_mark	verus	keep	r-w1-core	First differences 
 rust/crates/scalar/src/lex.rs	error_codes	verus	keep	r-w1-core	Key range admission preserves both endpoints and reports the declared invalid range code.	design	active
 rust/crates/scalar/src/lex.rs	every_value_order	verus	keep	r-w1-core	EVERY-VALUE-1..2: the order of the typed values of every kind is lawful as it ships, and what ties is written alike (every_value_order)	design	active
 rust/crates/scalar/src/lex.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/scalar/src/lex.rs	family_end	verus	keep	r-w1-core	Lexicographic byte order for family database identifiers.	design	active
 rust/crates/scalar/src/lex.rs	feed_spans	verus	keep	r-w2-fold	Feed scans preserve inclusive id coverage and half-open key ranges through coalescing, membership and row selection.	inferred	active
 rust/crates/scalar/src/lex.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/lex.rs	filter_meaning	verus	keep	r-w4-query	RTDB.Query.Relational (conj, disj, neg, membership, admits; link three_valued): FILTER-1, a filter keeps a row exactly where its three-valued truth over the row's columns is true	design	active
@@ -7629,6 +7633,7 @@ rust/crates/scalar/src/lex.rs	provider_proof	verus	keep	r-w10-system	what a prov
 rust/crates/scalar/src/lex.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
 rust/crates/scalar/src/lex.rs	range_change	verus	keep	r-w1-core	What a feed page tells of a range of keys and of an edit of a series (range_change)	design	active
 rust/crates/scalar/src/lex.rs	ranked_window	verus	retire	r-w1-core	RANKED-WINDOW-5 and WINDOW-KEY-1, the scores and keys that the service gives a window have a lawful order (ranked_window)	design	retired
+rust/crates/scalar/src/lex.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	Lexicographic byte order for database identifiers and object keys in deletion evidence.	design	active
 rust/crates/scalar/src/lex.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
 rust/crates/scalar/src/lex.rs	retained_watch_ack	verus	keep	r-w2-fold	RTDB.Writer.Outcome lexicographic byte order on retry namespaces and ledger words	design	active
 rust/crates/scalar/src/lex.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
@@ -7879,6 +7884,7 @@ rust/crates/scalar/src/text_order.rs	named_versions	verus	keep	r-w2-fold	No vers
 rust/crates/scalar/src/text_order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
 rust/crates/scalar/src/text_order.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cut: the order of texts	inferred	active
 rust/crates/scalar/src/text_order.rs	page_reach	verus	keep	r-w1-core	Shared input of page_reach: the order of texts	inferred	active
+rust/crates/scalar/src/text_order.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	Object key text compares by its UTF-8 bytes.	design	active
 rust/crates/scalar/src/text_order.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/text_order.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
 rust/crates/scalar/src/text_order.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
@@ -8395,8 +8401,10 @@ rust/crates/value/src/database/order.rs	closed_mark_gate	verus	keep	r-w1-core	Da
 rust/crates/value/src/database/order.rs	closed_units	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	compaction_step	verus	keep	r-w5-compaction	Compare the database identities of accounted inputs and written outputs	inferred	active
 rust/crates/value/src/database/order.rs	erase_mark	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	family_end	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	ledger_marks	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	mark_register	verus	keep	r-w1-core	Database keys compare by all sixteen bytes.	design	active
+rust/crates/value/src/database/order.rs	reclaim_kernel_step	verus	keep	r-w3-reclaim	Database keys compare by all sixteen bytes.	design	active
 rust/crates/value/src/database/order.rs	w37_c07_steps	verus	keep	r-w1-core	DatabaseId comparison and databases_are_ordered for the served ledger index.	design	active
 rust/crates/value/src/database/identity.rs	w42_a13_steps	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
 rust/crates/value/src/database/identity.rs	witness_line	verus	keep	r-w1-core	Database identities and version arithmetic used by storage coordinates.	design	active
@@ -11346,6 +11354,7 @@ rust/crates/scalar/src/lawful_keys.rs	cold_skip	verus	keep	r-w2-fold	Lift signed
 rust/crates/scalar/src/lawful_keys.rs	decided_once	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for retry decisions	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	event_time	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for event time projection	design	active
 rust/crates/scalar/src/lawful_keys.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/scalar/src/lawful_keys.rs	family_end	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for family retirement.	design	active
 rust/crates/scalar/src/lawful_keys.rs	fence_line	verus	retire	r-w1-core	Tenure fence register removed in 0c009d3c7f3. Former target: A seal takes exactly the lineages that its range names (fence_line)	design	retired
 rust/crates/scalar/src/lawful_keys.rs	header_image	verus	keep	r-w1-core	Lift signed microsecond order to timestamps for continuing frame headers	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	history_floor	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for history retention floors	inferred	active
@@ -11928,6 +11937,7 @@ rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A r
 rust/crates/scalar/src/timestamp_order.rs	cold_skip	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	decided_once	verus	keep	r-w1-core	Compare timestamps by signed microseconds for retry decisions	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	event_time	verus	keep	r-w1-core	Compare timestamps by signed microseconds for event time projection	design	active
+rust/crates/scalar/src/timestamp_order.rs	family_end	verus	keep	r-w1-core	Compare timestamps by signed microseconds for family retirement.	design	active
 rust/crates/scalar/src/timestamp_order.rs	header_image	verus	keep	r-w1-core	Compare timestamps by signed microseconds for continuing frame headers	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	history_floor	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for history retention floors	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	left_entries	verus	keep	r-w2-fold	No entry whose rows were left in the ledger is passed over by a question about a table	design	active
