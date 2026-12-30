@@ -423,6 +423,7 @@ class WriterShellTests(ShellCase):
     def test_record_openings_and_split_evidence_are_bound_to_their_original_inputs(self):
         seal = "the writer binds public frame metadata to the payload digest and leaf"
         read = "the read adapter releases only plaintext that agrees with the header"
+        incident = "a bad opening reports the segment database and committed position"
         split = "both signed votes are reported even when storing the split history fails"
         for law, original, mutant in (
             (seal, "sealed_header((header, restore_opening), encoded, digest)", "sealed_header((header, None), digest, digest)"),
@@ -431,7 +432,11 @@ class WriterShellTests(ShellCase):
             (read, "checked)?.ok_or_else(invalid_opening)?", "checked).ok().flatten().ok_or_else(invalid_opening)?"),
             (read, "restored_control_fields(at, coordinates, sections)?", "restored_control_fields(at, coordinates, sections).ok().flatten()"),
             ("the write adapter seals a new payload once", "self.keys.seal(address, &payload).await?", "self.keys.seal(address, &self.keys.payload(plain)?).await?"),
-            ("a bad opening reports the segment database and committed position", "database_id(segment.genesis.log_ref.log)", "database_id(LogId(0))"),
+            (incident, "self.decode_payload(at, opening, commit, sealed, purpose)", "self.decode_payload(Lsn(0), opening, commit, sealed, purpose)"),
+            (incident, "if error.has_detail(public::PLAIN_COMMITMENT) {", "if true {"),
+            (incident, "let db = self.keys.database();", "let db = uuid::Uuid::nil();"),
+            (incident, 'plaintext commitment", at.0),', 'plaintext commitment", 0),'),
+            (incident, "database = %db, position = at.0", "database = %db, position = 0"),
             (split, "kept_vote(&found.other)", "kept_vote(&found.one)"),
             (split, "other_signed = %record.votes[1].signed", "other_signed = %record.votes[0].signed"),
         ):

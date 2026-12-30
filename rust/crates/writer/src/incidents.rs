@@ -2,6 +2,9 @@
 
 use rtdb_value::error::Code;
 
+/// Openings whose plaintext contradicts the writer's signed frame.
+pub const WRITER_EQUIVOCATED_TOTAL: &str = "rtdb_writer_equivocated_total";
+
 /// Records past a suspension's fence that commit more than erasure, which no write path admits.
 pub const SUSPENSION_NON_ERASE_RECORD_TOTAL: &str = "rtdb_suspension_non_erase_record_total";
 /// Roots or flushes of a suspended database that keep a turn that lapsed, whose footprint can name an erased key. The purge of

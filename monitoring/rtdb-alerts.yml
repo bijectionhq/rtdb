@@ -97,13 +97,12 @@ groups:
         annotations:
           summary: The wall clock of a host is more than half a second from the keepers' time
       - alert: RtdbWriterEquivocated
-        # Two seals of one segment key that cannot lie on one history. The counter is per process, so a restart ends the
-        # alert and not the finding: the database stays in quarantine.
+        # A committed frame failed to open or two seals contradict each other.
         expr: increase(rtdb_writer_equivocated_total{job="rtdb"}[1h]) > 0
         labels:
           severity: critical
         annotations:
-          summary: A keeper holds a batch that contradicts the writer's under the same segment key, so the key is in other hands or a process acted outside its code. The database is in quarantine
+          summary: A committed record contradicts its plaintext commitment or a keeper reported conflicting seals. Check the incident log for the database and evidence
       - alert: RtdbLogHistorySplit
         # The counter rises at each attempt to seal or open the Beacon, so the alert stays while the database meets the votes.
         expr: increase(rtdb_log_history_split_total{job="rtdb"}[1d]) > 0

@@ -1,14 +1,12 @@
 use rtdb_value::error::public;
-use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_format_keys::log_record::RecordFacts;
 use rtdb_storage_encoding::{coord::Lsn, schema::Schema};
 use rtdb_tx::{log_entry::OpenedBody, record_codec::{OpeningPurpose, RecordProtection, ReleasedRecord, SealHeader}};
-use rtdb_unit_store::birth_records;
 use rtdb_record_payload::{RecordKeys, RecordPayload};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameHeader, FrameOpening, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_frame_evidence::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening}};
 
 #[path = "record_protection_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -16,17 +14,18 @@ mod record_protection_step;
 
 use record_protection_step::Evidence;
 
-/// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
-/// born into, read from the domain's unconfined objects.
+/// The domain's passive factory for record protection under each database's fork family.
 #[derive(Clone)]
 pub struct DomainRecordKeys {
-    store: Arc<UnitStore>,
     keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 impl DomainRecordKeys {
     /// The record keys of the databases whose birth records `store` holds, sealed under `keyrings`.
-    pub fn new(store: Arc<UnitStore>, keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> Self { Self { store, keyrings } }
+    pub fn new(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>, incidents: Arc<dyn rtdb_observe::IncidentSink>) -> Self {
+        Self { keyrings, incidents }
+    }
 
     fn log_record_keys(&self, db: uuid::Uuid, founder: uuid::Uuid) -> RecordKeys {
         RecordKeys::new(Arc::clone(&self.keyrings), rtdb_keys::names::LineageId(founder.into_bytes()), db)
@@ -34,13 +33,14 @@ impl DomainRecordKeys {
 
     /// The protection of `db`'s log records, under its founder `founder`'s fork family.
     pub(crate) fn protection(&self, db: uuid::Uuid, founder: uuid::Uuid) -> LogRecordProtection {
-        LogRecordProtection { keys: self.log_record_keys(db, founder) }
+        LogRecordProtection { keys: self.log_record_keys(db, founder), incidents: Arc::clone(&self.incidents) }
     }
 
 }
 
 pub struct LogRecordProtection {
     pub(crate) keys: RecordKeys,
+    incidents: Arc<dyn rtdb_observe::IncidentSink>,
 }
 
 pub fn invalid_opening() -> Anomaly {
@@ -49,6 +49,23 @@ pub fn invalid_opening() -> Anomaly {
 
 impl LogRecordProtection {
     pub(crate) async fn open_payload(
+        &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], purpose: OpeningPurpose,
+    ) -> Result<Option<(RecordPayload, OpenedBody, Option<RestoredRecordOpening>)>> {
+        self.decode_payload(at, opening, commit, sealed, purpose).await.inspect_err(|error| {
+            if error.has_detail(public::PLAIN_COMMITMENT) {
+                let db = self.keys.database();
+                self.incidents.record(rtdb_observe::Incident::new(
+                    crate::incidents::WRITER_EQUIVOCATED_TOTAL,
+                    rtdb_log::errors::WRITER_EQUIVOCATED.name,
+                    format!("The committed record at {} does not open its plaintext commitment", at.0),
+                ).with_database(db.to_string()));
+                tracing::error!(target: "rtdb::incident", database = %db, position = at.0, code = error.code.name,
+                    "A committed log record does not open its writer's plaintext commitment");
+            }
+        })
+    }
+
+    async fn decode_payload(
         &self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8], purpose: OpeningPurpose,
     ) -> Result<Option<(RecordPayload, OpenedBody, Option<RestoredRecordOpening>)>> {
         let coordinates = opening.header.coordinates()?;
@@ -141,22 +158,39 @@ impl RecordProtection for LogRecordProtection {
 mod tests {
     use super::*;
     use rtdb_format_keys::log_record::AlignedRecordFacts;
-    use rtdb_frame_evidence::frame_header::{
-        ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, HeaderCommitment, RestoredControlFields,
-    };
-    use rtdb_log::{RtdbLog, State};
-    use rtdb_storage_encoding::{coord::{Version, WriterEpoch}, schema::Framed};
-    use rtdb_tx::record_codec::RecordCodec;
+    use rtdb_keys::memory::{ManualLeaseClock, memory_keyrings};
+    use rtdb_frame_evidence::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader};
+    use rtdb_observe::recording::IncidentRecorder;
     use uuid::Uuid;
 
-    async fn protection(db: Uuid) -> Arc<LogRecordProtection> {
-        let primary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("primary");
-        let secondary: Arc<dyn bijection_object_store::Bucket> = rtdb_keys::memory::memory_bucket("secondary");
-        let runtime = rtdb_keys::keyrings::key_runtime(&rtdb_effects::system::effects());
-        let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary, runtime).await.unwrap();
-        let kms = rtdb_keys::memory::memory_kms(&rtdb_keys::DataKey::new([7; 32]), rtdb_effects::system::entropy());
-        let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
-        let keyrings = Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages));
-        Arc::new(LogRecordProtection { keys: RecordKeys::new(keyrings, rtdb_keys::names::LineageId([2; 16]), db) })
+    #[tokio::test]
+    async fn only_a_commitment_mismatch_reports_the_database_and_physical_position() {
+        let db = Uuid::from_u128(17);
+        let incidents = Arc::new(IncidentRecorder::default());
+        let keyrings = memory_keyrings(Arc::new(ManualLeaseClock::default())).unwrap();
+        let protection = DomainRecordKeys::new(keyrings, incidents.clone()).protection(db, Uuid::from_bytes([2; 16]));
+        let at = Lsn(41);
+        let coordinates = FrameCoordinates::aligned(7);
+        let (payload, sealed) = protection.seal_payload(coordinates.address(at).unwrap(), b"record").await.unwrap();
+        let header = FrameHeader::Continuing(ContinuingHeader {
+            segment: rtdb_log::SegmentId(3), idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+            coordinates, digest: payload.digest(), commitment: None,
+        });
+        let mut opening = FrameOpening { header, record_leaf: payload.leaf() };
+        opening.record_leaf[0] ^= 1;
+        let commit = opening.commitment().unwrap();
+        let facts = &AlignedRecordFacts;
+        let error = protection.open(at, &opening, &commit, &[], facts, OpeningPurpose::Read).await.unwrap_err();
+        assert!(!error.has_detail(public::PLAIN_COMMITMENT));
+        assert!(incidents.take().is_empty());
+
+        let error = protection.open(at, &opening, &commit, &sealed, facts, OpeningPurpose::OrderedReplay).await.unwrap_err();
+        assert_eq!(error.code, rtdb_frame_evidence::errors::PLAIN_COMMITMENT);
+        let reports = incidents.take();
+        assert_eq!(reports.len(), 1);
+        assert_eq!(reports[0].kind, "rtdb_writer_equivocated_total");
+        assert_eq!(reports[0].code, rtdb_log::errors::WRITER_EQUIVOCATED.name);
+        assert_eq!(reports[0].database, Some(db.to_string()));
+        assert_eq!(reports[0].detail, "The committed record at 41 does not open its plaintext commitment");
     }
 }

@@ -297,7 +297,10 @@ A sparse checkout can hide `monitoring/`, so a search of the working tree finds 
 |Series |Meaning |Alert
 
 |`rtdb_writer_equivocated_total`
-|A keeper answered an append as equivocation. The writer is withdrawn and the database is in quarantine. The segment key is in other hands, or a process acted outside its code. The error line `Possible key compromise` has both seals.
+|A committed record failed its plaintext commitment check, or a keeper reported conflicting seals.
+For an opening failure, check the database and physical log position in the incident log.
+The opening failure alone does not establish quarantine.
+For conflicting seals, the error line `Possible key compromise` has both seals.
 |`RtdbWriterEquivocated`
 
 |`rtdb_log_history_split_total`

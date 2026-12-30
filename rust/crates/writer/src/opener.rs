@@ -377,9 +377,9 @@ impl DatabaseOpener {
         Ok(self.lineage_keys(db_id).await?.object_names().clone())
     }
 
-    /// The log record keys of the domain's databases, over its units and keyrings.
+    /// The domain's record keyrings and the sink for failed commitment checks.
     pub fn record_keys(&self) -> crate::DomainRecordKeys {
-        crate::DomainRecordKeys::new(Arc::clone(&self.store), Arc::clone(self.units.keys()))
+        crate::DomainRecordKeys::new(Arc::clone(self.units.keys()), Arc::clone(&self.incidents))
     }
 
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
