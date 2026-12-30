@@ -4361,6 +4361,202 @@
           "find": "query_limit(message, field, MAX_QUERIES)",
           "replace": "query_limit(field, message, MAX_QUERIES)",
           "defect": "Looks for the message name in the field and the field name in the message."
+        },
+        "birth_inputs_never_pair": {
+          "function": "rtdb_adapter_api::certificate_step::birth_inputs",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "        (false, Some(seal), Some(opening)) => Some((seal, opening))",
+          "replace": "        (false, Some(seal), Some(opening)) => None",
+          "defect": "Drop a seal and a frame that are both present."
+        },
+        "signed_end_is_not_inherited": {
+          "function": "rtdb_adapter_api::certificate_step::inherited_end",
+          "file": "rust/crates/adapter-api/src/certificate_step.rs",
+          "find": "position < through || (position == through && stated == signed)",
+          "replace": "position < through",
+          "defect": "Refuse the signed position even when its stated time is the signed one."
+        },
+        "raise_refuses_the_next_revision": {
+          "function": "rtdb_adapter_api::founder::step::answers_raise",
+          "file": "rust/crates/adapter-api/src/founder/step.rs",
+          "find": "(revision == expected || (expected < u64::MAX && revision == expected + 1))",
+          "replace": "revision == expected",
+          "defect": "Refuse the raise that advanced the revision by one."
+        },
+        "second_status_tag_reports_no_effect": {
+          "function": "rtdb_adapter_api::message_step::status_effect",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "(true, 2) => Some(true),",
+          "replace": "(true, 2) => Some(false),",
+          "defect": "Report the second effect tag as the first."
+        },
+        "statement_operation_is_not_recorded": {
+          "function": "rtdb_adapter_api::message_step::include_operation",
+          "file": "rust/crates/adapter-api/src/message_step.rs",
+          "find": "Programs { structured: seen.structured, statement: true }",
+          "replace": "Programs { structured: seen.structured, statement: seen.statement }",
+          "defect": "Forget that the program holds a statement operation."
+        },
+        "whole_status_ignores_detail_count": {
+          "function": "rtdb_adapter_api::status::admission::step::whole_status",
+          "file": "rust/crates/adapter-api/src/status/admission/step.rs",
+          "find": "count == (if error { 1 } else { 0 }) && detail == reply",
+          "replace": "detail == reply",
+          "defect": "Admit a status with any number of details."
+        },
+        "passing_anomaly_may_not_repeat": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::may_repeat",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "passes || head_moved && !structural && !remedied",
+          "replace": "head_moved && !structural && !remedied",
+          "defect": "Refuse to repeat after an anomaly that passes by itself."
+        },
+        "any_named_cause_is_ended": {
+          "function": "rtdb_adapter_api::status::anomaly::anomaly_step::gone_cause_step",
+          "file": "rust/crates/adapter-api/src/status/anomaly/anomaly_step.rs",
+          "find": "if same_text(name, ended) { ENDED } else { UNSPECIFIED }",
+          "replace": "ENDED",
+          "defect": "Report an unknown cause as an ended one."
+        },
+        "judged_below_the_head": {
+          "function": "rtdb_adapter_api::status::verdict::step::judged",
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "unapplied && !nothing && !recorded && at_head",
+          "replace": "unapplied && !nothing && !recorded",
+          "defect": "Judge a write away from the head."
+        },
+        "project_uncovered_effect": {
+          "function": "rtdb_adapter_api::status::verdict::step::project",
+          "file": "rust/crates/adapter-api/src/status/verdict/step.rs",
+          "find": "open_effect && !recorded && !relative && covered",
+          "replace": "open_effect && !recorded && !relative",
+          "defect": "Project an effect that the evidence does not cover."
+        },
+        "plain_page_of_another_basis": {
+          "function": "rtdb_adapter_api::typed::analytical::analytical_step::is_plain",
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "    same && !staged && !continued",
+          "replace": "    !staged && !continued",
+          "defect": "Treat a page of another read as plain."
+        },
+        "page_accepts_another_table": {
+          "function": "rtdb_adapter_api::typed::analytical::analytical_step::is_of_page",
+          "file": "rust/crates/adapter-api/src/typed/analytical/analytical_step.rs",
+          "find": "    same_database && position == at && same_table",
+          "replace": "    same_database && position == at",
+          "defect": "Accept evidence of another table for the page."
+        },
+        "nothing_unasked_is_unwitnessed": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::unwitnessed",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "if unasked == 0 {\n        Some(false)",
+          "replace": "if unasked == 0 {\n        Some(true)",
+          "defect": "Call an answer unwitnessed when every part was asked."
+        },
+        "summary_counts_as_ordered_only": {
+          "function": "rtdb_adapter_api::typed::answer::answer_step::ordered_only",
+          "file": "rust/crates/adapter-api/src/typed/answer_step.rs",
+          "find": "!summary && !ranked_resume && !ranked_meta",
+          "replace": "!ranked_resume && !ranked_meta",
+          "defect": "Treat a page with a summary as ordered only."
+        },
+        "at_least_writes_the_tag_of_greater": {
+          "function": "rtdb_adapter_api::typed::comparison_step::tag",
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+          "find": "Compare::Ge => 5,",
+          "replace": "Compare::Ge => 4,",
+          "defect": "Write the tag of greater-than for at-least."
+        },
+        "greater_tag_reads_as_at_least": {
+          "function": "rtdb_adapter_api::typed::comparison_step::operator",
+          "file": "rust/crates/adapter-api/src/typed/comparison_step.rs",
+          "find": "4 => Some(Compare::Gt),",
+          "replace": "4 => Some(Compare::Ge),",
+          "defect": "Read the tag of greater-than as at-least."
+        },
+        "nearest_admits_zero_rows": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::nearest_rows",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "!continued && limit != 0 && limit <= maximum",
+          "replace": "!continued && limit <= maximum",
+          "defect": "Admit a nearest search for zero rows."
+        },
+        "describe_ignores_time_bound": {
+          "function": "rtdb_adapter_api::typed::encode::encode_step::describe_table_step",
+          "file": "rust/crates/adapter-api/src/typed/encode/encode_step.rs",
+          "find": "every_place && every_time && !filtered",
+          "replace": "every_place && !filtered",
+          "defect": "Describe a whole table for a read bounded in time."
+        },
+        "untouched_before_commit": {
+          "function": "rtdb_adapter_api::typed::read_admission::materialized::materialized_w40_step::is_untouched",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/materialized/materialized_w40_step.rs",
+          "find": "committed && !decided && !edited",
+          "replace": "!decided && !edited",
+          "defect": "Call an uncommitted answer untouched."
+        },
+        "headless_speculation_is_based": {
+          "function": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::is_based",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "None => !speculative,",
+          "replace": "None => true,",
+          "defect": "Accept a speculative read that names no head."
+        },
+        "answers_each_ignores_record": {
+          "function": "rtdb_adapter_api::typed::read_admission::read_admission_w40_step::answers_each",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/read_admission_w40_step.rs",
+          "find": "asked == answered && !(record && unwitnessed)",
+          "replace": "asked == answered && !unwitnessed",
+          "defect": "Refuse an unwitnessed answer when no record was asked for."
+        },
+        "selector_ignores_least_position": {
+          "function": "rtdb_adapter_api::typed::read_admission::step::selector",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "Some(at) => at <= position",
+          "replace": "Some(_) => true",
+          "defect": "Admit evidence below the least position asked for."
+        },
+        "eligible_read_may_omit_its_record": {
+          "function": "rtdb_adapter_api::typed::read_admission::step::record",
+          "file": "rust/crates/adapter-api/src/typed/read_admission/step.rs",
+          "find": "token == recipe && (!token || eligible) && (!eligible || may_stop || token)",
+          "replace": "token == recipe && (!token || eligible)",
+          "defect": "Accept an eligible complete read without its record."
+        },
+        "unexpected_plan_reads_as_described": {
+          "function": "rtdb_adapter_api::typed::work::work_step::receipt",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "(false, Some(_)) => Receipt::Unexpected,",
+          "replace": "(false, Some(_)) => Receipt::Described,",
+          "defect": "Accept a plan that nobody asked for."
+        },
+        "completion_skips_fallback_reason": {
+          "function": "rtdb_adapter_api::typed::work::work_step::completion",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "if !reason_fits(exact, fallback) { return Err(CompletionFault::Fallback); }",
+          "replace": "",
+          "defect": "Admit inexact work whose fallback reason does not fit."
+        },
+        "describe_admits_a_predicate": {
+          "function": "rtdb_adapter_api::typed_step::describe_query_shape_valid",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "    has_section_after: bool,\n) -> bool {\n    !has_predicate && !has_staged && !has_section_after",
+          "replace": "    has_section_after: bool,\n) -> bool {\n    !has_staged && !has_section_after",
+          "defect": "Admit a described query with a predicate."
+        },
+        "fuse_ignores_component_limit": {
+          "function": "rtdb_adapter_api::typed_step::fuse_query_shape_valid",
+          "file": "rust/crates/adapter-api/src/typed_step.rs",
+          "find": "component_count >= 2 && component_count <= max_components",
+          "replace": "component_count >= 2",
+          "defect": "Admit more fused components than the limit."
+        },
+        "missing_witness_hides_another_effect": {
+          "function": "rtdb_adapter_api::v1::tables::causes_w50_step::consistent",
+          "file": "rust/crates/adapter-api/src/v1/tables/causes_w50_step.rs",
+          "find": "None => same_effect,",
+          "replace": "None => true,",
+          "defect": "Call a refusal with another effect consistent when it has no witness."
         }
       },
       "in_part": [
@@ -6433,6 +6629,76 @@
           "find": "if through <= after { return Look::Nothing; }",
           "replace": "if through < after { return Look::Nothing; }",
           "defect": "Looks for changes where the cursor stands at the last version."
+        },
+        "unselected_slice_is_returned": {
+          "function": "rtdb_adapter_feeds::feeds::adapter_read::read_policy::slice_action",
+          "file": "rust/crates/adapter-feeds/src/feeds/adapter_read/read_policy.rs",
+          "find": "if !selected { SliceAction::Skip }",
+          "replace": "if !selected { SliceAction::Return }",
+          "defect": "Return a slice that was not selected."
+        },
+        "later_keeps_the_earlier_position": {
+          "function": "rtdb_adapter_feeds::feeds::opening::later",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "Some(other) if other > one => other",
+          "replace": "Some(other) if other > one => one",
+          "defect": "Keep the earlier of two positions."
+        },
+        "inclusive_start_loses_its_end": {
+          "function": "rtdb_adapter_feeds::feeds::opening::shows",
+          "file": "rust/crates/adapter-feeds/src/feeds/opening.rs",
+          "find": "if start.inside { start.after <= end }",
+          "replace": "if start.inside { start.after < end }",
+          "defect": "Miss the rest of the commit at the end of the page."
+        },
+        "drop_stop_reads_as_erase": {
+          "function": "rtdb_adapter_feeds::feeds::page_end::first_stop",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
+          "find": "Some(FeedStop { at: drop, dropped: true }) }",
+          "replace": "Some(FeedStop { at: drop, dropped: false }) }",
+          "defect": "Report a drop as an erase when both stop the feed."
+        },
+        "unstopped_feed_delivers_nothing": {
+          "function": "rtdb_adapter_feeds::feeds::page_end::before_stop",
+          "file": "rust/crates/adapter-feeds/src/feeds/page_end.rs",
+          "find": "None => true,",
+          "replace": "None => false,",
+          "defect": "Withhold every change of a feed without a stop."
+        },
+        "erase_asks_for_its_ended_row": {
+          "function": "rtdb_adapter_feeds::feeds::row_change::RowVersion::asks_ended",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_change.rs",
+          "find": "Stored::Erase => false,",
+          "replace": "Stored::Erase => true,",
+          "defect": "Look for an ended row behind an erase."
+        },
+        "hidden_replacement_ignores_disclosure": {
+          "function": "rtdb_adapter_feeds::feeds::row_commit::RowCommit::replaced_hidden",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
+          "find": "self.discloses && match self.newest_erase",
+          "replace": "match self.newest_erase",
+          "defect": "Report a hidden replacement in a commit that discloses nothing."
+        },
+        "commit_without_erase_is_unsettled": {
+          "function": "rtdb_adapter_feeds::feeds::row_commit::RowCommit::is_settled",
+          "file": "rust/crates/adapter-feeds/src/feeds/row_commit.rs",
+          "find": "Some(erase) => erase < self.at, None => true }",
+          "replace": "Some(erase) => erase < self.at, None => false }",
+          "defect": "Hold back a commit that no erase concerns."
+        },
+        "attached_cut_cannot_advance": {
+          "function": "rtdb_adapter_feeds::read_progress::read_progress_step::cut_progress_can_advance",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+          "find": "CutProgressKind::Attachment => true,",
+          "replace": "CutProgressKind::Attachment => false,",
+          "defect": "Stop waiting on an attachment that can still advance."
+        },
+        "wait_for_a_basis_already_reached": {
+          "function": "rtdb_adapter_feeds::read_progress::read_progress_step::cut_admit_should_wait",
+          "file": "rust/crates/adapter-feeds/src/read_progress/read_progress_step.rs",
+          "find": "    is_basis_ahead && can_advance && before_deadline",
+          "replace": "    can_advance && before_deadline",
+          "defect": "Wait although the cut already covers the basis."
         }
       }
     },
@@ -11274,6 +11540,111 @@
           "find": "(Some(_), None) | (None, Some(_)) => false,",
           "replace": "(Some(_), None) | (None, Some(_)) => true,",
           "defect": "Accepts a birth where only one side states a time."
+        },
+        "retry_repeats_the_same_limit": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::retry_limit",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "index >= limit",
+          "replace": "index > limit",
+          "defect": "Retry with the limit that already failed."
+        },
+        "first_head_does_not_stand": {
+          "function": "rtdb_adapter_services::cell::heads::route::pool_watch::pool_watch_step::head_stands",
+          "file": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/pool_watch_step.rs",
+          "find": "    match held {\n        None => true,",
+          "replace": "    match held {\n        None => false,",
+          "defect": "Refuse the first head of a pool."
+        },
+        "unnamed_creation_is_refused": {
+          "function": "rtdb_adapter_services::cell::lifecycle::lifecycle_step::made_as_asked",
+          "file": "rust/crates/adapter-services/src/cell/lifecycle/lifecycle_step.rs",
+          "find": "None => true }",
+          "replace": "None => false }",
+          "defect": "Refuse a created identifier when none was asked for."
+        },
+        "scoped_check_ignores_read_or_erase": {
+          "function": "rtdb_adapter_services::data::service::service_step::needs_scoped_read_check",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    !has_capability && !has_pool && !is_read_or_erase",
+          "replace": "    !has_capability && !has_pool",
+          "defect": "Ask a scoped check of a call that is already a read or an erase."
+        },
+        "pool_without_capability_must_match": {
+          "function": "rtdb_adapter_services::data::service::service_step::capability_matches_pool",
+          "file": "rust/crates/adapter-services/src/data/service/service_step.rs",
+          "find": "    !has_pool || !has_capability || same_pool",
+          "replace": "    !has_pool || same_pool",
+          "defect": "Refuse a pool call that carries no capability."
+        },
+        "forbidden_call_reads_as_lost": {
+          "function": "rtdb_adapter_services::idle_owner::call_step::call_fault",
+          "file": "rust/crates/adapter-services/src/idle_owner/call_step.rs",
+          "find": "7 => CallFault::Forbidden,",
+          "replace": "7 => CallFault::Lost,",
+          "defect": "Report a forbidden call as a lost one."
+        },
+        "subscription_with_a_short_id": {
+          "function": "rtdb_adapter_services::protocol::interests::admission_step::subscribes",
+          "file": "rust/crates/adapter-services/src/protocol/interests/admission_step.rs",
+          "find": "    id == 16 && cut_is_its_own && cursor <= most_cursor",
+          "replace": "    cut_is_its_own && cursor <= most_cursor",
+          "defect": "Admit a subscription whose identifier is not 16 bytes."
+        },
+        "reserved_target_reads_as_column": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::commit_target",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "    else if expires { CommitTarget::Expires }\n    else if reserved { CommitTarget::Invalid }",
+          "replace": "    else if expires { CommitTarget::Expires }\n    else if reserved { CommitTarget::Column }",
+          "defect": "Treat a reserved commit target as a column."
+        },
+        "plain_definition_reads_as_uncovered": {
+          "function": "rtdb_adapter_services::protocol::native::native_step::definition",
+          "file": "rust/crates/adapter-services/src/protocol/native/native_step.rs",
+          "find": "None => Definition::Plain,",
+          "replace": "None => Definition::Coverage(None),",
+          "defect": "Report a covered plain definition as uncovered."
+        },
+        "unheld_page_ends_at_zero": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::page_end",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {\n    match held {\n        Some(at) => if at < end { at } else { end },\n        None => end,",
+          "replace": "pub(super) fn page_end(held: Option<u64>, end: u64) -> u64 {\n    match held {\n        Some(at) => if at < end { at } else { end },\n        None => 0,",
+          "defect": "End a page at zero when nothing holds it back."
+        },
+        "absent_cut_is_past_the_seen_one": {
+          "function": "rtdb_adapter_services::protocol::pages::pages_step::past_seen",
+          "file": "rust/crates/adapter-services/src/protocol/pages/pages_step.rs",
+          "find": "None => false,",
+          "replace": "None => true,",
+          "defect": "Treat a request without a cut as one past the seen cut."
+        },
+        "birth_admits_zero_database": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::created_birth_identity_valid",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "    db_matches_genesis && !db_is_zero && writer_epoch > 0",
+          "replace": "    db_matches_genesis && writer_epoch > 0",
+          "defect": "Admit the zero database as created."
+        },
+        "genesis_floor_admits_a_time": {
+          "function": "rtdb_adapter_services::protocol::seal_evidence::seal_evidence_step::genesis_floor_valid",
+          "file": "rust/crates/adapter-services/src/protocol/seal_evidence/seal_evidence_step.rs",
+          "find": "start_position == 0 && !has_time_micros && genesis_position == 0",
+          "replace": "start_position == 0 && genesis_position == 0",
+          "defect": "Admit a genesis floor that states a time."
+        },
+        "creation_routes_to_a_named_database": {
+          "function": "rtdb_adapter_services::protocol::verb::ingress_step::destination",
+          "file": "rust/crates/adapter-services/src/protocol/verb/ingress_step.rs",
+          "find": "(None, Some(name)) if !create =>",
+          "replace": "(None, Some(name)) =>",
+          "defect": "Route a creation to the database that already holds the name."
+        },
+        "directory_cut_of_another_database": {
+          "function": "rtdb_adapter_services::verbs::directory::directory_step::exact_cut",
+          "file": "rust/crates/adapter-services/src/verbs/directory/directory_step.rs",
+          "find": "same_database && position == at && complete",
+          "replace": "position == at && complete",
+          "defect": "Accept the cut of another database."
         }
       },
       "left_out": {
@@ -15799,6 +16170,20 @@
           "find": "ensures prefix(a, depth) == prefix(b, depth),\n{",
           "replace": "ensures prefix(a, depth + 2) == prefix(b, depth + 2),\n{",
           "defect": "Extend the agreement one digit past the shared ones."
+        },
+        "taken_run_stops_before_its_end": {
+          "function": "rtdb_bounds::bound::timeline::tree::scan_step_take",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        forall|run: Seq<Point>| #[trigger] reached.passed(run) && in_order(run + part) ==> scan.passed(run + part),\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),\n        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]\n            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)\n                ==> reached.is_past(begins),\n    ensures\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan",
+          "replace": "        forall|run: Seq<Point>| #[trigger] reached.passed(run) && in_order(run + part) ==> scan.passed(run + part),\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),\n        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]\n            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)\n                ==> reached.is_past(begins),\n    ensures\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n < (done + part).len() && #[trigger] scan",
+          "defect": "Claim that a scan always stops before the end of the run it takes."
+        },
+        "child_run_stops_before_its_end": {
+          "function": "rtdb_bounds::bound::timeline::tree::scan_step_child",
+          "file": "rust/crates/bounds/src/bound/timeline/tree.rs",
+          "find": "        reached.reached(scan, part),\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),\n        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]\n            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)\n                ==> reached.is_past(begins),\n    ensures\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan",
+          "replace": "        reached.reached(scan, part),\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),\n        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]\n            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)\n                ==> reached.is_past(begins),\n    ensures\n        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>\n            exists|n: int| 0 <= n < (done + part).len() && #[trigger] scan",
+          "defect": "Claim that a scan always stops before the end of the run of a child."
         }
       }
     },
@@ -148354,6 +148739,20 @@
           "find": "    ensures out.raised_by(rtdb_log::errors::HISTORY_LOST), out.message is Some,",
           "replace": "    ensures out.raised_by(rtdb_log::errors::HISTORY_LOST), out.message is None,",
           "defect": "Says that the refusal of a revoked position carries no message."
+        },
+        "ledger_index_breaks_its_order": {
+          "function": "rtdb_served::served::ledger::rows::index_obeys_cmp",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "ensures #[trigger] obeys_cmp::<Index>(),",
+          "replace": "ensures !(#[trigger] obeys_cmp::<Index>()),",
+          "defect": "Claim that the ledger index does not obey its order."
+        },
+        "ledger_index_ties_are_not_identity": {
+          "function": "rtdb_served::served::ledger::rows::index_obeys_cmp_concrete_eq",
+          "file": "rust/crates/served/src/served/ledger/rows.rs",
+          "find": "ensures #[trigger] obeys_cmp_concrete_eq::<Index>(),",
+          "replace": "ensures !(#[trigger] obeys_cmp_concrete_eq::<Index>()),",
+          "defect": "Claim that equal order of two ledger indices does not mean identity."
         }
       }
     },

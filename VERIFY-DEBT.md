@@ -14591,3 +14591,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **fix(preflight): the bounded withdrawal law of `RTDB.Cell.Membership` leaves two names that Lean 4.35 deprecates (2026-12-30, by reading).** `if_pos` and `if_neg` are `ite_eq_left` and `ite_eq_right`, and a warning is an error here. The statement is unchanged.
   In the pinned Lean source each old name is defined as the new one. A text search for the names of `preflight_deprecated.tsv` found no other use in the Lean files of `verification/`. Nothing was compiled or proved, and no gate ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, and check the Lean module `RTDB.Cell.Membership`.
+- **test(in-place): 57 planted errors in `in_place.json`, 4 of them in the last required functions without a control (2026-12-30, by reading).** The four are proof functions: two scan steps in `bounds` and two order laws in `served`. Their edits change the postcondition.
+  The other 53 go to functions of `adapter-api`, `adapter-feeds` and `adapter-services` that had exactly one control in `in_place.json`. Each edit changes the function body and breaks a clause or branch that the first control left alone.
+  A text search found each edit once, inside the function that must fail, and no edit repeats a control of an area. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the 5 crates.
