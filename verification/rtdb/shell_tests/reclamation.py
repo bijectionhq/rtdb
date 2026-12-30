@@ -524,8 +524,8 @@ class ReclamationShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             shell, "no shipped line of the pool heads builds a request that changes a keeper",
-            "_ => Ok(super::acts::LossSuccessorStatus::Superseded),",
-            ("_ => { drop(SegRequest::Fence { segment });Ok(super::acts::LossSuccessorStatus::Superseded)}",),
+            "        Ok(LossSuccessorStatus::Superseded)\n",
+            ("        drop(SegRequest::Fence { segment });\n        Ok(LossSuccessorStatus::Superseded)\n",),
         )
         self.check_forbidden_replacements(
             shell, "no RTDB crate deletes a segment key",
