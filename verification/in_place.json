@@ -152551,8 +152551,8 @@
         "a_closed_node_admits_a_lookup": {
           "function": "rtdb_session::admission::admission_step::lookup_access",
           "file": "rust/crates/session/src/admission/admission_step.rs",
-          "find": "Err(Some(reason)) => Err(reason),",
-          "replace": "Err(Some(_)) => Ok(()),",
+          "find": "match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),\n        Err(Some(reason)) => Err(reason),",
+          "replace": "match lookup_gate(open, cancelled) {\n        Ok(()) => Ok(()),\n        Err(Some(_)) => Ok(()),",
           "defect": "Admit a lookup on a node that refuses it."
         },
         "an_aborted_commit_is_overtaken": {
