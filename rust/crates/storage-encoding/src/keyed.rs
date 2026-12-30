@@ -590,12 +590,63 @@ mod keyed_step;
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use keyed_step::bounds;
 
+/// Pass the payload unchanged under a name lent by the key and return the library's prior value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|name: S| #[trigger] call_requires(insert, (name, made)),
+    ensures exists|name: S| <K as Lent<S>>::lent(key, name)
+        && #[trigger] call_ensures(insert, (name, made), out),
+))]
+fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: V, insert: F) -> Option<V> {
+    let name = key.into_stored();
+    insert(name, made)
+}
+
+/// The inserted name may contain a clone. A faithful clone makes this the caller's own membership edit.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures exists|name: S| #[trigger] <T as Lent<S>>::lent(item, name)
+        && btree_set_insert_ensures(old(set), final(set), name, out)
+        && (obeys_cmp::<S>() && obeys_cmp_concrete_eq::<S>() && btree_set_inv(old(set)) ==> {
+            &&& btree_set_inv(final(set))
+            &&& out == !old(set)@.contains(name)
+            &&& final(set)@ == old(set)@.insert(name)
+        }),
+))]
+fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
+    let name = item.into_stored();
+    set_enter(set, name)
+}
+
+/// The library reports the displaced item. Only an empty displacement means a new member.
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|name: S| #[trigger] call_requires(insert, (name,)),
+    ensures exists|name: S, displaced: Option<S>| <T as Lent<S>>::lent(item, name)
+        && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None),
+))]
+fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: F) -> bool {
+    let name = item.into_stored();
+    let displaced = insert(name);
+    keyed_step::is_new(displaced)
+}
+
+/// The removal must use a name lent by the caller and report whether it returned an item.
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|probe: &S| #[trigger] call_requires(remove, (probe,)),
+    ensures exists|name: S, removed: Option<S>| <T as Lent<S>>::lent(*item, name)
+        && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some),
+))]
+fn leave_persistent<S, T: KeyOf<S>, F: FnOnce(&S) -> Option<S>>(item: &T, remove: F) -> bool {
+    let removed = item.with_ref(remove);
+    keyed_step::was_present(removed)
+}
+
 /// Believed of `imbl` and of the standard library, whose code no proof here reads. For the maps of `imbl` it holds of this map
 /// alone and not of the maps that share its nodes.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod believed {
-    use super::{Ascending, Asked, BTreeMap, BTreeSet, Edited, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, bounds, keyed_step};
+    use super::{Ascending, Asked, BTreeMap, BTreeSet, Edited, EmptyGroup, KeyOf, Members, Ordered, Rows, Tables, bounds};
 
     #[cfg(all(verus_keep_ghost, feature = "verus"))]
     vstd::prelude::verus! {
@@ -627,7 +678,7 @@ mod believed {
 
     impl<S, K, V> Edited<K, V> for imbl::OrdMap<S, V>
     where S: Ord + Clone, K: KeyOf<S>, V: Clone {
-        fn set(&mut self, key: K, made: V) { self.insert(key.into_stored(), made); }
+        fn set(&mut self, key: K, made: V) { super::replace_named(key, made, |name, value| self.insert(name, value)); }
     }
 
     impl<K: Ord + Clone, V: Clone> Rows<K, V> for imbl::OrdMap<K, V> {
@@ -641,14 +692,14 @@ mod believed {
 
     impl<S, T> Members<T> for BTreeSet<S>
     where S: Ord, T: KeyOf<S> {
-        fn enter(&mut self, item: T) -> bool { super::set_enter(self, item.into_stored()) }
+        fn enter(&mut self, item: T) -> bool { super::enter_named(self, item) }
         fn leave(&mut self, item: &T) -> bool { item.with_ref(|k| super::set_leave(self, k)) }
     }
 
     impl<S, T> Members<T> for imbl::OrdSet<S>
     where S: Ord + Clone, T: KeyOf<S> {
-        fn enter(&mut self, item: T) -> bool { keyed_step::is_new(self.insert(item.into_stored())) }
-        fn leave(&mut self, item: &T) -> bool { keyed_step::was_present(item.with_ref(|k| self.remove(k))) }
+        fn enter(&mut self, item: T) -> bool { super::enter_persistent(item, |name| self.insert(name)) }
+        fn leave(&mut self, item: &T) -> bool { super::leave_persistent(item, |name| self.remove(name)) }
     }
 
     impl<S, T> EmptyGroup<T> for imbl::OrdSet<S>

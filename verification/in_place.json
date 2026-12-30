@@ -165425,6 +165425,9 @@
         "rtdb_storage_encoding::keyed::conversion::impl&%1::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::into_stored": "rust/crates/storage-encoding/src/keyed/conversion.rs",
         "rtdb_storage_encoding::keyed::conversion::impl&%2::T::with_ref": "rust/crates/storage-encoding/src/keyed/conversion.rs",
+        "rtdb_storage_encoding::keyed::enter_named": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::enter_persistent": "rust/crates/storage-encoding/src/keyed.rs",
+        "rtdb_storage_encoding::keyed::leave_persistent": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::first_in_bounds": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::accept_entry": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::first_in_window": "rust/crates/storage-encoding/src/keyed.rs",
@@ -166749,6 +166752,7 @@
         "rtdb_storage_encoding::keyed::oracle::walk_lengths": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::write_and_read": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::write_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::replace_named": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::set_enter": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::set_leave": "rust/crates/storage-encoding/src/keyed.rs",
         "rtdb_storage_encoding::keyed::set_probe": "rust/crates/storage-encoding/src/keyed.rs",
@@ -183292,6 +183296,30 @@
           "find": "    match hit { Some((time, _)) => Some(*time), None => None }",
           "replace": "    match hit { Some((_, _)) => None, None => None }",
           "defect": "Drops the timestamp of a successful search."
+        },
+        "keyed_enter_named_inverted": {
+          "function": "rtdb_storage_encoding::keyed::enter_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    set_enter(set, name)",
+          "replace": "    !set_enter(set, name)"
+        },
+        "keyed_enter_persistent_inverted": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    keyed_step::is_new(displaced)",
+          "replace": "    keyed_step::was_present(displaced)"
+        },
+        "keyed_leave_persistent_inverted": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    keyed_step::was_present(removed)",
+          "replace": "    keyed_step::is_new(removed)"
+        },
+        "keyed_replace_named_drops_prior": {
+          "function": "rtdb_storage_encoding::keyed::replace_named",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "    insert(name, made)",
+          "replace": "    insert(name, made); None"
         },
         "keyed_set_probe_inverted": {
           "function": "rtdb_storage_encoding::keyed::set_probe",

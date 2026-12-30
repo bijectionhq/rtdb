@@ -28324,14 +28324,14 @@ rust/crates/storage-encoding/src/key_id.rs	of	shell	Hashes the complete unit und
 rust/crates/storage-encoding/src/key_id.rs	of_marker_id	shell	takes an id of 32 bytes as the digest that it is
 rust/crates/storage-encoding/src/key_id.rs	require_application_column	shell	one comparison with the reserved name, then its refusal
 rust/crates/storage-encoding/src/key_id.rs	untyped_row_keeps_units	shell	one fixed refusal
-rust/crates/storage-encoding/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only, the adapter forwards the stored item to set_enter or decodes the displaced persistent item with is_new
+rust/crates/storage-encoding/src/keyed.rs	enter	shell	keyed-adapters checks the wiring only. Passes the standard set and item to enter_named or supplies OrdSet::insert to enter_persistent.
 rust/crates/storage-encoding/src/keyed.rs	first_where	shell	Passes both cuts to bounds and lends the map range to first_in_bounds, which handles rejection and scans for the first match.
 rust/crates/storage-encoding/src/keyed.rs	get	shell	keyed-adapters checks the wiring only, the adapter passes the requested key to map_probe or lends its stored form to OrdMap::get
 rust/crates/storage-encoding/src/keyed.rs	holds	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_probe
 rust/crates/storage-encoding/src/keyed.rs	is_none	shell	keyed-adapters checks the wiring only, the adapter forwards persistent group emptiness to OrdSet::is_empty
-rust/crates/storage-encoding/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only, the adapter lends the stored item to set_leave or decodes the persistent removal with was_present
+rust/crates/storage-encoding/src/keyed.rs	leave	shell	keyed-adapters checks the wiring only. Lends the item to set_leave or supplies OrdSet::remove to leave_persistent.
 rust/crates/storage-encoding/src/keyed.rs	none	shell	keyed-adapters checks the wiring only, the adapter constructs an empty persistent group with OrdSet::new
-rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only, the adapter inserts the supplied entry into OrdMap under the stored form of its key
+rust/crates/storage-encoding/src/keyed.rs	set	shell	keyed-adapters checks the wiring only. Supplies OrdMap::insert to replace_named and discards the displaced value.
 rust/crates/storage-encoding/src/keyed.rs	take	shell	keyed-adapters checks the wiring only, the adapter returns the entry removed by OrdMap at the supplied key
 rust/crates/storage-encoding/src/list_value.rs	admit_signed	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
 rust/crates/storage-encoding/src/list_value.rs	all_f32_or_null	shell	thin packed list-value wrapper delegating pure bounds, time-bin, admission, element-type, and packing decisions to list_value_step/time_bins
