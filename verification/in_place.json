@@ -157716,6 +157716,13 @@
           "replace": "if let Some(_next) = placement {}",
           "defect": "Install settings for another database without its placement."
         },
+        "session_skips_settings_without_rebind": {
+          "function": "rtdb_session::session::state::install_step::charged_settings",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "if let Some(next) = placement { *service = next; }",
+          "replace": "if let Some(next) = placement { *service = next; } else { return Ok(()); }",
+          "defect": "Skip a charged settings update when the database placement stays the same."
+        },
         "session_keeps_old_settings": {
           "function": "rtdb_session::session::state::install_step::charged_settings",
           "file": "rust/crates/session/src/session/state.rs",
@@ -157743,6 +157750,13 @@
           "find": "Some(Err(reason)) => return Err(reason),",
           "replace": "Some(Err(_reason)) => {},",
           "defect": "Report success after refusing the replacement while leaving the previous floor intact."
+        },
+        "session_keeps_stale_floor": {
+          "function": "rtdb_session::session::state::install_step::charged_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(Ok(floor)) => *current = Some(floor),",
+          "replace": "Some(Ok(floor)) => { if current.is_none() { *current = Some(floor); } },",
+          "defect": "Install the first charged floor but ignore every replacement."
         },
         "session_discards_charged_floor": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
@@ -157814,12 +157828,26 @@
           "replace": "match reply {\n            Ok(submitted) => Ok(submitted),\n            Err(reason) => Err((reason, None)),",
           "defect": "Drop the execution observer on a refused submission."
         },
+        "session_reports_success_as_failure": {
+          "function": "rtdb_session::session::state::install_step::submission_report",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Ok(submitted) => out == Ok(submitted),",
+          "replace": "Ok(_) => out.is_err(),",
+          "defect": "Require an observer error report even when submission succeeded."
+        },
         "session_read_options_defect": {
           "function": "rtdb_session::session::state::install_step::read_options",
           "file": "rust/crates/session/src/session/state.rs",
           "find": "match declared {\n            Some(options) => options,",
           "replace": "match declared {\n            Some(_options) => defaults,",
           "defect": "Discard a declared snapshot and its floor on a fresh read."
+        },
+        "session_rejects_default_read_options": {
+          "function": "rtdb_session::session::state::install_step::read_options",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "None => out == defaults,",
+          "replace": "None => out != defaults,",
+          "defect": "Forbid the default read options when no snapshot was declared."
         },
         "session_attached_admission_defect": {
           "function": "rtdb_session::admission::release_step::attached_admission",
@@ -157828,6 +157856,13 @@
           "replace": "match check {\n            Ok(()) => Ok(admission),\n            Err(_reason) => Ok(admission),",
           "defect": "Release an admission after its attachment has moved."
         },
+        "session_refuses_attached_admission": {
+          "function": "rtdb_session::admission::release_step::attached_admission",
+          "file": "rust/crates/session/src/admission.rs",
+          "find": "Ok(()) => out == Ok(admission),",
+          "replace": "Ok(()) => out.is_err(),",
+          "defect": "Require a refusal after the attachment check succeeds."
+        },
         "session_replica_grant_defect": {
           "function": "rtdb_session::admission::release_step::replica_grant",
           "file": "rust/crates/session/src/admission.rs",
@@ -157835,12 +157870,26 @@
           "replace": "match grant {\n            Ok(_authority) => None,",
           "defect": "Refuse even a successful replica grant."
         },
+        "session_exposes_refused_replica_grant": {
+          "function": "rtdb_session::admission::release_step::replica_grant",
+          "file": "rust/crates/session/src/admission.rs",
+          "find": "Err(_) => out == None,",
+          "replace": "Err(_) => out.is_some(),",
+          "defect": "Require authority to be released even when the replica grant was refused."
+        },
         "session_after_cancel_defect": {
           "function": "rtdb_session::statement_time::poll_step::after_cancel",
           "file": "rust/crates/session/src/statement_time.rs",
           "find": "match completed {\n            Some(end) => Ok(end),",
           "replace": "match completed {\n            Some(_end) => Err(pending),",
           "defect": "Poll a completed future again instead of returning its settled result."
+        },
+        "session_skips_pending_settlement": {
+          "function": "rtdb_session::statement_time::poll_step::after_cancel",
+          "file": "rust/crates/session/src/statement_time.rs",
+          "find": "None => out == Err(pending),",
+          "replace": "None => out.is_ok(),",
+          "defect": "Require an immediate settled result when the cancelled future is still pending."
         },
         "an_idle_session_counts_as_interrupted": {
           "function": "rtdb_session::session::state::transaction_step::interrupted_stage",
