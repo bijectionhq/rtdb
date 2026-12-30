@@ -189318,6 +189318,20 @@
           "find": "    let fresh = set_enter(set, name);",
           "replace": "    let fresh = !set_enter(set, name);"
         },
+        "keyed_enter_persistent_singleton_replay": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "group_boundary(<T as Stored<S>>::stored(item), prior, false, out)",
+          "replace": "group_boundary(<T as Stored<S>>::stored(item), prior, false, true)",
+          "defect": "Treats every singleton result as a first insertion, even on replay."
+        },
+        "keyed_leave_persistent_empty_miss": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "group_boundary(<T as Stored<S>>::stored(*item), prior, true, out)",
+          "replace": "group_boundary(<T as Stored<S>>::stored(*item), prior, true, true)",
+          "defect": "Claims every empty result removed a last member, even on a miss."
+        },
         "keyed_enter_persistent_wrong_edit": {
           "function": "rtdb_storage_encoding::keyed::enter_persistent",
           "file": "rust/crates/storage-encoding/src/keyed.rs",

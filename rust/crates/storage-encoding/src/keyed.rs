@@ -792,12 +792,44 @@ spec fn persistent_edit<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bo
     }
 }
 
+/// A first insertion makes a singleton and a last removal leaves an empty group.
+/// A repeated edit can reach the same boundary without changing membership.
+spec fn group_boundary<S>(name: S, prior: Option<S>, removing: bool, changed: bool) -> bool {
+    let empty = Set::<S>::empty();
+    let singleton = empty.insert(name);
+    forall|keys: Set<S>| #[trigger] keys.contains(name) == (prior is Some) ==> {
+        let at_boundary = if removing { keys.remove(name) == empty } else { keys.insert(name) == singleton };
+        at_boundary == (keys == (if changed == removing { singleton } else { empty }))
+    }
+}
+
 proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bool)
-    ensures persistent_edit(item, prior, removing, if removing { prior is Some } else { prior is None }),
+    ensures
+        persistent_edit(item, prior, removing, if removing { prior is Some } else { prior is None }),
+        group_boundary(<T as Stored<S>>::stored(item), prior, removing, if removing { prior is Some } else { prior is None }),
 {
     let name = <T as Stored<S>>::stored(item);
     assert forall|other: T| (#[trigger] <T as Stored<S>>::stored(other) == name) == (other == item) by {
         <T as Stored<S>>::same_name(other, item);
+    }
+    let empty = Set::<S>::empty();
+    let singleton = empty.insert(name);
+    assert(singleton.remove(name) =~= empty);
+    assert(singleton.insert(name) =~= singleton);
+    assert(empty.remove(name) =~= empty);
+    assert forall|keys: Set<S>| #[trigger] keys.contains(name) == (prior is Some) implies {
+        let at_boundary = if removing { keys.remove(name) == empty } else { keys.insert(name) == singleton };
+        at_boundary == (keys == (if prior is Some { singleton } else { empty }))
+    } by {
+        if keys.remove(name) == empty || keys.insert(name) == singleton {
+            assert forall|other: S| #[trigger] keys.contains(other) == (other == name && prior is Some) by {
+                if other != name {
+                    assert(keys.remove(name).contains(other) == keys.contains(other));
+                    assert(keys.insert(name).contains(other) == keys.contains(other));
+                }
+            }
+            if prior is Some { assert(keys =~= singleton); } else { assert(keys =~= empty); }
+        }
     }
 }
 }
@@ -810,7 +842,8 @@ proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>,
         && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None),
         faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None)
-            && persistent_edit(item, prior, false, out),
+            && persistent_edit(item, prior, false, out)
+            && group_boundary(<T as Stored<S>>::stored(item), prior, false, out),
 ))]
 fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: F) -> bool {
     let name = item.into_stored();
@@ -828,7 +861,8 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
         && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some),
         faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
             #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some)
-            && persistent_edit(*item, prior, true, out),
+            && persistent_edit(*item, prior, true, out)
+            && group_boundary(<T as Stored<S>>::stored(*item), prior, true, out),
 ))]
 fn leave_persistent<S, T: KeyOf<S>, F: FnOnce(&S) -> Option<S>>(item: &T, remove: F) -> bool {
     let removed = lookup_named(item, remove);
