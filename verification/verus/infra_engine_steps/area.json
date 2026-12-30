@@ -16,7 +16,11 @@
   ],
   "required_functions": {
     "proof::nvme_cache_step::placement": "rust/crates/unit-store/src/nvme_cache_step.rs",
-    "proof::nvme_cache_step::evict": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::small_budget": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::pressure": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::hit": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::promote": "rust/crates/unit-store/src/nvme_cache_step.rs",
+    "proof::nvme_cache_step::second_chance": "rust/crates/unit-store/src/nvme_cache_step.rs",
     "proof::unit_store_step::recovery_ship_gate": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::recovery_record_outcome": "rust/crates/unit-store/src/unit_store_step.rs",
     "proof::unit_store_step::unit_length_matches_header": "rust/crates/unit-store/src/unit_store_step.rs",
@@ -132,48 +136,48 @@
   "controls": {
     "cache_accepts_empty_extent": {
       "defect": "A zero-length extent consumes a cache entry.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if len == 0 || len > capacity { return None; }", "replace": "if len > capacity { return None; }"}],
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "start > end || len == 0 || len > end - start", "replace": "start > end || len > end - start"}],
       "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
     },
     "cache_refuses_full_extent": {
-      "defect": "An extent exactly as large as the ring is refused.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if len == 0 || len > capacity { return None; }", "replace": "if len == 0 || len >= capacity { return None; }"}],
+      "defect": "An exact fit is rejected.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "len > end - start", "replace": "len >= end - start"}],
       "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
     },
-    "cache_skips_wrap": {
-      "defect": "A write continues past the end of the ring.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some(if cursor > capacity - len { 0 } else { cursor })", "replace": "Some(cursor)"}],
+    "cache_misplaces_extent": {
+      "defect": "The free suffix overlaps the new page.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some(start + len)", "replace": "Some(start)"}],
       "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
     },
-    "cache_uses_last_possible_start": {
-      "defect": "A fitting write moves away from the cursor to the end of the ring.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some(if cursor > capacity - len { 0 } else { cursor })", "replace": "Some(if cursor > capacity - len { 0 } else { capacity - len })"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "placement", "category": "postcondition not satisfied"}]
+    "cache_oversizes_small": {
+      "defect": "Small takes half the cache.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    capacity / 10", "replace": "    capacity / 2"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "small_budget", "category": "postcondition not satisfied"}]
     },
-    "cache_keeps_first_overwritten_entry": {
-      "defect": "The entry starting at the first overwritten byte survives.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    (offset <= start && start < end)", "replace": "    (offset < start && start < end)"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    "cache_ignores_entry_limit": {
+      "defect": "The queue exceeds its entry limit.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    count >= limit", "replace": "    count > limit"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "pressure", "category": "postcondition not satisfied"}]
     },
-    "cache_evicts_adjacent_entry": {
-      "defect": "The entry just beyond the written range is evicted.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    (offset <= start && start < end)", "replace": "    (offset <= start && start <= end)"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    "cache_rejects_exact_budget": {
+      "defect": "An exact byte fit causes eviction.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "len > budget - used", "replace": "len >= budget - used"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "pressure", "category": "postcondition not satisfied"}]
     },
-    "cache_keeps_unused_tail": {
-      "defect": "Wrapping forgets to retire the unused tail of the previous lap.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    (offset <= start && start < end) || (offset == 0 && start >= cursor)", "replace": "    offset <= start && start < end"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    "cache_fourth_hit": {
+      "defect": "A counter can exceed three.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "if freq < 3 { freq + 1 }", "replace": "if freq <= 3 { freq + 1 }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "hit", "category": "postcondition not satisfied"}]
     },
-    "cache_keeps_cursor_on_wrap": {
-      "defect": "The old entry starting at the cursor survives a wrap.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "(offset == 0 && start >= cursor)\n}", "replace": "(offset == 0 && start > cursor)\n}"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    "cache_misses_promotion": {
+      "defect": "A single hit fails to promote.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "    freq != 0", "replace": "    freq > 1"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "promote", "category": "postcondition not satisfied"}]
     },
-    "cache_retires_tail_before_wrap": {
-      "defect": "A write in the middle of the ring retires entries past the write end.",
-      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "(offset == 0 && start >= cursor)\n}", "replace": "(start >= cursor)\n}"}],
-      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "evict", "category": "postcondition not satisfied"}]
+    "cache_never_ages": {
+      "defect": "Main second chances preserve the counter.",
+      "mutate": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "find": "Some(freq - 1)", "replace": "Some(freq)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/nvme_cache_step.rs", "function": "second_chance", "category": "postcondition not satisfied"}]
     },
     "seal_foreign_keyring": {
       "defect": "A matching lineage suffices even when another keyring owns the key.",

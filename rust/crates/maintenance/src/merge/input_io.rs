@@ -9,7 +9,7 @@ use rtdb_format_keys::{DataFormat, table_keys::TrieKey};
 use rtdb_ipc::inspect_file_reserved;
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::{ExpectedObject, ObjectRead};
-use rtdb_unit_store::{input_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
+use rtdb_unit_store::{input_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::{CacheHint, UnitStore}};
 use rtdb_value::error::Result;
 use bijection_effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;
@@ -363,7 +363,8 @@ impl PrimaryData {
     ) -> Result<Self> {
         if let Some(input) = Self::retained(store.as_ref(), key, sealed, spill, size, memory, retained, cancellation).await? { return Ok(input); }
         if runtime.parallel() && store.keeps_scan_ranges(key) {
-            let lead = store.read_object(key, ObjectRead::Range(0..size.min(ARROW_LEAD_BYTES))).await?;
+            let lead = store.as_ref().clone().with_cache_hint(CacheHint::Bypass)
+                .read_object(key, ObjectRead::Range(0..size.min(ARROW_LEAD_BYTES))).await?;
             if detect_format(&lead) == Some(DataFormat::ArrowIpc) {
                 return Ok(Self::Ranged(RangedInput::new(store, key, size, memory, retained, cancellation, runtime)?));
             }

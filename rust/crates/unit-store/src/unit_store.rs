@@ -23,6 +23,7 @@ use rtdb_keys::keyrings::{Keyring, PublicationKeys, RangeLease, UnitKeyrings};
 use rtdb_storage_encoding::page_layout::{PageLayout, Paging};
 use {rtdb_keys::names::KeyringId, rtdb_keys::names::LineageId, rtdb_keys::names::UnitSeal};
 
+pub use super::nvme_cache::CacheHint;
 pub use super::plaintext_cache::PlaintextTier;
 use super::plaintext_cache::{CacheInsertion, EntryTag, ExpectedDigest, PlaintextCache};
 use rtdb_keys::unit::{self, FIXED_BYTES, UnitHeader};
@@ -291,6 +292,7 @@ pub struct UnitStore {
     sealing: Option<Sealing>,
     tiers: Option<Arc<ReadTiers>>,
     nvme: Option<crate::nvme_cache::Scoped>,
+    cache_hint: CacheHint,
     plaintext: Option<Arc<PlaintextCache>>,
     lineage: Option<LineageId>,
     read_ctx: ReadContextSource,
@@ -350,6 +352,7 @@ impl UnitStore {
                 sealing: None,
                 tiers: None,
                 nvme: None,
+                cache_hint: CacheHint::Normal,
                 plaintext,
                 lineage: None,
                 read_ctx: ReadContextSource::fixed(ReadContext::foreground()),
@@ -581,8 +584,13 @@ impl UnitStore {
         Self { nvme: Some(crate::nvme_cache::Scoped { cache, scope }), ..self }
     }
 
+    /// Select NVMe admission for reads through this handle, including nested page reads.
+    pub fn with_cache_hint(self, cache_hint: CacheHint) -> Self {
+        Self { cache_hint, ..self }
+    }
+
     fn keep_sealed(&self, key: &ObjectKey, bytes: &Bytes) {
-        if let Some(cache) = &self.nvme { cache.keep(key, None, bytes); }
+        if let Some(cache) = &self.nvme { cache.keep(key, None, bytes, self.cache_hint); }
     }
 
     /// Attaches a node-local [`rtdb_read_tiers::DiskCache`] as sealed-byte read tiers over this
@@ -776,7 +784,7 @@ impl UnitStore {
         let written = self.store_announced(key, self.inner.put_sealed(key, unit.body.clone())).await;
         Ok(match unless(written, |error| matches!(error, Error::ConflictingObject(_)))? {
             Some(()) => {
-                self.keep_sealed(key, &unit.body);
+                if let Some(cache) = &self.nvme { cache.keep(key, None, &unit.body, CacheHint::Normal); }
                 UnitCreate::Created(unit.stored)
             }
             None => UnitCreate::Occupied(unit.layout),
@@ -1647,9 +1655,8 @@ impl UnitStore {
         Ok(())
     }
 
-    /// A unit read through this node's disk cache keeps the sealed pages a scan reads, so reading a range again is
-    /// served by the cache, not the provider; every other key is read from the provider each time. A reader of such a
-    /// unit can read it in windows rather than spilling it to a file of its own.
+    /// Whether a windowed scan can reuse sealed ranges from a local tier.
+    /// Bypass scans can still hit previously admitted ranges.
     pub fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool { (self.nvme.is_some() || self.tiers.is_some()) && is_unit(key) }
 
     /// Retains the allocation charge during the read and with the returned bytes.
@@ -1681,7 +1688,7 @@ impl UnitStore {
 
     /// Reads part of an object without filling a whole-object disk cache on a miss.
     pub async fn get_reserved_scan_range(&self, key: &ObjectKey, range: Range<u64>, reservation: ReadReservation) -> Result<RetainedBytes> {
-        self.get_reserved_range(key, range, reservation).await
+        self.clone().with_cache_hint(CacheHint::Bypass).get_reserved_range(key, range, reservation).await
     }
 
     async fn get_reserved_scan_range_with_length(
@@ -1714,10 +1721,11 @@ impl UnitStore {
     /// each range opens and checks its chunks only when the scan reaches it.
     pub fn get_reserved_scan_ranges(self: Arc<Self>, read: ScanRead) -> futures::stream::BoxStream<'static, Result<(RetainedBytes, Option<RangeLease>)>> {
         use futures::{StreamExt, stream};
+        let store = Arc::new((*self).clone().with_cache_hint(CacheHint::Bypass));
         stream::once(async move {
-            let window = match self.coalesced_scan_window(&read).await { Ok(w) => w.map(Arc::new), Err(_) => None };
+            let window = match store.coalesced_scan_window(&read).await { Ok(w) => w.map(Arc::new), Err(_) => None };
             let (key, length) = (read.key, read.length);
-            stream::iter(read.ranges).then(move |entry| Self::open_scan_range(Arc::clone(&self), key.clone(), length, window.clone(), entry))
+            stream::iter(read.ranges).then(move |entry| Self::open_scan_range(Arc::clone(&store), key.clone(), length, window.clone(), entry))
         }).flatten().boxed()
     }
 
@@ -1729,7 +1737,7 @@ impl UnitStore {
             Some(tiers) => tiers.read_range(key, range.clone(), ctx).await?,
             None => self.inner.read_object(key, ObjectRead::Range(range.clone()), ctx).await?,
         };
-        if let Some(cache) = &self.nvme { cache.keep(key, Some(range), &bytes); }
+        if let Some(cache) = &self.nvme { cache.keep(key, Some(range), &bytes, self.cache_hint); }
         Ok(bytes)
     }
 

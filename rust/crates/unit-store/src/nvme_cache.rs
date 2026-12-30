@@ -1,16 +1,17 @@
-//! Process-local ciphertext ring. Only the RAM index supplies trusted checksums.
+//! Process-local S3-FIFO ciphertext cache. Only the RAM index supplies trusted checksums.
 //! A racing overwrite can cost a hit but can never authenticate different bytes.
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet},
     fs::File, io, ops::Range, path::Path,
-    sync::{Arc, atomic::{AtomicU64, Ordering::Relaxed}, mpsc},
+    sync::{Arc, atomic::{AtomicU8, AtomicU64, Ordering::Relaxed}, mpsc},
 };
 use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{key::ObjectKey, sha256};
+use sha2::{Digest, Sha256};
 
-use crate::nvme_cache_step::{evict, placement};
+use crate::nvme_cache_step::{hit, placement, pressure, promote, second_chance, small_budget};
 
 // Keep tiny header reads from growing the RAM index in proportion to device size.
 const MAX_ENTRIES: usize = 262_144;
@@ -69,12 +70,208 @@ impl Counters {
     pub fn dropped(&self) -> u64 { self.dropped.load(Relaxed) }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CacheHint {
+    #[default]
+    Normal,
+    /// Serve resident hits but submit no fills.
+    Bypass,
+}
+
+struct Resident {
+    block: Block,
+    identity: [u8; 32],
+    frequency: AtomicU8,
+}
+
+impl Address {
+    // Ghost remembers a scoped page identity, even when two pages have equal bytes.
+    fn identity(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        for key in [&self.scope, &self.object] {
+            let bytes = key.as_str().as_bytes();
+            hash.update((bytes.len() as u64).to_le_bytes());
+            hash.update(bytes);
+        }
+        if let Some((start, end)) = self.range {
+            hash.update(start.to_le_bytes());
+            hash.update(end.to_le_bytes());
+        }
+        hash.finalize().into()
+    }
+}
+
+// Both indexes support removal on forget or failed reads without FIFO tombstones.
+struct Fifo<K, V> {
+    next: u128,
+    order: BTreeMap<u128, K>,
+    items: BTreeMap<K, (u128, V)>,
+}
+
+impl<K, V> Default for Fifo<K, V> {
+    fn default() -> Self {
+        Self { next: 0, order: BTreeMap::new(), items: BTreeMap::new() }
+    }
+}
+
+impl<K: Ord + Clone, V> Fifo<K, V> {
+    fn push(&mut self, key: K, value: V) {
+        self.next += 1;
+        self.order.insert(self.next, key.clone());
+        if let Some((old, _)) = self.items.insert(key, (self.next, value)) {
+            self.order.remove(&old);
+        }
+    }
+
+    fn remove(&mut self, key: &K) -> Option<V> {
+        let (ticket, value) = self.items.remove(key)?;
+        self.order.remove(&ticket);
+        Some(value)
+    }
+
+    fn pop(&mut self) -> Option<V> {
+        let (_, key) = self.order.pop_first()?;
+        self.items.remove(&key).map(|(_, value)| value)
+    }
+}
+
+#[derive(Default)]
+struct Queue {
+    fifo: Fifo<Address, Arc<Resident>>,
+    bytes: u64,
+}
+
+impl Queue {
+    fn push(&mut self, entry: Arc<Resident>) {
+        self.bytes += entry.block.length as u64;
+        self.fifo.push(entry.block.address.clone(), entry);
+    }
+
+    fn take(&mut self, key: Option<&Address>) -> Option<Arc<Resident>> {
+        let entry = match key {
+            Some(key) => self.fifo.remove(key)?,
+            None => self.fifo.pop()?,
+        };
+        self.bytes -= entry.block.length as u64;
+        Some(entry)
+    }
+
+    fn full(&self, len: u64, budget: u64, limit: usize) -> bool {
+        pressure(self.bytes, len, budget, self.fifo.items.len(), limit)
+    }
+}
+
+// Best fit keeps promotions and second chances entirely in RAM.
+#[derive(Default)]
+struct Free {
+    ends: BTreeMap<u64, u64>,
+    sizes: BTreeSet<(u64, u64)>,
+}
+
+impl Free {
+    fn remove(&mut self, start: u64, end: u64) {
+        self.ends.remove(&start);
+        self.sizes.remove(&(end - start, start));
+    }
+
+    fn release(&mut self, mut start: u64, mut end: u64) {
+        if start == end { return; }
+        if let Some((&left, &right)) = self.ends.range(..start).next_back() && right == start {
+            self.remove(left, right);
+            start = left;
+        }
+        if let Some(&right) = self.ends.get(&end) {
+            self.remove(end, right);
+            end = right;
+        }
+        self.ends.insert(start, end);
+        self.sizes.insert((end - start, start));
+    }
+
+    fn reserve(&mut self, len: u64) -> Option<u64> {
+        let &(_, start) = self.sizes.range((len, 0)..).next()?;
+        let end = *self.ends.get(&start)?;
+        let next = placement(start, end, len)?;
+        self.remove(start, end);
+        self.release(next, end);
+        Some(start)
+    }
+}
+
+const SMALL_ENTRIES: usize = MAX_ENTRIES / 10;
+const MAIN_ENTRIES: usize = MAX_ENTRIES - SMALL_ENTRIES;
+
 #[derive(Default)]
 struct Index {
-    cursor: u64,
-    entries: BTreeMap<Address, Block>,
-    fifo: VecDeque<Block>,
+    small: Queue,
+    main: Queue,
+    ghost: Fifo<[u8; 32], ()>,
+    free: Free,
     generation: u64,
+}
+
+impl Index {
+    fn get(&self, key: &Address) -> Option<&Arc<Resident>> {
+        self.small.fifo.items.get(key).or_else(|| self.main.fifo.items.get(key)).map(|(_, entry)| entry)
+    }
+
+    fn release(&mut self, block: &Block) {
+        self.free.release(block.offset, block.offset + block.length as u64);
+    }
+
+    fn remove(&mut self, key: &Address) {
+        if let Some(entry) = self.small.take(Some(key)).or_else(|| self.main.take(Some(key))) {
+            self.release(&entry.block);
+        }
+    }
+
+    fn evict_main(&mut self) -> Option<()> {
+        loop {
+            let entry = self.main.take(None)?;
+            if entry.frequency.fetch_update(Relaxed, Relaxed, second_chance).is_ok() {
+                self.main.push(entry);
+            } else {
+                self.release(&entry.block);
+                return Some(());
+            }
+        }
+    }
+
+    fn make_room(&mut self, len: u64, budget: u64) -> Option<()> {
+        while self.main.full(len, budget, MAIN_ENTRIES) {
+            self.evict_main()?;
+        }
+        Some(())
+    }
+
+    fn reserve(&mut self, len: u64, capacity: u64, from_ghost: bool) -> Option<u64> {
+        let small = small_budget(capacity);
+        let main = capacity - small;
+        if from_ghost {
+            self.make_room(len, main)?;
+            loop {
+                if let Some(offset) = self.free.reserve(len) { return Some(offset); }
+                self.evict_main()?;
+            }
+        }
+        loop {
+            if !self.small.full(len, small, SMALL_ENTRIES)
+                && let Some(offset) = self.free.reserve(len)
+            {
+                return Some(offset);
+            }
+            // Fragmentation can cost a cold admission, never an unrelated Main page.
+            let entry = self.small.take(None)?;
+            if promote(entry.frequency.swap(0, Relaxed)) {
+                self.make_room(entry.block.length as u64, main)?;
+                self.main.push(entry);
+            } else {
+                self.release(&entry.block);
+                self.ghost.push(entry.identity, ());
+                if self.ghost.items.len() > MAIN_ENTRIES { self.ghost.pop(); }
+            }
+        }
+    }
 }
 
 struct Ring {
@@ -96,33 +293,31 @@ impl Ring {
         let Fill { address, generation, ciphertext } = fill;
         let length = ciphertext.len();
         let digest = sha256(&ciphertext);
+        let identity = address.identity();
         let mut index = self.index.lock();
         if generation != index.generation { return; }
-        if index.entries.get(&address).is_some_and(|old| old.digest == digest) { return; }
-        let cursor = index.cursor;
-        let Some(offset) = placement(cursor, length as u64, self.capacity) else { return };
-        let end = offset + length as u64;
-        // The FIFO starts in the previous lap (at or beyond cursor), then
-        // continues from zero. A wrap first clears the previous lap's tail.
-        while let Some(old) = index.fifo.front() {
-            if index.fifo.len() < MAX_ENTRIES && !evict(old.offset, offset, end, cursor) { break; }
-            if let Some(old) = index.fifo.pop_front()
-                && index.entries.get(&old.address) == Some(&old)
-            {
-                index.entries.remove(&old.address);
-            }
-        }
-        index.cursor = end;
+        if index.get(&address).is_some_and(|old| old.block.digest == digest) { return; }
+        index.remove(&address);
+        let from_ghost = index.ghost.items.contains_key(&identity);
+        let Some(offset) = index.reserve(length as u64, self.capacity, from_ghost) else {
+            self.counters.dropped.fetch_add(1, Relaxed);
+            return;
+        };
         let block = Block { address, digest, offset, length };
         drop(index);
-        if self.port.write(&block, &ciphertext).is_err() {
-            self.counters.errors.fetch_add(1, Relaxed);
+        let failed = self.port.write(&block, &ciphertext).is_err();
+        let mut index = self.index.lock();
+        if failed { self.counters.errors.fetch_add(1, Relaxed); }
+        if failed || generation != index.generation {
+            index.release(&block);
             return;
         }
-        let mut index = self.index.lock();
-        if generation == index.generation {
-            index.entries.insert(block.address.clone(), block.clone());
-            index.fifo.push_back(block);
+        let entry = Arc::new(Resident { block, identity, frequency: AtomicU8::new(0) });
+        if from_ghost {
+            index.ghost.remove(&identity);
+            index.main.push(entry);
+        } else {
+            index.small.push(entry);
         }
     }
 }
@@ -139,7 +334,9 @@ pub struct NvmeCache {
 
 impl NvmeCache {
     fn ring(capacity: u64, port: Arc<dyn NvmeCachePort>) -> Arc<Ring> {
-        Arc::new(Ring { capacity, port, index: Mutex::default(), counters: Counters::default() })
+        let mut index = Index::default();
+        index.free.release(0, capacity);
+        Arc::new(Ring { capacity, port, index: Mutex::new(index), counters: Counters::default() })
     }
 
     /// The simulator controls all progress, including the completion of a write.
@@ -172,16 +369,18 @@ impl NvmeCache {
     pub fn counters(&self) -> &Counters { &self.ring.counters }
 
     async fn lookup(&self, address: Address) -> Option<Bytes> {
-        let block = {
+        let entry = {
             let index = self.ring.index.lock();
-            index.entries.get(&address).or_else(|| {
+            index.get(&address).or_else(|| {
                 let (_, end) = address.range?;
-                let whole = index.entries.get(&Address { range: None, ..address.clone() })?;
-                (end <= whole.length as u64 && whole.length <= MAX_SLICE_SOURCE).then_some(whole)
+                let whole = index.get(&Address { range: None, ..address.clone() })?;
+                (end <= whole.block.length as u64 && whole.block.length <= MAX_SLICE_SOURCE).then_some(whole)
             }).cloned()
         }?;
-        match self.ring.port.read(&block).await {
+        let block = &entry.block;
+        match self.ring.port.read(block).await {
             Ok(bytes) if bytes.len() == block.length && sha256(&bytes) == block.digest => {
+                let _ = entry.frequency.fetch_update(Relaxed, Relaxed, |freq| Some(hit(freq)));
                 if block.address.range.is_none() && let Some((start, end)) = address.range {
                     return Some(Bytes::copy_from_slice(bytes.get(start as usize..end as usize)?));
                 }
@@ -191,7 +390,9 @@ impl NvmeCache {
             Err(_) => { self.counters().errors.fetch_add(1, Relaxed); }
         }
         let mut index = self.ring.index.lock();
-        if index.entries.get(&block.address) == Some(&block) { index.entries.remove(&block.address); }
+        if index.get(&block.address).is_some_and(|current| Arc::ptr_eq(current, &entry)) {
+            index.remove(&block.address);
+        }
         None
     }
 }
@@ -215,7 +416,8 @@ impl Scoped {
         bytes
     }
 
-    pub(crate) fn keep(&self, object: &ObjectKey, range: Option<Range<u64>>, ciphertext: &Bytes) {
+    pub(crate) fn keep(&self, object: &ObjectKey, range: Option<Range<u64>>, ciphertext: &Bytes, hint: CacheHint) {
+        if hint == CacheHint::Bypass { return; }
         // Bound both the number and size of outstanding writes.
         if ciphertext.is_empty() || ciphertext.len() > MAX_FILL_BYTES || ciphertext.len() as u64 > self.cache.ring.capacity { return; }
         if range.as_ref().is_some_and(|r| r.end.checked_sub(r.start) != Some(ciphertext.len() as u64)) { return; }
@@ -238,10 +440,12 @@ impl Scoped {
         let mut index = self.cache.ring.index.lock();
         index.generation = index.generation.wrapping_add(1);
         let first = self.address(object, None);
-        let keys: Vec<_> = index.entries.range(first..)
+        let keys: Vec<_> = index.small.fifo.items.range(first.clone()..)
             .take_while(|(key, _)| key.scope == self.scope && &key.object == object)
+            .chain(index.main.fifo.items.range(first..)
+                .take_while(|(key, _)| key.scope == self.scope && &key.object == object))
             .map(|(key, _)| key.clone()).collect();
-        for key in keys { index.entries.remove(&key); }
+        for key in keys { index.remove(&key); }
     }
 }
 
@@ -330,30 +534,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fifo_wrap_retires_only_overlapping_blocks_and_keeps_scopes_distinct() {
-        let cache = NvmeCache::simulated(10, Arc::new(MemoryDisk::default()));
+    async fn placements_reuse_freed_extents_and_keep_scopes_distinct() {
+        let cache = NvmeCache::simulated(100, Arc::new(MemoryDisk::default()));
         let first = scope(cache.clone(), "domain/a");
         let second = scope(cache.clone(), "domain/b");
         let key = ObjectKey::new("catalog/page").unwrap();
-        let other = ObjectKey::new("catalog/second").unwrap();
         let a = Bytes::from_static(b"aaaa");
         let b = Bytes::from_static(b"bbbbb");
-        assert!(first.get(&key, None).await.is_none());
-        first.keep(&key, None, &a);
+        first.keep(&key, None, &a, CacheHint::Normal);
         assert!(second.get(&key, None).await.is_none());
-        second.keep(&key, None, &b);
-        assert_eq!(first.get(&key, None).await, Some(a.clone()));
-        first.keep(&other, None, &a);
-        assert!(first.get(&key, None).await.is_none());
-        assert_eq!(second.get(&key, None).await, Some(b));
-        first.keep(&key, None, &Bytes::from_static(b"01234567890"));
-        assert_eq!(first.get(&other, None).await, Some(a));
-        first.keep(&key, None, &Bytes::from_static(b"0123456789"));
-        assert!(first.get(&other, None).await.is_none());
-        assert!(second.get(&key, None).await.is_none());
-        assert_eq!(first.get(&key, Some(2..5)).await.unwrap().as_ref(), b"234");
+        second.keep(&key, None, &b, CacheHint::Normal);
+        assert_eq!(first.get(&key, None).await, Some(a));
         first.forget(&key);
         assert!(first.get(&key, None).await.is_none());
+        assert_eq!(second.get(&key, None).await, Some(b));
+        second.forget(&key);
+        first.keep(&key, None, &Bytes::from(vec![1; 101]), CacheHint::Normal);
+        assert!(first.get(&key, None).await.is_none());
+        first.keep(&key, None, &Bytes::from(vec![2; 100]), CacheHint::Normal);
+        assert_eq!(first.get(&key, Some(2..5)).await.unwrap().as_ref(), &[2; 3]);
+    }
+
+    #[tokio::test]
+    async fn main_saturates_and_spends_one_hit_per_rotation() {
+        let scoped = scope(NvmeCache::simulated(10, Arc::new(MemoryDisk::default())), "domain/a");
+        let key = ObjectKey::new("catalog/hot").unwrap();
+        let body = Bytes::from_static(b"x");
+        scoped.keep(&key, None, &body, CacheHint::Normal);
+        assert!(scoped.get(&key, None).await.is_some());
+        for index in 0..9 {
+            let other = ObjectKey::new(format!("catalog/{index}")).unwrap();
+            scoped.keep(&other, None, &body, CacheHint::Normal);
+            assert!(scoped.get(&other, None).await.is_some());
+        }
+        let address = scoped.address(&key, None);
+        let entry = scoped.cache.ring.index.lock().get(&address).unwrap().clone();
+        assert_eq!(entry.frequency.load(Relaxed), 0);
+        for _ in 0..5 { assert!(scoped.get(&key, None).await.is_some()); }
+        assert_eq!(entry.frequency.load(Relaxed), 3);
+        scoped.keep(&ObjectKey::new("catalog/next").unwrap(), None, &body, CacheHint::Normal);
+        assert_eq!(entry.frequency.load(Relaxed), 2);
+        assert!(scoped.get(&ObjectKey::new("catalog/0").unwrap(), None).await.is_none());
+        assert_eq!(scoped.get(&key, None).await, Some(body));
     }
 
     #[cfg(unix)]
@@ -363,7 +585,7 @@ mod tests {
         let cache = scope(NvmeCache::open(directory.path(), 4096).unwrap(), "domain/a");
         let key = ObjectKey::new("catalog/page").unwrap();
         let bytes = Bytes::from_static(b"sealed");
-        cache.keep(&key, None, &bytes);
+        cache.keep(&key, None, &bytes, CacheHint::Normal);
         let hit = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
                 if let Some(hit) = cache.get(&key, None).await { break hit; }

@@ -1,7 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod input_step;
 
-use crate::unit_store::UnitStore;
+use crate::unit_store::{CacheHint, UnitStore};
 use rtdb_store::ObjectRead;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -60,7 +60,7 @@ pub async fn read_input_bytes(
     if cancellation.is_cancelled() { return Err(closed()); }
     let bytes = match input_step::sealed_read(position, sealed) {
         Some(expected) =>
-            reservation.finish(store.read_object(key, ObjectRead::Sealed(expected)).await?)?,
+            reservation.finish(store.clone().with_cache_hint(CacheHint::Bypass).read_object(key, ObjectRead::Sealed(expected)).await?)?,
         None => {
             let end = input_step::range_end(position, reservation.length() as u64);
             store.get_reserved_scan_range(key, position..end, reservation).await?
@@ -96,6 +96,7 @@ async fn download_sealed(
     store: &UnitStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, expected: &ExpectedObject,
     file: &mut (impl Write + Send), size: u64, cancellation: &CancellationToken,
 ) -> Result<()> {
+    let store = store.clone().with_cache_hint(CacheHint::Bypass);
     let mut stream = store.published_stream(key, expected).await?;
     if !input_step::length_matches(stream.plaintext_length(), size) {
         return Err(Error::CorruptUnit {

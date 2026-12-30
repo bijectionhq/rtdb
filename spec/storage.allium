@@ -1063,8 +1063,17 @@ entity PublicationReceipt {
 -- A reader of an immutable unit may reuse its parsed header across authenticated ranges.
 -- A record writer batches its assignments across a bounded number of frames per keyring.
 -- Fresh unit metadata bypasses all read tiers.
--- A node may share a bounded FIFO NVMe ring across its buffer pools and catalog page caches.
--- Only stored sealed bytes enter that ring, scoped by storage domain, immutable unit name and physical range.
+-- A node may share a bounded S3-FIFO NVMe cache across its buffer pools and catalog page caches.
+-- Small targets one tenth of the bytes and entries, Main the remainder.
+-- An otherwise empty queue can hold one oversized page within device capacity.
+-- Under pressure Small promotes a page hit at least once and resets its frequency.
+-- Other Small victims leave only scoped page digests in a Ghost FIFO bounded by Main's entry limit.
+-- A successful Ghost refill goes directly to Main.
+-- Resident hits saturate at three and each Main second chance consumes one hit before returning the page to the tail.
+-- A Main victim with no remaining hits is discarded.
+-- A bypass read may serve a resident copy but never submits an NVMe fill.
+-- Reserved scan ranges and bulk merge inputs use bypass admission.
+-- Only stored sealed bytes enter that cache, scoped by storage domain, immutable unit name and physical range.
 -- The trusted in-memory index records the ciphertext length and SHA-256 independently of the medium.
 -- A short read, digest mismatch or local I/O error counts as a miss and the remaining tiers answer.
 -- A full queue or device may discard a fill without delaying or refusing publication or a read.

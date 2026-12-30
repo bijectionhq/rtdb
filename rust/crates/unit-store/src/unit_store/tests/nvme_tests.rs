@@ -71,3 +71,67 @@ async fn a_cold_pool_cannot_open_another_nodes_punctured_ciphertext_after_the_le
     assert!(matches!(pool.get_range(&key, 0..4).await, Err(Error::KeyPunctured { .. })));
     assert!(cache.counters().hits() > hits);
 }
+
+fn page(index: u8) -> ObjectKey {
+    ObjectKey::new(format!("catalog/page-{index:02}")).unwrap()
+}
+
+async fn ten_page_cache() -> (Raw, UnitStore, Arc<NvmeCache>) {
+    let (raw, units, _) = store().await;
+    let writer = units.untagged_publication(LINEAGE);
+    for index in 0..32 {
+        writer.put_unit(&name(&page(index)), &FIXED, Bytes::from(vec![index; 64])).await.unwrap();
+    }
+    let size = raw.read_object(&page(0), ObjectRead::Whole).await.unwrap().len();
+    let cache = NvmeCache::simulated(10 * size as u64, Arc::new(MemoryDisk::default()));
+    (raw, units.with_nvme_cache(cache.clone(), ObjectKey::new("domain/a").unwrap()), cache)
+}
+
+async fn read_page(store: &UnitStore, index: u8) {
+    let body = Bytes::from(vec![index; 64]);
+    assert_eq!(store.read_object(&page(index), ObjectRead::Expecting(&sha256(&body))).await.unwrap(), body);
+}
+
+#[tokio::test]
+async fn one_hit_scan_larger_than_the_device_preserves_hot_main_pages() {
+    let (raw, units, cache) = ten_page_cache().await;
+    for index in 0..9 {
+        read_page(&units, index).await;
+        read_page(&units, index).await;
+        raw.delete(&page(index)).await.unwrap();
+    }
+    for index in 9..32 { read_page(&units, index).await; }
+    assert_eq!(cache.counters().misses(), 32);
+    for index in 0..9 { read_page(&units, index).await; }
+    assert_eq!(cache.counters().hits(), 18);
+    read_page(&units, 30).await;
+    assert_eq!(cache.counters().misses(), 33);
+}
+
+#[tokio::test]
+async fn ghost_reread_enters_main_without_a_resident_hit() {
+    let (raw, units, cache) = ten_page_cache().await;
+    for index in [0, 1, 0] { read_page(&units, index).await; }
+    assert_eq!(cache.counters().misses(), 3);
+    raw.delete(&page(0)).await.unwrap();
+    for index in 2..32 { read_page(&units, index).await; }
+    read_page(&units, 0).await;
+    assert_eq!(cache.counters().hits(), 1);
+}
+
+#[tokio::test]
+async fn bypass_hits_resident_pages_and_never_submits_cold_or_ghost_fills() {
+    let (raw, units, cache) = ten_page_cache().await;
+    let scan = units.clone().with_cache_hint(CacheHint::Bypass);
+    read_page(&units, 0).await;
+    read_page(&units, 1).await;
+    raw.delete(&page(1)).await.unwrap();
+    for index in [0, 2, 0, 2] { read_page(&scan, index).await; }
+    assert_eq!(cache.counters().misses(), 6);
+    read_page(&scan, 1).await;
+    assert_eq!(cache.counters().hits(), 1);
+    read_page(&units, 2).await;
+    assert_eq!(cache.counters().misses(), 7);
+    read_page(&scan, 2).await;
+    assert_eq!(cache.counters().hits(), 2);
+}
