@@ -1,0 +1,44 @@
+[
+  {
+    "name": "empty_payload",
+    "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "find": "bytes > 0\n}",
+    "replace": "bytes >= 0\n}",
+    "theorem": "link_payload_spec"
+  },
+  {
+    "name": "replace_tombstone",
+    "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "find": "if entry.0 == 0 { Retirement::Already }",
+    "replace": "if entry.0 == 1 { Retirement::Already }",
+    "theorem": "link_retirement_spec"
+  },
+  {
+    "name": "loss_forgets_prior",
+    "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "find": "RetirementReply::Lost => Some(prior),",
+    "replace": "RetirementReply::Lost => Some(false),",
+    "theorem": "link_retry_spec"
+  },
+  {
+    "name": "empty_counts_as_shipped",
+    "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "find": "if facts.0 { Stands::Retired }",
+    "replace": "if facts.0 { Stands::Shipped }",
+    "theorem": "link_stands_spec"
+  },
+  {
+    "name": "only_latest_unknown",
+    "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "find": "prior || latest",
+    "replace": "latest",
+    "theorem": "link_unknown_spec"
+  },
+  {
+    "name": "erase_reports_conflict",
+    "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "find": "Stands::Retired => Err(ReadbackFailure::Erased),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n        Stands::Nothing",
+    "replace": "Stands::Retired => Err(ReadbackFailure::Conflict),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n        Stands::Nothing",
+    "theorem": "link_readback_spec"
+  }
+]

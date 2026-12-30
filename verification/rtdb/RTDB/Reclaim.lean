@@ -62,6 +62,7 @@ import RTDB.Reclaim.PlacedRegister
 import RTDB.Reclaim.SharedReach
 import RTDB.Reclaim.RootRetention
 import RTDB.Reclaim.WriterOpening
+import RTDB.Reclaim.RecoveryCopy
 import RTDB.Reclaim.SegmentArchive
 import RTDB.Reclaim.LossRecord
 import RTDB.Reclaim.SegmentCustody

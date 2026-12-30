@@ -30,6 +30,12 @@ pub struct WriterRoots<'a> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+// lean-link: writer_opening = RTDB.Reclaim.WriterOpening.required
+pub(super) open spec fn opening_requires(log_floor: u64, installed: Option<u64>, position: u64) -> bool {
+    (if log_floor == 0 { position == 0 } else { position + 1 == log_floor })
+        || installed == Some(position)
+}
+
 impl<'a> WriterRoots<'a> {
     pub closed spec fn opened_state(
         self,
@@ -44,6 +50,11 @@ impl<'a> WriterRoots<'a> {
         &&& self.head == head
         &&& self.staging == None
         &&& btree_set_inv(&self.required)
+        &&& forall|position: u64| #[trigger] self.required@.contains(position) <==>
+            opening_requires(log_floor, match installed {
+                Some(root) => Some(root.spec_cursor().spec_through().0),
+                None => None,
+            }, position)
         &&& self.required@ == {
             let floor = Set::<u64>::empty().insert(if log_floor > 0 { (log_floor - 1) as u64 } else { 0 });
             match installed {

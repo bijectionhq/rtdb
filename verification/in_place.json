@@ -152045,8 +152045,8 @@
         "missing_copy_is_already_retired": {
           "function": "rtdb_reclaim_ledger::recovery::ship_step::retirement",
           "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
-          "find": "None => Retirement::Create,",
-          "replace": "None => Retirement::Already,",
+          "find": "None => Retirement::Create,\n        Some((length, tag)) => {",
+          "replace": "None => Retirement::Already,\n        Some((length, tag)) => {",
           "defect": "Leaves an absent name available to a late copy."
         },
         "lost_comparison_clears_doubt": {
@@ -152087,8 +152087,8 @@
         "an_absent_name_counts_as_retired": {
           "function": "rtdb_reclaim_ledger::recovery::ship_step::retirement",
           "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
-          "find": "None => Retirement::Create,",
-          "replace": "None => Retirement::Already,",
+          "find": "None => Retirement::Create,\n        Some((length, tag)) => {",
+          "replace": "None => Retirement::Already,\n        Some((length, tag)) => {",
           "defect": "Leaves no tombstone under an absent name, so that a late copy can land there."
         },
         "a_tombstone_is_created_again": {
@@ -152101,15 +152101,15 @@
         "an_unanswered_retirement_counts_as_settled": {
           "function": "rtdb_reclaim_ledger::recovery::ship_step::retirement_reply_step",
           "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
-          "find": "RetirementReply::Ambiguous => Some(true),",
-          "replace": "RetirementReply::Ambiguous => Some(uncertain),",
+          "find": "RetirementReply::Lost => Some(uncertain),\n        RetirementReply::Ambiguous => Some(true),",
+          "replace": "RetirementReply::Lost => Some(uncertain),\n        RetirementReply::Ambiguous => Some(uncertain),",
           "defect": "Forgets that the write without an answer may still land."
         },
         "a_confirmed_tombstone_does_not_end_the_loop": {
           "function": "rtdb_reclaim_ledger::recovery::ship_step::retirement_reply_step",
           "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
-          "find": "RetirementReply::Retired => None,",
-          "replace": "RetirementReply::Retired => Some(uncertain),",
+          "find": "RetirementReply::Retired => None,\n        RetirementReply::Lost => Some(uncertain),",
+          "replace": "RetirementReply::Retired => Some(uncertain),\n        RetirementReply::Lost => Some(uncertain),",
           "defect": "Goes on after the tombstone is confirmed."
         },
         "a_tombstone_reads_as_nothing": {

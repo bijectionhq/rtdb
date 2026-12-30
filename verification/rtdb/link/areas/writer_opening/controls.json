@@ -1,5 +1,19 @@
 [
   {
+    "name": "the_floor_replaces_its_predecessor",
+    "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "find": "position + 1 == log_floor",
+    "replace": "position == log_floor",
+    "theorem": "link_opening_requires"
+  },
+  {
+    "name": "the_installed_image_is_ignored",
+    "file": "rust/crates/reclaim-ledger/src/collection/opening.rs",
+    "find": "|| installed == Some(position)",
+    "replace": "|| false",
+    "theorem": "link_opening_requires"
+  },
+  {
     "name": "the_applied_head_is_excluded",
     "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
     "find": "if root.0 <= head { Some(root) } else { None }",

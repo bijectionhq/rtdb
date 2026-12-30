@@ -1,0 +1,127 @@
+{
+  "summary": "A recovery name accepts one nonempty copy. Retirement reserves absent names and targets the observed tag. Lost comparisons preserve prior uncertainty.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/recovery.rs"
+  ],
+  "required_functions": {
+    "proof::ship_step::payload": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "proof::ship_step::retirement": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "proof::ship_step::retirement_reply_step": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "proof::ship_step::stands": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "proof::ship_step::prior_unknown": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "proof::ship_step::readback": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+    "proof::laws::observed_copy": "verification/verus/recovery_copy/laws.rs",
+    "proof::laws::unanswered_then_lost": "verification/verus/recovery_copy/laws.rs"
+  },
+  "controls": {
+    "reject_single_byte": {
+      "defect": "A single byte is classified as a tombstone.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "{ bytes != 0 }",
+          "replace": "{ bytes > 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "leave_missing_name_free": {
+      "defect": "A delayed shipment can claim the absent name.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "None => Retirement::Create,\n        Some((length, tag))",
+          "replace": "None => Retirement::Already,\n        Some((length, tag))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "function": "retirement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "forget_lost_write": {
+      "defect": "A lost comparison clears earlier doubt.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "RetirementReply::Lost => Some(uncertain),",
+          "replace": "RetirementReply::Lost => Some(false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "function": "retirement_reply_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_conflict": {
+      "defect": "Different contents confirm shipment.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "Some((false, false)) => Stands::Other,",
+          "replace": "Some((false, false)) => Stands::Shipped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "require_two_ambiguities": {
+      "defect": "One unanswered write no longer suffices.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "    uncertain || ambiguous\n",
+          "replace": "    uncertain && ambiguous\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "function": "prior_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "confirm_absence": {
+      "defect": "Absent bytes count as shipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "find": "Stands::Nothing => Ok(false),\n        Stands::Shipped => Ok(true),\n        Stands::Retired => Err(ReadbackFailure::Erased),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}",
+          "replace": "Stands::Nothing => Ok(true),\n        Stands::Shipped => Ok(true),\n        Stands::Retired => Err(ReadbackFailure::Erased),\n        Stands::Other => Err(ReadbackFailure::Conflict),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/recovery/ship_step.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

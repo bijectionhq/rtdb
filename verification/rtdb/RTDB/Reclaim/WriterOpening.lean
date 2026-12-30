@@ -4,6 +4,17 @@ set_option autoImplicit false
 
 namespace RTDB.Reclaim.WriterOpening
 
+def required (floor : Nat) (installed : Option Nat) (position : Nat) : Prop :=
+  position = floor - 1 ∨ installed = some position
+
+theorem both_bases (floor image : Nat) :
+    required floor (some image) (floor - 1) ∧ required floor (some image) image :=
+  ⟨Or.inl rfl, Or.inr rfl⟩
+
+theorem without_image (floor position : Nat) :
+    required floor none position ↔ position = floor - 1 := by
+  simp [required]
+
 /-- Staging preserves the exact catalog at a position within the applied prefix. -/
 def staging {T : Type} (root : Nat × T) (head : Nat) : Option (Nat × T) :=
   if head < root.1 then none else some root
