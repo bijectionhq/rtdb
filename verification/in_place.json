@@ -50463,6 +50463,7 @@
         "rtdb_domain::retry_identity::lifecycle_nonce": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::lifecycle_parts": "rust/crates/domain/src/retry_identity.rs",
         "rtdb_domain::retry_identity::minted_step::minted_horizon": "rust/crates/domain/src/retry_identity/minted_step.rs",
+        "rtdb_domain::retry_identity::receipt::derive_with": "rust/crates/domain/src/retry_identity/receipt.rs",
         "rtdb_domain::retry_identity::receipt::hash_parts": "rust/crates/domain/src/retry_identity/receipt.rs",
         "rtdb_domain::retry_identity::slot::same_slot": "rust/crates/domain/src/retry_identity/slot.rs",
         "rtdb_domain::retry_key::binding_horizon::is_within": "rust/crates/domain/src/retry_key/binding_horizon.rs",
@@ -53474,6 +53475,48 @@
           "find": "        identity_result(result)\n",
           "replace": "        identity_result(Err(ledger::Invalid::ZeroNonce))\n",
           "defect": "Reports a zero nonce even when the derivation returned a receipt."
+        },
+        "retry_zero_payload_misreported_as_length": {
+          "function": "rtdb_domain::retry_identity::ledger::perpetual",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "if !has_payload(payload, 0) {\n        return Err(Invalid::ZeroPayload);",
+          "replace": "if !has_payload(payload, 0) {\n        return Err(Invalid::InvalidPayloadLength);",
+          "defect": "A correctly sized zero payload is reported as a length error."
+        },
+        "retry_zero_nonce_misreported_as_length": {
+          "function": "rtdb_domain::retry_identity::ledger::bounded",
+          "file": "rust/crates/domain/src/retry_identity/ledger.rs",
+          "find": "if !has_payload(nonce, 0) {\n        return Err(Invalid::ZeroNonce);",
+          "replace": "if !has_payload(nonce, 0) {\n        return Err(Invalid::InvalidHorizonOrNonceLength);",
+          "defect": "A correctly sized zero nonce is reported as a horizon or length error."
+        },
+        "receipt_confuses_nonce_and_payload": {
+          "function": "rtdb_domain::retry_identity::receipt::derive_with",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "receipt_from_digest(key, &digest)",
+          "replace": "receipt_from_digest(key, &digest).map_err(|_| Invalid::ZeroPayload)",
+          "defect": "A bounded receipt reports a zero perpetual payload when its nonce is zero."
+        },
+        "receipt_hashes_another_principal": {
+          "function": "rtdb_domain::retry_identity::receipt::derive_with",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "hash_input(prefix, owner, separator, word)",
+          "replace": "hash_input(prefix, &[0u8; 32], separator, word)",
+          "defect": "The hash receives the same principal for every request."
+        },
+        "receipt_hashes_an_empty_key": {
+          "function": "rtdb_domain::retry_identity::receipt::derive_with",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "hash_input(prefix, owner, separator, word)",
+          "replace": "hash_input(prefix, owner, separator, &[])",
+          "defect": "The receipt omits the original key even though its bytes were prepared."
+        },
+        "receipt_ignores_the_hash_result": {
+          "function": "rtdb_domain::retry_identity::receipt::derive_with",
+          "file": "rust/crates/domain/src/retry_identity/receipt.rs",
+          "find": "receipt_from_digest(key, &digest)",
+          "replace": "receipt_from_digest(key, &[0u8; 32])",
+          "defect": "A nonzero hash is discarded and the ledger refuses a valid receipt."
         },
         "receipt_omits_the_original_word": {
           "function": "rtdb_domain::retry_identity::receipt::hash_parts",

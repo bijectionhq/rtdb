@@ -543,6 +543,8 @@ mod tests {
             let receipt = key.receipt(domain, &principal).unwrap();
             let digest = Sha256::new_with_prefix(domain).chain_update(principal).chain_update([0]).chain_update(key.as_bytes()).finalize();
             assert_eq!(receipt.as_bytes(), [&key.as_bytes()[..kept], &digest].concat());
+            assert_eq!(receipt.horizon(), key.horizon());
+            assert_ne!(receipt, key.receipt(b"other/receipt\0", &principal).unwrap());
             assert_ne!(receipt, key.receipt(domain, &[4; 32]).unwrap(), "another principal's receipt");
         }
     }

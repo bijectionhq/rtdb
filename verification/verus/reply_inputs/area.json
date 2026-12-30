@@ -22,6 +22,8 @@
   "required_functions": {
     "proof::hashing::sha256_width": "verification/verus/reply_inputs/hashing.rs",
     "proof::receipt::hash_parts": "rust/crates/domain/src/retry_identity/receipt.rs",
+    "proof::receipt::hash": "rust/crates/domain/src/retry_identity/receipt.rs",
+    "proof::receipt::derive_with": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::receipt::derived": "rust/crates/domain/src/retry_identity/receipt.rs",
     "proof::ledger::receipt_from_digest": "rust/crates/domain/src/retry_identity/ledger.rs",
     "proof::ledger::opens_prefix": "rust/crates/domain/src/retry_identity/ledger.rs",
@@ -190,7 +192,7 @@
       "expect": [
         {
           "file": "rust/crates/domain/src/retry_identity/receipt.rs",
-          "function": "derived",
+          "function": "hash",
           "category": "assertion failed"
         }
       ]
@@ -199,6 +201,11 @@
       "defect": "Construct every receipt as a perpetual identity regardless of its original horizon.",
       "mutate": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "find": "key.derive_key(digest)", "replace": "Ok(RetryIdentity::Perpetual(perpetual(digest)?))"}],
       "expect": [{"file": "rust/crates/domain/src/retry_identity/ledger.rs", "function": "receipt_from_digest", "category": "postcondition not satisfied"}]
+    },
+    "receipt_derives_outside_the_domain": {
+      "defect": "The concrete derivation supplies an empty domain to the hash.",
+      "mutate": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "find": "derive_with(key, domain, principal, hash)", "replace": "derive_with(key, &[], principal, hash)"}],
+      "expect": [{"file": "rust/crates/domain/src/retry_identity/receipt.rs", "function": "derived", "category": "postcondition not satisfied"}]
     },
     "receipt_discards_digest": {
       "defect": "Derive every receipt from a fixed nonzero digest, accepting even a zero hash.",
@@ -212,7 +219,7 @@
       "expect": [
         {
           "file": "rust/crates/domain/src/retry_identity/receipt.rs",
-          "function": "derived",
+          "function": "derive_with",
           "category": "postcondition not satisfied"
         }
       ]
@@ -229,7 +236,7 @@
       "expect": [
         {
           "file": "rust/crates/domain/src/retry_identity/receipt.rs",
-          "function": "derived",
+          "function": "derive_with",
           "category": "postcondition not satisfied"
         }
       ]

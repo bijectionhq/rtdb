@@ -11,7 +11,7 @@ use super::ledger::{Invalid, RetryIdentity, receipt_from_digest};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_storage_encoding::hashing::sha256;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::ledger::{deadline, nonzero};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -35,7 +35,7 @@ pub open spec fn lead(key: Seq<u8>) -> Seq<u8> {
 
 /// The receipt preimage in hash order, borrowing the variable-length fields.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out.0@ == domain@, out.1@ == principal@, out.2 == 0, out.3@ == key.wire(),
+    out.0 == domain, out.1 == principal, out.2 == 0, out.3@ == key.wire(),
     out.0@ + (out.1@ + (seq![out.2] + out.3@)) == receipt_layout(domain@, principal@, key.wire()),
 ))]
 fn hash_parts<'a>(
@@ -45,22 +45,84 @@ fn hash_parts<'a>(
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires key.valid(),
-    ensures
-        out is Ok <==> nonzero(sha256(receipt_layout(domain@, principal@, key.wire()))),
-        out matches Ok(receipt) ==> receipt.valid() && deadline(receipt.wire()) == deadline(key.wire())
-            && receipt.wire() == lead(key.wire()) + sha256(receipt_layout(domain@, principal@, key.wire())),
+    ensures out@ == sha256(prefix@ + (owner@ + (seq![separator] + word@))),
 ))]
-pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) -> Result<RetryIdentity, Invalid> {
-    let (prefix, owner, separator, word) = hash_parts(key, domain, principal);
+fn hash(prefix: &[u8], owner: &Digest, separator: u8, word: &[u8]) -> Digest {
     let mut input = Hashing::new(prefix);
     input.part(owner);
     input.part(&[separator]);
     input.part(word);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert(input@ =~= receipt_layout(domain@, principal@, key.wire()));
+        assert(input@ =~= prefix@ + (owner@ + (seq![separator] + word@)));
     }
-    let digest = input.finish();
+    input.finish()
+}
+
+/// Only hashing is supplied by the caller.
+/// The ledger chooses the preimage and retains the lifetime.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        key.valid(),
+        forall|scope: &[u8], owner: &Digest, tag: u8, bytes: &[u8]|
+            #[trigger] call_requires(hash_input, (scope, owner, tag, bytes)),
+    ensures
+        out matches Err(reason) ==> reason == (if key is Bounded { Invalid::ZeroNonce } else { Invalid::ZeroPayload }),
+        exists|bytes: &[u8], digest: Digest|
+            #[trigger] call_ensures(hash_input, (domain, principal, 0u8, bytes), digest)
+            && bytes@ == key.wire()
+            && (out is Ok <==> nonzero(digest@))
+            && (out matches Ok(receipt) ==> receipt.valid() && deadline(receipt.wire()) == deadline(key.wire())
+                && receipt.wire() == lead(key.wire()) + digest@),
+))]
+fn derive_with<F>(key: &RetryIdentity, domain: &[u8], principal: &Digest, hash_input: F) -> Result<RetryIdentity, Invalid>
+where
+    F: FnOnce(&[u8], &Digest, u8, &[u8]) -> Digest,
+{
+    let (prefix, owner, separator, word) = hash_parts(key, domain, principal);
+    let digest = hash_input(prefix, owner, separator, word);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(call_ensures(hash_input, (domain, principal, 0u8, word), digest));
+    }
     receipt_from_digest(key, &digest)
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires key.valid(),
+    ensures
+        out is Ok <==> nonzero(sha256(receipt_layout(domain@, principal@, key.wire()))),
+        out matches Err(reason) ==> reason == (if key is Bounded { Invalid::ZeroNonce } else { Invalid::ZeroPayload }),
+        out matches Ok(receipt) ==> receipt.valid() && deadline(receipt.wire()) == deadline(key.wire())
+            && receipt.wire() == lead(key.wire()) + sha256(receipt_layout(domain@, principal@, key.wire())),
+))]
+pub(super) fn derived(key: &RetryIdentity, domain: &[u8], principal: &Digest) -> Result<RetryIdentity, Invalid> {
+    derive_with(key, domain, principal, hash)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_value::timestamp::Timestamp;
+
+    #[test]
+    fn a_zero_receipt_digest_is_refused_in_the_original_lifetime_class() {
+        let principal = [3; 32];
+        for key in [
+            RetryIdentity::perpetual([7; 16]).unwrap(),
+            RetryIdentity::bounded(Timestamp(42), [7; 16]).unwrap(),
+        ] {
+            let result = derive_with(&key, b"receipt", &principal, |domain, owner, separator, word| {
+                assert_eq!(domain, b"receipt");
+                assert_eq!(owner, &principal);
+                assert_eq!(separator, 0);
+                assert_eq!(word, key.as_bytes());
+                [0; 32]
+            });
+            assert!(matches!((key, result),
+                (RetryIdentity::Perpetual(_), Err(Invalid::ZeroPayload))
+                | (RetryIdentity::Bounded(_), Err(Invalid::ZeroNonce))
+            ));
+        }
+    }
 }

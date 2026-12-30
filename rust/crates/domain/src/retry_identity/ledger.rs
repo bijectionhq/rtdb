@@ -425,6 +425,11 @@ pub(super) fn receipt_horizon(key: ReceiptKey<'_>, stored: Option<Timestamp>) ->
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> payload_ok(payload@),
+        out matches Err(reason) ==> reason == (if 16 <= payload@.len() <= 63 {
+            Invalid::ZeroPayload
+        } else {
+            Invalid::InvalidPayloadLength
+        }),
         out matches Ok(p) ==> p.wire() == seq![0u8] + payload@ && is_perpetual(p.wire()),
 ))]
 pub(super) fn perpetual(payload: &[u8]) -> Result<PerpetualIdentity, Invalid> {
@@ -447,6 +452,11 @@ pub(super) fn perpetual(payload: &[u8]) -> Result<PerpetualIdentity, Invalid> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok <==> nonce_ok(horizon.0, nonce@),
+        out matches Err(reason) ==> reason == (if horizon.0 >= 0 && 16 <= nonce@.len() <= 56 {
+            Invalid::ZeroNonce
+        } else {
+            Invalid::InvalidHorizonOrNonceLength
+        }),
         out matches Ok(b) ==> b.wire() == prefix(horizon.0) + nonce@
             && is_bounded(b.wire()) && opens(b.wire()) == horizon.0,
 ))]
@@ -660,6 +670,7 @@ impl RetryIdentity {
         requires self.valid(),
         ensures
             out is Ok <==> nonzero(digest@),
+            out matches Err(reason) ==> reason == (if self is Bounded { Invalid::ZeroNonce } else { Invalid::ZeroPayload }),
             out matches Ok(key) ==> key.valid() && deadline(key.wire()) == deadline(self.wire())
                 && match self {
                     Self::Perpetual(_) => key.wire() == seq![0u8] + digest@,
@@ -679,6 +690,7 @@ impl RetryIdentity {
     requires key.valid(),
     ensures
         out is Ok <==> nonzero(digest@),
+        out matches Err(reason) ==> reason == (if key is Bounded { Invalid::ZeroNonce } else { Invalid::ZeroPayload }),
         out matches Ok(receipt) ==> receipt.valid() && deadline(receipt.wire()) == deadline(key.wire())
             && receipt.wire() == (if key is Bounded { key.wire().take(8) } else { seq![0u8] }) + digest@,
 ))]
