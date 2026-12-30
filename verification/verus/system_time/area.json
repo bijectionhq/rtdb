@@ -181,6 +181,11 @@
     "proof::transact::RecordOrder::cuts": "rust/crates/tx-derive/src/model/granted.rs"
   },
   "controls": {
+    "every_ordinal_is_below_every_other": {
+      "defect": "Claim that each ordinal comes before every ordinal, itself too.",
+      "mutate": [{"file": "rust/crates/erase-ledger/src/operations.rs", "find": "        ensures obeys_cmp::<&u32>(), key_obeys_cmp_spec::<u32>(),", "replace": "        ensures obeys_cmp::<&u32>(), key_obeys_cmp_spec::<u32>(), forall|a: &u32, b: &u32| (#[trigger] <&u32 as OrdSpec>::cmp_spec(&a, &b)) is Less,"}],
+      "expect": [{"file": "rust/crates/erase-ledger/src/operations.rs", "function": "order", "category": "postcondition not satisfied"}]
+    },
     "a_tip_tells_its_epoch": {
       "defect": "A tip tells the epoch of its writer as its position.",
       "mutate": [{"file": "rust/crates/writer/src/pipeline/writer/recovery/cursor.rs", "find": "fn head(&self) -> u64 { self.head }", "replace": "fn head(&self) -> u64 { self.epoch.0 }"}],

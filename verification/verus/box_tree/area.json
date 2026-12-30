@@ -155,6 +155,36 @@
     "proof::laws::a_join_misses_no_pair": "verification/verus/box_tree/laws.rs"
   },
   "controls": {
+    "ordered_numbers_are_tied": {
+      "defect": "Claim that the higher of two ordered numbers is also at most the lower one.",
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    requires x.ieee_le(y),\n    ensures number(x), number(y),", "replace": "    requires x.ieee_le(y),\n    ensures number(x), number(y), y.ieee_le(x),"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "ordered_are_numbers", "category": "postcondition not satisfied"}]
+    },
+    "three_ordered_numbers_are_tied": {
+      "defect": "Claim that the last of three ordered numbers is at most the first one.",
+      "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    requires x.ieee_le(y), y.ieee_le(z),\n    ensures x.ieee_le(z),", "replace": "    requires x.ieee_le(y), y.ieee_le(z),\n    ensures x.ieee_le(z), z.ieee_le(x),"}],
+      "expect": [{"file": "datum/geometry/src/float.rs", "function": "in_order", "category": "postcondition not satisfied"}]
+    },
+    "only_a_node_with_itself_stays_passed_over": {
+      "defect": "Claim that a pair that stays passed over is one node twice.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "    ensures pair_passed_over(later, nodes, m, n),", "replace": "    ensures pair_passed_over(later, nodes, m, n), m == n,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "a_pair_stays_passed_over", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_node_is_an_item": {
+      "defect": "Claim that an item that leads to a node is the first node.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "self.item(id) is Some,\n        ensures leaf == id,", "replace": "self.item(id) is Some,\n        ensures leaf == id, id == 0,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "an_item_stands_alone", "category": "postcondition not satisfied"}]
+    },
+    "a_taken_pair_was_given_out": {
+      "defect": "Claim that a taken pair was given out, where it can also wait or be passed over.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "find": "        ensures pair_settled(walk, self.nodes(), pending, m, n, a, b), pair_settled(walk, self.nodes(), pending, n, m, b, a),", "replace": "        ensures pair_settled(walk, self.nodes(), pending, m, n, a, b), pair_settled(walk, self.nodes(), pending, n, m, b, a), pair_seen(walk, a, b),"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/nodes.rs", "function": "a_taken_pair_is_settled", "category": "postcondition not satisfied"}]
+    },
+    "an_empty_list_counts_an_item": {
+      "defect": "Claim that the multiset of an empty list counts an item.",
+      "mutate": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "find": "    requires ids.len() == 0,\n    ensures ids.to_multiset() == vstd::multiset::Multiset::<usize>::empty(),", "replace": "    requires ids.len() == 0,\n    ensures ids.to_multiset() == vstd::multiset::Multiset::<usize>::empty(), ids.to_multiset().len() > 0,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_tree/tiles.rs", "function": "an_empty_one_has_none", "category": "postcondition not satisfied"}]
+    },
     "comparison_favours_first": {
       "defect": "Require the first number to be the smaller one or tied.",
       "mutate": [{"file": "datum/geometry/src/float.rs", "find": "    ensures x.ieee_le(y) || y.ieee_le(x),\n", "replace": "    ensures x.ieee_le(y),\n"}],

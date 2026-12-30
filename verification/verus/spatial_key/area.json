@@ -51,6 +51,96 @@
     "proof::cell_cover::children_are_last": "datum/geometry/src/cells/cover.rs"
   },
   "controls": {
+    "every_cell_is_its_lowest_bit": {
+      "defect": "Claim that a cell has no bit but its lowest.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "        raw & low(raw) == low(raw), raw & sub(low(raw), 1) == 0,", "replace": "        raw & low(raw) == low(raw), raw & sub(low(raw), 1) == 0, low(raw) == raw,"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "lowest", "category": "postcondition not satisfied"}]
+    },
+    "a_cell_holds_every_number": {
+      "defect": "Claim that a cell holds each number, wherever it stands.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures over(raw, other) == ((raw ^ other) < add(low(raw), low(raw)) && other & sub(add(low(raw), low(raw)), 1) != 0),", "replace": "    ensures over(raw, other) == ((raw ^ other) < add(low(raw), low(raw)) && other & sub(add(low(raw), low(raw)), 1) != 0), over(raw, other),"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "agrees", "category": "postcondition not satisfied"}]
+    },
+    "the_finer_cell_holds_the_coarser": {
+      "defect": "Claim that a finer cell also holds the coarser one that has a number in common with it.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures over(coarse, fine),", "replace": "    ensures over(coarse, fine), over(fine, coarse),"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "nested", "category": "postcondition not satisfied"}]
+    },
+    "a_held_cell_has_the_level_of_its_holder": {
+      "defect": "Claim that a cell that is held is as coarse as its holder.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures over(coarse, id),", "replace": "    ensures over(coarse, id), low(middle) == low(coarse),"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "held_through", "category": "postcondition not satisfied"}]
+    },
+    "the_common_number_is_the_cell": {
+      "defect": "Claim that the number that two cells have in common is the cell itself.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures left == right,", "replace": "    ensures left == right, common == left,"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "one_of_a_level", "category": "postcondition not satisfied"}]
+    },
+    "every_coarser_cell_is_one_level_up": {
+      "defect": "Claim that a coarser cell is always exactly one level above the finer one.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures low(fine) << 2 <= low(coarse),", "replace": "    ensures low(fine) << 2 <= low(coarse), low(fine) << 2 == low(coarse),"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "next_level", "category": "postcondition not satisfied"}]
+    },
+    "every_quarter_is_a_leaf_step": {
+      "defect": "Claim that a quarter of every cell is as wide as a leaf.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures low(raw) == 4 * step, 0 < step <= 0x0010_0000_0000_0000,", "replace": "    ensures low(raw) == 4 * step, 0 < step <= 0x0010_0000_0000_0000, step == 1,"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "quarter", "category": "postcondition not satisfied"}]
+    },
+    "every_child_stands_below_its_cell": {
+      "defect": "Claim that every child has a lower number than its cell.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures cell(child), low(child) == step, over(raw, child),", "replace": "    ensures cell(child), low(child) == step, over(raw, child), child < raw,"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "child_is_cell", "category": "postcondition not satisfied"}]
+    },
+    "every_leaf_stands_below_the_cell": {
+      "defect": "Claim that every leaf has a lower number than the cell.",
+      "mutate": [{"file": "datum/geometry/src/cells/id.rs", "find": "    ensures leaf != raw - 2 * step, leaf != raw, leaf != raw + 2 * step,", "replace": "    ensures leaf != raw - 2 * step, leaf != raw, leaf != raw + 2 * step, leaf < raw,"}],
+      "expect": [{"file": "datum/geometry/src/cells/id.rs", "function": "leaf_is_no_seam", "category": "postcondition not satisfied"}]
+    },
+    "no_range_is_added": {
+      "defect": "Claim that a list of ranges that extends another one is the same list.",
+      "mutate": [{"file": "datum/geometry/src/spatial_key.rs", "find": "    ensures sought(after, key),", "replace": "    ensures sought(after, key), before == after,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_key.rs", "function": "still_sought", "category": "postcondition not satisfied"}]
+    },
+    "the_left_cell_always_holds_the_right": {
+      "defect": "Claim that of two cells with a common number the left one holds the other.",
+      "mutate": [{"file": "datum/geometry/src/spatial_key.rs", "find": "    ensures meets(left, right),", "replace": "    ensures meets(left, right), over(left, right),"}],
+      "expect": [{"file": "datum/geometry/src/spatial_key.rs", "function": "common_cells_meet", "category": "postcondition not satisfied"}]
+    },
+    "only_a_leaf_has_an_ancestor": {
+      "defect": "Claim that a further ancestor is taken only before any other one.",
+      "mutate": [{"file": "datum/geometry/src/spatial_key.rs", "find": "    ensures used < 27, 1u64 << ((2 * (used + 1)) as u64) <= next,", "replace": "    ensures used < 27, 1u64 << ((2 * (used + 1)) as u64) <= next, used == 0,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_key.rs", "function": "another_ancestor", "category": "postcondition not satisfied"}]
+    },
+    "a_pushed_range_was_sought_before": {
+      "defect": "Claim that every key was sought before the range was added.",
+      "mutate": [{"file": "datum/geometry/src/spatial_key.rs", "find": "    ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key <= range.end),", "replace": "    ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key <= range.end), sought(ranges, key),"}],
+      "expect": [{"file": "datum/geometry/src/spatial_key.rs", "function": "pushed", "category": "postcondition not satisfied"}]
+    },
+    "only_the_first_range_is_taken": {
+      "defect": "Claim that a range is taken only where none was taken before.",
+      "mutate": [{"file": "datum/geometry/src/spatial_key.rs", "find": "    ensures sought(ranges.take(n + 1), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),", "replace": "    ensures sought(ranges.take(n + 1), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end), n == 0,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_key.rs", "function": "taken", "category": "postcondition not satisfied"}]
+    },
+    "ranges_stay_apart_only_from_none": {
+      "defect": "Claim that a range is appended only to an empty list.",
+      "mutate": [{"file": "datum/geometry/src/spatial_key.rs", "find": "    ensures apart(ranges.push(range)),", "replace": "    ensures apart(ranges.push(range)), ranges.len() == 0,"}],
+      "expect": [{"file": "datum/geometry/src/spatial_key.rs", "function": "appended", "category": "postcondition not satisfied"}]
+    },
+    "a_cover_never_grows": {
+      "defect": "Claim that a cover that keeps its cells has no further one.",
+      "mutate": [{"file": "datum/geometry/src/cells/cover.rs", "find": "    ensures covered(after, leaf),", "replace": "    ensures covered(after, leaf), before.len() == after.len(),"}],
+      "expect": [{"file": "datum/geometry/src/cells/cover.rs", "function": "more_cover", "category": "postcondition not satisfied"}]
+    },
+    "only_an_empty_queue_is_joined": {
+      "defect": "Claim that a cell joins the queue only where none waits.",
+      "mutate": [{"file": "datum/geometry/src/cells/cover.rs", "find": "    ensures in_turn(cells.push(last)),", "replace": "    ensures in_turn(cells.push(last)), cells.len() == 0,"}],
+      "expect": [{"file": "datum/geometry/src/cells/cover.rs", "function": "joined_last", "category": "postcondition not satisfied"}]
+    },
+    "a_child_has_the_level_of_those_that_wait": {
+      "defect": "Claim that a child is always of the level of the cell that waits before it.",
+      "mutate": [{"file": "datum/geometry/src/cells/cover.rs", "find": "    ensures ahead(waiting, child),", "replace": "    ensures ahead(waiting, child), before(waiting, child),"}],
+      "expect": [{"file": "datum/geometry/src/cells/cover.rs", "function": "children_are_last", "category": "postcondition not satisfied"}]
+    },
     "a_meeting_shape_is_missed": {
       "defect": "Leave the cell of a meeting shape out of the ranges.",
       "mutate": [{"file": "verification/verus/spatial_key/laws.rs", "find": "assert(sought(ranges@, place(9, held@)));", "replace": "assert(!sought(ranges@, place(9, held@)));"}],

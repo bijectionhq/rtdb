@@ -43,6 +43,11 @@
     "proof::laws::every_remaining_head_is_at_or_after_the_minimum": "verification/verus/compaction_heap/laws.rs"
   },
   "controls": {
+    "the_row_order_needs_a_page": {
+      "defect": "Claim that the order of rows is lawful only over at least one page.",
+      "mutate": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "find": "        ensures heap::lawful(row_order(pages)),", "replace": "        ensures heap::lawful(row_order(pages)), pages.len() > 0,"}],
+      "expect": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "function": "row_order_is_lawful", "category": "postcondition not satisfied"}]
+    },
     "ordered_heap_requires_a_head": {
       "defect": "Exclude a heap with no pending rows.",
       "mutate": [{"file": "rust/crates/maintenance/src/merge/row_heap.rs", "find": "        ensures minimum(heads, pages),\n", "replace": "        ensures minimum(heads, pages), heads.len() > 0,\n"}],

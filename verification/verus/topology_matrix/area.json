@@ -46,6 +46,16 @@
     "proof::laws::a_symbol_names_one_dimension": "verification/verus/topology_matrix/laws.rs"
   },
   "controls": {
+    "all_shapes_meet": {
+      "defect": "Claim that the shapes of every matrix have a common point.",
+      "mutate": [{"file": "datum/geometry/src/topology/matrix.rs", "find": "        right_within(cells) == (!held(cells, 2, 0) && !held(cells, 2, 1)),", "replace": "        right_within(cells) == (!held(cells, 2, 0) && !held(cells, 2, 1)), meet(cells),"}],
+      "expect": [{"file": "datum/geometry/src/topology/matrix.rs", "function": "cell_by_cell", "category": "postcondition not satisfied"}]
+    },
+    "a_turned_matrix_keeps_its_places": {
+      "defect": "Claim that a turned matrix keeps what the interior of one shape has on the boundary of the other.",
+      "mutate": [{"file": "datum/geometry/src/topology/matrix.rs", "find": "        left_within(cells) == right_within(other),\n        right_within(cells) == left_within(other),", "replace": "        left_within(cells) == right_within(other),\n        right_within(cells) == left_within(other), held(cells, 0, 1) == held(other, 0, 1),"}],
+      "expect": [{"file": "datum/geometry/src/topology/matrix.rs", "function": "turned_cells", "category": "postcondition not satisfied"}]
+    },
     "law_disjoint_as_intersection": {
       "defect": "Use the intersection verdict for disjointness.",
       "mutate": [{"file": "verification/verus/topology_matrix/laws.rs", "find": "let apart = evaluate_matrix(cells, left, right, Predicate::Disjoint);", "replace": "let apart = evaluate_matrix(cells, left, right, Predicate::Intersects);"}],

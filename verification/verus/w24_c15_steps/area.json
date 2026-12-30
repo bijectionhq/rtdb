@@ -65,6 +65,11 @@
     "proof::laws::a_client_can_stage_every_effect_count": "verification/verus/w24_c15_steps/laws.rs"
   },
   "controls": {
+    "the_default_writer_is_the_engine": {
+      "defect": "Claim that a writer that nobody named has the authority of the engine.",
+      "mutate": [{"file": "rust/crates/tx/src/transact/decide/author_step.rs", "find": "ensures out is Nobody", "replace": "ensures out is Nobody, out is Engine"}],
+      "expect": [{"file": "rust/crates/tx/src/transact/decide/author_step.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "omit_frequency_floor": {
       "defect": "Use the corpus size even when the frequency exceeds it.",
       "mutate": [{"file": "rust/crates/text/src/score/counts.rs", "find": "    if documents < frequency { frequency } else { documents }\n}", "replace": "    documents\n}"}],

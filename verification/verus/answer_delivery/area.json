@@ -20,6 +20,11 @@
     "proof::laws::a_refused_chain_admits_nothing_more": "verification/verus/answer_delivery/laws.rs"
   },
   "controls": {
+    "every_permit_has_the_empty_scope": {
+      "defect": "Claim that every permit names the labels of value zero.",
+      "mutate": [{"file": "verification/verus/answer_delivery/proof.rs", "find": "ensures *out == self.scope()", "replace": "ensures *out == self.scope(), out.0 == 0"}],
+      "expect": [{"file": "verification/verus/answer_delivery/proof.rs", "function": "reader_scope", "category": "postcondition not satisfied"}]
+    },
     "skip_authority_recheck": {
       "defect": "Ignore a withdrawn authority when access still holds.",
       "mutate": [{"file": "verification/verus/answer_delivery/laws.rs", "find": "may_leave(access, authority, interrupted, current)", "replace": "may_leave(access, Ok(()), interrupted, current)"}],

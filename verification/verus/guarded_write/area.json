@@ -37,6 +37,11 @@
     "proof::submission::GuardedWrite::with_expected_incarnation": "rust/crates/tx-derive/src/model/submission.rs"
   },
   "controls": {
+    "the_default_branch_writes_a_row": {
+      "defect": "Claim that the default branch has a row effect.",
+      "mutate": [{"file": "rust/crates/tx-derive/src/model/effects.rs", "find": "ensures out.applies_nothing()", "replace": "ensures out.applies_nothing(), out.rows@.len() > 0"}],
+      "expect": [{"file": "rust/crates/tx-derive/src/model/effects.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
     "default_branch_may_change_the_catalog": {
       "defect": "The default branch excludes row effects but still permits declarations.",
       "mutate": [{

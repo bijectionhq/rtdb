@@ -25,6 +25,11 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "a_running_director_can_start_empty": {
+      "defect": "The initial empty set of effects is claimed for a director that already started some.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "        requires director.sound(), director.at_first(),", "replace": "        requires director.sound(),"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "function": "nothing_runs_at_first", "category": "postcondition not satisfied"}]
+    },
     "an_equal_key_is_itself_held": {
       "defect": "Claim that a map holds the key that was asked, where it holds only an equal one.",
       "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/director.rs", "find": "map@.contains_key(other) && same(key, other) ==> other == held,", "replace": "map@.contains_key(other) && same(key, other) ==> other == held, map@.contains_key(key),"}],

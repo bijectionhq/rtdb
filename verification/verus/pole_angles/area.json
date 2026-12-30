@@ -19,6 +19,11 @@
     "proof::laws::no_longitude_counts_twice": "verification/verus/pole_angles/laws.rs"
   },
   "controls": {
+    "only_the_first_run_is_added": {
+      "defect": "Claim that a run is added only where there was none.",
+      "mutate": [{"file": "datum/geometry/src/topology/poles.rs", "find": "    ensures in_a_run(runs.push(run), x) == (in_a_run(runs, x) || run.0.ieee_le(x) && x.ieee_le(run.1)),", "replace": "    ensures in_a_run(runs.push(run), x) == (in_a_run(runs, x) || run.0.ieee_le(x) && x.ieee_le(run.1)), runs.len() == 0,"}],
+      "expect": [{"file": "datum/geometry/src/topology/poles.rs", "function": "in_more", "category": "postcondition not satisfied"}]
+    },
     "an_edge_from_a_pole_is_told_by_its_far_end": {
       "defect": "An edge that leaves a pole is told by the latitude of its other end.",
       "mutate": [

@@ -285,6 +285,11 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "all_retry_slots_are_equal": {
+      "defect": "Claim that the order of retry slots tells no two of them apart.",
+      "mutate": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "find": "            obeys_cmp::<TxKey>(),\n            obeys_cmp_deep_eq::<TxKey>(),", "replace": "            obeys_cmp::<TxKey>(),\n            obeys_cmp_deep_eq::<TxKey>(), forall|a: TxKey, b: TxKey| #[trigger] compare(a, b) == Ordering::Equal,"}],
+      "expect": [{"file": "rust/crates/tx-contract/src/slot_order.rs", "function": "ordered_slots", "category": "postcondition not satisfied"}]
+    },
     "a_batch_forgets_that_its_rows_are_current": {
       "defect": "Freshly staged rows are marked as no longer those of their record.",
       "mutate": [{"file": "rust/crates/tx/src/replay/batch.rs", "find": "        Self { judged, binding }\n", "replace": "        let mut judged = judged;\n        let record = Arc::clone(judged.record());\n        judged.settle(record, false);\n        Self { judged, binding }\n"}],

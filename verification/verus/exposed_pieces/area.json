@@ -19,6 +19,11 @@
     "proof::laws::a_common_piece_is_drawn_once": "verification/verus/exposed_pieces/laws.rs"
   },
   "controls": {
+    "an_edge_beside_needs_an_area": {
+      "defect": "Claim that a further edge is seen only beside an edge that has an area.",
+      "mutate": [{"file": "datum/geometry/src/topology/exposed.rs", "find": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn),", "replace": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn), own is Some,"}],
+      "expect": [{"file": "datum/geometry/src/topology/exposed.rs", "function": "one_more", "category": "postcondition not satisfied"}]
+    },
     "an_edge_of_a_hole_has_its_area_on_the_left": {
       "defect": "An edge that has its area on the right is told to have none there.",
       "mutate": [
