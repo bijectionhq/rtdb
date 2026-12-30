@@ -96524,6 +96524,9 @@
         "rtdb_index::derive::entry_changes::put": "rust/crates/index/src/derive/entry_changes.rs",
         "rtdb_index::derive::entry_changes::the_edges_survive": "rust/crates/index/src/derive/entry_changes.rs",
         "rtdb_index::derive::instant::contains_instant": "rust/crates/index/src/derive/instant.rs",
+        "rtdb_index::derive::row_changes::on_top_of_the_basis": "rust/crates/index/src/derive/row_changes.rs",
+        "rtdb_index::derive::moves::pushed": "rust/crates/index/src/derive/moves.rs",
+        "rtdb_index::derive::moves::kept": "rust/crates/index/src/derive/moves.rs",
         "rtdb_index::derive::moves::an_unmet_slice_stays": "rust/crates/index/src/derive/moves.rs",
         "rtdb_index::derive::moves::apply": "rust/crates/index/src/derive/moves.rs",
         "rtdb_index::derive::moves::moved": "rust/crates/index/src/derive/moves.rs",
@@ -96773,6 +96776,27 @@
           "find": "(face_start(face, first), last)",
           "replace": "(face_start(face, first), first)",
           "defect": "Truncate the search at the original first leaf."
+        },
+        "index_the_basis_is_the_whole_history": {
+          "function": "rtdb_index::derive::row_changes::on_top_of_the_basis",
+          "file": "rust/crates/index/src/derive/row_changes.rs",
+          "find": "    ensures on_top(history, basis, version, at),",
+          "replace": "    ensures on_top(history, basis, version, at), basis == history.len(),",
+          "defect": "Claim that no version follows the basis."
+        },
+        "index_a_view_grows_only_when_empty": {
+          "function": "rtdb_index::derive::moves::pushed",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "            == (finds(view, at, source) || found(held, at, source)),",
+          "replace": "            == (finds(view, at, source) || found(held, at, source)), view.len() == 0,",
+          "defect": "Claim that a version is pushed only on an empty view."
+        },
+        "index_later_edits_record_nothing_new": {
+          "function": "rtdb_index::derive::moves::kept",
+          "file": "rust/crates/index/src/derive/moves.rs",
+          "find": "==> known(held, out, basis, later),",
+          "replace": "==> known(held, out, basis, later), forall|slice: Slice| #[trigger] recorded(out, slice, later) ==> recorded(from, slice, count),",
+          "defect": "Claim that every slice was recorded before the later edits."
         },
         "index_separate_leaf_overlaps": {
           "function": "rtdb_index::spatial::leaf_range::appended",
