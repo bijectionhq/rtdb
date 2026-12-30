@@ -135,6 +135,201 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "default_has_one_section": {
+      "defect": "Give a fresh entry one section.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures out.frames().len() == 0", "replace": "ensures out.frames().len() == 1"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "default", "category": "postcondition not satisfied"}]
+    },
+    "frames_reverse_storage": {
+      "defect": "Reverse the stored section order in the frame view.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures self.frames() == self.sections@,", "replace": "ensures self.frames() == self.sections@.reverse(),"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "as_frames", "category": "postcondition not satisfied"}]
+    },
+    "right_entry_wins": {
+      "defect": "Prefer the right entry when both entries contain the family.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures lookup(xs + ys, key) == if lookup(xs, key) is Some { lookup(xs, key) } else { lookup(ys, key) },", "replace": "ensures lookup(xs + ys, key) == if lookup(ys, key) is Some { lookup(ys, key) } else { lookup(xs, key) },"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "concatenated", "category": "postcondition not satisfied"}]
+    },
+    "lookup_on_opposite_page": {
+      "defect": "Look up a family on the opposite side of the partition.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "if member(key, names) == side { lookup(xs, key) } else { None },", "replace": "if member(key, names) != side { lookup(xs, key) } else { None },"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "on_side", "category": "postcondition not satisfied"}]
+    },
+    "partition_keeps_every_frame": {
+      "defect": "Require a single admitted page to retain both sides.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures admitted(page(xs, names, side), accepts),", "replace": "ensures admitted(page(xs, names, side), accepts), page(xs, names, side).len() == xs.len(),"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "admitted_side", "category": "postcondition not satisfied"}]
+    },
+    "excluded_family_present": {
+      "defect": "Require a hit for an off-page family.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures lookup(xs, key) == None,", "replace": "ensures lookup(xs, key) is Some,"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "excluded", "category": "postcondition not satisfied"}]
+    },
+    "joined_pages_equal_size": {
+      "defect": "Require complementary admitted pages to have equal lengths.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures admitted(xs + ys, accepts),", "replace": "ensures admitted(xs + ys, accepts), xs.len() == ys.len(),"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "admitted_join", "category": "postcondition not satisfied"}]
+    },
+    "ignore_first_name": {
+      "defect": "Ignore a match in the first name slot.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "if names[i] == key { return true; }", "replace": "if names[i] == key { return i != 0; }"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "listed", "category": "postcondition not satisfied"}]
+    },
+    "sections_at_most_one": {
+      "defect": "Limit the section view to a single frame.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "ensures out@ == self.frames(),", "replace": "ensures out@ == self.frames(), out@.len() <= 1,"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "sections", "category": "postcondition not satisfied"}]
+    },
+    "singleton_is_empty": {
+      "defect": "Treat a single section as an empty entry.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "pub fn is_empty(&self) -> bool { self.sections.is_empty() }", "replace": "pub fn is_empty(&self) -> bool { self.sections.len() <= 1 }"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "is_empty", "category": "postcondition not satisfied"}]
+    },
+    "accept_misplaced_first": {
+      "defect": "Accept a misplaced first section.",
+      "mutate": [{"file": "rust/crates/history/src/entry/placement.rs", "find": "if listed(self.sections[i].family(), names) != side { return false; }", "replace": "if listed(self.sections[i].family(), names) != side { return i == 0; }"}],
+      "expect": [{"file": "rust/crates/history/src/entry/placement.rs", "function": "on_page", "category": "postcondition not satisfied"}]
+    },
+    "only_first_slot_invalid": {
+      "defect": "Force the first refusal to occur at slot zero.",
+      "mutate": [{"file": "rust/crates/history/src/entry/validation.rs", "find": "ensures !admitted(xs, accepts()),", "replace": "ensures !admitted(xs, accepts()), i == 0,"}],
+      "expect": [{"file": "rust/crates/history/src/entry/validation.rs", "function": "first", "category": "postcondition not satisfied"}]
+    },
+    "names_lack_order": {
+      "defect": "Deny the ordering laws for family names.",
+      "mutate": [{"file": "rust/crates/history/src/entry/validation.rs", "find": "ensures obeys_cmp::<&str>(), obeys_cmp_deep_eq::<&str>(),", "replace": "ensures !obeys_cmp::<&str>(), obeys_cmp_deep_eq::<&str>(),"}],
+      "expect": [{"file": "rust/crates/history/src/entry/validation.rs", "function": "names_compare", "category": "postcondition not satisfied"}]
+    },
+    "fixed_frame_overhead": {
+      "defect": "Allow only single-byte lengths in the frame overhead.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "body(parts).len() <= 56 + parts.0.len() + parts.2.len(),", "replace": "body(parts).len() <= 38 + parts.0.len() + parts.2.len(),"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "framed", "category": "postcondition not satisfied"}]
+    },
+    "outer_payload_tag": {
+      "defect": "Wrap the section with the payload tag.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "submessage::append(out, SECTION, &section);", "replace": "submessage::append(out, PAYLOAD, &section);"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "extra_section_marker": {
+      "defect": "Require a dangling section tag after the encoded frames.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "out@ == submessage::rows(10, bodies(frames@)),", "replace": "out@ == submessage::rows(10, bodies(frames@)).push(10u8),"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "encode", "category": "postcondition not satisfied"}]
+    },
+    "reject_empty_envelope": {
+      "defect": "Reject a valid envelope containing no sections.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "    Some(parts)\n}", "replace": "    if parts.is_empty() { return None; }\n    Some(parts)\n}"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "sections", "category": "postcondition not satisfied"}]
+    },
+    "discard_schema_prefix": {
+      "defect": "Erase the first byte of every schema identifier.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "    Some(SchemaId(id))", "replace": "    id[0] = 0;\n    Some(SchemaId(id))"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "descriptor", "category": "postcondition not satisfied"}]
+    },
+    "repeat_name_as_payload": {
+      "defect": "Return the family name as the section payload.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "    Some((name, id, payload))\n}", "replace": "    Some((name, id, name))\n}"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "read", "category": "postcondition not satisfied"}]
+    },
+    "bad_envelope_blames_section": {
+      "defect": "Report malformed outer framing as a bad inner section.",
+      "mutate": [{"file": "rust/crates/history/src/entry/wire.rs", "find": "let Some(raw) = sections(input) else { return Err(Refusal::Envelope); };", "replace": "let Some(raw) = sections(input) else { return Err(Refusal::Section); };"}],
+      "expect": [{"file": "rust/crates/history/src/entry/wire.rs", "function": "decode", "category": "postcondition not satisfied"}]
+    },
+    "family_must_be_named": {
+      "defect": "Exclude empty family names before admission.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/schema/frame.rs", "find": "ensures out@ == self.fields().0,", "replace": "ensures out@ == self.fields().0, out@.len() > 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/schema/frame.rs", "function": "family", "category": "postcondition not satisfied"}]
+    },
+    "schema_has_zero_prefix": {
+      "defect": "Require the first schema byte to be zero.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/schema/frame.rs", "find": "ensures out.0 == self.fields().1,", "replace": "ensures out.0 == self.fields().1, out.0@[0] == 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/schema/frame.rs", "function": "schema", "category": "postcondition not satisfied"}]
+    },
+    "payload_requires_data": {
+      "defect": "Exclude a present but empty payload.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/schema/frame.rs", "find": "ensures out@ == self.fields().2,", "replace": "ensures out@ == self.fields().2, out@.len() > 0,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/schema/frame.rs", "function": "bytes", "category": "postcondition not satisfied"}]
+    },
+    "inline_limit_needs_child": {
+      "defect": "Require a child at the exact inline limit.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs", "find": "(slots(n) == 0) == (n <= INLINE),", "replace": "(slots(n) == 0) == (n < INLINE),"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs", "function": "bounds", "category": "postcondition not satisfied"}]
+    },
+    "length_includes_header": {
+      "defect": "Count the header as eight body bytes for an empty page.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs", "find": "        assert(bytes@ =~= little(n));\n    }\n    bytes", "replace": "        assert(bytes@ =~= little(n));\n    }\n    if size == 0 { return [8, 0, 0, 0, 0, 0, 0, 0]; }\n    bytes"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/catalog_image/pages/head.rs", "function": "length", "category": "postcondition not satisfied"}]
+    },
+    "freeze_absorbed_key": {
+      "defect": "Freeze a key already covered by an equal flushed position.",
+      "mutate": [{"file": "rust/crates/fold-persisted/src/live/boundary.rs", "find": "if matches!(self.flushed, Some(p) if p.tx_id.0 >= key.tx_id.0) { return Boundary(None); }", "replace": "if matches!(self.flushed, Some(p) if p.tx_id.0 > key.tx_id.0) { return Boundary(None); }"}],
+      "expect": [{"file": "rust/crates/fold-persisted/src/live/boundary.rs", "function": "select", "category": "postcondition not satisfied"}]
+    },
+    "zero_precedes_log": {
+      "defect": "Discard transaction zero as a pre-log position.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "find": "if self.tx_id.0 < 0 { return None; }", "replace": "if self.tx_id.0 <= 0 { return None; }"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/position/key.rs", "function": "version", "category": "postcondition not satisfied"}]
+    },
+    "terminal_continues": {
+      "defect": "Set the continuation bit on the last byte.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    out.push(value as u8);", "replace": "    out.push(128u8 | (value as u8));"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "nonminimal_is_overflow": {
+      "defect": "Classify a redundant leading zero as overflow.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "if high == 0 { return Err(Issue::NonMinimal); }", "replace": "if high == 0 { return Err(Issue::Overflow); }"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "take", "category": "postcondition not satisfied"}]
+    },
+    "cap_varint_at_u32": {
+      "defect": "Limit the full-width decoder to 32 bits.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "    take(input, u64::MAX)", "replace": "    take(input, u32::MAX as u64)"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "split", "category": "postcondition not satisfied"}]
+    },
+    "consume_varint_suffix": {
+      "defect": "Require the decoder to consume the entire suffix.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "ensures parse(bytes(n) + tail, limit) == Ok((n, tail)),", "replace": "ensures parse(bytes(n) + tail, limit) == Ok((n, Seq::<u8>::empty())),"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "prepend", "category": "postcondition not satisfied"}]
+    },
+    "nine_byte_varint_limit": {
+      "defect": "Deny the tenth byte needed by large unsigned values.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "ensures 1 <= bytes(n).len() <= 10,", "replace": "ensures 1 <= bytes(n).len() <= 9,"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "width", "category": "postcondition not satisfied"}]
+    },
+    "exclusive_decode_limit": {
+      "defect": "Exclude values equal to the decoder limit.",
+      "mutate": [{"file": "rust/crates/scalar/src/varint.rs", "find": "n <= limit && input == bytes(n) + tail,", "replace": "n < limit && input == bytes(n) + tail,"}],
+      "expect": [{"file": "rust/crates/scalar/src/varint.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "suffix_becomes_body": {
+      "defect": "Include trailing bytes in the parsed value.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "parse(bytes(tag, value) + tail, tag) == Some((value, tail)),", "replace": "parse(bytes(tag, value) + tail, tag) == Some((value + tail, tail)),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "appended", "category": "postcondition not satisfied"}]
+    },
+    "tag_follows_tail": {
+      "defect": "Put the encoded field after the remaining input.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "input == bytes(tag, value) + tail && value.len() <= u64::MAX &&", "replace": "input == tail + bytes(tag, value) && value.len() <= u64::MAX &&"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "canonical", "category": "postcondition not satisfied"}]
+    },
+    "prefix_is_complete": {
+      "defect": "Accept a strict prefix of a length-delimited field.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "ensures parse(bytes(tag, value).take(cut), tag) == None,", "replace": "ensures parse(bytes(tag, value).take(cut), tag) is Some,"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "interrupted", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_field_tag": {
+      "defect": "Write the field tag twice before its length.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "    out.push(tag);", "replace": "    out.push(tag);\n    out.push(tag);"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "append", "category": "postcondition not satisfied"}]
+    },
+    "lose_unconsumed_fields": {
+      "defect": "Drop the suffix beginning with a different tag.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "    Some((values, rest))\n}", "replace": "    Some((values, &input[..0]))\n}"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "unpack", "category": "postcondition not satisfied"}]
+    },
+    "forget_scanned_rows": {
+      "defect": "Restart the scan with an empty accumulator after the encoded rows.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "find": "ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, values),", "replace": "ensures scan(tag, rows(tag, values) + tail, Seq::empty()) == scan(tag, tail, Seq::empty()),"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/submessage.rs", "function": "with_rows", "category": "postcondition not satisfied"}]
+    },
     "the_first_version_has_no_code": {
       "defect": "Say that no code decodes to the first supplied version.",
       "mutate": [{"file": "verification/rtdb/dependencies/own_cut/basis.rs", "find": "        first <= representative(first, i).0.0 < stop,\n", "replace": "        first < representative(first, i).0.0 < stop,\n"}],
