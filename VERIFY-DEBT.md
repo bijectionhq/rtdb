@@ -14657,11 +14657,14 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Run `python3 verification/in_place.py rust/crates/storage-encoding --controls`.
 - **test(in-place): 64 planted errors in `in_place.json`, over 54 functions of `session` (2026-12-30, by reading).** Each function had one planted error, and each edit breaks its contract in another way.
   They cover the retry endings, the key and floor choices, the write and image gates, the basis of a transaction, the sizes that a control statement reserves and the refusal wording of `916015ca94c`.
-  A text search over `in_place.json`, the area registers and the contracts under `rust/crates` found seven contracted functions without a control and no place to add one, besides the templates of `codec-derive`.
-  Six are in `frame-evidence/src/writer_evidence/seal_admission.rs` and `fold-persisted/src/durable_roots/retained/selection.rs`, which `in_place.json` leaves to the areas and no `area.json` requires by these names. `ServedTail::base` exists in tests only.
+  A text search over `in_place.json`, the area registers and the contracts under `rust/crates` found one contracted function without a control and no place to add one, besides the templates of `codec-derive`: `ServedTail::base`, which exists in tests only.
+  The functions of `seal_admission.rs` and `selection.rs` have theirs in the areas `packet_cover` and `segment_collection` under `verification/rtdb/dependencies`.
   A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
-  - [ ] Decide which area requires the six functions of `seal_admission.rs` and `selection.rs`, and plant an error in each.
+- **test(in-place): 55 planted errors in `in_place.json`, over 53 functions of `session` (2026-12-30, by reading).** Each function had one planted error, and each edit breaks its contract in another way.
+  They cover the statement decisions, the binding of Arrow parameters, the settings and the admission of a database.
+  A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
+  - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
 - **fix(preflight): the law of `hold-private-rewind` on a restore that stays unfinished goes with the due of a restore (2026-12-30, by reading).** `78767b8ebc` removed that due, the mark that it settled and the metric `rtdb_restore_unfinished_total`. `spec/history.allium` says that no restore is pending across a stop of its writer and that no due of its own waits for it. `SHELL-LAWS.md` names what holds the rest.
   The alert `RtdbRestoreUnfinished`, its row in `contracts/telemetry.json`, its runbook and the CLI help on it are gone too, since nothing could raise it. Nothing was compiled, tested or proved, and no gate ran.
   Not changed: the CLI help on `declare_loss` still speaks of a pending restore that lost its keepers and of a restore due.

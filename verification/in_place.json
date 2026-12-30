@@ -152446,11 +152446,25 @@
           "find": "identity && !(none || default_value)",
           "replace": "identity && none && default_value"
         },
+        "session_asks_other_rights_ignores_default": {
+          "function": "rtdb_session::settings::settings_step::asks_other_rights",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "identity && !(none || default_value)",
+          "replace": "identity && !none",
+          "defect": "Takes a reset to the default for a request of other rights."
+        },
         "settings_disables_one_microsecond": {
           "function": "rtdb_session::settings::settings_step::enabled_micros",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "if micros == 0 { None }",
           "replace": "if micros <= 1 { None }"
+        },
+        "session_enabled_micros_enables_zero": {
+          "function": "rtdb_session::settings::settings_step::enabled_micros",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "if micros == 0 { None } else { Some(micros) }",
+          "replace": "Some(micros)",
+          "defect": "Enables a timeout of zero."
         },
         "settings_discards_remainder": {
           "function": "rtdb_session::settings::settings_step::whole_micros",
@@ -152458,11 +152472,32 @@
           "find": "if micros % size == 0",
           "replace": "if micros % size <= 1"
         },
+        "session_whole_micros_unscaled": {
+          "function": "rtdb_session::settings::settings_step::whole_micros",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "Some(micros / size)",
+          "replace": "Some(micros)",
+          "defect": "Shows microseconds under the name of a larger unit."
+        },
         "settings_displays_days_as_hours": {
           "function": "rtdb_session::settings::settings_step::shown_timeout",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "return (n, Unit::Days);",
           "replace": "return (n, Unit::Hours);"
+        },
+        "session_shown_timeout_hours_as_minutes": {
+          "function": "rtdb_session::settings::settings_step::shown_timeout",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "return (n, Unit::Hours);",
+          "replace": "return (n, Unit::Minutes);",
+          "defect": "Shows a count of hours as minutes."
+        },
+        "session_shown_timeout_micros_as_millis": {
+          "function": "rtdb_session::settings::settings_step::shown_timeout",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "(micros, Unit::Micros)",
+          "replace": "(micros, Unit::Millis)",
+          "defect": "Shows a count of microseconds as milliseconds."
         },
         "settings_empty_path_replaces": {
           "function": "rtdb_session::settings::settings_step::path_given",
@@ -152470,11 +152505,25 @@
           "find": "if count == 0 { Path::Unchanged }",
           "replace": "if count == 0 { Path::Replace }"
         },
+        "session_path_given_unnamed_replaces": {
+          "function": "rtdb_session::settings::settings_step::path_given",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "else if has_empty { Path::Unnamed }",
+          "replace": "else if has_empty { Path::Replace }",
+          "defect": "Replaces the search path with one that has an empty name."
+        },
         "settings_forgets_subsecond_limits": {
           "function": "rtdb_session::settings::settings_step::timeout_enabled",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "seconds > 0 || nanos > 0",
           "replace": "seconds > 0"
+        },
+        "session_timeout_enabled_needs_both": {
+          "function": "rtdb_session::settings::settings_step::timeout_enabled",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "seconds > 0 || nanos > 0",
+          "replace": "seconds > 0 && nanos > 0",
+          "defect": "Disables a timeout of whole seconds."
         },
         "settings_ignores_unit": {
           "function": "rtdb_session::settings::settings_step::timeout_micros",
@@ -152482,11 +152531,25 @@
           "find": "scaled_micros(number, micros_per_unit(unit))",
           "replace": "scaled_micros(number, 1_000)"
         },
+        "session_timeout_micros_unscaled": {
+          "function": "rtdb_session::settings::settings_step::timeout_micros",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "timeout_step::scaled_micros(number, micros_per_unit(unit))",
+          "replace": "Some(number)",
+          "defect": "Takes a number of any unit for microseconds."
+        },
         "settings_minute_as_second": {
           "function": "rtdb_session::settings::settings_step::micros_per_unit",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "Unit::Minutes => 60_000_000,",
           "replace": "Unit::Minutes => 1_000_000,"
+        },
+        "session_micros_per_unit_milli_as_micro": {
+          "function": "rtdb_session::settings::settings_step::micros_per_unit",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "Unit::Millis => 1_000,",
+          "replace": "Unit::Millis => 1,",
+          "defect": "Counts a millisecond as one microsecond."
         },
         "settings_omits_base": {
           "function": "rtdb_session::settings::settings_step::fixed_bytes",
@@ -152494,11 +152557,25 @@
           "find": "with_text(512, database)",
           "replace": "with_text(0, database)"
         },
+        "session_fixed_bytes_charges_absent_name": {
+          "function": "rtdb_session::settings::settings_step::fixed_bytes",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "None => Some(both),",
+          "replace": "None => with_text(both, 0),",
+          "defect": "Charges an application name that is absent."
+        },
         "settings_omits_guc_node": {
           "function": "rtdb_session::settings::settings_step::with_guc",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "pair.checked_add(256)",
           "replace": "Some(pair)"
+        },
+        "session_with_guc_omits_value": {
+          "function": "rtdb_session::settings::settings_step::with_guc",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "with_text(named, value)",
+          "replace": "with_text(named, 0)",
+          "defect": "Leaves the value of a setting out of its charge."
         },
         "settings_omits_text_overhead": {
           "function": "rtdb_session::settings::settings_step::with_text",
@@ -152506,17 +152583,38 @@
           "find": "total.checked_add(64)",
           "replace": "Some(total)"
         },
+        "session_with_text_omits_text": {
+          "function": "rtdb_session::settings::settings_step::with_text",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "bytes.checked_add(capacity)",
+          "replace": "bytes.checked_add(0)",
+          "defect": "Leaves the text out of its own charge."
+        },
         "settings_strips_unmatched_quote": {
           "function": "rtdb_session::settings::settings_step::name_span",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "if len >= 2 && first && last",
           "replace": "if len >= 2 && first"
         },
+        "session_name_span_keeps_last_quote": {
+          "function": "rtdb_session::settings::settings_step::name_span",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "(1, len - 1)",
+          "replace": "(1, len)",
+          "defect": "Keeps the closing quote of a quoted name."
+        },
         "settings_wire_invalid_disables": {
           "function": "rtdb_session::settings::settings_step::wire_duration",
           "file": "rust/crates/session/src/settings/settings_step.rs",
           "find": "None => WireDuration::Invalid,",
           "replace": "None => WireDuration::Disabled,"
+        },
+        "session_wire_duration_zero_invalid": {
+          "function": "rtdb_session::settings::settings_step::wire_duration",
+          "file": "rust/crates/session/src/settings/settings_step.rs",
+          "find": "else { WireDuration::Disabled }",
+          "replace": "else { WireDuration::Invalid }",
+          "defect": "Refuses the zero duration that disables a timeout."
         },
         "should_retry_linearizable_ignores_cancellation": {
           "function": "rtdb_session::session::state::session_state_step::should_retry_linearizable",
@@ -152602,11 +152700,25 @@
           "find": "    given == expected\n}",
           "replace": "    given >= expected\n}"
         },
+        "session_argument_count_matches_allows_missing": {
+          "function": "rtdb_session::statement::statement_step::argument_count_matches",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    given == expected\n}",
+          "replace": "    given <= expected\n}",
+          "defect": "Accepts a call that leaves parameters without an argument."
+        },
         "stmt_arrow_settings_width_off_by_one": {
           "function": "rtdb_session::statement::statement_step::arrow_settings_width",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "        Some(max_index + 1)\n    }\n}",
           "replace": "        Some(max_index)\n    }\n}"
+        },
+        "session_arrow_settings_width_refuses_last_fit": {
+          "function": "rtdb_session::statement::statement_step::arrow_settings_width",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if max_index == usize::MAX {",
+          "replace": "if max_index >= usize::MAX - 1 {",
+          "defect": "Refuses the largest index whose width still fits."
         },
         "stmt_bind_write_swaps_error_variants": {
           "function": "rtdb_session::statement::statement_step::bind_write_outcome",
@@ -152614,11 +152726,25 @@
           "find": "    } else if !bound_ok {\n        BindWriteOutcome::PropagateBindError",
           "replace": "    } else if !bound_ok {\n        BindWriteOutcome::UnreadableTableError"
         },
+        "session_bind_write_outcome_loses_tables_on_error": {
+          "function": "rtdb_session::statement::statement_step::bind_write_outcome",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if has_lookups {\n",
+          "replace": "if has_lookups && bound_ok {\n",
+          "defect": "Forgets the recorded tables when binding fails."
+        },
         "stmt_binds_to_header_ignores_undeclared": {
           "function": "rtdb_session::statement::statement_step::binds_to_header_matches",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    declared_len + undeclared_count == bound_len\n}",
           "replace": "    declared_len == bound_len\n}"
+        },
+        "session_binds_to_header_matches_ignores_series": {
+          "function": "rtdb_session::statement::statement_step::binds_to_header_matches",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "!search_path_eq || !tz_eq || !series_eq",
+          "replace": "!search_path_eq || !tz_eq",
+          "defect": "Reuses a binding under other series."
         },
         "stmt_bound_decimal_ignores_arg": {
           "function": "rtdb_session::statement::statement_step::uses_bound_decimal_layout",
@@ -152626,11 +152752,25 @@
           "find": "    is_bound_layout && declared_is_decimal && argument_is_decimal\n}",
           "replace": "    is_bound_layout && declared_is_decimal\n}"
         },
+        "session_uses_bound_decimal_layout_ignores_declared": {
+          "function": "rtdb_session::statement::statement_step::uses_bound_decimal_layout",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    is_bound_layout && declared_is_decimal && argument_is_decimal\n}",
+          "replace": "    is_bound_layout && argument_is_decimal\n}",
+          "defect": "Gives a decimal layout to a parameter declared as another type."
+        },
         "stmt_cast_timestamp_uses_or": {
           "function": "rtdb_session::statement::statement_step::cast_timestamp_eligible",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    meta_empty && supported_arrow_type\n}",
           "replace": "    meta_empty || supported_arrow_type\n}"
+        },
+        "session_cast_timestamp_eligible_ignores_metadata": {
+          "function": "rtdb_session::statement::statement_step::cast_timestamp_eligible",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    meta_empty && supported_arrow_type\n}",
+          "replace": "    supported_arrow_type\n}",
+          "defect": "Casts a timestamp cell and ignores its field metadata."
         },
         "stmt_dml_collects_returning_uses_and": {
           "function": "rtdb_session::statement::statement_step::dml_collects_returning",
@@ -152638,11 +152778,25 @@
           "find": "    dml_notices || has_returning\n}",
           "replace": "    dml_notices && has_returning\n}"
         },
+        "session_dml_collects_returning_ignores_notices": {
+          "function": "rtdb_session::statement::statement_step::dml_collects_returning",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    dml_notices || has_returning\n}",
+          "replace": "    has_returning\n}",
+          "defect": "Skips the notices of a write without RETURNING."
+        },
         "stmt_exact_single_allows_zero": {
           "function": "rtdb_session::statement::statement_step::exact_single_statement",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    count == 1\n}",
           "replace": "    count <= 1\n}"
+        },
+        "session_exact_single_statement_allows_batch": {
+          "function": "rtdb_session::statement::statement_step::exact_single_statement",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    count == 1\n}",
+          "replace": "    count >= 1\n}",
+          "defect": "Takes a batch of statements for a single one."
         },
         "stmt_kept_plan_reusable_uses_or": {
           "function": "rtdb_session::statement::statement_step::kept_plan_reusable",
@@ -152650,11 +152804,25 @@
           "find": "    lookups_match && stats_match\n}",
           "replace": "    lookups_match || stats_match\n}"
         },
+        "session_kept_plan_reusable_ignores_statistics": {
+          "function": "rtdb_session::statement::statement_step::kept_plan_reusable",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    lookups_match && stats_match\n}",
+          "replace": "    lookups_match\n}",
+          "defect": "Keeps a plan whose statistics have changed."
+        },
         "stmt_needs_deep_stack_strict_gt": {
           "function": "rtdb_session::statement::statement_step::needs_deep_stack",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    source_len >= DEEP_SOURCE_BYTES\n}",
           "replace": "    source_len > DEEP_SOURCE_BYTES\n}"
+        },
+        "session_needs_deep_stack_grows_early": {
+          "function": "rtdb_session::statement::statement_step::needs_deep_stack",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    source_len >= DEEP_SOURCE_BYTES\n}",
+          "replace": "    source_len >= PARAM_RESERVE_STEP\n}",
+          "defect": "Grows a deep stack for a source below the threshold."
         },
         "stmt_param_proj_fast_path_ignores_claim": {
           "function": "rtdb_session::statement::statement_step::parameter_projection_fast_path",
@@ -152662,11 +152830,25 @@
           "find": "    columnar && !has_claim && declared_params_empty && is_param_projection\n}",
           "replace": "    columnar && declared_params_empty && is_param_projection\n}"
         },
+        "session_parameter_projection_fast_path_ignores_columnar": {
+          "function": "rtdb_session::statement::statement_step::parameter_projection_fast_path",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    columnar && !has_claim && declared_params_empty",
+          "replace": "    !has_claim && declared_params_empty",
+          "defect": "Projects parameters for an answer that is not columnar."
+        },
         "stmt_param_reserve_drops_base": {
           "function": "rtdb_session::statement::statement_step::parameter_reserve_base_bytes",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    Some(scaled + PARAM_RESERVE_STEP)\n}",
           "replace": "    Some(scaled)\n}"
+        },
+        "session_parameter_reserve_base_bytes_refuses_none": {
+          "function": "rtdb_session::statement::statement_step::parameter_reserve_base_bytes",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if count > usize::MAX / PARAM_RESERVE_STEP {",
+          "replace": "if count == 0 || count > usize::MAX / PARAM_RESERVE_STEP {",
+          "defect": "Refuses the reservation of a statement without parameters."
         },
         "stmt_rebind_shared_path_swapped": {
           "function": "rtdb_session::statement::statement_step::rebind_shared_path",
@@ -152674,11 +152856,25 @@
           "find": "        RebindSharedPath::SharedReplan\n    } else {\n        RebindSharedPath::SharedHit",
           "replace": "        RebindSharedPath::SharedHit\n    } else {\n        RebindSharedPath::SharedReplan"
         },
+        "session_rebind_shared_path_always_replan": {
+          "function": "rtdb_session::statement::statement_step::rebind_shared_path",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "        RebindSharedPath::SharedHit\n",
+          "replace": "        RebindSharedPath::SharedReplan\n",
+          "defect": "Traces every shared hit as a new plan."
+        },
         "stmt_shareable_allows_explain": {
           "function": "rtdb_session::statement::statement_step::statement_is_shareable",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    is_query && !is_explain\n}",
           "replace": "    is_query\n}"
+        },
+        "session_statement_is_shareable_allows_writes": {
+          "function": "rtdb_session::statement::statement_step::statement_is_shareable",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    is_query && !is_explain\n}",
+          "replace": "    !is_explain\n}",
+          "defect": "Shares the plan of a statement that is not a query."
         },
         "stmt_shared_plan_miss_propagates_oom": {
           "function": "rtdb_session::statement::statement_step::shared_plan_miss_action",
@@ -152686,11 +152882,25 @@
           "find": "    } else if ok_none || err_memory_exhausted {\n        SharedPlanMissAction::ReturnNone",
           "replace": "    } else if ok_none {\n        SharedPlanMissAction::ReturnNone"
         },
+        "session_shared_plan_miss_action_propagates_absence": {
+          "function": "rtdb_session::statement::statement_step::shared_plan_miss_action",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "} else if ok_none || err_memory_exhausted {",
+          "replace": "} else if err_memory_exhausted {",
+          "defect": "Reports an error for a statement that has no plan to share."
+        },
         "stmt_source_admit_drops_overhead": {
           "function": "rtdb_session::statement::statement_step::source_admit_bytes",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "        Some(source_len + SOURCE_ADMIT_OVERHEAD)\n    }\n}",
           "replace": "        Some(source_len)\n    }\n}"
+        },
+        "session_source_admit_bytes_refuses_last_fit": {
+          "function": "rtdb_session::statement::statement_step::source_admit_bytes",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if source_len > usize::MAX - SOURCE_ADMIT_OVERHEAD {",
+          "replace": "if source_len >= usize::MAX - SOURCE_ADMIT_OVERHEAD {",
+          "defect": "Refuses the largest source whose charge still fits."
         },
         "stmt_table_entry_drops_overhead": {
           "function": "rtdb_session::statement::statement_step::table_entry_retained_bytes",
@@ -152698,11 +152908,32 @@
           "find": "    Some(b + TABLE_ENTRY_OVERHEAD)\n}",
           "replace": "    Some(b)\n}"
         },
+        "session_table_entry_retained_bytes_drops_table_name": {
+          "function": "rtdb_session::statement::statement_step::table_entry_retained_bytes",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "let b = a + table_cap;",
+          "replace": "let b = a;",
+          "defect": "Leaves the table name out of the retained bytes."
+        },
+        "session_table_entry_retained_bytes_refuses_last_fit": {
+          "function": "rtdb_session::statement::statement_step::table_entry_retained_bytes",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if b > usize::MAX - TABLE_ENTRY_OVERHEAD {",
+          "replace": "if b >= usize::MAX - TABLE_ENTRY_OVERHEAD {",
+          "defect": "Refuses the largest table entry whose charge still fits."
+        },
         "stmt_try_param_proj_allows_empty_rows": {
           "function": "rtdb_session::statement::statement_step::try_param_projection_eligible",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    projects_params && declared_params_empty && num_rows != 0 && types_len == param_count\n}",
           "replace": "    projects_params && declared_params_empty && types_len == param_count\n}"
+        },
+        "session_try_param_projection_eligible_allows_extra_types": {
+          "function": "rtdb_session::statement::statement_step::try_param_projection_eligible",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "num_rows != 0 && types_len == param_count\n}",
+          "replace": "num_rows != 0 && types_len >= param_count\n}",
+          "defect": "Projects a batch that has more types than parameters."
         },
         "stmt_typed_hint_leaves_utf8_undeclared": {
           "function": "rtdb_session::statement::statement_step::typed_hint_action",
@@ -152710,11 +152941,25 @@
           "find": "    } else if resolve_result_schema {\n        TypedHintAction::InsertUtf8Untyped",
           "replace": "    } else if resolve_result_schema {\n        TypedHintAction::LeaveUndeclared"
         },
+        "session_typed_hint_action_drops_declared": {
+          "function": "rtdb_session::statement::statement_step::typed_hint_action",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "if has_hint {\n",
+          "replace": "if has_hint && resolve_result_schema {\n",
+          "defect": "Drops the type that the client declared when no result schema is resolved."
+        },
         "stmt_typed_prepare_skips_returning": {
           "function": "rtdb_session::statement::statement_step::typed_prepare_skips_hints",
           "file": "rust/crates/session/src/statement/statement_step.rs",
           "find": "    is_dml && !has_returning\n}",
           "replace": "    is_dml\n}"
+        },
+        "session_typed_prepare_skips_hints_skips_queries": {
+          "function": "rtdb_session::statement::statement_step::typed_prepare_skips_hints",
+          "file": "rust/crates/session/src/statement/statement_step.rs",
+          "find": "    is_dml && !has_returning\n}",
+          "replace": "    !has_returning\n}",
+          "defect": "Skips the parameter hints of a query."
         },
         "submit_needs_default_tz_inverted": {
           "function": "rtdb_session::session::state::session_state_step::submit_needs_default_tz",
@@ -152836,11 +153081,25 @@
           "find": "    auto_commit && is_idle\n}",
           "replace": "    auto_commit\n}"
         },
+        "session_autocommit_idle_ignores_setting": {
+          "function": "rtdb_session::statement_read_step::autocommit_idle",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    auto_commit && is_idle\n}",
+          "replace": "    is_idle\n}",
+          "defect": "Commits by itself in a session that turned autocommit off."
+        },
         "w12_sr_batch_columns_admits_zero": {
           "function": "rtdb_session::statement_read_step::arrow_batch_has_columns",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    num_columns != 0\n}",
           "replace": "    let _ = num_columns;\n    true\n}"
+        },
+        "session_arrow_batch_has_columns_refuses_one": {
+          "function": "rtdb_session::statement_read_step::arrow_batch_has_columns",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    num_columns != 0\n}",
+          "replace": "    num_columns > 1\n}",
+          "defect": "Refuses a batch of one column."
         },
         "w12_sr_byte_run_ignores_null": {
           "function": "rtdb_session::statement_read_step::byte_run_column_ok",
@@ -152848,11 +153107,25 @@
           "find": "    is_run_end_encoded && field_meta_empty && child_meta_empty && child_is_bytes && row0_non_null\n}",
           "replace": "    is_run_end_encoded && field_meta_empty && child_meta_empty && child_is_bytes\n}"
         },
+        "session_byte_run_column_ok_ignores_child_metadata": {
+          "function": "rtdb_session::statement_read_step::byte_run_column_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "field_meta_empty && child_meta_empty && child_is_bytes && row0_non_null\n}",
+          "replace": "field_meta_empty && child_is_bytes && row0_non_null\n}",
+          "defect": "Takes a run of extension values for plain bytes."
+        },
         "w12_sr_collection_leaf_allows_unsigned": {
           "function": "rtdb_session::statement_read_step::plain_collection_leaf_ok",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    metadata_empty && !is_unsigned && tracked_ok\n}",
           "replace": "    metadata_empty && tracked_ok\n}"
+        },
+        "session_plain_collection_leaf_ok_ignores_tracking": {
+          "function": "rtdb_session::statement_read_step::plain_collection_leaf_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    metadata_empty && !is_unsigned && tracked_ok\n}",
+          "replace": "    metadata_empty && !is_unsigned\n}",
+          "defect": "Admits a leaf whose type cannot be tracked."
         },
         "w12_sr_collections_ignores_track": {
           "function": "rtdb_session::statement_read_step::arrow_collections_admitted",
@@ -152860,11 +153133,25 @@
           "find": "    track || notices_empty || !observes_execution\n}",
           "replace": "    notices_empty || !observes_execution\n}"
         },
+        "session_arrow_collections_admitted_ignores_observer": {
+          "function": "rtdb_session::statement_read_step::arrow_collections_admitted",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    track || notices_empty || !observes_execution\n}",
+          "replace": "    track || notices_empty\n}",
+          "defect": "Refuses collections when nothing observes the execution."
+        },
         "w12_sr_copy_query_admits_dml": {
           "function": "rtdb_session::statement_read_step::copy_query_admitted",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    if is_dml {\n        CopyQueryVerdict::DmlNotAllowed",
           "replace": "    if is_dml {\n        CopyQueryVerdict::Admitted"
+        },
+        "session_copy_query_admitted_refuses_exact_hints": {
+          "function": "rtdb_session::statement_read_step::copy_query_admitted",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "} else if hint_count > param_count {",
+          "replace": "} else if hint_count >= param_count {",
+          "defect": "Refuses a copy that names the type of each parameter."
         },
         "w12_sr_exact_cut_admits_foreign": {
           "function": "rtdb_session::statement_read_step::exact_cut_route",
@@ -152872,17 +153159,38 @@
           "find": "    } else if !same_database {\n        ExactCutRoute::ForeignDatabase",
           "replace": "    } else if !same_database {\n        ExactCutRoute::PinnedExact"
         },
+        "session_exact_cut_route_default_as_foreign": {
+          "function": "rtdb_session::statement_read_step::exact_cut_route",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "if !has_cut {\n        ExactCutRoute::DefaultRead",
+          "replace": "if !has_cut {\n        ExactCutRoute::ForeignDatabase",
+          "defect": "Refuses a read without a cut as one of a foreign database."
+        },
         "w12_sr_float_list_ignores_name": {
           "function": "rtdb_session::statement_read_step::plain_float_list_ok",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    field_meta_empty && child_meta_empty && child_is_data_name && child_is_float\n}",
           "replace": "    field_meta_empty && child_meta_empty && child_is_float\n}"
         },
+        "session_plain_float_list_ok_ignores_type": {
+          "function": "rtdb_session::statement_read_step::plain_float_list_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    field_meta_empty && child_meta_empty && child_is_data_name && child_is_float\n}",
+          "replace": "    field_meta_empty && child_meta_empty && child_is_data_name\n}",
+          "defect": "Takes a list of any type for a list of floats."
+        },
         "w12_sr_plain_field_ignores_meta": {
           "function": "rtdb_session::statement_read_step::binds_arrow_field_plain",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    metadata_empty && is_plain_primitive && valid_row0\n}",
           "replace": "    is_plain_primitive && valid_row0\n}"
+        },
+        "session_binds_arrow_field_plain_ignores_null": {
+          "function": "rtdb_session::statement_read_step::binds_arrow_field_plain",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    metadata_empty && is_plain_primitive && valid_row0\n}",
+          "replace": "    metadata_empty && is_plain_primitive\n}",
+          "defect": "Binds a null cell as a plain value."
         },
         "w12_sr_missing_guard_is_accepted": {
           "function": "rtdb_session::statement_read_step::require_guard",
@@ -152896,11 +153204,25 @@
           "find": "    if autocommit {\n        ReturningErrorAction::Abandon",
           "replace": "    if autocommit {\n        ReturningErrorAction::FailTransaction"
         },
+        "session_returning_error_action_always_abandons": {
+          "function": "rtdb_session::statement_read_step::returning_error_action",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "        ReturningErrorAction::FailTransaction\n    }",
+          "replace": "        ReturningErrorAction::Abandon\n    }",
+          "defect": "Abandons an explicit transaction that must be marked as failed."
+        },
         "w12_sr_scalar_runs_ignores_plain": {
           "function": "rtdb_session::statement_read_step::plain_scalar_runs_ok",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "    all_compatible && has_run && has_plain\n}",
           "replace": "    all_compatible && has_run\n}"
+        },
+        "session_plain_scalar_runs_ok_ignores_run": {
+          "function": "rtdb_session::statement_read_step::plain_scalar_runs_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    all_compatible && has_run && has_plain\n}",
+          "replace": "    all_compatible && has_plain\n}",
+          "defect": "Takes the path of scalar runs for a batch without a run."
         },
         "w12_sr_tracked_byte_ignores_ext": {
           "function": "rtdb_session::statement_read_step::tracked_byte_arg_ok",
@@ -152908,17 +153230,38 @@
           "find": "    is_utf8_or_binary && !has_extension_key && valid_row0\n}",
           "replace": "    is_utf8_or_binary && valid_row0\n}"
         },
+        "session_tracked_byte_arg_ok_ignores_null": {
+          "function": "rtdb_session::statement_read_step::tracked_byte_arg_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "    is_utf8_or_binary && !has_extension_key && valid_row0\n}",
+          "replace": "    is_utf8_or_binary && !has_extension_key\n}",
+          "defect": "Tracks a null cell as a byte argument."
+        },
         "w12_sr_tracked_scalar_admits_unsupported": {
           "function": "rtdb_session::statement_read_step::tracked_scalar_ok",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "        TrackedScalarKind::Unsupported => false,",
           "replace": "        TrackedScalarKind::Unsupported => true,"
         },
+        "session_tracked_scalar_ok_null_ignores_metadata": {
+          "function": "rtdb_session::statement_read_step::tracked_scalar_ok",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "NullNoExt => is_nullable && metadata_empty,",
+          "replace": "NullNoExt => is_nullable,",
+          "defect": "Tracks a null column and ignores its metadata."
+        },
         "w12_sr_zero_width_float_list_skips_validation": {
           "function": "rtdb_session::statement_read_step::column_check",
           "file": "rust/crates/session/src/statement_read_step.rs",
           "find": "ArrowFieldKind::FixedSizeList => !(plain_float && width_positive),",
           "replace": "ArrowFieldKind::FixedSizeList => !plain_float,"
+        },
+        "session_column_check_skips_struct": {
+          "function": "rtdb_session::statement_read_step::column_check",
+          "file": "rust/crates/session/src/statement_read_step.rs",
+          "find": "ArrowFieldKind::Struct => true,",
+          "replace": "ArrowFieldKind::Struct => false,",
+          "defect": "Skips the collection check of a struct."
         },
         "w14_c09_admission_step_attached_scope": {
           "function": "rtdb_session::admission::admission_step::attached_scope",
@@ -152932,17 +153275,38 @@
           "find": "        Ok(()) => if cancelled { Err(None) }",
           "replace": "        Ok(()) => if !cancelled { Err(None) }"
         },
+        "session_lookup_gate_ignores_cancel": {
+          "function": "rtdb_session::admission::admission_step::lookup_gate",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(()) => if cancelled { Err(None) } else { Ok(()) },",
+          "replace": "Ok(()) => Ok(()),",
+          "defect": "Looks a database up for a cancelled request."
+        },
         "w14_c09_admission_step_request_answer": {
           "function": "rtdb_session::admission::admission_step::request_answer",
           "file": "rust/crates/session/src/admission/admission_step.rs",
           "find": "        Ok(()) => if holds_rights { Ok(()) }",
           "replace": "        Ok(()) => if !holds_rights { Ok(()) }"
         },
+        "session_request_answer_ignores_rights": {
+          "function": "rtdb_session::admission::admission_step::request_answer",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(()) => if holds_rights { Ok(()) } else { Err(None) },",
+          "replace": "Ok(()) => Ok(()),",
+          "defect": "Answers a request whose rights the capability lacks."
+        },
         "w14_c09_admission_step_told_refusal": {
           "function": "rtdb_session::admission::admission_step::told_refusal",
           "file": "rust/crates/session/src/admission/admission_step.rs",
           "find": "    if read_only { refused } else { None }",
           "replace": "    if !read_only { refused } else { None }"
+        },
+        "session_told_refusal_tells_all": {
+          "function": "rtdb_session::admission::admission_step::told_refusal",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "if read_only { refused } else { None }",
+          "replace": "refused",
+          "defect": "Tells a refusal that shows that the database exists."
         },
         "w14_c09_admission_step_uncancelled": {
           "function": "rtdb_session::admission::admission_step::uncancelled",
@@ -152955,6 +153319,13 @@
           "file": "rust/crates/session/src/admission/admission_step.rs",
           "find": "    if public_only { none } else { held }\n}",
           "replace": "    if public_only { held } else { none }\n}"
+        },
+        "session_visible_reads_shows_all": {
+          "function": "rtdb_session::admission::admission_step::visible_reads",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "    if public_only { none } else { held }\n}",
+          "replace": "    held\n}",
+          "defect": "Shows the held labels to a reader of public rows alone."
         },
         "w17_c02_client_ending": {
           "function": "rtdb_session::txn::client_step::ending",
@@ -154013,12 +154384,26 @@
           "replace": "    if admitted { Err(()) } else { Ok(()) }",
           "defect": "Allow an excluded tenant to proceed to replica authorization."
         },
+        "session_replica_tenant_admits_all": {
+          "function": "rtdb_session::admission::admission_step::replica_tenant",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "if admitted { Ok(()) } else { Err(()) }",
+          "replace": "Ok(())",
+          "defect": "Admits an excluded tenant to a replica."
+        },
         "session_erasure_target_defect": {
           "function": "rtdb_session::admission::admission_step::erasure_target",
           "file": "rust/crates/session/src/admission/admission_step.rs",
           "find": "    if erases { Some(database) } else { None }",
           "replace": "    if erases { None } else { Some(database) }",
           "defect": "Skip the additional database check on erasure."
+        },
+        "session_erasure_target_always": {
+          "function": "rtdb_session::admission::admission_step::erasure_target",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "if erases { Some(database) } else { None }",
+          "replace": "Some(database)",
+          "defect": "Asks for erasure rights on a write that erases nothing."
         },
         "session_undo_candidate_defect": {
           "function": "rtdb_session::session::state::session_state_step::undo_candidate",
