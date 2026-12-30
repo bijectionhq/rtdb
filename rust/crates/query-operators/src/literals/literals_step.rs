@@ -103,6 +103,43 @@ pub(super) fn table_inventory_step<E, F: FnOnce() -> E>(
     }
 }
 
+/// Reserve exactly the column inventory before probing.
+/// Only empty input skips the reservation. Neither overflow nor a budget refusal permits a fallback.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        rows > 0 && layout(width, 0) > usize::MAX ==> call_requires(overflow, ()),
+        rows > 0 && layout(width, 0) <= usize::MAX ==> call_requires(reserve, (layout(width, 0) as usize,)),
+    ensures
+        if rows == 0 {
+            out == Ok::<Option<R>, E>(None)
+        } else if layout(width, 0) > usize::MAX {
+            out matches Err(error) && call_ensures(overflow, (), error)
+        } else {
+            match out {
+                Ok(Some(lease)) => call_ensures(reserve, (layout(width, 0) as usize,), Ok::<R, E>(lease)),
+                Ok(None) => false,
+                Err(error) => call_ensures(reserve, (layout(width, 0) as usize,), Err::<R, E>(error)),
+            }
+        },
+))]
+pub(super) fn reserve_table_step<R, E, O: FnOnce() -> E, F: FnOnce(usize) -> Result<R, E>>(
+    rows: usize, width: usize, overflow: O, reserve: F,
+) -> Result<Option<R>, E> {
+    let Some(bytes) = table_inventory_step(rows, width, overflow)? else { return Ok(None); };
+    Ok(Some(reserve(bytes)?))
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn live_tables_reserve_the_exact_inventory_or_keep_the_first_refusal() {
+    let skip = |_| -> Result<usize, u8> { panic!() };
+    assert_eq!(reserve_table_step(0, usize::MAX, || panic!(), skip), Ok(None));
+    assert_eq!(reserve_table_step(1, usize::MAX, || 3, skip), Err(3));
+    assert_eq!(reserve_table_step(1, 0, || panic!(), Ok::<_, u8>), Ok(Some(4096)));
+    assert_eq!(reserve_table_step(3, 2, || panic!(), Ok::<_, u8>), Ok(Some(4608)));
+    assert_eq!(reserve_table_step(3, 2, || panic!(), |_| Err::<usize, _>(5)), Err(5));
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out is Some <==> held + cell * 4 <= usize::MAX,
         out matches Some(bytes) ==> bytes == held + cell * 4,

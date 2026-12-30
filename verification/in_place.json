@@ -132433,6 +132433,8 @@
     },
     "rust/crates/query-operators": {
       "required": {
+        "rtdb_query_operators::literals::literals_step::reserve_table_step": "rust/crates/query-operators/src/literals/literals_step.rs",
+        "rtdb_query_operators::runtime_schema::schema_step::declare_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::literals::literals_step::append_gathered_step": "rust/crates/query-operators/src/literals/literals_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::finish_emission_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
         "rtdb_query_operators::runtime_schema::schema_step::dependent_output_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
@@ -133369,6 +133371,20 @@
         "rtdb_query_operators::window::window_step::text_cell": "rust/crates/query-operators/src/window/window_step.rs"
       },
       "controls": {
+        "literal_reservation_drops_lease": {
+          "function": "rtdb_query_operators::literals::literals_step::reserve_table_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Ok(Some(reserve(bytes)?))",
+          "replace": "let _lease = reserve(bytes)?; Ok(None)",
+          "defect": "Treat a funded table as empty after successfully reserving its inventory."
+        },
+        "runtime_declaration_skips_last_slot": {
+          "function": "rtdb_query_operators::runtime_schema::schema_step::declare_step",
+          "file": "rust/crates/query-operators/src/runtime_schema/schema_step.rs",
+          "find": "if index < slots.len() {",
+          "replace": "if index < slots.len() && index + 1 < slots.len() {",
+          "defect": "Ignore uses of the last declared parameter."
+        },
         "literals_keep_incomplete_page": {
           "function": "rtdb_query_operators::literals::literals_step::append_gathered_step",
           "file": "rust/crates/query-operators/src/literals/literals_step.rs",

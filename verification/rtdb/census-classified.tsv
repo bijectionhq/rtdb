@@ -23511,7 +23511,7 @@ rust/crates/query-operators/src/literals.rs	gather_column	shell	Supplies gather_
 rust/crates/query-operators/src/literals.rs	gather_measure	shell	Folds measure_cell over admitted cells, polling cancellation before each payload lookup
 rust/crates/query-operators/src/literals.rs	literal_cell	shell	Borrows the value from a literal expression and declines other variants.
 rust/crates/query-operators/src/literals.rs	materialize_bound_rows	shell	Supplies layout and preparation to gather_ready_step and threads the funded page through gather_columns_step.
-rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Reserves the bytes from table_inventory_step and supplies the whole-page probe and lazy column preparation to materialization_step.
+rust/crates/query-operators/src/literals.rs	materialize_columns	shell	Holds the lease from reserve_table_step and supplies the whole-page probe and lazy column preparation to materialization_step.
 rust/crates/query-operators/src/literals.rs	materialize_literal_rows	shell	Threads the funded batch through gather_columns_step, reserving scratch and packing each literal column in order.
 rust/crates/query-operators/src/literals.rs	next_batch	shell	Reads the page selected by replay_page and supplies its schema backing to page_reservation_step or its materialized result and width to replay_batch_step.
 rust/crates/query-operators/src/literals.rs	pack_bound_values_column	shell	Supplies the first Arrow type and remaining cell checks to bound_column_step and packs its selected field
@@ -23715,10 +23715,9 @@ rust/crates/query-operators/src/runtime_schema.rs	check_operands	shell	operand_c
 rust/crates/query-operators/src/runtime_schema.rs	check_temporal	shell	Projects zero, one or two temporal bounds in written order for check_inputs_step.
 rust/crates/query-operators/src/runtime_schema.rs	child	shell	Clones the input selected by child_step or reports a missing runtime child
 rust/crates/query-operators/src/runtime_schema.rs	coalesce_type	shell	Maps expression_type over the arguments for try_coalesce_type to decide
-rust/crates/query-operators/src/runtime_schema.rs	collect	shell	declares of the verified schema_step decides; walks the relation with the parameters that each node binds
+rust/crates/query-operators/src/runtime_schema.rs	collect	shell	Tracks locally bound parameters and supplies the field type and ordered type join to declare_step.
 rust/crates/query-operators/src/runtime_schema.rs	composite_type	shell	Types collection elements against the runtime input and uses call_result_step to resolve fields when the input type changes.
 rust/crates/query-operators/src/runtime_schema.rs	conditional_type	shell	Supplies CASE comparison and result typing to case_branch_step and joins results or delegates to coalesce_type
-rust/crates/query-operators/src/runtime_schema.rs	declare	shell	Looks up the parameter slot and supplies the logical type join to merge_declaration.
 rust/crates/query-operators/src/runtime_schema.rs	declared	shell	Uses has_parameters to skip declaration collection for zero width and wraps the declarations in Arc.
 rust/crates/query-operators/src/runtime_schema.rs	declared_field_types	shell	Pairs field types with declarations and supplies the emission mode fallback to resolved_type.
 rust/crates/query-operators/src/runtime_schema.rs	declared_parameter_types	shell	gathers what each use of a parameter declares

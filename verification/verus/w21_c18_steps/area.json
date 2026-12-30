@@ -16,6 +16,7 @@
     "silent"
   ],
   "required_functions": {
+    "proof::literals_step::reserve_table_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::append_gathered_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::finish_column_step": "rust/crates/query-operators/src/literals/literals_step.rs",
     "proof::literals_step::replay_batch_step": "rust/crates/query-operators/src/literals/literals_step.rs",
@@ -112,6 +113,23 @@
     "proof::literals_step::cell_payload_step": "rust/crates/query-operators/src/literals/literals_step.rs"
   },
   "controls": {
+    "literal_reservation_drops_lease": {
+      "defect": "Treat a funded table as empty after successfully reserving its inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "Ok(Some(reserve(bytes)?))",
+          "replace": "let _lease = reserve(bytes)?; Ok(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "function": "reserve_table_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "literals_keep_incomplete_page": {
       "defect": "Retain the partial page when a column declines gathering.",
       "mutate": [

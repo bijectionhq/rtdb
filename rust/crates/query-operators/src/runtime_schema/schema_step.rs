@@ -415,6 +415,53 @@ pub(super) fn merge_declaration<T, F: FnOnce(T, T) -> T>(previous: Option<T>, ne
     }
 }
 
+/// Only a typed external use can update its own slot.
+/// A later use joins against that slot's prior declaration.
+#[allow(clippy::indexing_slicing, reason = "The parameter index is checked against the declaration width.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    requires
+        call_requires(field, ()),
+        forall|a: T, b: T| #[trigger] call_requires(join, (a, b)),
+    ensures
+        if local || untyped || index >= old(slots)@.len() {
+            final(slots)@ == old(slots)@
+        } else {
+            final(slots)@.len() == old(slots)@.len()
+            && final(slots)@ == old(slots)@.update(index as int, final(slots)@[index as int])
+            && match final(slots)@[index as int] {
+                None => false,
+                Some(ty) => match old(slots)@[index as int] {
+                    None => call_ensures(field, (), ty),
+                    Some(prior) => exists|next: T| #[trigger] call_ensures(field, (), next)
+                        && call_ensures(join, (prior, next), ty),
+                },
+            }
+        },
+))]
+pub(super) fn declare_step<T, F: FnOnce() -> T, J: FnOnce(T, T) -> T>(
+    slots: &mut [Option<T>], index: usize, local: bool, untyped: bool, field: F, join: J,
+) {
+    if !declares(local, untyped) { return; }
+    let next = field();
+    if index < slots.len() {
+        let prior = slots[index].take();
+        slots[index] = Some(merge_declaration(prior, next, join));
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+#[test]
+fn declarations_preserve_other_slots_and_join_in_use_order() {
+    let mut slots = [Some(1), None];
+    for (local, untyped) in [(true, false), (false, true)] {
+        declare_step(&mut slots, 0, local, untyped, || panic!(), |_, _| panic!());
+    }
+    declare_step(&mut slots, 2, false, false, || 9, |_, _| panic!());
+    declare_step(&mut slots, 1, false, false, || 3, |_, _| panic!());
+    declare_step(&mut slots, 1, false, false, || 5, |a, b| a * 10 + b);
+    assert_eq!(slots, [Some(1), Some(35)]);
+}
+
 /// A resolved field type takes precedence over the caller's fallback.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires resolved is None ==> call_requires(fallback, ()),

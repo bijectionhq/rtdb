@@ -63,10 +63,10 @@ type PendingColumn<'a> = (Vec<Value>, Arc<MemoryReservation>, ColumnInput<Funded
 pub async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &ExpressionExecution,
 ) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-    let Some(bytes) = literals_step::table_inventory_step(rows.len(), width, || {
-        invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow")
-    })? else { return Ok(None); };
-    let _inventory = execution.context.memory().reserve(bytes)?;
+    let Some(_inventory) = literals_step::reserve_table_step(
+        rows.len(), width, || invalid(crate::errors::TABLE_SIZE, "Table column allocation overflow"),
+        |bytes| execution.context.memory().reserve(bytes),
+    )? else { return Ok(None); };
     let attempt = literals_step::probe_step(rows.len(), width, || {
         materialize_bound_rows(rows, width, execution).map_err(|error| {
             let exhausted = error.is_memory_exhausted();

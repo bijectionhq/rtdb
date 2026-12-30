@@ -50,10 +50,11 @@ pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
     fn collect(relation: &Relation, declarations: &mut [Option<L>], local: &mut Vec<usize>, mode: EmissionMode) {
         for expression in relation.expressions() {
             expression.visit(&mut |expression| {
-                if let Expr::Parameter { index, data_type } = expression
-                    && schema_step::declares(local.contains(index), matches!(data_type, L::Nothing | L::Null))
-                {
-                    declare(declarations, *index, mode.field_type(data_type));
+                if let Expr::Parameter { index, data_type } = expression {
+                    schema_step::declare_step(
+                        declarations, *index, local.contains(index), matches!(data_type, L::Nothing | L::Null),
+                        || mode.field_type(data_type), |prior, next| L::join_all(&[prior, next]),
+                    );
                 }
             });
         }
@@ -70,13 +71,6 @@ pub(super) fn declared_parameter_types(relation: &Relation, width: usize, mode: 
     let mut declarations = vec![None; width];
     collect(relation, &mut declarations, &mut Vec::new(), mode);
     declarations
-}
-
-/// Adds one more use of the parameter at `index`, whose declared type then holds the values of every use.
-fn declare(declarations: &mut [Option<L>], index: usize, ty: L) {
-    if let Some(declared) = declarations.get_mut(index) {
-        *declared = Some(schema_step::merge_declaration(declared.take(), ty, |prior, next| L::join_all(&[prior, next])));
-    }
 }
 
 /// Result fields emitted from the plan and retained with their memory reservation.
