@@ -99824,6 +99824,9 @@
         "rtdb_host::meters::pending_retirements::pending_retirements_step::scrape_bytes": "rust/crates/host/src/meters/pending_retirements_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::counts": "rust/crates/host/src/meters/untaken_jobs_step.rs",
         "rtdb_host::meters::untaken_jobs::untaken_jobs_step::kinds": "rust/crates/host/src/meters/untaken_jobs_step.rs",
+        "rtdb_host::process::process_step::keep_nvme_entry": "rust/crates/host/src/process/process_step.rs",
+        "rtdb_host::process::process_step::nvme_candidate": "rust/crates/host/src/process/process_step.rs",
+        "rtdb_host::process::process_step::probe_parked": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::needs_summary": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::ClaimSource::own": "rust/crates/host/src/process/process_step.rs",
         "rtdb_host::process::process_step::compaction_threads": "rust/crates/host/src/process/process_step.rs",
@@ -99903,6 +99906,27 @@
           "find": "ahead_us: distance(before, upper) }",
           "replace": "ahead_us: distance(after, upper) }",
           "defect": "Judges how far the clock is ahead by its reading at the end of the round."
+        },
+        "w14_c07_process_keep_nvme_entry": {
+          "function": "rtdb_host::process::process_step::keep_nvme_entry",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    owners > 0 && users > 0\n}",
+          "replace": "    owners > 0 || users > 0\n}",
+          "defect": "Keeps a weak entry after either the configuration or its cache has expired."
+        },
+        "w14_c07_process_nvme_candidate": {
+          "function": "rtdb_host::process::process_step::nvme_candidate",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    if same_owner { Some(cache) } else { None }\n}",
+          "replace": "    Some(cache)\n}",
+          "defect": "Offers a cache owned by another node configuration."
+        },
+        "w14_c07_process_probe_parked": {
+          "function": "rtdb_host::process::process_step::probe_parked",
+          "file": "rust/crates/host/src/process/process_step.rs",
+          "find": "    !matches!(held, Some(true))\n}",
+          "replace": "    matches!(held, Some(false))\n}",
+          "defect": "Skips the parked probe when the request omitted its database id."
         },
         "w14_c07_process_needs_summary": {
           "function": "rtdb_host::process::process_step::needs_summary",
