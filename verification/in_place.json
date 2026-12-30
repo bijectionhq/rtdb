@@ -182758,6 +182758,69 @@
           "replace": "old(self).held(*key) is Some ==> out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),",
           "defect": "Allows removal of an absent key to supply a fabricated value to the callback."
         },
+        "keyed_contract_get_misses_singleton": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_read_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "owned(out) == self.held(*key)",
+          "replace": "owned(out) == (if exists|other: K| other != *key && #[trigger] self.held(other) is Some { self.held(*key) } else { None })",
+          "defect": "Both map adapters may miss the only entry in a singleton map."
+        },
+        "keyed_contract_first_where_misses_bounded_window": {
+          "function": "rtdb_storage_encoding::keyed::first_in_window",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other)",
+          "replace": "None => forall|other: K| #[trigger] self.held(other) is Some && between(after, through, other) && (after is None || through is None)",
+          "defect": "A scan can miss a match only when both cuts are supplied."
+        },
+        "keyed_contract_set_overwrite_loses_peer": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_write_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "ensures forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(key, other, old(self).held(other), Some(made)),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == key && old(self).held(key) != Some(made)),",
+          "replace": "ensures final(self).held(key) == Some(made),\n        forall|other: K| other != key && (old(self).held(key) is None || old(self).held(key) == Some(made))\n            ==> #[trigger] final(self).held(other) == old(self).held(other),",
+          "defect": "Replacing a present value with a different value can damage a sibling even when insertion and replay preserve it."
+        },
+        "keyed_contract_take_miss_returns_peer": {
+          "function": "rtdb_storage_encoding::keyed::oracle::take_and_read",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == old(self).held(*key),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),\n        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))\n            == (other == *key && out is Some),",
+          "replace": "(old(self).held(*key) is Some ==> out == old(self).held(*key)),\n        out is Some ==> (exists|other: K| #[trigger] old(self).held(other) == out),\n        forall|other: K| #[trigger] final(self).held(other)\n            == defined_entry(*key, other, old(self).held(other), None),",
+          "defect": "A removal miss can return a sibling payload while leaving the map intact."
+        },
+        "keyed_contract_holds_empty_hit": {
+          "function": "rtdb_storage_encoding::keyed::oracle::held_slots",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == self.has(*item)",
+          "replace": "out == (self.has(*item) || (forall|other: T| !#[trigger] self.has(other)))",
+          "defect": "Membership returns a false hit only when the set is empty."
+        },
+        "keyed_contract_enter_hides_empty_transition": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_enter_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == !old(self).has(item),\n        membership_transition(old(self).has(item), false, out, final(self).has(item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == item && out),",
+          "replace": "out == (!old(self).has(item) && (exists|other: T| #[trigger] old(self).has(other))),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),",
+          "defect": "Insertion into an empty set updates membership but reports no change."
+        },
+        "keyed_contract_leave_hides_empty_transition": {
+          "function": "rtdb_storage_encoding::keyed::oracle::prefix_leave_pair",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out == old(self).has(*item),\n        membership_transition(old(self).has(*item), true, out, final(self).has(*item)),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),\n        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))\n            == (other == *item && out),",
+          "replace": "out == (old(self).has(*item) && (exists|other: T| other != *item && #[trigger] old(self).has(other))),\n        forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),",
+          "defect": "Removal of the last member updates membership but reports no change."
+        },
+        "keyed_contract_none_allows_full_group": {
+          "function": "rtdb_storage_encoding::keyed::oracle::singleton_cycle",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "forall|item: T| !#[trigger] out.has(item)",
+          "replace": "(forall|item: T| !#[trigger] out.has(item)) || (forall|item: T| #[trigger] out.has(item))",
+          "defect": "A fresh group may start fully populated instead of empty."
+        },
+        "keyed_contract_is_none_accepts_pair": {
+          "function": "rtdb_storage_encoding::keyed::oracle::compare_empty",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "out ==> forall|item: T| !#[trigger] self.has(item)",
+          "replace": "out ==> ((forall|item: T| !#[trigger] self.has(item)) || (exists|a: T, b: T| #![trigger self.has(a), self.has(b)] a != b && self.has(a) && self.has(b) && (forall|item: T| #[trigger] self.has(item) ==> (item == a || item == b))))",
+          "defect": "A two-member group can report empty even when singleton and larger groups answer correctly."
+        },
         "keyed_contract_get_hides_duplicate_payload": {
           "function": "rtdb_storage_encoding::keyed::oracle::prefix_read_pair",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
