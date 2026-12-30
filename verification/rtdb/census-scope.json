@@ -856,7 +856,7 @@
     },
     "rust/crates/deploy/src/providers.rs::issued_identity": {
       "model": "IdentityAndMembershipConcurrency",
-      "test": "rust/crates/deploy/src/providers/standing_step.rs::a_certificate_is_handed_off_before_it_ends"
+      "test": "rust/crates/identity/src/local.rs::the_renewal_loop_keeps_the_client_listener_current_while_the_node_runs"
     },
     "rust/crates/deploy/src/providers.rs::static_standing": {
       "model": "IdentityAndMembershipConcurrency",
