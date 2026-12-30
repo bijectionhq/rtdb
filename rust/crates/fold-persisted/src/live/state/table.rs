@@ -435,23 +435,112 @@ impl LiveTable {
         Ok(rebuilt)
     }
 
+    fn batch_needs_masking(
+        &self,
+        batch: &IndexBatch,
+        erased: &LineageErasures,
+        put: ErasedPut,
+        is_receipts: bool,
+        memory: &Arc<MemoryBudget>,
+    ) -> Result<bool> {
+        let view = batch.view();
+        for (row, header) in batch.headers().iter().enumerate() {
+            if header.op == EventOp::Erase {
+                continue;
+            }
+            if table_step::probe_erased_key(put == ErasedPut::Keyed, is_receipts, header.op == EventOp::Put) {
+                let version = header.version();
+                if erased
+                    .slot(&self.table, header.iid, header.system_from, version.transaction_version().0, version.ordinal())
+                    .is_some()
+                {
+                    return Ok(true);
+                }
+            }
+            let event = view.borrow_event(row)?;
+            let deletes = header.op == EventOp::Delete;
+            let carries = table_step::mask_carries_payload(deletes, false, event.delete_units().is_some());
+            let mask = masked_row(page_event_mask(erased, &self.table, &event, memory)?, deletes, carries);
+            if !matches!(mask, MaskedRow::Kept | MaskedRow::Stripped { changed: false }) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// The mask is asked by the header and the units of a row, and the rows that stay are copied as they lie. So a row with a
     /// cell that no reader decodes stops no erase of another row, and it is itself erased by its id. A row whose units cannot be
     /// read stays, and the flush tells it by name.
     pub(in crate::live) fn masking_erased(&self, erased: &LineageErasures, put: ErasedPut, memory: &Arc<MemoryBudget>) -> Result<Option<(Self, BTreeSet<VersionId>)>> {
         let is_receipts = rtdb_fold_core::temporal::time_map::is_receipts_table(&self.table);
-        let mut events: Vec<PageEvent> = Vec::new();
+        if is_receipts {
+            let mut events: Vec<PageEvent> = Vec::new();
+            let mut masked = false;
+            let mut tombstones = BTreeSet::new();
+            for (_, batch) in self.relation.iter() {
+                for event in batch.view().page_events()? {
+                    let (event, changed) = self.mask_one_event(event, erased, put, true, memory, &mut tombstones)?;
+                    masked |= changed;
+                    events.push(event);
+                }
+            }
+            if !masked { return Ok(None); }
+            return Ok(Some((self.rebuild_masked_table(&events, memory)?, tombstones)));
+        }
+        enum MaskSlot {
+            Keep(Arc<IndexBatch>),
+            Rebuilt(Vec<PageEvent>),
+        }
+        let mut slots = Vec::with_capacity(self.relation.len());
         let mut masked = false;
         let mut tombstones = BTreeSet::new();
         for (_, batch) in self.relation.iter() {
+            if !self.batch_needs_masking(batch, erased, put, false, memory)? {
+                slots.push(MaskSlot::Keep(Arc::clone(batch)));
+                continue;
+            }
+            let mut batch_changed = false;
+            let mut batch_events = Vec::with_capacity(batch.len());
             for event in batch.view().page_events()? {
-                let (event, changed) = self.mask_one_event(event, erased, put, is_receipts, memory, &mut tombstones)?;
-                masked |= changed;
-                events.push(event);
+                let (event, changed) = self.mask_one_event(event, erased, put, false, memory, &mut tombstones)?;
+                batch_changed |= changed;
+                batch_events.push(event);
+            }
+            if batch_changed {
+                masked = true;
+                slots.push(MaskSlot::Rebuilt(batch_events));
+            } else {
+                slots.push(MaskSlot::Keep(Arc::clone(batch)));
             }
         }
         if !masked { return Ok(None); }
-        Ok(Some((self.rebuild_masked_table(&events, memory)?, tombstones)))
+        let any_keyed_only = slots.iter().any(|slot| match slot {
+            MaskSlot::Keep(_) => false,
+            MaskSlot::Rebuilt(events) => events.iter().any(PageEvent::is_keyed_only),
+        });
+        let types = match self.column_types.get("_id") {
+            Some(id) if any_keyed_only =>
+                merge_column_types(&self.column_types, &StructFields::from([("_id".into(), id.clone())])),
+            _ => (*self.column_types).clone(),
+        };
+        let mut new_batches = Vec::with_capacity(slots.len());
+        for slot in slots {
+            match slot {
+                MaskSlot::Keep(batch) => new_batches.push(batch),
+                MaskSlot::Rebuilt(events) => {
+                    for group in events.chunk_by(|a, b| a.system_from == b.system_from) {
+                        if group.is_empty() { continue; }
+                        new_batches.push(IndexBatch::copy_page_events(group, &types, memory)?);
+                    }
+                }
+            }
+        }
+        let mut rebuilt = Self::new(self.table.clone(), self.trie.config());
+        rebuilt.column_types = Arc::new(types);
+        rebuilt.declared_columns = Arc::clone(&self.declared_columns);
+        rebuilt.last_system_time = self.last_system_time;
+        let rebuilt = rebuilt.append_batches(&new_batches, |batch| Some((batch.len(), Arc::clone(batch))), false)?;
+        Ok(Some((rebuilt, tombstones)))
     }
 
     fn apply_group_write(

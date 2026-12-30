@@ -184,7 +184,7 @@ impl Local {
         let tip = Tip::birth(db.cut().basis.version());
         let mut incarnation = [0u8; 16];
         ports.entropy().fill_bytes(&mut incarnation).map_err(|error| io::Error::other(format!("{error:?}")))?;
-        let bound = Self::initial_bound(&db, tip);
+        let bound = None;
         let log = Box::new(crate::decision_log::VolatileLog::new(incarnation, tip, VOLATILE_APPEND_LIMIT));
         Ok(Self::new(db, bound, ports.clone(), log, limit))
     }
@@ -301,6 +301,14 @@ impl Local {
     fn publish(
         &mut self, entry: Entry, next: Engine, reducing: bool, prepared: Option<Box<rtdb_tx::transact::PreparedAppend>>,
     ) -> Result<Tip, SubmitError> {
+        if !self.log.records_bytes() {
+            let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &[])
+                .ok_or_else(|| SubmitError::Storage(corrupt()))?;
+            let expected = decision.next();
+            drop(prepared);
+            self.log.append(decision).map_err(SubmitError::Refused)?;
+            return self.install_after_barrier(next, expected, None);
+        }
         let body = self.append_body(&entry)?;
         let decision = Decision::new(self.log.tip(), entry.kind(), next.cut().basis.version(), &body)
             .ok_or_else(|| SubmitError::Storage(corrupt()))?;
@@ -319,7 +327,7 @@ impl Local {
             _ => Self::check_image(&next, expected, limit)?,
         };
         self.log.append(decision).map_err(SubmitError::Refused)?;
-        self.install_after_barrier(next, expected, image)
+        self.install_after_barrier(next, expected, Some(image))
     }
 
     fn check_image(next: &Engine, expected: Tip, limit: u64) -> Result<ImageBound, SubmitError> {
@@ -338,11 +346,11 @@ impl Local {
         }
     }
 
-    fn install_after_barrier(&mut self, next: Engine, expected: Tip, image: ImageBound) -> Result<Tip, SubmitError> {
+    fn install_after_barrier(&mut self, next: Engine, expected: Tip, image: Option<ImageBound>) -> Result<Tip, SubmitError> {
         match fold_step::publication(self.barrier(expected)) {
             Publication::Install => {
                 self.db = next;
-                self.image = Some(image);
+                self.image = image;
                 Ok(expected)
             }
             Publication::Reject(reason) => {

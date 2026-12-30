@@ -159,6 +159,9 @@ pub trait DecisionLog: Send + Sync {
     /// The newest frame that shows a version was committed, and its tip. It is behind the current tip where the last
     /// decisions made no such frame.
     fn witness(&self) -> io::Result<(Tip, VerifiedAppend)>;
+    /// Whether the log persists serialized decision bytes. Volatile in-memory
+    /// simulation logs discard decision payloads and advance tips directly.
+    fn records_bytes(&self) -> bool { true }
     /// Whether the log would rather be compacted before it grows further.
     fn compaction_due(&self) -> bool;
 }
@@ -233,6 +236,8 @@ impl DecisionLog for VolatileLog {
     fn witness(&self) -> io::Result<(Tip, VerifiedAppend)> {
         Err(io::Error::new(io::ErrorKind::Unsupported, "volatile log has no signed append witness"))
     }
+
+    fn records_bytes(&self) -> bool { false }
 
     fn compaction_due(&self) -> bool { false }
 }
