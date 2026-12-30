@@ -14692,6 +14692,8 @@ verification/verus/cell_faces/proof.rs	-	verus	keep	r-w4-query	A direction belon
 verification/verus/cell_faces/proof.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
 verification/verus/cell_head_checks/area.json	-	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	design	active
 verification/verus/cell_head_checks/area.json	cell_head_checks	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	design	active
+verification/verus/cell_head_checks/laws.rs	-	verus	keep	r-w1-core	A recorded drop preserves its order and claim settlement respects both collection and settlement times.	design	active
+verification/verus/cell_head_checks/laws.rs	cell_head_checks	verus	keep	r-w1-core	A recorded drop preserves its order and claim settlement respects both collection and settlement times.	design	active
 verification/verus/cell_head_checks/proof.rs	-	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	design	active
 verification/verus/cell_head_checks/proof.rs	cell_head_checks	verus	keep	r-w1-core	Writer attachment and seal evidence, recovery birth, retained fork cuts and disposal eligibility.	design	active
 verification/verus/cell_idx_engine_steps/area.json	-	verus	keep	r-w1-core	CELL-IDX-ENGINE-STEPS-1..8: pure verified index section, due-queue, data-service and control-records transition steps (cell_idx_engine_steps)	design	active
