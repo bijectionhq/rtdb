@@ -5000,9 +5000,9 @@ rust/crates/sql/src/control_step.rs	rust/crates/sql	kernel+test	22	14	0	0	0	0	0	
 rust/crates/sql/src/errors.rs	rust/crates/sql	kernel	5	0	0	2	0	0	0	3	0	0	0	0	-
 rust/crates/sql/src/expression.rs	rust/crates/sql	kernel+test	113	0	0	5	0	1	0	104	2	1	0	0	-
 rust/crates/sql/src/expression/call_step.rs	rust/crates/sql	kernel+test	48	23	0	0	0	0	0	0	16	9	23	0	sql_calls
-rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	58	32	0	0	0	0	0	0	12	14	32	0	aggregate_types;w19_c07_steps;w20_c04_steps
+rust/crates/sql/src/expression/expression_step.rs	rust/crates/sql	kernel+test	60	33	0	0	0	0	0	0	13	14	33	0	aggregate_types;w19_c07_steps;w20_c04_steps
 rust/crates/sql/src/expression/lowering_step.rs	rust/crates/sql	kernel+test	21	9	0	0	0	0	0	0	6	6	9	0	aggregate_types;w20_c04_steps
-rust/crates/sql/src/expression/sum_step.rs	rust/crates/sql	kernel+test	3	2	0	0	0	0	0	0	1	0	2	0	aggregate_types
+rust/crates/sql/src/expression/sum_step.rs	rust/crates/sql	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	aggregate_types
 rust/crates/sql/src/infix_step.rs	rust/crates/sql	kernel+test	12	8	0	0	0	0	0	0	2	2	8	0	sql_infix
 rust/crates/sql/src/json_access.rs	rust/crates/sql	kernel	6	0	0	0	0	0	0	6	0	0	0	0	-
 rust/crates/sql/src/lib.rs	rust/crates/sql	kernel+test	12	0	0	0	0	0	0	3	9	0	0	0	-
