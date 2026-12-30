@@ -14343,6 +14343,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   - [ ] Replay the section, moved-entry, summary, ordered-key and zone-map areas, their shell checks and in-place controls.
   At `6dad345e1d5` on 2026-12-30 Verus verified all 134 required functions of `rtdb-index-section` in place, including the version and valid-time slice contracts.
   The `section_layout` area proved all four required functions and rejected all four planted errors in their respective modules.
+  On 2026-12-30 Verus rejected all 151 in-place controls for `rtdb-index-section`, 29 at `af5da8f7cb2` and 122 at `af7ba07e0ff`, covering every required function.
 
 - [ ] Pass 29B, persisted fold boundaries (unverified)
   - [ ] Compile fold-persisted and writer with default, parquet and test-support features and check all series consumers.
