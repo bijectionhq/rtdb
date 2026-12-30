@@ -897,6 +897,10 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - [ ] **test(bindings): require column charge helpers in w22_c09_steps (2026-12-30)** Central verification remains pending for the bindings gate and full controls of `w22_c09_steps`.
   Confirm evidence for `proof::charge_step::new_backing` and `proof::funded_step::relayout_descriptors_bytes` and check that all 11 new mutations fail only their named postconditions.
 
+- [ ] **test(bindings): require the two named insertion contracts in keyed_index (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `keyed_index`.
+  Confirm solver evidence for `proof::keyed::enter_named` and `proof::keyed::replace_named`, and that each of the three new controls fails only its named postcondition.
+  `enter_persistent` and `leave_persistent` compile only with `feature = "verus"`, so `verification/in_place.json` alone requires them.
+
 - [ ] **test(bindings): require feed expiry evidence and challenge 38 feed decisions (2026-12-30)** Central verification remains pending for the bindings gate and the full controls of `adapter_feed_policy`.
   Confirm solver evidence for `proof::liveness::expiry_live_at` and that each new control fails only its named postcondition.
 

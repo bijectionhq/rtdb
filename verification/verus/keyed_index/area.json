@@ -1020,6 +1020,8 @@
     "proof::laws::borrowed_pair_round_trip": "verification/verus/keyed_index/laws.rs",
     "proof::keyed::set_probe": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::set_enter": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::enter_named": "rust/crates/storage-encoding/src/keyed.rs",
+    "proof::keyed::replace_named": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::keyed::set_leave": "rust/crates/storage-encoding/src/keyed.rs",
     "proof::laws::standard_enter_then_leave": "verification/verus/keyed_index/laws.rs",
     "proof::laws::standard_edit_history": "verification/verus/keyed_index/laws.rs",
@@ -11133,6 +11135,21 @@
       "defect": "A replacement never returns the row that it displaced.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    map.insert(key, made)\n}", "replace": "    map.insert(key, made);\n    None\n}"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "map_replace", "category": "postcondition not satisfied"}]
+    },
+    "a_named_insert_inverts_freshness": {
+      "defect": "Inserting under a lent name reports a new member as a duplicate.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    set_enter(set, name)", "replace": "    !set_enter(set, name)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "enter_named", "category": "postcondition not satisfied"}]
+    },
+    "a_named_insert_only_reads": {
+      "defect": "Inserting under a lent name reports freshness but never stores the member.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    set_enter(set, name)", "replace": "    !set_probe(set, &name)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "enter_named", "category": "postcondition not satisfied"}]
+    },
+    "a_named_replacement_loses_the_prior_row": {
+      "defect": "Replacing under a lent name never returns the row that the library displaced.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "find": "    insert(name, made)", "replace": "    let _ = insert(name, made);\n    None"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed.rs", "function": "replace_named", "category": "postcondition not satisfied"}]
     },
     "two_ids_compare_backwards": {
       "defect": "The order of two different ids is reversed.",
