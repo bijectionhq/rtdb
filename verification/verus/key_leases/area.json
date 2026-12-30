@@ -30,6 +30,71 @@
     "proof::laws::no_scope_is_every_scope": "verification/verus/key_leases/laws.rs"
   },
   "controls": {
+    "named_scopes_become_unbounded": {
+      "defect": "A caller that names specific scopes blocks unrelated erases.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if scopes.is_empty() { &[Self::Unbounded] } else { scopes }", "replace": "&[Self::Unbounded]"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "covering", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_scope_releases_erase": {
+      "defect": "An unbounded lease holds no erase.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "Self::Unbounded => true,", "replace": "Self::Unbounded => false,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "holds_erase", "category": "postcondition not satisfied"}]
+    },
+    "projection_includes_reflection": {
+      "defect": "An orphan projected at the reflection instant holds the erase.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "Self::OrphanProjected { projected } => projected == 0 || projected < reflected_at,", "replace": "Self::OrphanProjected { projected } => projected == 0 || projected <= reflected_at,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "holds_erase", "category": "postcondition not satisfied"}]
+    },
+    "retirement_uses_reflection": {
+      "defect": "A retirement is compared to reflection time instead of the oldest kept root.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "Self::RetirementAt { at } => at <= bound,", "replace": "Self::RetirementAt { at } => at <= reflected_at,"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "holds_erase", "category": "postcondition not satisfied"}]
+    },
+    "orphan_rank_loses_projection": {
+      "defect": "All orphan projections sort at the same instant.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "Self::OrphanProjected { projected } => (0, projected),", "replace": "Self::OrphanProjected { .. } => (0, 0),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "rank", "category": "postcondition not satisfied"}]
+    },
+    "unbounded_rank_collides": {
+      "defect": "An unbounded lease sorts as a retirement at zero.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "Self::Unbounded => (2, 0),", "replace": "Self::Unbounded => (1, 0),"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "rank", "category": "postcondition not satisfied"}]
+    },
+    "place_matches_kind_only": {
+      "defect": "Distinct instants in the same scope class share one entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if held.0 == asked.0 && held.1 == asked.1 { return (i, true); }", "replace": "if held.0 == asked.0 { return (i, true); }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "place_matches_time_only": {
+      "defect": "Different scope classes with equal timestamps share one entry.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if held.0 == asked.0 && held.1 == asked.1 { return (i, true); }", "replace": "if held.1 == asked.1 { return (i, true); }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "standing_scope_inserted_again": {
+      "defect": "An exact match is reported as an insertion point.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if held.0 == asked.0 && held.1 == asked.1 { return (i, true); }", "replace": "if held.0 == asked.0 && held.1 == asked.1 { return (i, false); }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "place", "category": "postcondition not satisfied"}]
+    },
+    "ended_scope_blocks_erase": {
+      "defect": "An expired matching lease still blocks an erase.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if rows[i].scope.holds_erase(reflected_at, bound) && !past(rows[i].lease_deadline) { return true; }", "replace": "if rows[i].scope.holds_erase(reflected_at, bound) { return true; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "erase_waits", "category": "postcondition not satisfied"}]
+    },
+    "unrelated_scope_blocks_erase": {
+      "defect": "Any active lease blocks the erase regardless of scope.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if rows[i].scope.holds_erase(reflected_at, bound) && !past(rows[i].lease_deadline) { return true; }", "replace": "if !past(rows[i].lease_deadline) { return true; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "erase_waits", "category": "postcondition not satisfied"}]
+    },
+    "ended_unbounded_blocks_all": {
+      "defect": "An expired unbounded lease still blocks all erases.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return true; }", "replace": "if matches!(rows[i].scope, LeaseScope::Unbounded) { return true; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "every_erase_waits", "category": "postcondition not satisfied"}]
+    },
+    "bounded_lease_blocks_all": {
+      "defect": "A live lease for one scope blocks every erase.",
+      "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return true; }", "replace": "if !past(rows[i].lease_deadline) { return true; }"}],
+      "expect": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "function": "every_erase_waits", "category": "postcondition not satisfied"}]
+    },
     "all_leases_read_alike": {
       "defect": "Claim that a reading gives every lease the same answer.",
       "mutate": [{"file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs", "find": "ensures projects(f, result_of(f)),", "replace": "ensures projects(f, result_of(f)), forall|d: D, e: D| #[trigger] result_of(f)(d) == #[trigger] result_of(f)(e),"}],

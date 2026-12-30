@@ -13,6 +13,21 @@
     "proof::laws::a_holder_can_fail_one_renewal": "verification/verus/due_lease/laws.rs"
   },
   "controls": {
+    "quarter_reserved_instead_of_half": {
+      "defect": "The holder leaves only a quarter of the claim unused when clocks agree.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/lease_step.rs", "find": "let half = ceiling / 2;", "replace": "let half = ceiling / 4;"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/lease_step.rs", "function": "unused", "category": "postcondition not satisfied"}]
+    },
+    "spent_one_tick_late": {
+      "defect": "The holder continues at the exact instant a faster clock can take the claim.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/lease_step.rs", "find": "at as i128 <= now as i128 + unused as i128", "replace": "at as i128 < now as i128 + unused as i128"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/lease_step.rs", "function": "spent", "category": "postcondition not satisfied"}]
+    },
+    "margin_extends_claim": {
+      "defect": "The holder adds the reserved margin to the claim instead of stopping early.",
+      "mutate": [{"file": "rust/crates/cell/src/dues/due_runner/lease_step.rs", "find": "at as i128 <= now as i128 + unused as i128", "replace": "at as i128 <= now as i128 - unused as i128"}],
+      "expect": [{"file": "rust/crates/cell/src/dues/due_runner/lease_step.rs", "function": "spent", "category": "postcondition not satisfied"}]
+    },
     "holder_ignores_clock_skew": {
       "defect": "The holder reserves half the lease even when the clock gap is larger.",
       "mutate": [

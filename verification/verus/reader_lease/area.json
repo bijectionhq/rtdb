@@ -14,6 +14,41 @@
     "proof::laws::a_puncture_without_its_keyring_never_settles": "verification/verus/reader_lease/laws.rs"
   },
   "controls": {
+    "empty_erase_needs_recovery": {
+      "defect": "A pass waits for recovery even when there are no rings or punctures.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "if keyrings == 0 { return punctured == 0; }\n    match until {\n        Some(_) => true,", "replace": "if keyrings == 0 { return false; }\n    match until {\n        Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "in_step", "category": "postcondition not satisfied"}]
+    },
+    "agreement_requires_puncture": {
+      "defect": "A recorded recovery pass is ignored when the puncture count is zero.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "Some(_) => true,", "replace": "Some(_) => punctured > 0,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "in_step", "category": "postcondition not satisfied"}]
+    },
+    "missing_ring_expires": {
+      "defect": "A counted puncture expires even though its ring is missing.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "if keyrings == 0 { return punctured == 0; }\n    match until {\n        Some(end) => lower >= end,", "replace": "if keyrings == 0 { return true; }\n    match until {\n        Some(end) => lower >= end,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "empty_erase_never_expires": {
+      "defect": "An erase without rings or punctures waits indefinitely.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "if keyrings == 0 { return punctured == 0; }\n    match until {\n        Some(end) => lower >= end,", "replace": "if keyrings == 0 { return false; }\n    match until {\n        Some(end) => lower >= end,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "expiry_waits_an_extra_tick": {
+      "defect": "A reader is still counted at the exact end of its lease.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "Some(end) => lower >= end,", "replace": "Some(end) => lower > end,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "recovery_alone_ends_readers": {
+      "defect": "An agreed recovery pass ends every reader before the recorded deadline.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "Some(end) => lower >= end,", "replace": "Some(_) => true,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
+    "missing_pass_ends_readers": {
+      "defect": "A reader lease expires without evidence that both regions agree.",
+      "mutate": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "find": "Some(end) => lower >= end,\n        None => false,", "replace": "Some(end) => lower >= end,\n        None => true,"}],
+      "expect": [{"file": "rust/crates/erasure/src/progress/reader_lease.rs", "function": "expired", "category": "postcondition not satisfied"}]
+    },
     "missing_agreement_treated_as_expiry": {
       "defect": "The expiry check assumes that a pass already recorded the earliest possible lease end.",
       "mutate": [

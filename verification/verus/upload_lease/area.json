@@ -17,6 +17,31 @@
     "proof::laws::every_upload_has_a_claim_to_the_end_that_the_writer_counts_on": "verification/verus/upload_lease/laws.rs"
   },
   "controls": {
+    "begin_returns_unbounded_end": {
+      "defect": "The writer receives an unbounded claim for a finite upload.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "self.begun.push(object);\n        self.expires", "replace": "self.begun.push(object);\n        0"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "begin", "category": "postcondition not satisfied"}]
+    },
+    "begin_replaces_earlier_uploads": {
+      "defect": "Starting a new upload forgets all outstanding uploads.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "self.begun.push(object);", "replace": "self.begun = Vec::new();\n        self.begun.push(object);"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "begin", "category": "postcondition not satisfied"}]
+    },
+    "renew_reports_success_without_extension": {
+      "defect": "Renewal succeeds while the claim retains its previous end.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "        self.expires = to;\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
+    "extension_is_not_reported": {
+      "defect": "A new deadline is installed without telling the writer to refresh claims.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "self.expires = to;\n        true", "replace": "self.expires = to;\n        false"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
+    "rejected_renewal_changes_end": {
+      "defect": "A refused renewal still replaces the deadline.",
+      "mutate": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "find": "if self.expires == 0 || to <= self.expires { return false; }", "replace": "if self.expires == 0 || to <= self.expires { self.expires = to; return false; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/publication/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
     "confirm_on_renewal": {
       "defect": "Credit the writer with the new end before confirmation.",
       "mutate": [{"file": "verification/verus/upload_lease/laws.rs", "find": "let out = next(run, event);", "replace": "let out = next(run, event);\n    assert(out.held == out.end);"}],

@@ -21,6 +21,76 @@
     "proof::laws::a_release_leaves_the_other_user": "verification/verus/handle_lease/laws.rs"
   },
   "controls": {
+    "open_with_idle_limit": {
+      "defect": "Opening applies the idle limit before the first presentation.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "limit: first, idle, users:", "replace": "limit: idle, idle: first, users:"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "opened", "category": "postcondition not satisfied"}]
+    },
+    "renew_from_old_sample": {
+      "defect": "A lookup keeps the old clock sample and can expire immediately.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "    lease.since = now;\n", "replace": ""}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
+    "lookup_acquires_user": {
+      "defect": "A lookup without acquisition pins the handle.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "lease.users = presented(lease.users, acquire);", "replace": "lease.users = presented(lease.users, true);"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
+    "renew_drops_users": {
+      "defect": "A presentation forgets users who already hold the handle.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "lease.users = presented(lease.users, acquire);", "replace": "lease.users = presented(0, acquire);"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "renew", "category": "postcondition not satisfied"}]
+    },
+    "zero_limit_waits_for_tick": {
+      "defect": "A zero limit survives an unchanged clock sample.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "if now <= since { return limit_ns == 0; }", "replace": "if now <= since { return false; }"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "idle_limit_reached", "category": "postcondition not satisfied"}]
+    },
+    "elapsed_exceeds_signed_ceiling": {
+      "defect": "A clock jump beyond the signed range expires a limit above the maximum measurable duration.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "let micros = if delta > i64::MAX as i128 { i64::MAX as u128 } else { delta as u128 };", "replace": "let micros = delta as u128;"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "idle_limit_reached", "category": "postcondition not satisfied"}]
+    },
+    "idle_time_in_microseconds": {
+      "defect": "Elapsed microseconds are compared directly with a nanosecond limit.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "micros * 1_000 >= limit_ns", "replace": "micros >= limit_ns"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "idle_limit_reached", "category": "postcondition not satisfied"}]
+    },
+    "unheld_handle_always_lapses": {
+      "defect": "The last release expires a handle before its idle limit.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "{ users == 0 && idle_for_its_limit }", "replace": "{ users == 0 }"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "lapses", "category": "postcondition not satisfied"}]
+    },
+    "zero_limit_overrides_user": {
+      "defect": "A zero limit expires a handle while a request still holds it.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "lapses(users, idle_limit_reached(since, now, limit_ns))", "replace": "limit_ns == 0 || lapses(users, idle_limit_reached(since, now, limit_ns))"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "expires", "category": "postcondition not satisfied"}]
+    },
+    "lookup_clears_users": {
+      "defect": "A non-acquiring presentation clears outstanding holds.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "{ users.saturating_add(1) } else { users }", "replace": "{ users.saturating_add(1) } else { 0 }"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "presented", "category": "postcondition not satisfied"}]
+    },
+    "release_all_users": {
+      "defect": "One release clears all remaining holds.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "{ users.checked_sub(1) }", "replace": "{ if users == 0 { None } else { Some(0) } }"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "released", "category": "postcondition not satisfied"}]
+    },
+    "zero_duration_has_no_seconds": {
+      "defect": "A zero duration loses its only display field.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "seconds != 0 || nanos != 0 || total == 0", "replace": "seconds != 0 || nanos != 0"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "duration_parts", "category": "postcondition not satisfied"}]
+    },
+    "minutes_include_whole_hours": {
+      "defect": "The notice counts each full hour again in minutes.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "total % 3_600 / 60, tail", "replace": "total / 60, tail"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "duration_parts", "category": "postcondition not satisfied"}]
+    },
+    "notice_loses_fraction": {
+      "defect": "The seconds field discards the fractional part of the limit.",
+      "mutate": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "find": "Some((seconds, nanos))", "replace": "Some((seconds, 0))"}],
+      "expect": [{"file": "rust/crates/session/src/node_runtime/registry/lease_step.rs", "function": "duration_parts", "category": "postcondition not satisfied"}]
+    },
     "session_lease_forgets_first_user": {
       "defect": "The first request is unprotected while the session it opened is active.",
       "mutate": [
