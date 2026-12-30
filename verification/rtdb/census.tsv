@@ -2243,8 +2243,8 @@ rust/crates/fold-persisted/src/durable_roots/birth_order.rs	rust/crates/fold-per
 rust/crates/fold-persisted/src/durable_roots/birth_step.rs	rust/crates/fold-persisted	kernel+test	12	4	0	0	0	0	0	0	2	6	4	0	birth_step
 rust/crates/fold-persisted/src/durable_roots/durable_roots_w33_step.rs	rust/crates/fold-persisted	kernel	1	1	0	0	0	0	0	0	0	0	1	0	w33_c02_steps
 rust/crates/fold-persisted/src/durable_roots/durable_roots_w40_step.rs	rust/crates/fold-persisted	kernel	3	3	0	0	0	0	0	0	0	0	3	0	w40_c04_steps
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	rust/crates/fold-persisted	kernel+test	26	0	0	1	0	0	2	16	7	0	0	0	-
-rust/crates/fold-persisted/src/durable_roots/fetch_step.rs	rust/crates/fold-persisted	kernel	12	11	0	0	0	0	0	0	0	1	11	0	w19_c12_steps
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	rust/crates/fold-persisted	kernel+test	28	0	0	1	0	0	2	16	9	0	0	0	-
+rust/crates/fold-persisted/src/durable_roots/fetch_step.rs	rust/crates/fold-persisted	kernel	14	12	0	0	0	0	0	0	0	2	12	0	w19_c12_steps
 rust/crates/fold-persisted/src/durable_roots/fetch_w39_step.rs	rust/crates/fold-persisted	kernel	3	2	0	0	0	0	0	0	0	1	2	0	w39_c04_steps
 rust/crates/fold-persisted/src/durable_roots/fork_catalog.rs	rust/crates/fold-persisted	kernel+test	9	3	0	0	0	0	0	0	4	2	3	0	fork_catalog
 rust/crates/fold-persisted/src/durable_roots/object_frame.rs	rust/crates/fold-persisted	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	root_frame

@@ -63364,6 +63364,7 @@
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::fits": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::minimum_needed": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::named_checkpoint": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+        "rtdb_fold_persisted::durable_roots::fetch::fetch_step::bounded_read_step": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::pause_duration": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::readback_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
         "rtdb_fold_persisted::durable_roots::fetch::fetch_step::retry_pause": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -69408,6 +69409,27 @@
           "file": "rust/crates/fold-persisted/src/catalog/successors/step.rs",
           "find": "pub(super) fn replacement_data<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {\n    match patch { Some(data) => Some(data), None => previous }\n}",
           "replace": "pub(super) fn replacement_data<T>(previous: Option<T>, patch: Option<T>) -> Option<T> {\n    match patch { Some(data) => Some(data), None => None }\n}"
+        },
+        "fold_bounded_read_timeout_absent": {
+          "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::bounded_read_step",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "Err(()) => Err(ReadFailure::TimedOut),",
+          "replace": "Err(()) => Ok(None),",
+          "defect": "Report a timed-out read as a missing root."
+        },
+        "fold_bounded_read_store_timeout": {
+          "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::bounded_read_step",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "Ok(Err(error)) => Err(ReadFailure::Store(error)),",
+          "replace": "Ok(Err(_error)) => Err(ReadFailure::TimedOut),",
+          "defect": "Replace a store failure with a timeout and lose its retry policy."
+        },
+        "fold_bounded_read_loses_image": {
+          "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::bounded_read_step",
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "Ok(Ok(image)) => Ok(image),",
+          "replace": "Ok(Ok(_image)) => Ok(None),",
+          "defect": "Report a successfully read image as absent."
         },
         "fold_persisted_pause_duration": {
           "function": "rtdb_fold_persisted::durable_roots::fetch::fetch_step::pause_duration",

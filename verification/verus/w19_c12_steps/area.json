@@ -17,6 +17,7 @@
   "required_functions": {
     "proof::laws::empty_list_covers_no_runs": "verification/verus/w19_c12_steps/laws.rs",
     "proof::laws::delay_cannot_evade_the_read_bound": "verification/verus/w19_c12_steps/laws.rs",
+    "proof::fetch_step::bounded_read_step": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::pause_duration": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::readback_matches": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
     "proof::fetch_step::named_checkpoint": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
@@ -96,6 +97,57 @@
       "defect": "An unread reply inherits the nonexecution guarantee of a rejected request.",
       "mutate": [{"file":"verification/verus/w19_c12_steps/laws.rs","find":"retired_wire_step::unread_effect_unknown(mode)","replace":"retired_wire_step::unread_effect_unknown(retired_wire_step::Check::Request)"}],
       "expect": [{"file":"verification/verus/w19_c12_steps/laws.rs","function":"an_unread_reply_never_proves_nonexecution","category":"assertion failed"}]
+    },
+    "fold_bounded_read_timeout_absent": {
+      "defect": "Report a timed-out read as a missing root.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "Err(()) => Err(ReadFailure::TimedOut),",
+          "replace": "Err(()) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "bounded_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_bounded_read_store_timeout": {
+      "defect": "Replace a store failure with a timeout and lose its retry policy.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "Ok(Err(error)) => Err(ReadFailure::Store(error)),",
+          "replace": "Ok(Err(_error)) => Err(ReadFailure::TimedOut),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "bounded_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fold_bounded_read_loses_image": {
+      "defect": "Report a successfully read image as absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "find": "Ok(Ok(image)) => Ok(image),",
+          "replace": "Ok(Ok(_image)) => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/fetch_step.rs",
+          "function": "bounded_read_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "fold_pause_duration": {
       "defect": "A requested pause is shortened to the minimum.",

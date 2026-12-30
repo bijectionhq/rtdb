@@ -29,6 +29,7 @@ use async_lock::Semaphore;
 use bijection_effects::Monotonic;
 use uuid::Uuid;
 
+use fetch_step::{ReadFailure, bounded_read_step};
 use super::root_evidence::reads_again;
 use super::{ColdImage, RootCut, RootNamed, malformed, object_keys_at, position_prefix, select_image};
 
@@ -93,10 +94,9 @@ impl ParentRoots {
         let clock = store.keys().monotonic().as_ref();
         let mut made = 1;
         loop {
-            let delay = match bounded(clock, stored(store, cut)).await {
-                Ok(Ok(image)) => return Ok(image),
-                Ok(Err(error)) => failed_read_delay(made, error)?,
-                Err(()) => timeout_delay(made)?,
+            let delay = match bounded_read_step(bounded(clock, stored(store, cut)).await) {
+                Ok(image) => return Ok(image),
+                Err(failure) => retry_delay(made, failure)?,
             };
             clock.sleep(delay).await;
             made += 1;
@@ -116,13 +116,22 @@ async fn bounded<T>(clock: &dyn Monotonic, read: impl Future<Output = T>) -> std
 
 fn unavailable(detail: &'static str) -> Anomaly { Anomaly::from_code(crate::errors::ROOT_FETCH_UNAVAILABLE, detail) }
 
-fn failed_read_delay(made: u32, error: Anomaly) -> Result<Duration> {
-    tracing::warn!(code = %error.code.name, "Root read failed");
-    read_delay(made, &error).ok_or(error)
+fn read_error(failure: ReadFailure<Anomaly>) -> Anomaly {
+    match failure {
+        ReadFailure::Store(error) => error,
+        ReadFailure::TimedOut => unavailable("A root read passed its bound"),
+    }
 }
 
-fn timeout_delay(made: u32) -> Result<Duration> {
-    reads_again(made, true).then_some(RETRY_DELAY).ok_or_else(|| unavailable("A root read passed its bound"))
+fn retry_delay(made: u32, failure: ReadFailure<Anomaly>) -> Result<Duration> {
+    let delay = match &failure {
+        ReadFailure::Store(error) => {
+            tracing::warn!(code = %error.code.name, "Root read failed");
+            read_delay(made, error)
+        }
+        ReadFailure::TimedOut => reads_again(made, true).then_some(RETRY_DELAY),
+    };
+    delay.ok_or_else(|| read_error(failure))
 }
 
 fn read_delay(made: u32, error: &Anomaly) -> Option<Duration> {
@@ -148,7 +157,7 @@ impl StoredRoots<'_> {
     /// [`ParentRoots::image`], from the store itself.
     pub async fn image(&self, cut: &RootCut) -> Result<Option<ColdImage>> {
         let read = bounded(self.0.keys().monotonic().as_ref(), stored(self.0, cut)).await;
-        read.unwrap_or_else(|_| Err(unavailable("A root read passed its bound")))
+        bounded_read_step(read).map_err(read_error)
     }
 
     /// [`ParentRoots::image_of_root`], from the store itself.
@@ -171,8 +180,7 @@ impl RootReadBack for StoredRoots<'_> {
             }
             Ok(Some(image.root))
         };
-        bounded(self.0.keys().monotonic().as_ref(), read).await
-            .unwrap_or_else(|_| Err(unavailable("A root read passed its bound")))
+        bounded_read_step(bounded(self.0.keys().monotonic().as_ref(), read).await).map_err(read_error)
     }
 }
 
@@ -203,6 +211,23 @@ mod tests {
 
     use super::*;
     use crate::durable_roots::{put_birth_root, tests::births};
+
+    #[test]
+    fn only_a_completed_empty_read_reports_an_absent_root() {
+        let classify = bounded_read_step::<u8, u8>;
+        assert_eq!(classify(Ok(Ok(Some(7)))), Ok(Some(7)));
+        assert_eq!(classify(Ok(Ok(None))), Ok(None));
+        assert_eq!(classify(Ok(Err(9))), Err(ReadFailure::Store(9)));
+        assert_eq!(classify(Err(())), Err(ReadFailure::TimedOut));
+    }
+
+    #[test]
+    fn root_read_exhaustion_preserves_the_store_error_and_limits_timeouts() {
+        assert_eq!(retry_delay(1, ReadFailure::TimedOut).unwrap(), RETRY_DELAY);
+        assert_eq!(retry_delay(2, ReadFailure::TimedOut).unwrap_err().code, crate::errors::ROOT_FETCH_UNAVAILABLE);
+        let error = malformed("invalid root");
+        assert_eq!(retry_delay(2, ReadFailure::Store(error.clone())).unwrap_err(), error);
+    }
 
     #[test]
     fn a_zero_digest_only_omits_a_checkpoint_of_the_requested_database() {

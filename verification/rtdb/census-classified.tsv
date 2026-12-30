@@ -13752,19 +13752,19 @@ rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	bytes	shell	writes t
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	cut	shell	Converts the three slices from cut_fields to a UUID, big-endian position and digest.
 rust/crates/fold-persisted/src/durable_roots/basis_codec.rs	read	shell	reads the checkpoint behind the tag that stated_by names
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	cached	shell	builds an empty parent cache with bounded permits
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	failed_read_delay	shell	Logs the failure and returns the original anomaly when read_delay refuses another attempt.
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	image	shell	answers from the cache or the bounded read of the store
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	image	shell	Serves remembered images or uses bounded_read_step for the direct store result.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	image_of_root	shell	Resolves the installed name with named_cut and passes the image to required.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	insert	shell	charges the root and encoded basis before cache insertion
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	named_cut	shell	keeps the cut whose digest names a root
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	read	shell	Acquires a permit and drives bounded reads with delays selected by failed_read_delay and timeout_delay.
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_back	shell	boxes the read; proof judges what it gave
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	read	shell	Holds a permit while bounded_read_step distinguishes a completed read from a failure passed to retry_delay.
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_back	shell	Delegates to the bound store or checks the named image with readback_matches and passes the bounded result to bounded_read_step.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_delay	shell	converts the bounded pause decision to a duration
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_error	shell	Preserves a store anomaly and constructs ROOT_FETCH_UNAVAILABLE only for a timeout.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	read_objects	shell	binds the store once and translates rebinding failure
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	remembered	shell	reads the cached root under the cache mutex
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	required	shell	Wraps an absent named image as a missing object at the cut prefix.
+rust/crates/fold-persisted/src/durable_roots/fetch.rs	retry_delay	shell	Logs store failures, consults read_delay or reads_again and passes exhaustion to read_error.
 rust/crates/fold-persisted/src/durable_roots/fetch.rs	stored	shell	selects a matching stored image and decodes its checkpoint
-rust/crates/fold-persisted/src/durable_roots/fetch.rs	timeout_delay	shell	Applies reads_again to the elapsed read and reports exhaustion as unavailable.
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_cold	shell	projects only the direct checkpoint for parked_checkpoint and stores the owned image under that checkpoint
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_object	shell	claims the object, reads the register for can_put and issues the write only on admission
 rust/crates/fold-persisted/src/durable_roots/publication.rs	put_root	shell	uses same_root for staged and certified identities and packages the claim after put_object returns

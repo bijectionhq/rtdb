@@ -6,6 +6,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+pub(super) enum ReadFailure<E> {
+    Store(E),
+    TimedOut,
+}
+
+/// Only a completed store read can report that a root is absent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == Ok(None) <==> reply == Ok(Ok(None)),
+    match reply {
+        Ok(Ok(image)) => out == Ok(image),
+        Ok(Err(error)) => out == Err(ReadFailure::Store(error)),
+        Err(()) => out == Err(ReadFailure::TimedOut),
+    },
+))]
+pub(super) fn bounded_read_step<T, E>(reply: Result<Result<Option<T>, E>, ()>) -> Result<Option<T>, ReadFailure<E>> {
+    match reply {
+        Ok(Ok(image)) => Ok(image),
+        Ok(Err(error)) => Err(ReadFailure::Store(error)),
+        Err(()) => Err(ReadFailure::TimedOut),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures pause is Stop ==> out is None,
         pause is Minimum ==> out == Some(minimum),
