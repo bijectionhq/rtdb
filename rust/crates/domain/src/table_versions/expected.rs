@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 /// One entry of an expectation: a table, and the version that it must have. Without a version the entry observes the table
 /// and checks nothing.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct TableExpectation {
     pub table: TableRef,
@@ -20,7 +20,7 @@ pub struct TableExpectation {
 
 /// What a caller expects of the versions that a read or a fresh write decision is judged under: each version it names must
 /// be the one in force. A table that no commit wrote has version 0.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct VersionExpectation {
     pub catalog: Option<u64>,
@@ -29,7 +29,7 @@ pub struct VersionExpectation {
 }
 
 /// The versions that a checked expectation observed: that of the catalog and of the erases, and one per table in its order.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ObservedVersions {
     pub catalog: u64,
@@ -39,7 +39,7 @@ pub struct ObservedVersions {
 }
 
 /// The versions of an expectation that differed: that of the catalog, that of the erases, and the places of the tables.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct VersionChange {
     pub catalog: bool,
