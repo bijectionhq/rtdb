@@ -11338,6 +11338,7 @@ rust/crates/storage-encoding/src/keyed_step.rs	w19_c03_steps	verus	keep	r-w1-cor
 rust/crates/scalar/src/lawful_keys.rs	adapter_submit_judge	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for submission windows	design	active
 rust/crates/scalar/src/lawful_keys.rs	batch_key	verus	keep	r-w2-fold	Table references compare by schema and table name for batch placement and receipt identification	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/scalar/src/lawful_keys.rs	clock_policy	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for clock policy floors and windows	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/scalar/src/lawful_keys.rs	cold_skip	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	decided_once	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for retry decisions	inferred	active
@@ -11376,11 +11377,15 @@ rust/crates/scalar/src/lawful_keys.rs	page_times	verus	keep	r-w2-fold	Lift signe
 rust/crates/scalar/src/lawful_keys.rs	pin_charge	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for pin lifetimes and settlement fences	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	read_caps	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for snapshot read caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	receipt_lifetime	verus	keep	r-w1-log-link	Lift the order of signed microseconds to timestamps for checkpoint receipt lifetimes	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	relay_witness	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for relay witness bounds	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	replayed_witness	verus	keep	r-w1-log-link	Lift the order of signed microseconds to timestamps for replayed head witnesses	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	reply_inputs	verus	keep	r-w10-system	Lift the order of signed microseconds to timestamps for reply retry identities	inferred	active
+rust/crates/scalar/src/lawful_keys.rs	retained_watch_ack	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for pending retry slots and timed cuts	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	retry_identity	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for persisted retry witnesses	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	revocation_fold	verus	keep	r-w1-core	The revocation fold uses the shipped UUID equality and lexicographic principal order [spec/trust.allium]	design	active
 rust/crates/scalar/src/lawful_keys.rs	row_span	verus	keep	r-w1-core	Lift the order of signed microseconds to timestamps for row lifetime bounds	design	active
 rust/crates/scalar/src/lawful_keys.rs	section_order	verus	keep	r-w1-core	The order of the names of index sections, by which the maps of the text statistics answer (section_order)	design	active
+rust/crates/scalar/src/lawful_keys.rs	segment_collection	verus	keep	r-w3-reclaim	Lift the order of signed microseconds to timestamps for journal expiry at the witnessed floor	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	settled_values	verus	keep	r-w2-fold	Lift signed microsecond ordering to timestamps for inherited file caps	inferred	active
 rust/crates/scalar/src/lawful_keys.rs	shown_fragments	verus	keep	r-w2-fold	Lift the order of signed microseconds to timestamps for visible version fragments	design	active
 rust/crates/scalar/src/lawful_keys.rs	signed_header	verus	keep	r-w1-core	Lift signed microsecond order to timestamps for continuing frame headers	inferred	active
@@ -11916,6 +11921,7 @@ rust/crates/scalar/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end 
 rust/crates/scalar/src/timestamp.rs	written_valid_time	verus	keep	r-w1-core	Shared input of written_valid_time: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	adapter_submit_judge	verus	keep	r-w1-core	Compare timestamps by signed microseconds for submission windows	design	active
 rust/crates/scalar/src/timestamp_order.rs	bound_erases	verus	keep	r-w2-fold	A walk over the ledger entries of a table hides just what an entry takes from the receiving history	design	active
+rust/crates/scalar/src/timestamp_order.rs	clock_policy	verus	keep	r-w1-core	Compare timestamps by signed microseconds for clock policy floors and windows	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 rust/crates/scalar/src/timestamp_order.rs	cold_skip	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	decided_once	verus	keep	r-w1-core	Compare timestamps by signed microseconds for retry decisions	inferred	active
@@ -11933,9 +11939,13 @@ rust/crates/scalar/src/timestamp_order.rs	page_times	verus	keep	r-w2-fold	Compar
 rust/crates/scalar/src/timestamp_order.rs	pin_charge	verus	keep	r-w1-core	Compare timestamps by signed microseconds for pin lifetimes and settlement fences	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	read_caps	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for snapshot read caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	receipt_lifetime	verus	keep	r-w1-log-link	Compare timestamps by signed microseconds for checkpoint receipt lifetimes	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	relay_witness	verus	keep	r-w1-core	Compare timestamps by signed microseconds for relay witness bounds	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	replayed_witness	verus	keep	r-w1-log-link	Compare timestamps by signed microseconds for replayed head witnesses	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	reply_inputs	verus	keep	r-w10-system	Compare timestamps by signed microseconds for reply retry identities	inferred	active
+rust/crates/scalar/src/timestamp_order.rs	retained_watch_ack	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for pending retry slots and timed cuts	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	retry_identity	verus	keep	r-w1-core	Compare timestamps by signed microseconds for persisted retry witnesses	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	row_span	verus	keep	r-w1-core	Compare timestamps by signed microseconds for row lifetime bounds	design	active
+rust/crates/scalar/src/timestamp_order.rs	segment_collection	verus	keep	r-w3-reclaim	Compare timestamps by signed microseconds for journal expiry at the witnessed floor	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	settled_values	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for inherited file caps	inferred	active
 rust/crates/scalar/src/timestamp_order.rs	shown_fragments	verus	keep	r-w2-fold	Compare timestamps by signed microseconds for visible version fragments	design	active
 rust/crates/scalar/src/timestamp_order.rs	signed_header	verus	keep	r-w1-core	Compare timestamps by signed microseconds for continuing frame headers	inferred	active
