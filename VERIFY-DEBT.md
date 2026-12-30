@@ -890,6 +890,9 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings): challenge 39 writer burst decisions (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py writer_burst --full-controls`.
+  Confirm each mutation fails only the named function's postcondition.
+
 - [ ] **test(bindings): challenge 30 more writer flow decisions and correct the full-table cut control (2026-12-30)** Central verification remains pending for `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py flow_step --full-controls`.
   Confirm each mutation fails only its named postcondition.
   The corrected full-table mutation should allow an early cut at `live = early < normal` with `taken = limit > 0`.
