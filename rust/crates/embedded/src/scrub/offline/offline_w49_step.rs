@@ -7,8 +7,7 @@
 use vstd::prelude::*;
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum ScrubSeverity {
     Error,
@@ -17,7 +16,7 @@ pub enum ScrubSeverity {
 }
 
 /// Structural findings only. An intact envelope can still fail authentication.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ScrubIssue<E, D> {
     Io(E),
     /// The log at `log/` is open, or damaged as told.
@@ -34,7 +33,7 @@ pub enum ScrubIssue<E, D> {
     OrphanImage,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Eq, PartialEq))]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScrubFinding<P, E, D> {
     /// Relative to the requested directory. A dot denotes the directory itself.
     pub file: P,

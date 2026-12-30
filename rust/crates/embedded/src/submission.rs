@@ -9,7 +9,7 @@ use vstd::prelude::*;
 
 /// Why a submission could not deliver a live reply.
 /// Keep the retry identity even when this particular attempt did not publish anything.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[derive(Debug)]
 pub(crate) enum SubmitError<R, C, L, T, E, A> {
     /// The submission names the table that only [`crate::Standalone::install_page`] writes.
     Reserved,

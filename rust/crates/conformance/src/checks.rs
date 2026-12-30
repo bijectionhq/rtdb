@@ -420,8 +420,7 @@ pub(crate) fn pinned_floor(floor: u64, requested: u64, birth: u64, clamp: Option
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 pub enum EventKind {
     InstantSeries,
