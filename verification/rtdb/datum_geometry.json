@@ -920,15 +920,15 @@
     "swap_preserves_orientation": {
       "function": "bijection_geometry::arcs::signs::swapped",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "    ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z),\n",
-      "replace": "    ensures (s.turn)(x, z, y) == (s.turn)(x, y, z),\n",
+      "find": "pub(crate) proof fn swapped<P>(s: Space<P>, x: int, y: int, z: int)\n    requires space_axioms(s),\n    ensures (s.turn)(x, z, y) == -(s.turn)(x, y, z),\n",
+      "replace": "pub(crate) proof fn swapped<P>(s: Space<P>, x: int, y: int, z: int)\n    requires space_axioms(s),\n    ensures (s.turn)(x, z, y) == (s.turn)(x, y, z),\n",
       "defect": "Preserve the turn sign when exchanging two vertices."
     },
     "second_turn_keeps_sign": {
       "function": "bijection_geometry::arcs::signs::four_turns",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "        (s.turn)(c, b, d) == -(s.turn)(c, d, b),\n",
-      "replace": "        (s.turn)(c, b, d) == (s.turn)(c, d, b),\n",
+      "find": "proof fn four_turns<P>(s: Space<P>, a: int, b: int, c: int, d: int)\n    requires space_axioms(s),\n    ensures\n        (s.turn)(a, c, b) == -(s.turn)(a, b, c),\n        (s.turn)(c, b, d) == -(s.turn)(c, d, b),\n",
+      "replace": "proof fn four_turns<P>(s: Space<P>, a: int, b: int, c: int, d: int)\n    requires space_axioms(s),\n    ensures\n        (s.turn)(a, c, b) == -(s.turn)(a, b, c),\n        (s.turn)(c, b, d) == (s.turn)(c, d, b),\n",
       "defect": "Keep the sign when reversing the second triangle."
     },
     "curve_decodes_orientation": {
@@ -1214,15 +1214,15 @@
     "spatial_tree_double_small_tile": {
       "function": "bijection_geometry::spatial_tree::tiles::tile_of",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "        return 16;\n",
-      "replace": "        return 32;\n",
+      "find": "        return 16;\n    }\n",
+      "replace": "        return 32;\n    }\n",
       "defect": "Choose two groups when the entire level fits in one."
     },
     "spatial_tree_repeat_right_id": {
       "function": "bijection_geometry::spatial_tree::tiles::merge",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "            out.push(ids[j]);\n",
-      "replace": "            out.push(ids[mid]);\n",
+      "find": "            out.push(ids[j]);\n            j += 1;\n",
+      "replace": "            out.push(ids[mid]);\n            j += 1;\n",
       "defect": "Repeat the first ID of the right run as its cursor advances."
     },
     "spatial_tree_empty_initial_run": {
@@ -1235,8 +1235,8 @@
     "spatial_tree_repeat_tile_id": {
       "function": "bijection_geometry::spatial_tree::tiles::arrange_part",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "        ids[from + at] = run[at];\n",
-      "replace": "        ids[from + at] = run[0];\n",
+      "find": "    while at < run.len() {\n        ids[from + at] = run[at];\n        at += 1;\n    }\n",
+      "replace": "    while at < run.len() {\n        ids[from + at] = run[0];\n        at += 1;\n    }\n",
       "defect": "Overwrite the entire tile with the first sorted ID."
     },
     "spatial_tree_zero_tile": {
@@ -1249,8 +1249,8 @@
     "spatial_tree_discard_arranged": {
       "function": "bijection_geometry::spatial_tree::tiles::ByMiddles::arrange",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "        arrange_part(nodes, ids, from, to, across);\n",
-      "replace": "        arrange_part(nodes, ids, from, to, across);\n        ids.clear();\n",
+      "find": "    fn arrange(&mut self, nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) -> Result<(), E> {\n        match self.0.sort(to - from) { Ok(()) => {}, Err(error) => return Err(error) }\n        arrange_part(nodes, ids, from, to, across);\n        Ok(())\n    }\n",
+      "replace": "    fn arrange(&mut self, nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) -> Result<(), E> {\n        match self.0.sort(to - from) { Ok(()) => {}, Err(error) => return Err(error) }\n        arrange_part(nodes, ids, from, to, across);\n        ids.clear();\n        Ok(())\n    }\n",
       "defect": "Drop all level IDs after arranging a tile."
     },
     "spatial_tree_seed_search": {
@@ -1319,8 +1319,8 @@
     "a_closed_box_ignores_the_north_pole": {
       "function": "bijection_geometry::predicates::places::box_has",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "    spanned(area[0], area[2], x)\n        || at_most(POLE, y)\n        || at_most(y, south)\n        || at_most(HALF_TURN, x) && spanned(area[0], area[2], west)\n        || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)\n",
-      "replace": "    spanned(area[0], area[2], x)\n        || at_most(y, south)\n        || at_most(HALF_TURN, x) && spanned(area[0], area[2], west)\n        || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)\n"
+      "find": "    spanned(area[0], area[2], x)\n        || at_most(POLE, y)\n        || at_most(y, south)\n",
+      "replace": "    spanned(area[0], area[2], x)\n        || at_most(y, south)\n"
     },
     "push_requires_prior_membership": {
       "function": "bijection_geometry::spatial_tree::nodes::pushed_members",
@@ -1465,15 +1465,15 @@
     "seam_point_kept": {
       "function": "bijection_geometry::arcs::seam::one_more",
       "file": "datum/geometry/src/arcs/seam.rs",
-      "find": "        off_seam(e, positions.push(p)) == if on_seam_of(e, p) { off_seam(e, positions) } else { off_seam(e, positions).push(p) },\n",
-      "replace": "        off_seam(e, positions.push(p)) == off_seam(e, positions).push(p),\n",
+      "find": "proof fn one_more(e: Ends, positions: Seq<Pos>, p: Pos)\n    ensures\n        off_seam(e, positions.push(p)) == if on_seam_of(e, p) { off_seam(e, positions) } else { off_seam(e, positions).push(p) },\n",
+      "replace": "proof fn one_more(e: Ends, positions: Seq<Pos>, p: Pos)\n    ensures\n        off_seam(e, positions.push(p)) == off_seam(e, positions).push(p),\n",
       "defect": "Retains a newly appended point on the seam."
     },
     "exposure_forgets_prior_drawing": {
       "function": "bijection_geometry::topology::exposed::one_more",
       "file": "datum/geometry/src/topology/exposed.rs",
-      "find": "        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn),\n",
-      "replace": "        drawn_before(seen.push(other)) == other.drawn,\n",
+      "find": "proof fn one_more(own: Option<bool>, seen: Seq<Beside>, other: Beside)\n    ensures\n        forall|left: bool| #[trigger] has_area(own, seen.push(other), left) == (has_area(own, seen, left) || other.inside_left == Some(left)),\n        drawn_before(seen.push(other)) == (drawn_before(seen) || other.drawn),\n",
+      "replace": "proof fn one_more(own: Option<bool>, seen: Seq<Beside>, other: Beside)\n    ensures\n        forall|left: bool| #[trigger] has_area(own, seen.push(other), left) == (has_area(own, seen, left) || other.inside_left == Some(left)),\n        drawn_before(seen.push(other)) == other.drawn,\n",
       "defect": "Lets an undrawn neighbour erase a previous drawing."
     },
     "run_excludes_right_endpoint": {
@@ -1500,8 +1500,8 @@
     "a_closed_box_loses_the_opposite_name_of_the_seam": {
       "function": "bijection_geometry::predicates::places::box_has",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "    spanned(area[0], area[2], x)\n        || at_most(POLE, y)\n        || at_most(y, south)\n        || at_most(HALF_TURN, x) && spanned(area[0], area[2], west)\n        || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)\n",
-      "replace": "    spanned(area[0], area[2], x)\n        || at_most(POLE, y)\n        || at_most(y, south)\n        || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)\n"
+      "find": "        || at_most(HALF_TURN, x) && spanned(area[0], area[2], west)\n        || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)\n",
+      "replace": "        || at_most(x, west) && spanned(area[0], area[2], HALF_TURN)\n"
     },
     "a_common_vertex_is_a_crossing": {
       "function": "bijection_geometry::arcs::signs::crossing",
@@ -1518,14 +1518,14 @@
     "a_direction_is_on_the_opposite_face": {
       "function": "bijection_geometry::cells::faces::face_of",
       "file": "datum/geometry/src/cells/faces.rs",
-      "find": "pub(super) fn face_of(v: [f64; 3]) -> u8 {\n    let m = [without_sign(v[0]), without_sign(v[1]), without_sign(v[2])];\n    let axis: usize = if is_above(m[0], m[1]) {\n        if is_above(m[0], m[2]) { 0 } else { 2 }\n    } else if is_above(m[1], m[2]) {\n        1\n    } else {\n        2\n    };\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(magnitudes(v@, m@));\n        if number(m@[0]) && number(m@[1]) && number(m@[2]) {\n            one_is_at_most(m@[0], m@[1]);\n            one_is_at_most(m@[1], m@[2]);\n            one_is_at_most(m@[0], m@[2]);\n            if above(m@[0], m@[1]) {\n                if !above(m@[0], m@[2]) { in_order(m@[1], m@[0], m@[2]); }\n            } else if !above(m@[1], m@[2]) {\n                in_order(m@[0], m@[1], m@[2]);\n            }\n            assert(longest(m@, axis as int));\n        }\n    }\n    if is_above(0.0, v[axis]) { axis as u8 + 3 } else { axis as u8 }\n}\n",
-      "replace": "pub(super) fn face_of(v: [f64; 3]) -> u8 {\n    let m = [without_sign(v[0]), without_sign(v[1]), without_sign(v[2])];\n    let axis: usize = if is_above(m[0], m[1]) {\n        if is_above(m[0], m[2]) { 0 } else { 2 }\n    } else if is_above(m[1], m[2]) {\n        1\n    } else {\n        2\n    };\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert(magnitudes(v@, m@));\n        if number(m@[0]) && number(m@[1]) && number(m@[2]) {\n            one_is_at_most(m@[0], m@[1]);\n            one_is_at_most(m@[1], m@[2]);\n            one_is_at_most(m@[0], m@[2]);\n            if above(m@[0], m@[1]) {\n                if !above(m@[0], m@[2]) { in_order(m@[1], m@[0], m@[2]); }\n            } else if !above(m@[1], m@[2]) {\n                in_order(m@[0], m@[1], m@[2]);\n            }\n            assert(longest(m@, axis as int));\n        }\n    }\n    if is_above(v[axis], 0.0) { axis as u8 + 3 } else { axis as u8 }\n}\n"
+      "find": "    if is_above(0.0, v[axis]) { axis as u8 + 3 } else { axis as u8 }\n",
+      "replace": "    if is_above(v[axis], 0.0) { axis as u8 + 3 } else { axis as u8 }\n"
     },
     "a_distance_is_sought_without_its_slack": {
       "function": "bijection_geometry::predicates::reach::CoverPredicate::reach",
       "file": "datum/geometry/src/predicates/reach.rs",
-      "find": "            Self::Within { distance_m } => raised(distance_m, distance_slack(distance_m)),\n        }\n    }\n",
-      "replace": "            Self::Within { distance_m } => distance_m,\n        }\n    }\n"
+      "find": "            Self::Within { distance_m } => raised(distance_m, distance_slack(distance_m)),\n",
+      "replace": "            Self::Within { distance_m } => distance_m,\n"
     },
     "a_hole_keeps_its_inside": {
       "function": "bijection_geometry::regions::RingInfo::interior_left",
@@ -5233,8 +5233,8 @@
     "a_cut_is_seen_from_the_east_alone": {
       "function": "bijection_geometry::arcs::seam::Ends::two_sides",
       "file": "datum/geometry/src/arcs/seam.rs",
-      "find": "    pub(crate) fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {\n        let eastern = self.side(a.0, true) && self.side(a.1, true) && self.side(b.0, false) && self.side(b.1, false);\n        let western = self.side(a.0, false) && self.side(a.1, false) && self.side(b.0, true) && self.side(b.1, true);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert(eastern == (along(*self, a, true) && along(*self, b, false)));\n            assert(western == (along(*self, a, false) && along(*self, b, true)));\n        }\n        eastern || western\n    }\n",
-      "replace": "    pub(crate) fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {\n        let eastern = self.side(a.0, true) && self.side(a.1, true) && self.side(b.0, false) && self.side(b.1, false);\n        let western = self.side(a.0, false) && self.side(a.1, false) && self.side(b.0, true) && self.side(b.1, true);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert(eastern == (along(*self, a, true) && along(*self, b, false)));\n            assert(western == (along(*self, a, false) && along(*self, b, true)));\n        }\n        eastern\n    }\n",
+      "find": "        eastern || western\n",
+      "replace": "        eastern\n",
       "defect": "Misses a cut whose first edge runs along the western side."
     },
     "a_lower_position_is_level": {
@@ -5254,64 +5254,64 @@
     "the_fourth_end_is_read_as_the_third": {
       "function": "bijection_geometry::arcs::signs::point_of",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "        MeetPoint::D => d,\n        MeetPoint::Crossing(p) => p,\n",
-      "replace": "        MeetPoint::D => c,\n        MeetPoint::Crossing(p) => p,\n",
+      "find": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,\n        MeetPoint::C => c,\n        MeetPoint::D => d,\n        MeetPoint::Crossing(p) => p,\n    }\n}\n",
+      "replace": "fn point_of<'a, P>(m: &'a MeetPoint<P>, a: &'a P, b: &'a P, c: &'a P, d: &'a P) -> &'a P {\n    match m {\n        MeetPoint::A => a,\n        MeetPoint::B => b,\n        MeetPoint::C => c,\n        MeetPoint::D => c,\n        MeetPoint::Crossing(p) => p,\n    }\n}\n",
       "defect": "Gives the third end where two arcs meet at the fourth."
     },
     "geometry_drop_distinct_direction": {
       "function": "bijection_geometry::arcs::signs::add",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "        if same_ray {\n",
-      "replace": "        if !same_ray {\n",
+      "find": "        let existing = point_of(&found[i], a, b, c, d);\n        let (next, same_ray) = (by.coincide)(state, p, existing)?;\n        state = next;\n        if same_ray {\n",
+      "replace": "        let existing = point_of(&found[i], a, b, c, d);\n        let (next, same_ray) = (by.coincide)(state, p, existing)?;\n        state = next;\n        if !same_ray {\n",
       "defect": "Discards a new meeting direction when it differs from the first recorded ray."
     },
     "geometry_any_crossing_is_odd": {
       "function": "bijection_geometry::arcs::signs::crosses_oddly",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "        yes = yes != crossed;\n",
-      "replace": "        yes = yes || crossed;\n",
+      "find": "        state = next;\n        yes = yes != crossed;\n        i += 1;\n",
+      "replace": "        state = next;\n        yes = yes || crossed;\n        i += 1;\n",
       "defect": "Leaves the parity odd after a second crossing."
     },
     "geometry_skip_vertex_crossing": {
       "function": "bijection_geometry::arcs::signs::edge_or_vertex_crossing",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "    if sign < 0 {\n        return Ok((state, false));\n    }\n",
-      "replace": "    if sign <= 0 {\n        return Ok((state, false));\n    }\n",
+      "find": "    let (state, sign) = crossing(a, b, c, d, state, by)?;\n    if sign < 0 {\n        return Ok((state, false));\n    }\n",
+      "replace": "    let (state, sign) = crossing(a, b, c, d, state, by)?;\n    if sign <= 0 {\n        return Ok((state, false));\n    }\n",
       "defect": "Rejects all shared vertices before applying the vertex crossing rule."
     },
     "geometry_reverse_reference_side": {
       "function": "bijection_geometry::arcs::signs::has_on_its_left",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "    Ok((state, inside != crossed))\n",
-      "replace": "    Ok((state, inside == crossed))\n",
+      "find": "    Ok((state, inside != crossed))\n}\n",
+      "replace": "    Ok((state, inside == crossed))\n}\n",
       "defect": "Reverses the side carried from the chosen corner to the reference."
     },
     "geometry_keep_left_after_crossing": {
       "function": "bijection_geometry::arcs::signs::located",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "    Ok((state, Some(left != crossed)))\n",
-      "replace": "    Ok((state, Some(left || crossed)))\n",
+      "find": "    let (state, crossed) = crosses_oddly(reference, p, chain, state, by)?;\n    Ok((state, Some(left != crossed)))\n}\n",
+      "replace": "    let (state, crossed) = crosses_oddly(reference, p, chain, state, by)?;\n    Ok((state, Some(left || crossed)))\n}\n",
       "defect": "Keeps a point on the left after an odd crossing from a left reference."
     },
     "geometry_crossing_at_endpoint": {
       "function": "bijection_geometry::arcs::signs::meet",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "        found.push(MeetPoint::Crossing(p));\n",
-      "replace": "        found.push(MeetPoint::A);\n",
+      "find": "        let (next, p) = (by.crossing_point)(state, a, b, c, d)?;\n        state = next;\n        found.push(MeetPoint::Crossing(p));\n",
+      "replace": "        let (next, p) = (by.crossing_point)(state, a, b, c, d)?;\n        state = next;\n        found.push(MeetPoint::A);\n",
       "defect": "Reports the first endpoint as the interior crossing of two arcs."
     },
     "geometry_unanimous_turns": {
       "function": "bijection_geometry::arcs::signs::ordered_ccw",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "    Ok((state, count >= 2))\n",
-      "replace": "    Ok((state, count >= 3))\n",
+      "find": "    if aoc > 0 {\n        count += 1;\n    }\n    Ok((state, count >= 2))\n}\n",
+      "replace": "    if aoc > 0 {\n        count += 1;\n    }\n    Ok((state, count >= 3))\n}\n",
       "defect": "Rejects counterclockwise order when exactly two turns qualify."
     },
     "geometry_degenerate_vertex_crossing": {
       "function": "bijection_geometry::arcs::signs::vertex_crossing",
       "file": "datum/geometry/src/arcs/signs.rs",
-      "find": "    if ab { return Ok((state, false)); }\n",
-      "replace": "    if ab { return Ok((state, true)); }\n",
+      "find": "    let (state, ab) = (by.same)(state, a, b)?;\n    if ab { return Ok((state, false)); }\n",
+      "replace": "    let (state, ab) = (by.same)(state, a, b)?;\n    if ab { return Ok((state, true)); }\n",
       "defect": "Counts a zero-length first arc as a crossing."
     },
     "geometry_omit_fourth_side": {
@@ -5457,8 +5457,8 @@
     "a_longitude_is_read_as_a_latitude": {
       "function": "bijection_geometry::boxes::on_earth",
       "file": "datum/geometry/src/boxes.rs",
-      "find": "pub(crate) fn on_earth(x: f64, y: f64) -> bool {\n    let all = [lowered(0.0, HALF_TURN), lowered(0.0, POLE), HALF_TURN, POLE];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(earth(all)); }\n    holds(&all, x, y)\n}\n",
-      "replace": "pub(crate) fn on_earth(x: f64, y: f64) -> bool {\n    let all = [lowered(0.0, HALF_TURN), lowered(0.0, POLE), HALF_TURN, POLE];\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(earth(all)); }\n    holds(&all, y, x)\n}\n",
+      "find": "    holds(&all, x, y)\n",
+      "replace": "    holds(&all, y, x)\n",
       "defect": "Reads a longitude as a latitude."
     },
     "a_box_above_another_meets_it": {
@@ -5513,8 +5513,8 @@
     "a_level_is_counted_from_the_leaves": {
       "function": "bijection_geometry::cells::id::CellId::level",
       "file": "datum/geometry/src/cells/curve.rs",
-      "find": "    pub fn level(self) -> u32 {\n        let bit = self.lsb();\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            lowest(self.id());\n            axiom_u64_trailing_zeros(bit);\n            let zeros = u64_trailing_zeros(bit) as u64;\n            assert(zeros <= 54 && bit == 1u64 << sub(54, mul(2, sub(27, zeros / 2)))) by (bit_vector)\n                requires\n                    (bit >> zeros) & 1 == 1, zeros <= 63, bit & sub(bit, 1) == 0, bit & 0x0055_5555_5555_5555u64 == bit;\n        }\n        MAX_LEVEL - bit.trailing_zeros() / 2\n    }\n",
-      "replace": "    pub fn level(self) -> u32 {\n        let bit = self.lsb();\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            lowest(self.id());\n            axiom_u64_trailing_zeros(bit);\n            let zeros = u64_trailing_zeros(bit) as u64;\n            assert(zeros <= 54 && bit == 1u64 << sub(54, mul(2, sub(27, zeros / 2)))) by (bit_vector)\n                requires\n                    (bit >> zeros) & 1 == 1, zeros <= 63, bit & sub(bit, 1) == 0, bit & 0x0055_5555_5555_5555u64 == bit;\n        }\n        bit.trailing_zeros() / 2\n    }\n",
+      "find": "        MAX_LEVEL - bit.trailing_zeros() / 2\n",
+      "replace": "        bit.trailing_zeros() / 2\n",
       "defect": "Counts the level of a cell from the leaves and not from the face."
     },
     "a_cell_is_told_as_a_leaf": {
@@ -5688,8 +5688,8 @@
     "a_distance_is_judged_without_its_slack": {
       "function": "bijection_geometry::predicates::places::reaches",
       "file": "datum/geometry/src/predicates/places.rs",
-      "find": "pub(crate) fn reaches(distance: f64, slack: f64, limit: f64) -> bool {\n    let nearest = lowered(distance, slack);\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        if number(distance) && margin(slack) && distance.ieee_le(limit) { in_order(nearest, distance, limit); }\n    }\n    at_most(nearest, limit)\n}\n",
-      "replace": "pub(crate) fn reaches(distance: f64, slack: f64, limit: f64) -> bool {\n    let nearest = lowered(distance, slack);\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        if number(distance) && margin(slack) && distance.ieee_le(limit) { in_order(nearest, distance, limit); }\n    }\n    at_most(distance, limit)\n}\n",
+      "find": "    at_most(nearest, limit)\n",
+      "replace": "    at_most(distance, limit)\n",
       "defect": "Judges a computed distance as if it were exact."
     },
     "an_accepted_distance_ends_the_search": {
@@ -5737,8 +5737,8 @@
     "a_key_loses_its_cell": {
       "function": "bijection_geometry::spatial_key::key_raw",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "fn key_raw(class: u8, raw: u64) -> i64 {\n    let bits = class as u64;\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert((bits << 58u32) | raw == add(mul(bits, 0x0400_0000_0000_0000), raw)\n            && mul(bits, 0x0400_0000_0000_0000) <= 0x3c00_0000_0000_0000u64) by (bit_vector)\n            requires bits < 16, raw < 0x0400_0000_0000_0000u64;\n    }\n    ((bits << cells::ID_BITS) | raw) as i64\n}\n",
-      "replace": "fn key_raw(class: u8, raw: u64) -> i64 {\n    let bits = class as u64;\n    #[cfg(verus_keep_ghost)]\n    proof! {\n        assert((bits << 58u32) | raw == add(mul(bits, 0x0400_0000_0000_0000), raw)\n            && mul(bits, 0x0400_0000_0000_0000) <= 0x3c00_0000_0000_0000u64) by (bit_vector)\n            requires bits < 16, raw < 0x0400_0000_0000_0000u64;\n    }\n    (bits << cells::ID_BITS) as i64\n}\n",
+      "find": "    ((bits << cells::ID_BITS) | raw) as i64\n",
+      "replace": "    (bits << cells::ID_BITS) as i64\n",
       "defect": "Gives all cells of a class one key."
     },
     "descendants_begin_at_the_cell": {
@@ -5765,15 +5765,15 @@
     "an_edge_has_no_area_on_its_left": {
       "function": "bijection_geometry::topology::exposed::Sides::new",
       "file": "datum/geometry/src/topology/exposed.rs",
-      "find": "        Self { left: matches!(own, Some(true)), right: matches!(own, Some(false)), drawn: false }\n",
-      "replace": "        Self { left: false, right: matches!(own, Some(false)), drawn: false }\n",
+      "find": "    pub(super) fn new(own: Option<bool>) -> Self {\n        Self { left: matches!(own, Some(true)), right: matches!(own, Some(false)), drawn: false }\n    }\n",
+      "replace": "    pub(super) fn new(own: Option<bool>) -> Self {\n        Self { left: false, right: matches!(own, Some(false)), drawn: false }\n    }\n",
       "defect": "Forgets the area on the left of an edge."
     },
     "a_drawn_piece_is_drawn_again": {
       "function": "bijection_geometry::topology::exposed::Sides::with",
       "file": "datum/geometry/src/topology/exposed.rs",
-      "find": "        Self {\n            left: self.left || matches!(other.inside_left, Some(true)),\n            right: self.right || matches!(other.inside_left, Some(false)),\n            drawn: self.drawn || other.drawn,\n        }\n",
-      "replace": "        Self {\n            left: self.left || matches!(other.inside_left, Some(true)),\n            right: self.right || matches!(other.inside_left, Some(false)),\n            drawn: other.drawn,\n        }\n",
+      "find": "            drawn: self.drawn || other.drawn,\n",
+      "replace": "            drawn: other.drawn,\n",
       "defect": "Forgets that an earlier edge draws the piece."
     },
     "geometry_inner_encloses_outer": {
@@ -6024,239 +6024,239 @@
     "geometry_topology_matrix_predicate_apart": {
       "function": "bijection_geometry::topology::matrix::Predicate::apart",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "Self::Equals => left_empty && right_empty,",
-      "replace": "Self::Equals => left_empty == right_empty,",
+      "find": "            Self::Equals => left_empty && right_empty,\n",
+      "replace": "            Self::Equals => left_empty == right_empty,\n",
       "defect": "Declares two nonempty disjoint shapes equal."
     },
     "geometry_topology_matrix_predicate_reads": {
       "function": "bijection_geometry::topology::matrix::Predicate::reads",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "Self::Contains => (true, false, true),",
-      "replace": "Self::Contains => (false, false, true),",
+      "find": "            Self::Contains => (true, false, true),\n",
+      "replace": "            Self::Contains => (false, false, true),\n",
       "defect": "Decides containment without reading the common interior."
     },
     "geometry_topology_matrix_predicate_transposed": {
       "function": "bijection_geometry::topology::matrix::Predicate::transposed",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "Self::Within => Self::Contains,",
-      "replace": "Self::Within => Self::Within,",
+      "find": "            Self::Within => Self::Contains,\n",
+      "replace": "            Self::Within => Self::Within,\n",
       "defect": "Keeps Within when the operands exchange places."
     },
     "geometry_topology_matrix_apart_cells": {
       "function": "bijection_geometry::topology::matrix::apart_cells",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "[-1, -1, left.1]",
-      "replace": "[-1, -1, left.0]",
+      "find": "    let out = [[-1, -1, left.0], [-1, -1, left.1], [right.0, right.1, outside]];\n",
+      "replace": "    let out = [[-1, -1, left.0], [-1, -1, left.0], [right.0, right.1, outside]];\n",
       "defect": "Uses the left interior dimension for its boundary outside the right shape."
     },
     "geometry_topology_matrix_beside_points": {
       "function": "bijection_geometry::topology::matrix::beside_points",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "[inside, boundary, outside]];",
-      "replace": "[inside, outside, boundary]];",
+      "find": "    let out = [[-1, -1, -1], [-1, -1, -1], [inside, boundary, outside]];\n",
+      "replace": "    let out = [[-1, -1, -1], [-1, -1, -1], [inside, outside, boundary]];\n",
       "defect": "Exchanges boundary and exterior dimensions outside the point set."
     },
     "geometry_topology_matrix_boundary_of": {
       "function": "bijection_geometry::topology::matrix::boundary_of",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "} else if ends {\n        0",
-      "replace": "} else if ends {\n        1",
+      "find": "pub(crate) fn boundary_of(areas: bool, all: bool, ends: bool) -> i8 {\n    if areas {\n        if all { -1 } else { 1 }\n    } else if ends {\n        0\n    } else {\n        -1\n    }\n}\n",
+      "replace": "pub(crate) fn boundary_of(areas: bool, all: bool, ends: bool) -> i8 {\n    if areas {\n        if all { -1 } else { 1 }\n    } else if ends {\n        1\n    } else {\n        -1\n    }\n}\n",
       "defect": "Assigns line endpoints dimension one."
     },
     "geometry_topology_matrix_evaluate_matrix": {
       "function": "bijection_geometry::topology::matrix::evaluate_matrix",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "Predicate::Touches => within < 0 && met,",
-      "replace": "Predicate::Touches => within <= 0 && met,",
+      "find": "        Predicate::Touches => within < 0 && met,\n",
+      "replace": "        Predicate::Touches => within <= 0 && met,\n",
       "defect": "Treats a point shared by both interiors as a touch."
     },
     "geometry_topology_matrix_note": {
       "function": "bijection_geometry::topology::matrix::note",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "if row[j] < dimension {",
-      "replace": "if row[j] > dimension {",
+      "find": "    let mut row = cells[i];\n    if row[j] < dimension {\n        row[j] = dimension;\n    }\n    cells[i] = row;\n",
+      "replace": "    let mut row = cells[i];\n    if row[j] > dimension {\n        row[j] = dimension;\n    }\n    cells[i] = row;\n",
       "defect": "Retains the lower dimension when two samples occupy one cell."
     },
     "geometry_topology_matrix_note_outside": {
       "function": "bijection_geometry::topology::matrix::note_outside",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "note(cells, part, Rel::Outside, 0);",
-      "replace": "note(cells, part, Rel::Boundary, 0);",
+      "find": "    if left {\n        note(cells, part, Rel::Outside, 0);\n    } else {\n        note(cells, Rel::Outside, part, 0);\n    }\n",
+      "replace": "    if left {\n        note(cells, part, Rel::Boundary, 0);\n    } else {\n        note(cells, Rel::Outside, part, 0);\n    }\n",
       "defect": "Records a left point outside the right shape on its boundary."
     },
     "geometry_topology_matrix_place": {
       "function": "bijection_geometry::topology::matrix::place",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "if directions % 2 == 1 {",
-      "replace": "if directions % 2 == 0 {",
+      "find": "        Rel::Outside => {\n            if directions % 2 == 1 {\n                Rel::Boundary\n            } else if directions > 0 || is_point {\n                Rel::Inside\n            } else {\n                Rel::Outside\n            }\n        },\n",
+      "replace": "        Rel::Outside => {\n            if directions % 2 == 0 {\n                Rel::Boundary\n            } else if directions > 0 || is_point {\n                Rel::Inside\n            } else {\n                Rel::Outside\n            }\n        },\n",
       "defect": "Classifies even line degree as a boundary."
     },
     "geometry_topology_matrix_point_cells": {
       "function": "bijection_geometry::topology::matrix::point_cells",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "let within = if common { 0 } else { -1 };",
-      "replace": "let within = if common && !right_alone { 0 } else { -1 };",
+      "find": "pub(crate) fn point_cells(common: bool, left_alone: bool, right_alone: bool) -> Cells {\n    let within = if common { 0 } else { -1 };\n",
+      "replace": "pub(crate) fn point_cells(common: bool, left_alone: bool, right_alone: bool) -> Cells {\n    let within = if common && !right_alone { 0 } else { -1 };\n",
       "defect": "Loses a common point when the right set also has a unique point."
     },
     "geometry_topology_matrix_row": {
       "function": "bijection_geometry::topology::matrix::row",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "Rel::Boundary => 1,\n        Rel::Outside => 2,",
-      "replace": "Rel::Boundary => 0,\n        Rel::Outside => 2,",
+      "find": "    match part {\n        Rel::Inside => 0,\n        Rel::Boundary => 1,\n        Rel::Outside => 2,\n    }\n",
+      "replace": "    match part {\n        Rel::Inside => 0,\n        Rel::Boundary => 0,\n        Rel::Outside => 2,\n    }\n",
       "defect": "Indexes boundary samples in the interior row."
     },
     "geometry_topology_matrix_symbol": {
       "function": "bijection_geometry::topology::matrix::symbol",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "if cell < 0 {",
-      "replace": "if cell <= 0 {",
+      "find": "pub(crate) fn symbol(cell: i8) -> char {\n    if cell < 0 {\n        'F'\n    } else if cell == 0 {\n        '0'\n    } else if cell == 1 {\n        '1'\n    } else {\n        '2'\n    }\n}\n",
+      "replace": "pub(crate) fn symbol(cell: i8) -> char {\n    if cell <= 0 {\n        'F'\n    } else if cell == 0 {\n        '0'\n    } else if cell == 1 {\n        '1'\n    } else {\n        '2'\n    }\n}\n",
       "defect": "Encodes a zero-dimensional intersection as empty."
     },
     "geometry_topology_matrix_turned_matrix": {
       "function": "bijection_geometry::topology::matrix::turned_matrix",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "[a[2], b[2], c[2]]",
-      "replace": "[a[2], b[1], c[2]]",
+      "find": "    [[a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[2], c[2]]]\n",
+      "replace": "    [[a[0], b[0], c[0]], [a[1], b[1], c[1]], [a[2], b[1], c[2]]]\n",
       "defect": "Copies the boundary intersection into an exterior cell during transposition."
     },
     "geometry_topology_matrix_walked": {
       "function": "bijection_geometry::topology::matrix::walked",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "shared || right_outside || (left_outside && left_area),",
-      "replace": "shared || right_outside || (left_outside && right_area),",
+      "find": "pub(crate) fn walked(reads: (bool, bool, bool), left_area: bool, right_area: bool) -> (bool, bool) {\n    let (shared, left_outside, right_outside) = reads;\n    (\n        shared || left_outside || (right_outside && right_area),\n        shared || right_outside || (left_outside && left_area),\n    )\n}\n",
+      "replace": "pub(crate) fn walked(reads: (bool, bool, bool), left_area: bool, right_area: bool) -> (bool, bool) {\n    let (shared, left_outside, right_outside) = reads;\n    (\n        shared || left_outside || (right_outside && right_area),\n        shared || right_outside || (left_outside && right_area),\n    )\n}\n",
       "defect": "Uses the wrong area flag to decide whether to walk right edges for the left exterior test."
     },
     "geometry_topology_matrix_way": {
       "function": "bijection_geometry::topology::matrix::way",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "if left.0 == right.0 { Way::Points }",
-      "replace": "if left.0 != right.0 { Way::Points }",
+      "find": "        return if left.0 == right.0 { Way::Points } else { Way::Located { left: left.0 == 0 } };\n",
+      "replace": "        return if left.0 != right.0 { Way::Points } else { Way::Located { left: left.0 == 0 } };\n",
       "defect": "Routes a point and a higher-dimensional shape through point-set comparison."
     },
     "geometry_boundary_contact_lost": {
       "function": "bijection_geometry::topology::matrix::cell_by_cell",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "meet(cells) == (held(cells, 0, 0) || held(cells, 0, 1) || held(cells, 1, 0) || held(cells, 1, 1)),",
-      "replace": "meet(cells) == (held(cells, 0, 0) || held(cells, 0, 1) || held(cells, 1, 0)),",
+      "find": "        meet(cells) == (held(cells, 0, 0) || held(cells, 0, 1) || held(cells, 1, 0) || held(cells, 1, 1)),\n",
+      "replace": "        meet(cells) == (held(cells, 0, 0) || held(cells, 0, 1) || held(cells, 1, 0)),\n",
       "defect": "Contact confined to both boundaries disappears from the intersection test."
     },
     "geometry_transpose_keeps_left": {
       "function": "bijection_geometry::topology::matrix::turned_cells",
       "file": "datum/geometry/src/topology/matrix.rs",
-      "find": "left_within(cells) == right_within(other),",
-      "replace": "left_within(cells) == left_within(other),",
+      "find": "        left_within(cells) == right_within(other),\n",
+      "replace": "        left_within(cells) == left_within(other),\n",
       "defect": "Transposing a relation matrix preserves the direction of containment."
     },
     "geometry_empty_tile_has_members": {
       "function": "bijection_geometry::spatial_tree::tiles::an_empty_one_has_none",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures ids.to_multiset() == vstd::multiset::Multiset::<usize>::empty(),",
-      "replace": "ensures ids.to_multiset() != vstd::multiset::Multiset::<usize>::empty(),",
+      "find": "proof fn an_empty_one_has_none(ids: Seq<usize>)\n    requires ids.len() == 0,\n    ensures ids.to_multiset() == vstd::multiset::Multiset::<usize>::empty(),\n",
+      "replace": "proof fn an_empty_one_has_none(ids: Seq<usize>)\n    requires ids.len() == 0,\n    ensures ids.to_multiset() != vstd::multiset::Multiset::<usize>::empty(),\n",
       "defect": "An empty tile contributes identifiers."
     },
     "geometry_merge_starts_with_input": {
       "function": "bijection_geometry::spatial_tree::tiles::nothing_is_merged_yet",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures merged_to(before, ids, lo, lo, mid, mid, before),",
-      "replace": "ensures merged_to(before, ids, lo, lo, mid, mid, ids),",
+      "find": "proof fn nothing_is_merged_yet(before: Seq<usize>, ids: Seq<usize>, lo: int, mid: int)\n    requires 0 <= lo <= ids.len(), 0 <= mid <= ids.len(),\n    ensures merged_to(before, ids, lo, lo, mid, mid, before),\n",
+      "replace": "proof fn nothing_is_merged_yet(before: Seq<usize>, ids: Seq<usize>, lo: int, mid: int)\n    requires 0 <= lo <= ids.len(), 0 <= mid <= ids.len(),\n    ensures merged_to(before, ids, lo, lo, mid, mid, ids),\n",
       "defect": "The merge starts with the entire input in place of the previous output."
     },
     "geometry_tile_extension_drops_id": {
       "function": "bijection_geometry::spatial_tree::tiles::one_more",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset().insert(ids[to]),",
-      "replace": "ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset(),",
+      "find": "    ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset().insert(ids[to]),\n",
+      "replace": "    ensures ids.subrange(from, to + 1).to_multiset() == ids.subrange(from, to).to_multiset(),\n",
       "defect": "Extending a range by one leaves the multiplicity of the new identifier unchanged."
     },
     "geometry_merge_skips_left_id": {
       "function": "bijection_geometry::spatial_tree::tiles::one_of_the_first",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures merged_to(before, ids, lo, i + 1, mid, j, out.push(ids[i])),",
-      "replace": "ensures merged_to(before, ids, lo, i + 1, mid, j, out),",
+      "find": "    ensures merged_to(before, ids, lo, i + 1, mid, j, out.push(ids[i])),\n",
+      "replace": "    ensures merged_to(before, ids, lo, i + 1, mid, j, out),\n",
       "defect": "The left cursor advances without appending its identifier."
     },
     "geometry_merge_repeats_right_id": {
       "function": "bijection_geometry::spatial_tree::tiles::one_of_the_second",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j])),",
-      "replace": "ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j]).push(ids[j])),",
+      "find": "    ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j])),\n",
+      "replace": "    ensures merged_to(before, ids, lo, i, mid, j + 1, out.push(ids[j]).push(ids[j])),\n",
       "defect": "One advance of the right cursor emits its identifier twice."
     },
     "geometry_merge_omits_right_half": {
       "function": "bijection_geometry::spatial_tree::tiles::both_are_merged",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, hi).to_multiset()),",
-      "replace": "ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, mid).to_multiset()),",
+      "find": "    ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, hi).to_multiset()),\n",
+      "replace": "    ensures out.to_multiset() == before.to_multiset().add(ids.subrange(lo, mid).to_multiset()),\n",
       "defect": "The completed merge accounts only for the left half of the input range."
     },
     "geometry_empty_prefix_erases_part": {
       "function": "bijection_geometry::spatial_tree::tiles::added_to_nothing",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures out.to_multiset() == part.to_multiset(),",
-      "replace": "ensures out.to_multiset() == before.to_multiset(),",
+      "find": "    ensures out.to_multiset() == part.to_multiset(),\n",
+      "replace": "    ensures out.to_multiset() == before.to_multiset(),\n",
       "defect": "Appending a nonempty part to an empty prefix leaves the output empty."
     },
     "geometry_join_counts_left_twice": {
       "function": "bijection_geometry::spatial_tree::tiles::joined_ranges",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "== ids.subrange(from, middle).to_multiset().add(ids.subrange(middle, to).to_multiset()),",
-      "replace": "== ids.subrange(from, middle).to_multiset().add(ids.subrange(from, middle).to_multiset()),",
+      "find": "        ids.subrange(from, to).to_multiset()\n            == ids.subrange(from, middle).to_multiset().add(ids.subrange(middle, to).to_multiset()),\n",
+      "replace": "        ids.subrange(from, to).to_multiset()\n            == ids.subrange(from, middle).to_multiset().add(ids.subrange(from, middle).to_multiset()),\n",
       "defect": "Joining adjacent ranges counts the first range twice and drops the second."
     },
     "geometry_permutation_shortens_tile": {
       "function": "bijection_geometry::spatial_tree::tiles::same_members",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures a.len() == b.len(), forall|id: usize|",
-      "replace": "ensures a.len() < b.len(), forall|id: usize|",
+      "find": "    ensures a.len() == b.len(), forall|id: usize| #[trigger] a.contains(id) == b.contains(id),\n",
+      "replace": "    ensures a.len() < b.len(), forall|id: usize| #[trigger] a.contains(id) == b.contains(id),\n",
       "defect": "Two tiles with identical identifier multiplicities have different lengths."
     },
     "geometry_join_requires_both_parts": {
       "function": "bijection_geometry::spatial_tree::tiles::in_either_part",
       "file": "datum/geometry/src/spatial_tree/tiles.rs",
-      "find": "ensures (a + b).contains(id) == (a.contains(id) || b.contains(id)),",
-      "replace": "ensures (a + b).contains(id) == (a.contains(id) && b.contains(id)),",
+      "find": "    ensures (a + b).contains(id) == (a.contains(id) || b.contains(id)),\n",
+      "replace": "    ensures (a + b).contains(id) == (a.contains(id) && b.contains(id)),\n",
       "defect": "An identifier survives concatenation only when both parts contain it."
     },
     "geometry_last_ascent_forbidden": {
       "function": "bijection_geometry::spatial_key::another_ancestor",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "ensures used < 27, 1u64 << ((2 * (used + 1)) as u64) <= next,",
-      "replace": "ensures used < 26, 1u64 << ((2 * (used + 1)) as u64) <= next,",
+      "find": "    ensures used < 27, 1u64 << ((2 * (used + 1)) as u64) <= next,\n",
+      "replace": "    ensures used < 26, 1u64 << ((2 * (used + 1)) as u64) <= next,\n",
       "defect": "Forbids the final ascent from level one to a face."
     },
     "geometry_duplicate_range_disjoint": {
       "function": "bijection_geometry::spatial_key::appended",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "ensures apart(ranges.push(range)),",
-      "replace": "ensures apart(ranges.push(range).push(range)),",
+      "find": "    ensures apart(ranges.push(range)),\n",
+      "replace": "    ensures apart(ranges.push(range).push(range)),\n",
       "defect": "Treats two copies of a nonempty range as disjoint."
     },
     "geometry_shared_id_fixes_parent": {
       "function": "bijection_geometry::spatial_key::common_cells_meet",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "ensures meets(left, right),",
-      "replace": "ensures over(left, right),",
+      "find": "    ensures meets(left, right),\n",
+      "replace": "    ensures over(left, right),\n",
       "defect": "Assumes the left cell is always the enclosing one when two cells share an id."
     },
     "geometry_open_upper_endpoint": {
       "function": "bijection_geometry::spatial_key::pushed",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key <= range.end),",
-      "replace": "ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key < range.end),",
+      "find": "    ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key <= range.end),\n",
+      "replace": "    ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key < range.end),\n",
       "defect": "Drops the last key of a newly pushed range."
     },
     "geometry_extension_shifts_key": {
       "function": "bijection_geometry::spatial_key::still_sought",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "ensures sought(after, key),",
-      "replace": "ensures sought(after, key + 1),",
+      "find": "    ensures sought(after, key),\n",
+      "replace": "    ensures sought(after, key + 1),\n",
       "defect": "Transfers membership to the next key when extending a range list."
     },
     "geometry_prefix_omits_new_range": {
       "function": "bijection_geometry::spatial_key::taken",
       "file": "datum/geometry/src/spatial_key.rs",
-      "find": "ensures sought(ranges.take(n + 1), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),",
-      "replace": "ensures sought(ranges.take(n), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),",
+      "find": "    ensures sought(ranges.take(n + 1), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),\n",
+      "replace": "    ensures sought(ranges.take(n), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),\n",
       "defect": "Counts keys from range n before the prefix includes it."
     },
     "geometry_images_first_owner": {
@@ -6444,8 +6444,8 @@
     "geometry_seam_sides_meet": {
       "function": "bijection_geometry::arcs::seam::sides_are_apart",
       "file": "datum/geometry/src/arcs/seam.rs",
-      "find": "ensures !(on_side(e, p, true) && on_side(e, p, false)),",
-      "replace": "ensures on_side(e, p, true) && on_side(e, p, false),",
+      "find": "proof fn sides_are_apart(e: Ends, p: Pos)\n    requires true_ends(e),\n    ensures !(on_side(e, p, true) && on_side(e, p, false)),\n",
+      "replace": "proof fn sides_are_apart(e: Ends, p: Pos)\n    requires true_ends(e),\n    ensures on_side(e, p, true) && on_side(e, p, false),\n",
       "defect": "Puts one position on both sides of the seam."
     }
   }
