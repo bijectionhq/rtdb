@@ -103,6 +103,23 @@
         }
       ]
     },
+    "plan_install_hides_failed_traversal": {
+      "defect": "Report a refused edge traversal as an unchanged operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "let (_, mapped) = traversal?;",
+          "replace": "let Ok((_, mapped)) = traversal else { return Ok(None); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "function": "install_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "plan_rewrite_drops_changed_operator": {
       "defect": "A changed operator is reported as unchanged and its rewritten inputs are lost.",
       "mutate": [

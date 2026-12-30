@@ -80,7 +80,11 @@ impl WindowInputOrder {
                 }
             };
             let child = source.children().first()?;
-            trace_keys(&mut columns, projections, extends, child.schema())?;
+            columns = trace_keys_step(columns, |id| {
+                physical_step::trace_key_step(
+                    id, extends, |key| child.schema().get(key).is_some(), |key| projection_source(projections, key),
+                )
+            })?;
             source = child;
         }
     }
@@ -115,13 +119,41 @@ fn window_order_step(sorted: &[Key], asked: &[Key], partition: usize, layout: Wi
     if sorted_by(sorted, asked, partition) { Some(layout) } else { None }
 }
 
-fn trace_keys(columns: &mut [ColumnId], projections: &[NamedExpr], extends: bool, input: &Schema) -> Option<()> {
-    for id in columns {
-        *id = physical_step::trace_key_step(
-            *id, extends, |key| input.get(key).is_some(), |key| projection_source(projections, key),
-        )?;
+/// A projection must trace every key in place, keeping duplicates and their order.
+/// A missing source invalidates the entire prefix.
+#[allow(clippy::indexing_slicing, reason = "The loop guard bounds the slot being traced.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|i: int| 0 <= i < columns@.len() ==> #[trigger] trace.requires((columns@[i],)),
+    ensures
+        out matches Some(keys) ==> {
+            &&& keys@.len() == columns@.len()
+            &&& forall|i: int| 0 <= i < columns@.len() ==> #[trigger] trace.ensures((columns@[i],), Some(keys@[i]))
+        },
+        out is None ==> exists|i: int| 0 <= i < columns@.len() && #[trigger] trace.ensures((columns@[i],), None::<C>),
+))]
+fn trace_keys_step<C: Copy, F: Fn(C) -> Option<C>>(mut columns: Vec<C>, trace: F) -> Option<Vec<C>> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost original = columns@; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= columns@.len(), columns@.len() == original.len(),
+            forall|i: int| 0 <= i < original.len() ==> #[trigger] trace.requires((original[i],)),
+            forall|i: int| at <= i < original.len() ==> #[trigger] columns@[i] == original[i],
+            forall|i: int| 0 <= i < at ==> #[trigger] trace.ensures((original[i],), Some(columns@[i])),
+        decreases columns@.len() - at,
+    ))]
+    while at < columns.len() {
+        let Some(source) = trace(columns[at]) else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(trace.ensures((original[at as int],), None::<C>)); }
+            return None;
+        };
+        columns[at] = source;
+        at += 1;
     }
-    Some(())
+    Some(columns)
 }
 
 impl WindowNumericOrderColumn {
@@ -392,6 +424,17 @@ mod tests {
         assert_eq!(numbered_field_step(&[3, 5], |_| panic!()), None);
         assert_eq!(numbered_field_step(&[7], |id| (*id, false)), None);
         assert_eq!(numbered_field_step(&[9], |id| (*id, true)), Some(9));
+    }
+
+    #[test]
+    fn projections_trace_every_slot_once_and_stop_on_a_missing_source() {
+        assert_eq!(trace_keys_step(vec![] as Vec<u32>, |_| panic!()), Some(vec![]));
+        assert_eq!(trace_keys_step(vec![3, 1, 3], |id| Some(id + 2)), Some(vec![5, 3, 5]));
+        assert_eq!(trace_keys_step(vec![3, 1, 7], |id| match id {
+            3 => Some(5),
+            1 => None,
+            _ => panic!(),
+        }), None);
     }
 
     #[test]

@@ -20,13 +20,13 @@ pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> 
 #[allow(clippy::expect_used, reason = "The rewrite maps each edge of this same node without changing its arity.")]
 pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Option<RelationNode>> {
     let node = relation.node();
-    let (_, mapped) = edges::map_inputs_step(&mut f, node.rewrite_inputs_step(), |rewrite, child| -> Result<_> {
+    let mapped = edges::map_inputs_step(&mut f, node.rewrite_inputs_step(), |rewrite, child| -> Result<_> {
         let mapped = edges::mapped_child_step(rewrite(child), |next| Arc::ptr_eq(next, child))?;
         Ok((rewrite, mapped))
-    })?;
-    Ok(edges::install_step(mapped, |edges| {
+    });
+    edges::install_step(mapped, |edges| {
         node.clone().rewrite_step(edges).expect("mapped edges retain the rewrite arity of this operator")
-    }))
+    })
 }
 
 /// Fresh ids and column pruning both account for local and correlated reads.

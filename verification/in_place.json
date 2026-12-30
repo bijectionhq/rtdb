@@ -121319,6 +121319,7 @@
         "rust/crates/plan/src/relation/relation_node.rs": 1
       },
       "required": {
+        "rtdb_plan::physical::trace_keys_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::replay_all_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::node_walk::the_stack_holds_the_inputs": "rust/crates/plan/src/node_walk.rs",
         "rtdb_plan::node_walk::within_head": "rust/crates/plan/src/node_walk.rs",
@@ -121810,6 +121811,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_retains_untraceable_window_prefix": {
+          "function": "rtdb_plan::physical::trace_keys_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "return None;\n        };\n        columns[at] = source;",
+          "replace": "return Some(columns);\n        };\n        columns[at] = source;",
+          "defect": "Accept a window prefix when a projection has no source for a required key."
+        },
         "plan_replays_rejected_input": {
           "function": "rtdb_plan::physical::replay_all_step",
           "file": "rust/crates/plan/src/physical.rs",
@@ -123470,6 +123478,13 @@
           "file": "rust/crates/plan/src/rewrite/edges.rs",
           "find": "let (mid, first) = map(state, left)?;\n            let (end, second) = map(mid, right)?;",
           "replace": "let (mid, first) = map(state, right)?;\n            let (end, second) = map(mid, left)?;"
+        },
+        "plan_install_hides_failed_traversal": {
+          "function": "rtdb_plan::rewrite::edges::install_step",
+          "file": "rust/crates/plan/src/rewrite/edges.rs",
+          "find": "let (_, mapped) = traversal?;",
+          "replace": "let Ok((_, mapped)) = traversal else { return Ok(None); };",
+          "defect": "Report a refused edge traversal as an unchanged operator."
         },
         "plan_rewrite_drops_changed_operator": {
           "function": "rtdb_plan::rewrite::edges::install_step",
