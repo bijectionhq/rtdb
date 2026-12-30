@@ -28,9 +28,8 @@ pub(super) const RESERVED: u64 = 1;
 const MEMORY_FOR_EACH: u64 = 64 * 1024 * 1024;
 const SLOTS_FOR_EACH: u64 = 128;
 
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Refused {
     /// Every slot is in use.
     Full,

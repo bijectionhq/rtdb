@@ -87,8 +87,8 @@ pub(crate) fn admitted(used: usize, bytes: usize, limit: usize) -> Option<usize>
 }
 
 /// The bytes that one owner holds. Its account is its own, and shows exactly these bytes.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct Held { bytes: usize }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

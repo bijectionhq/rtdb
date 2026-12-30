@@ -13,9 +13,8 @@ use vstd::prelude::*;
 use super::held::{Account, Held};
 
 /// The kind of a container and the bytes of one of its entries.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug)]
 pub enum Kind {
     Vector(usize),
     HashTable(usize),
@@ -55,8 +54,8 @@ impl Room {
 }
 
 /// The entries that are paid for.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct Room { entries: usize }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

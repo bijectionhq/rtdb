@@ -26,8 +26,8 @@ pub const MOST_LEVELS: usize = 32;
 
 /// A reclaimable region's charge to its payer.
 /// Once settled, it follows the region's live reservations instead of its original grant.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct Funding {
     pub(super) bytes: usize,
     settled: bool,
@@ -81,8 +81,8 @@ pub(super) fn opened_funding<G>(guard: G, state: (bool, usize)) -> (Opened<G>, u
 }
 
 /// What stands above a budget, and so its kind.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub enum Up<C, T, E, L> {
     /// Nothing: the memory of a node.
     Root,
@@ -98,8 +98,8 @@ pub enum Up<C, T, E, L> {
 }
 
 /// One budget. `C` is what it counts, `T` a share, `E` what an overdraft holds beyond its parent and `L` a lease.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub struct Level<C, T, E, L> {
     pub up: Up<C, T, E, L>,
     pub limit: usize,

@@ -12,9 +12,8 @@
 use vstd::prelude::*;
 
 /// Action taken by `Hold::set` to adjust a speculative byte lease to `actual`.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldSetAction {
     Shrink(u64),
     Grow(u64),

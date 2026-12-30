@@ -16,9 +16,8 @@ use rtdb_storage_encoding::budget::count_admits_one;
 use vstd::prelude::*;
 
 /// Latency isolation class for incoming requests and scan admission.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TrafficLane {
     /// Low-latency point reads, mutations, and reactive watch steps.
     Interactive,
@@ -90,9 +89,8 @@ pub(super) fn parse_label(raw: &[u8], interactive: &[u8], bulk: &[u8], backgroun
 /// How the places of a gate are divided: a Logkeeper `Budget.slots` at three levels, each decided by [`count_admits_one`]. Inside
 /// the total, bulk and background work together have what the reserve for interactive work leaves, and inside that each has its
 /// own limit. Interactive work has a limit between its reserve and the total.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LaneConcurrencyLimits {
     pub(super) total: usize,
     pub(super) interactive_reserve: usize,
@@ -102,9 +100,8 @@ pub struct LaneConcurrencyLimits {
 }
 
 /// Point-in-time occupancy snapshot of a traffic gate.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LaneConcurrencySnapshot {
     pub active_interactive: usize,
     pub active_bulk: usize,
@@ -123,8 +120,8 @@ impl LaneConcurrencySnapshot {
 }
 
 /// The places in use, by lane.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug)]
 pub(super) struct Lanes {
     limits: LaneConcurrencyLimits,
     interactive: usize,
@@ -133,9 +130,8 @@ pub(super) struct Lanes {
 }
 
 /// Why a lane gets no place.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Exhausted {
     Gate,
     Lane,
