@@ -1590,20 +1590,30 @@ fn arrow_release_is_idempotent_and_retains_charge_through_imported_children() {
             FFI_ArrowSchema::from_raw(*arrow::schema_header(&schema).children),
         )
     };
-    // SAFETY: each saved callback accepts null and its own live or released header.
+    let before_release = memory.used_bytes();
+    // SAFETY: each saved callback accepts null.
     unsafe {
         release_array(std::ptr::null_mut());
         release_schema(std::ptr::null_mut());
-        release_array(&mut array);
-        release_schema(&mut schema);
+    }
+    assert_eq!(memory.used_bytes(), before_release);
+    // SAFETY: both headers are exclusively held and still own their original leases.
+    unsafe { release_array(&mut array) };
+    assert!(array.release().is_none());
+    assert!(array.private_data().is_null());
+    assert!(schema.release().is_some());
+    assert!(!schema.private_data().is_null());
+    // SAFETY: the schema still owns its lease and is exclusively held.
+    unsafe { release_schema(&mut schema) };
+    assert!(schema.release().is_none());
+    assert!(schema.private_data().is_null());
+    let both = memory.used_bytes();
+    // SAFETY: each saved callback accepts its own released header.
+    unsafe {
         release_array(&mut array);
         release_schema(&mut schema);
     }
-    assert!(array.release().is_none());
-    assert!(schema.release().is_none());
-    assert!(array.private_data().is_null());
-    assert!(schema.private_data().is_null());
-    let both = memory.used_bytes();
+    assert_eq!(memory.used_bytes(), both);
     std::thread::scope(|scope| {
         scope.spawn(|| {
             assert_eq!(field.name(), Some("v"));

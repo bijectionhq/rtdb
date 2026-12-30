@@ -278,12 +278,6 @@ type Release<T> = unsafe extern "C" fn(*mut T);
 
 struct ArrayExport { _batch: DeclaredBatch, _reservation: Arc<MemoryReservation> }
 
-// Field order keeps the attachment funded until Arrow has released the entire subtree.
-struct ExportLease<H: ExportHeader> {
-    original: H::Arrow,
-    attachment: H::Attachment,
-}
-
 // The C Data Interface in include/rtdb.h. Arrow exposes shared children but no mutable
 // traversal, raw metadata span or replacement format. Keep those borrows local to the ABI.
 #[repr(C)]
@@ -453,8 +447,7 @@ fn export_tree<H: ExportHeader>(source: &H::Source, mut prepare: impl FnMut(&H::
                 child.visit(prepare)?;
             }
             let attachment = prepare(self.0)?;
-            let original = std::mem::replace(self.0, H::empty());
-            *self.0 = Box::new(ExportLease::<H> { original, attachment }).publish();
+            ExportLease::<H>::install(self.0, attachment);
             Ok(())
         }
     }
@@ -608,32 +601,6 @@ fn export_headers_match_arrow_release_and_private_fields() {
     assert_eq!(schema_view.slots().count(), 1);
 }
 
-impl<H: ExportHeader> ExportLease<H> {
-    #[forbid(unsafe_code)]
-    fn detach(header: &mut H) -> Option<*mut Self> {
-        header.release().take()?;
-        Some(std::mem::replace(header.private_data(), std::ptr::null_mut()).cast())
-    }
-}
-
-/// # Safety
-/// A non-null pointer lends exclusive access to an exported H::Arrow with H's C layout.
-/// While release is set, private_data owns the unique ExportLease installed with this callback.
-#[allow(unsafe_code)]
-unsafe extern "C" fn release_export<H: ExportHeader>(pointer: *mut H::Arrow) {
-    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: H matches the exclusive C header. Only a live callback
-        // owns the Box::into_raw pointer installed by publish. Detachment
-        // clears both fields before any destructor can reenter release.
-        let lease = unsafe {
-            let Some(header) = pointer.cast::<H>().as_mut() else { return; };
-            let Some(owner) = ExportLease::<H>::detach(header) else { return; };
-            Box::from_raw(owner)
-        };
-        drop(lease);
-    }));
-}
-
 mod foreign {
     use std::ffi::CStr;
     use super::{FFI_ArrowSchema, Result, schema_header};
@@ -678,6 +645,7 @@ mod foreign {
         }
     }
 
+    pub(super) use views::ExportLease;
     #[cfg(all(test, feature = "ephemeral"))]
     pub(crate) use views::ImportedRows;
 
@@ -687,9 +655,9 @@ mod foreign {
         use crate::arrow::{BoundArguments, FFI_ArrowSchema, FundedBatch, copy_foreign_data_funded, declared_foreign_buffer_bytes};
         #[cfg(feature = "ephemeral")]
         use crate::arrow::{Array, FundedColumn, ReadableSqlArgumentSchema, RecordBatch, RecordBatchOptions, make_array};
-        use crate::arrow::{Arc, DataType, ExportHeader, ExportLease, FFI_ArrowArray, MemoryBudget, MemoryReservation, Schema, StructArray};
+        use crate::arrow::{Arc, DataType, ExportHeader, FFI_ArrowArray, MemoryBudget, MemoryReservation, Schema, StructArray};
         use crate::arrow::{array_header, arrow_error, charge_schema, checked_rows, from_ffi_and_data_type};
-        use crate::arrow::{header, import_foreign_schema, release_export};
+        use crate::arrow::{header, import_foreign_schema};
         use crate::boundary::{Headers, Rows};
 
         // Only a lease or a live array from Rows can supply a view.
@@ -707,13 +675,47 @@ mod foreign {
             }
         }
 
+        // Field order keeps the attachment funded until Arrow has released the entire subtree.
+        pub(in crate::arrow) struct ExportLease<H: ExportHeader> {
+            original: H::Arrow,
+            attachment: H::Attachment,
+        }
+
         impl<H: ExportHeader> ExportLease<H> {
             #[forbid(unsafe_code)]
-            pub(in crate::arrow) fn publish(self: Box<Self>) -> H::Arrow {
-                let mut view = header::<H>(&self.original).view(&self.attachment);
-                *view.release() = Some(release_export::<H>);
-                *view.private_data() = Box::into_raw(self).cast();
-                View(view).into_arrow()
+            pub(in crate::arrow) fn install(slot: &mut H::Arrow, attachment: H::Attachment) {
+                let original = std::mem::replace(slot, H::empty());
+                let lease = Box::new(Self { original, attachment });
+                let mut view = header::<H>(&lease.original).view(&lease.attachment);
+                *view.release() = Some(Self::release);
+                *view.private_data() = Box::into_raw(lease).cast();
+                *slot = View(view).into_arrow();
+            }
+
+            #[forbid(unsafe_code)]
+            fn detach(header: &mut H) -> Option<*mut Self> {
+                header.release().take()?;
+                Some(std::mem::replace(header.private_data(), std::ptr::null_mut()).cast())
+            }
+
+            #[forbid(unsafe_code)]
+            fn release_once(reclaim: impl FnOnce() -> Option<Box<Self>>) {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(reclaim())));
+            }
+
+            /// # Safety
+            /// A non-null pointer lends exclusive access to a header installed by this lease.
+            /// While release is set, private_data still owns the unique box installed with it.
+            #[allow(unsafe_code)]
+            unsafe extern "C" fn release(pointer: *mut H::Arrow) {
+                // SAFETY: H matches the exclusive C header. Only a live callback
+                // owns the Box::into_raw pointer installed with it. Detachment
+                // clears both fields before any destructor can reenter release.
+                Self::release_once(move || unsafe {
+                    let header = pointer.cast::<H>().as_mut()?;
+                    let owner = Self::detach(header)?;
+                    Some(Box::from_raw(owner))
+                });
             }
         }
 
@@ -963,7 +965,7 @@ mod foreign {
     }
 }
 
-use foreign::ForeignSchema;
+use foreign::{ExportLease, ForeignSchema};
 #[cfg(all(test, feature = "ephemeral"))]
 pub(crate) use foreign::ImportedRows;
 pub(crate) use foreign::SchemaPrefix;
