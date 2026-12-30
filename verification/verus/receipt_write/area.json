@@ -25,6 +25,26 @@
     "proof::laws::the_first_deadline_stays": "verification/verus/receipt_write/laws.rs"
   },
   "controls": {
+    "fork_checks_itself": {
+      "defect": "Compare a proposed child with itself and permit a fork to change destination.",
+      "mutate": [{"file": "verification/verus/receipt_write/laws.rs", "find": "reserved_child(Some(child), other)", "replace": "reserved_child(Some(other), other)"}],
+      "expect": [{"file": "verification/verus/receipt_write/laws.rs", "function": "a_fork_cannot_be_retimed_or_redirected", "category": "assertion failed"}]
+    },
+    "finish_receipt_twice": {
+      "defect": "Clear the finished bit before recording another outcome.",
+      "mutate": [{"file": "verification/verus/receipt_write/laws.rs", "find": "finishing(Some(HeldReceipt { same_request, finished: true, reserved, ordered_again }))", "replace": "finishing(Some(HeldReceipt { same_request, finished: false, reserved, ordered_again }))"}],
+      "expect": [{"file": "verification/verus/receipt_write/laws.rs", "function": "a_finished_receipt_is_final", "category": "assertion failed"}]
+    },
+    "reserve_for_foreign_request": {
+      "defect": "Allow a key collision to reserve a deadline on another request.",
+      "mutate": [{"file": "verification/verus/receipt_write/laws.rs", "find": "reserving(Some(HeldReceipt { same_request: false, finished, reserved, ordered_again }))", "replace": "reserving(Some(HeldReceipt { same_request: true, finished, reserved, ordered_again }))"}],
+      "expect": [{"file": "verification/verus/receipt_write/laws.rs", "function": "a_receipt_of_another_request_stays", "category": "assertion failed"}]
+    },
+    "forget_first_reservation": {
+      "defect": "Forget the existing reservation when preparing the fork again.",
+      "mutate": [{"file": "verification/verus/receipt_write/laws.rs", "find": "reserving(Some(HeldReceipt { same_request, finished, reserved: true, ordered_again }))", "replace": "reserving(Some(HeldReceipt { same_request, finished, reserved: false, ordered_again }))"}],
+      "expect": [{"file": "verification/verus/receipt_write/laws.rs", "function": "the_first_deadline_stays", "category": "assertion failed"}]
+    },
     "fork_grant_allows_a_different_child": {
       "defect": "A recorded child can authorize a different requested child.",
       "mutate": [{

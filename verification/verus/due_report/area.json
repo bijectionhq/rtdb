@@ -36,6 +36,26 @@
     "proof::report_step::superseded_key": "rust/crates/history/src/attachment/due/report_step.rs"
   },
   "controls": {
+    "replay_under_current_epoch": {
+      "defect": "Replay the previous writer’s seal under the serving writer’s rank.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "report_step(serving, Some(new_lsn), previous, Some(old_lsn))", "replace": "report_step(serving, Some(new_lsn), serving, Some(old_lsn))"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "a_new_writer_supersedes_the_old_epoch", "category": "assertion failed"}]
+    },
+    "zero_position_is_cover": {
+      "defect": "Treat the seal at log position zero as a cover.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "seal_position(true, lsn)", "replace": "seal_position(lsn != 0, lsn)"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "a_seal_displaces_its_cover", "category": "assertion failed"}]
+    },
+    "advance_reuses_earlier_position": {
+      "defect": "Reuse the stored position when a later seal arrives.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "report_step(rank, Some(earlier), rank, Some(later))", "replace": "report_step(rank, Some(earlier), rank, Some(earlier))"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "seals_advance_in_log_order", "category": "assertion failed"}]
+    },
+    "replay_forgets_stored_seal": {
+      "defect": "Read the stored seal as a cover when replaying the same seal.",
+      "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "report_step(rank, Some(lsn), rank, Some(lsn))", "replace": "report_step(rank, None, rank, Some(lsn))"}],
+      "expect": [{"file": "verification/verus/due_report/laws.rs", "function": "a_repeated_seal_changes_nothing", "category": "assertion failed"}]
+    },
     "a_cover_only_delays_the_report": {
       "defect": "Promise that the covers never bring the report forward.",
       "mutate": [{"file": "verification/verus/due_report/laws.rs", "find": "no_later(raised_by(toward_firing(), start, one), start),", "replace": "no_later(start, raised_by(toward_firing(), start, one)),"}],
