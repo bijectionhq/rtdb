@@ -26,15 +26,15 @@ pub struct PageSize(pub usize);
 
 /// The items of one page. They are the first of what was left when the page was read.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page<T> {
     items: Vec<T>,
     more: bool,
 }
 
 /// Where a listing goes on, and the question that it belongs to.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cursor<Q, K> {
     pub question: Q,
     pub after: K,

@@ -19,9 +19,8 @@ use crate::decimal_storage::carried;
 use vstd::prelude::*;
 
 /// A column of single values.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stored { pub kind: ColumnKind, pub extension: Option<ExtensionType> }
 
 #[cfg(verus_keep_ghost)]

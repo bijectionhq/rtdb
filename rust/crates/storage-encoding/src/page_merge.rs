@@ -18,8 +18,8 @@ use crate::page::PageSize;
 
 /// The rows of a listing up to a position. With a `stop`, every row at or before it was told, and rows can follow. Without
 /// one the listing was read to its end. A part without rows can have a stop, and the next page goes on there.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Part<K, R> {
     pub rows: Vec<(K, R)>,
     pub stop: Option<K>,

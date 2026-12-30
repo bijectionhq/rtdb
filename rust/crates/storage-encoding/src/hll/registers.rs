@@ -12,8 +12,8 @@ use super::register_step::{MAX_RANK, raised, union};
 #[cfg(verus_keep_ghost)]
 use {crate::field::be_number, vstd::prelude::*};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hll { pub(super) bytes: Vec<u8> }
 
 #[cfg(verus_keep_ghost)]
