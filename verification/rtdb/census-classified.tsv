@@ -26660,7 +26660,7 @@ rust/crates/session/src/session/state.rs	set_clock_time	shell	passes the clock t
 rust/crates/session/src/session/state.rs	set_database	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)
 rust/crates/session/src/session/state.rs	set_fact	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step
 rust/crates/session/src/session/state.rs	set_parameter	shell	Routes zone changes through parameter_target and applies parameter_override to ordinary settings.
-rust/crates/session/src/session/state.rs	set_read_floor	shell	Checks floor_update before charging and replaces the floor only on success from charged_floor.
+rust/crates/session/src/session/state.rs	set_read_floor	shell	Checks floor_update and passes the reservation result to charged_floor to clear, replace or preserve the session floor.
 rust/crates/session/src/session/state.rs	set_read_only	shell	Passes the session access setting to default_read_only.
 rust/crates/session/src/session/state.rs	set_session_characteristics	shell	replace_settings decides whether the new settings hold; open callees: replace_settings (this file)
 rust/crates/session/src/session/state.rs	set_timezone	shell	delegates pure session transitions to verified session_state_step and txn/basis/access_step/unasked_step/end_step

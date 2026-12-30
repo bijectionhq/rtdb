@@ -55,17 +55,18 @@ mod install_step {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures match charge {
-            None => out == Ok(None),
-            Some(Ok(floor)) => out == Ok(Some(floor)),
-            Some(Err(reason)) => out == Err(reason),
+            None => out == Ok(()) && *final(current) == None::<F>,
+            Some(Ok(floor)) => out == Ok(()) && *final(current) == Some(floor),
+            Some(Err(reason)) => out == Err(reason) && *final(current) == *old(current),
         },
     ))]
-    pub(super) fn charged_floor<F, E>(charge: Option<Result<F, E>>) -> Result<Option<F>, E> {
+    pub(super) fn charged_floor<F, E>(current: &mut Option<F>, charge: Option<Result<F, E>>) -> Result<(), E> {
         match charge {
-            None => Ok(None),
-            Some(Ok(floor)) => Ok(Some(floor)),
-            Some(Err(reason)) => Err(reason),
+            None => *current = None,
+            Some(Ok(floor)) => *current = Some(floor),
+            Some(Err(reason)) => return Err(reason),
         }
+        Ok(())
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -575,8 +576,7 @@ impl SessionState {
         self.ensure_open()?;
         let floor = session_state_step::floor_update(floor.map(|floor| (floor, self.service.require_progress_authority())))?;
         let charge = floor.map(|floor| HeldReadFloor::charge(floor, self.service.memory()));
-        self.read_floor = install_step::charged_floor(charge)?;
-        Ok(())
+        install_step::charged_floor(&mut self.read_floor, charge)
     }
     pub fn set_session_characteristics(&mut self, access: Option<AccessMode>) -> Result<()> {
         let next = self.settings().clone().with_default_access(access);

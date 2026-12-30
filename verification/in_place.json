@@ -156921,16 +156921,30 @@
         "session_charged_floor_defect": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
           "file": "rust/crates/session/src/session/state.rs",
-          "find": "match charge {\n            None => Ok(None),\n            Some(Ok(floor)) => Ok(Some(floor)),\n            Some(Err(reason)) => Err(reason),",
-          "replace": "match charge {\n            None => Ok(None),\n            Some(Ok(floor)) => Ok(Some(floor)),\n            Some(Err(_reason)) => Ok(None),",
-          "defect": "Clear the prior read floor when the replacement exceeds the budget."
+          "find": "Some(Err(reason)) => return Err(reason),",
+          "replace": "Some(Err(_reason)) => {},",
+          "defect": "Report success after refusing the replacement while leaving the previous floor intact."
         },
         "session_discards_charged_floor": {
           "function": "rtdb_session::session::state::install_step::charged_floor",
           "file": "rust/crates/session/src/session/state.rs",
-          "find": "match charge {\n            None => Ok(None),\n            Some(Ok(floor)) => Ok(Some(floor)),",
-          "replace": "match charge {\n            None => Ok(None),\n            Some(Ok(_floor)) => Ok(None),",
-          "defect": "Clear the read floor even though the replacement was charged successfully."
+          "find": "Some(Ok(floor)) => *current = Some(floor),",
+          "replace": "Some(Ok(_floor)) => *current = None,",
+          "defect": "Discard a successfully charged replacement floor."
+        },
+        "session_clears_floor_on_refusal": {
+          "function": "rtdb_session::session::state::install_step::charged_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "Some(Err(reason)) => return Err(reason),",
+          "replace": "Some(Err(reason)) => { *current = None; return Err(reason); }",
+          "defect": "Lose the previous read floor while returning the correct reservation error."
+        },
+        "session_ignores_floor_clear": {
+          "function": "rtdb_session::session::state::install_step::charged_floor",
+          "file": "rust/crates/session/src/session/state.rs",
+          "find": "None => *current = None,",
+          "replace": "None => {},",
+          "defect": "Retain the previous read floor after an explicit clear."
         },
         "session_staged_result_defect": {
           "function": "rtdb_session::session::state::install_step::staged_result",
