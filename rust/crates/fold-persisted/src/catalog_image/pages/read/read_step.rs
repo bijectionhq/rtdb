@@ -19,6 +19,21 @@ pub(crate) open spec fn overfull(used: int, more: int, limit: int) -> bool { use
 
 }
 
+pub(super) const LEAF_ESTIMATE: usize = 64 << 10;
+
+/// The largest speculative prefix after the demand read that fits both limits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <= available / LEAF_ESTIMATE,
+    out > 0 ==> out < leaves && out < lookahead,
+    out + 1 >= leaves || out + 1 >= lookahead || out == available / LEAF_ESTIMATE,
+))]
+pub(super) fn extra_leaves(leaves: usize, lookahead: usize, available: usize) -> usize {
+    let width = if leaves < lookahead { leaves } else { lookahead };
+    let extra = if width == 0 { 0 } else { width - 1 };
+    let affordable = available / LEAF_ESTIMATE;
+    if extra < affordable { extra } else { affordable }
+}
+
 /// The weight of what was read so far and of `more` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == capped(weight + more)))]
 pub(super) fn add_weight(weight: usize, more: usize) -> usize {

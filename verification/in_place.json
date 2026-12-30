@@ -63063,8 +63063,7 @@
       ],
       "in_part": [
         "rust/crates/fold-persisted/src/durable_roots/basis.rs",
-        "rust/crates/fold-persisted/src/durable_roots/publication/published.rs",
-        "rust/crates/fold-persisted/src/live/rows.rs"
+        "rust/crates/fold-persisted/src/durable_roots/publication/published.rs"
       ],
       "areas_only": [
         "rust/crates/fold-persisted/src/catalog_image/pages/absorb_read.rs",
@@ -63218,7 +63217,7 @@
         "rtdb_fold_persisted::catalog_image::pages::publication_step::bounds": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::publication_step::permits_drop": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::publication_step::permits_reclaim": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
-        "rtdb_fold_persisted::catalog_image::pages::read::leaf_step::extra_leaves": "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
+        "rtdb_fold_persisted::catalog_image::pages::read::read_step::extra_leaves": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::read::read_step::add_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::read::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::read::read_step::is_taken": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
@@ -64072,7 +64071,7 @@
         "rtdb_fold_persisted::live::coverage::unfiled": "rust/crates/fold-persisted/src/live/coverage.rs",
         "rtdb_fold_persisted::live::event_revision::claim": "rust/crates/fold-persisted/src/live/event_revision.rs",
         "rtdb_fold_persisted::live::event_revision::matches_transaction": "rust/crates/fold-persisted/src/live/event_revision.rs",
-        "rtdb_fold_persisted::live::rows::put_source": "rust/crates/fold-persisted/src/live/rows.rs",
+        "rtdb_fold_persisted::live::rows::rows_step::put_source": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::batch_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::cached_column": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
         "rtdb_fold_persisted::live::rows::rows_step::canonical_field": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
@@ -73158,8 +73157,8 @@
           "replace": "    nulls == 0 && rows > 128\n}"
         },
         "rows_missing_put_uses_operation": {
-          "function": "rtdb_fold_persisted::live::rows::put_source",
-          "file": "rust/crates/fold-persisted/src/live/rows.rs",
+          "function": "rtdb_fold_persisted::live::rows::rows_step::put_source",
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
           "find": "    match put_leg {\n        Some(leg) => leg,\n        None => Some(op),\n    }",
           "replace": "    match put_leg {\n        Some(Some(leg)) => Some(leg),\n        _ => Some(op),\n    }"
         },
@@ -74496,8 +74495,8 @@
           "defect": "Lists the dropped tables as those that stand."
         },
         "w18_c08_pages_extra_leaves": {
-          "function": "rtdb_fold_persisted::catalog_image::pages::read::leaf_step::extra_leaves",
-          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
+          "function": "rtdb_fold_persisted::catalog_image::pages::read::read_step::extra_leaves",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
           "find": "if width == 0 { 0 } else { width - 1 }",
           "replace": "if width == 0 { 0 } else { width }",
           "defect": "Counts the demand read as an extra leaf when memory is plentiful."

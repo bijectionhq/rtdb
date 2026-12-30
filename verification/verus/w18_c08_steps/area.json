@@ -39,6 +39,7 @@
     "proof::turn_step::is_parked_at": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::turn_step::still_holds": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
     "proof::turn_step::note_of": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs",
+    "proof::read_step::extra_leaves": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
     "proof::read_step::add_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
     "proof::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
     "proof::read_step::page_charge": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
@@ -205,6 +206,23 @@
       "defect": "Invent a version for a missing head.",
       "mutate": [{"file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs", "find": "Some((_, false)) | None => None,", "replace": "Some((_, false)) => None,\n        None => Some(0),"}],
       "expect": [{"file": "rust/crates/cell/src/lifecycle/acts/wake/turn_step.rs", "function": "refresh_target", "category": "postcondition not satisfied"}]
+    },
+    "w18_c08_pages_extra_leaves": {
+      "defect": "Counts the demand read as an extra leaf when memory is plentiful.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
+          "find": "if width == 0 { 0 } else { width - 1 }",
+          "replace": "if width == 0 { 0 } else { width }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
+          "function": "extra_leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "weight_overflow_keeps_old_total": {
       "defect": "Discard an overflowing increment instead of saturating the total.",

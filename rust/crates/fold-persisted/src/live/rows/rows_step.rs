@@ -14,6 +14,19 @@ verus! {
     }
 }
 
+/// A non-union describes the operation directly.
+/// A union without a put leg contributes no document, even if another leg is a struct.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    put_leg is None ==> out == Some(op),
+    put_leg is Some ==> put_leg == Some(out),
+))]
+pub(super) fn put_source<T>(op: T, put_leg: Option<Option<T>>) -> Option<T> {
+    match put_leg {
+        Some(leg) => leg,
+        None => Some(op),
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == same_count(headers, rows),
 ))]

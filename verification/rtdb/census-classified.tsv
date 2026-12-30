@@ -13262,7 +13262,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/read.rs	insert	shell	makes ro
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	insert_table	shell	holds a table weakly and passes it on
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	installed_image	shell	takes the image from the cache or reads it
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	key	shell	gives back what `stored_key` answers for its own arguments and fields
-rust/crates/fold-persisted/src/catalog_image/pages/read.rs	leaf_window	shell	Tries transient reservations in descending order from leaf_step::extra_leaves and keeps the demand read when none succeeds.
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	leaf_window	shell	Tries transient reservations in descending order from read_step::extra_leaves and keeps the demand read when none succeeds.
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	load_table	shell	reads a table with its leaves; read_step weighs them
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	new	shell	gathers the fields of a key or a cache
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	reachable_index_pages	shell	passes the walk on without sketches
@@ -14690,7 +14690,7 @@ rust/crates/fold-persisted/src/live/rows.rs	event	shell	gives back what `view`, 
 rust/crates/fold-persisted/src/live/rows.rs	event_column_types	shell	reads document fields and joins the inferred logical types
 rust/crates/fold-persisted/src/live/rows.rs	execution_iid	shell	reads the logical entity ID and derives its table IID
 rust/crates/fold-persisted/src/live/rows.rs	extend_times	shell	folds header timestamps through the span step
-rust/crates/fold-persisted/src/live/rows.rs	extract_put_types	shell	Looks up the Arrow put leg for put_source and decodes its struct children in physical order or delegates to logical_put_types.
+rust/crates/fold-persisted/src/live/rows.rs	extract_put_types	shell	Looks up the Arrow put leg for rows_step::put_source and decodes its struct children in physical order or delegates to logical_put_types.
 rust/crates/fold-persisted/src/live/rows.rs	first	shell	gives back what `front` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	from_funded	shell	reserves or decodes event headers before batch assembly
 rust/crates/fold-persisted/src/live/rows.rs	from_funded_rows_of	shell	coordinates header reuse and charges for a funded batch

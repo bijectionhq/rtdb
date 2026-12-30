@@ -83,6 +83,7 @@
     "proof::statistics_step::within_nesting": "rust/crates/format/src/statistics/statistics_step.rs",
     "proof::laws::presence_after_relayout": "verification/verus/w13_c05_steps/laws.rs",
     "proof::laws::contribution_of_a_run": "verification/verus/w13_c05_steps/laws.rs",
+    "proof::rows_step::put_source": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::headers_match": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::reuse_headers": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
     "proof::rows_step::batch_charge": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
@@ -1042,6 +1043,23 @@
         {
           "file": "rust/crates/format/src/statistics/statistics_step.rs",
           "function": "bloom_filled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_missing_put_uses_operation": {
+      "defect": "A union without a put leg is decoded as a document.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "find": "    match put_leg {\n        Some(leg) => leg,\n        None => Some(op),\n    }",
+          "replace": "    match put_leg {\n        Some(Some(leg)) => Some(leg),\n        _ => Some(op),\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/rows/rows_step.rs",
+          "function": "put_source",
           "category": "postcondition not satisfied"
         }
       ]

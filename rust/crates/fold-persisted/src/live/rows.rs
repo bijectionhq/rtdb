@@ -1,6 +1,3 @@
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
-
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows_step;
 
@@ -89,19 +86,6 @@ fn execution_iid(cell: ArrowCell<'_>, iids: &TableIids) -> Result<rtdb_storage_e
     Ok(iids.of(&value.entity_id()?))
 }
 
-/// A non-union describes the operation directly.
-/// A union without a put leg contributes no document, even if another leg is a struct.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    put_leg is None ==> out == Some(op),
-    put_leg is Some ==> put_leg == Some(out),
-))]
-fn put_source<T>(op: T, put_leg: Option<Option<T>>) -> Option<T> {
-    match put_leg {
-        Some(leg) => leg,
-        None => Some(op),
-    }
-}
-
 fn extract_put_types(op: &arrow_schema::Field) -> Result<(Arc<StructFields<LogicalType>>, Arc<[LogicalType]>)> {
     let put_leg = match op.data_type() {
         arrow_schema::DataType::Union(legs, _) => Some(legs.iter()
@@ -109,7 +93,7 @@ fn extract_put_types(op: &arrow_schema::Field) -> Result<(Arc<StructFields<Logic
             .map(|(_, leg)| leg.as_ref())),
         _ => None,
     };
-    let Some(source) = put_source(op, put_leg) else {
+    let Some(source) = rows_step::put_source(op, put_leg) else {
         return Ok((Arc::new(StructFields::new()), Arc::from([])));
     };
     let (Some(_), arrow_schema::DataType::Struct(fields)) = (put_leg, source.data_type()) else {
