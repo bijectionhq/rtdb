@@ -5257,6 +5257,20 @@
           "find": "documents >= 0 && length >= 0",
           "replace": "length >= 0",
           "defect": "Accept a corpus with a negative count of documents."
+        },
+        "strategy_class_reads_text_as_fusion": {
+          "function": "rtdb_adapter_api::typed::work::work_step::strategy_class",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "29 => Some(Choice::Text),",
+          "replace": "29 => Some(Choice::Fusion),",
+          "defect": "Take a text strategy for a fusion."
+        },
+        "completed_receipt_misses_what_it_did_not_expect": {
+          "function": "rtdb_adapter_api::typed::work::work_step::completed_receipt_step",
+          "file": "rust/crates/adapter-api/src/typed/work/work_step.rs",
+          "find": "Receipt::Unexpected => Err(ReceiptFault::Unexpected),",
+          "replace": "Receipt::Unexpected => Err(ReceiptFault::Missing),",
+          "defect": "Report an unexpected receipt as a missing one."
         }
       },
       "in_part": [
@@ -21214,6 +21228,13 @@
           "find": "            None => None,\n        };\n        self.newest",
           "replace": "            None => Some(at),\n        };\n        self.newest",
           "defect": "Names an erase as its own predecessor."
+        },
+        "fork_cap_keeps_an_empty_range": {
+          "function": "rtdb_catalog::fork_cap::ForkCap::clip",
+          "file": "rust/crates/catalog/src/fork_cap.rs",
+          "find": "{ limit.0 + 1 };\n                let end = if upper < end { upper } else { end };\n                if lower < end {",
+          "replace": "{ limit.0 + 1 };\n                let end = if upper < end { upper } else { end };\n                if lower <= end {",
+          "defect": "Keep an empty range where the bound leaves nothing."
         }
       }
     },
@@ -31168,6 +31189,20 @@
           "find": "ensures upper + passed < lower + term,",
           "replace": "ensures upper + life < lower + term,",
           "defect": "End the whole life strictly before the term, although it may end with the term."
+        },
+        "a_merging_tenure_splits": {
+          "function": "rtdb_cell::dues::due_runner::tenure::Tenure::phase_action",
+          "file": "rust/crates/cell/src/dues/due_runner/tenure.rs",
+          "find": "Phase::Merging => Posture::Acting(TenureAct::Merge),",
+          "replace": "Phase::Merging => Posture::Acting(TenureAct::Split),",
+          "defect": "Split where a merge is under way."
+        },
+        "a_kind_that_repeats_nothing_never_tells": {
+          "function": "rtdb_cell::dues::due_kind::Told::tells",
+          "file": "rust/crates/cell/src/dues/due_kind.rs",
+          "find": "None => true,\n            Some(every) => {",
+          "replace": "None => false,\n            Some(every) => {",
+          "defect": "Tell nothing for a kind that tells each failure."
         }
       },
       "left_out": {
@@ -51884,6 +51919,20 @@
           "find": "from_code(rtdb_value::errors::INVALID_ROOT_ID",
           "replace": "from_code(rtdb_value::errors::INVALID_CELL_NAME",
           "defect": "Refuse a root id with the code of a cell name."
+        },
+        "holder_stands_at_the_end_of_its_lease": {
+          "function": "rtdb_domain::lapse::deadline::holder_stands",
+          "file": "rust/crates/domain/src/lapse/deadline.rs",
+          "find": "Some(held) => held < available,",
+          "replace": "Some(held) => held <= available,",
+          "defect": "Let a holder stand at the instant at which its lease ends."
+        },
+        "window_from_readings_reaches_the_end_of_time": {
+          "function": "rtdb_domain::time::window::TimeWindow::from_readings",
+          "file": "rust/crates/domain/src/time/window.rs",
+          "find": "if bound_us == i64::MIN || upper.0 == i64::MAX { return None; }",
+          "replace": "if bound_us == i64::MIN { return None; }",
+          "defect": "Accept a window whose ceiling is the end of the range."
         }
       },
       "areas_only": [
@@ -63043,6 +63092,13 @@
           "find": "<==> (*a == *b),",
           "replace": "<==> (*a != *b),",
           "defect": "Call two digests equal exactly where they differ."
+        },
+        "judge_successor_settles_an_erase_that_never_was": {
+          "function": "rtdb_fold_core::publish_rule::judge_successor",
+          "file": "rust/crates/fold-core/src/publish_rule.rs",
+          "find": "(None, Some(_)) => Verdict::NotAfterPlan,",
+          "replace": "(None, Some(_)) => Verdict::Applied,",
+          "defect": "Apply a successor that settles an erase which its table never had."
         }
       },
       "left_out": {
@@ -79231,6 +79287,13 @@
           "find": "Ok((held as u32, rest))",
           "replace": "Ok((0, rest))",
           "defect": "Read every 32-bit number as zero."
+        },
+        "waiting_keys_stay_charged_after_an_excess_release": {
+          "function": "rtdb_fold_persisted::persisted::read_set::reader_step::waiting_keys_remove_bytes",
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs",
+          "find": "current - released\n    } else {\n        0\n    }",
+          "replace": "current - released\n    } else {\n        current\n    }",
+          "defect": "Release nothing when more is released than is held."
         }
       }
     },
@@ -88587,6 +88650,34 @@
           "find": "{ holds(self, low) }",
           "replace": "{ !holds(self, low) }",
           "defect": "Answer that a container lacks each value that it holds."
+        },
+        "event_envelope_refuses_an_exact_fit": {
+          "function": "rtdb_format::batch::batch_step::event_read_envelope_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if c > usize::MAX - units_len {",
+          "replace": "if c >= usize::MAX - units_len {",
+          "defect": "Refuse an envelope that fits exactly."
+        },
+        "event_charges_refuse_an_exact_fit": {
+          "function": "rtdb_format::batch::batch_step::event_charges_bound",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if metadata > usize::MAX - headers {",
+          "replace": "if metadata >= usize::MAX - headers {",
+          "defect": "Refuse metadata that fits exactly."
+        },
+        "event_column_refuses_an_exact_fit": {
+          "function": "rtdb_format::batch::batch_step::event_read_column_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if b > usize::MAX - 256 {",
+          "replace": "if b >= usize::MAX - 256 {",
+          "defect": "Refuse a column that fits exactly."
+        },
+        "linear_column_refuses_an_exact_fit": {
+          "function": "rtdb_format::batch::batch_step::linear_column_bytes",
+          "file": "rust/crates/format/src/batch/batch_step.rs",
+          "find": "if scaled > usize::MAX - overhead {",
+          "replace": "if scaled >= usize::MAX - overhead {",
+          "defect": "Refuse an overhead that fits exactly."
         }
       },
       "features": [
@@ -89875,6 +89966,20 @@
           "find": "ensures marks_first(after, probe, (count + 1) as u64),",
           "replace": "ensures marks_first(after, probe, (count + 2) as u64),",
           "defect": "Advance two probes for a single mark."
+        },
+        "atom_family_reads_a_day_as_an_instant": {
+          "function": "rtdb_format_keys::ordered_index_key::atom::Scalar::family",
+          "file": "rust/crates/format-keys/src/ordered_atom_step.rs",
+          "find": "Self::Day(_) => Family::Day,",
+          "replace": "Self::Day(_) => Family::InstantMicros,",
+          "defect": "Put a day into the family of the instants."
+        },
+        "family_code_writes_text_as_an_integer": {
+          "function": "rtdb_format_keys::ordered_index_key::family::Family::code",
+          "file": "rust/crates/format-keys/src/ordered_index_key/family.rs",
+          "find": "Self::Text => [2, 0, 0],",
+          "replace": "Self::Text => [1, 0, 0],",
+          "defect": "Write the code of the integers for text."
         }
       }
     },
@@ -92822,6 +92927,13 @@
           "find": "{ self@ == other@ }",
           "replace": "{ self@.len() < other@.len() }",
           "defect": "Require a text with the same bytes to be longer."
+        },
+        "a_version_behind_reads_as_ahead": {
+          "function": "rtdb_frame_evidence::frame_header::local::distance",
+          "file": "rust/crates/frame-evidence/src/frame_header/local.rs",
+          "find": "Some(-(behind as i64))",
+          "replace": "Some(behind as i64)",
+          "defect": "Lose the sign of a version that lies behind."
         }
       },
       "left_out": {
@@ -120113,6 +120225,34 @@
           "file": "rust/crates/pg-codec/src/copy_input/copy_input_w50_step.rs",
           "find": "if length > 0 { Some(length) } else { None }",
           "replace": "if length > 1 { Some(length) } else { None }"
+        },
+        "numeric_alloc_charges_the_groups_of_zero": {
+          "function": "rtdb_pg_codec::codec_step::numeric_binary_alloc_bound",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "if scale < 0 && has_nonzero {\n        ((-scale)",
+          "replace": "if scale < 0 {\n        ((-scale)",
+          "defect": "Charge zero for trailing groups that it does not write."
+        },
+        "integer_fits_refuses_the_greatest_int4": {
+          "function": "rtdb_pg_codec::codec_step::integer_fits_pg_width",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "(i32::MIN as i128) <= value && value <= (i32::MAX as i128)",
+          "replace": "(i32::MIN as i128) <= value && value < (i32::MAX as i128)",
+          "defect": "Refuse the greatest int4."
+        },
+        "decode_reservation_refuses_an_exact_fit": {
+          "function": "rtdb_pg_codec::codec_step::decode_reservation_bound",
+          "file": "rust/crates/pg-codec/src/codec_step.rs",
+          "find": "if ab > usize::MAX - 8192 {",
+          "replace": "if ab >= usize::MAX - 8192 {",
+          "defect": "Refuse a reservation that fits exactly."
+        },
+        "boolean_byte_writes_a_binary_false_as_true": {
+          "function": "rtdb_pg_codec::output::output_w29_step::boolean_byte",
+          "file": "rust/crates/pg-codec/src/output_w29_step.rs",
+          "find": "(true, false) => 0,",
+          "replace": "(true, false) => 1,",
+          "defect": "Write a binary false as true."
         }
       }
     },
@@ -124185,6 +124325,13 @@
           "file": "rust/crates/plan/src/rules/columns.rs",
           "find": "Some(count) => !needs_witness(operator, count),",
           "replace": "Some(count) => count == 0 || !needs_witness(operator, count),"
+        },
+        "build_reason_knows_unknown_inputs": {
+          "function": "rtdb_plan::optimize::optimize_step::build_reason",
+          "file": "rust/crates/plan/src/optimize_step.rs",
+          "find": "(None, None) => JoinBuildReason::UnknownInputs,",
+          "replace": "(None, None) => JoinBuildReason::KnownInput,",
+          "defect": "Explain a choice between unknown inputs by a known one."
         }
       },
       "in_part": [
@@ -138002,6 +138149,13 @@
           "find": "self.rows[row] = Row { item, next };",
           "replace": "self.rows[row] = Row { item: self.rows[row].item, next };",
           "defect": "Leave the item that the row kept before."
+        },
+        "evaluate_step_forgets_a_column_to_evaluate": {
+          "function": "rtdb_query_operators::literals::literals_step::evaluate_step",
+          "file": "rust/crates/query-operators/src/literals/literals_step.rs",
+          "find": "PreparedCell::Evaluate => true,",
+          "replace": "PreparedCell::Evaluate => false,",
+          "defect": "Report an unevaluated column as ready."
         }
       },
       "left_out": {
@@ -143780,6 +143934,20 @@
           "find": "Some(length - unread)",
           "replace": "Some(length)",
           "defect": "Keeps the torn end of a tombstone log."
+        },
+        "keep_fits_cache_without_a_block_count": {
+          "function": "rtdb_read_tiers::disk_cache_step::keep_fits_cache",
+          "file": "rust/crates/read-tiers/src/disk_cache_step.rs",
+          "find": "Some(blocks) => blocks <= maximum_bytes - header_bytes,\n        None => false,",
+          "replace": "Some(blocks) => blocks <= maximum_bytes - header_bytes,\n        None => true,",
+          "defect": "Keep an object whose block storage is unknown."
+        },
+        "recovered_span_starts_inside_the_header": {
+          "function": "rtdb_read_tiers::disk_cache::disk_cache_w29_step::recovered_span",
+          "file": "rust/crates/read-tiers/src/disk_cache/disk_cache_w29_step.rs",
+          "find": "let offset = at + 32 + key_len;",
+          "replace": "let offset = at + key_len;",
+          "defect": "Begin the blocks before the header and the key end."
         }
       }
     },
@@ -154212,6 +154380,20 @@
           "find": "<==> (j < kept && (word >> j) & 1u64 == 1u64),\n{",
           "replace": "<==> (j <= kept && (word >> j) & 1u64 == 1u64),\n{",
           "defect": "Keep the first bit past the cut."
+        },
+        "lesser_values_are_not_unequal": {
+          "function": "rtdb_scalar::truth::compared",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "matches!(relation, Relation::NotEq | Relation::Lt | Relation::LtEq)",
+          "replace": "matches!(relation, Relation::Lt | Relation::LtEq)",
+          "defect": "Deny that a lesser value is unequal."
+        },
+        "is_known_keeps_unknown_rows": {
+          "function": "rtdb_scalar::truth::tested",
+          "file": "rust/crates/scalar/src/truth.rs",
+          "find": "Definite::IsKnown => truth.is_some(),",
+          "replace": "Definite::IsKnown => truth.is_none(),",
+          "defect": "Keep the unknown rows where the known ones are asked."
         }
       }
     },
@@ -166037,6 +166219,48 @@
           "find": "if temporal { return Err(ExternalTime::NoHistory); }",
           "replace": "if temporal { return Err(ExternalTime::ReadOnly); }",
           "defect": "A temporal scan of an external table is refused for the wrong reason."
+        },
+        "extract_name_reads_a_quarter_as_a_month": {
+          "function": "rtdb_sql::sql_step::extract_name",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "A::Quarter => \"QUARTER\"",
+          "replace": "A::Quarter => \"MONTH\"",
+          "defect": "Extract the month where the quarter is asked."
+        },
+        "hex_digit_shifts_uppercase": {
+          "function": "rtdb_sql::sql_step::hex_digit_step",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "Some(byte - b'A' + 10)",
+          "replace": "Some(byte - b'A' + 9)",
+          "defect": "Read an uppercase digit as one less."
+        },
+        "batch_body_accepts_a_lone_delimiter": {
+          "function": "rtdb_sql::sql_step::batch_body",
+          "file": "rust/crates/sql/src/sql_step.rs",
+          "find": "if tokens == 0 || (trailing && tokens == 1) {",
+          "replace": "if tokens == 0 {",
+          "defect": "Take a lone delimiter for a batch with a body."
+        },
+        "argument_rule_forwards_both_nullif_operands": {
+          "function": "rtdb_sql::expression::expression_step::argument_rule",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "ArgumentUse::Nullif if index == 0 =>",
+          "replace": "ArgumentUse::Nullif =>",
+          "defect": "Forward the second operand of NULLIF too."
+        },
+        "name_allowed_quotes_a_plain_name": {
+          "function": "rtdb_sql::expression::expression_step::name_allowed",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "Visibility::Plain => parts == 1 && !quoted,",
+          "replace": "Visibility::Plain => parts == 1,",
+          "defect": "Resolve a quoted name to a function that only an unquoted one reaches."
+        },
+        "catalog_step_reads_an_index_as_an_expression": {
+          "function": "rtdb_sql::expression::expression_step::catalog_step",
+          "file": "rust/crates/sql/src/expression/expression_step.rs",
+          "find": "if name == \"pg_get_indexdef\" { return CatalogName::IndexDef; }",
+          "replace": "if name == \"pg_get_indexdef\" { return CatalogName::GetExpr; }",
+          "defect": "Take the definition of an index for an expression."
         }
       },
       "in_part": [
@@ -193755,6 +193979,27 @@
           "find": "match self.schema.cmp(&other.schema) {",
           "replace": "match other.schema.cmp(&self.schema) {",
           "defect": "Order tables by descending schema."
+        },
+        "slot_set_ends_loses_a_greatest_row": {
+          "function": "rtdb_storage_encoding::keyed::oracle::slot_set_ends",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(true, false, true) => (Some(0), Some(u32::MAX), None),",
+          "replace": "(true, false, true) => (Some(0), None, None),",
+          "defect": "Lose the last row of a set that holds its first and its last."
+        },
+        "skip_progress_ends_one_late": {
+          "function": "rtdb_storage_encoding::keyed::oracle::skip_progress",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "len <= 3 || skip >= len - 3",
+          "replace": "len <= 3 || skip > len - 3",
+          "defect": "Expect the endpoints to end one skipped row later."
+        },
+        "ordered_cut_finds_a_row_in_nothing": {
+          "function": "rtdb_storage_encoding::keyed::oracle::ordered_cut",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "(Some(_), None) => cut == len && len > 0,",
+          "replace": "(Some(_), None) => cut == len,",
+          "defect": "Accept a row below the cut of an empty map."
         }
       }
     },
@@ -199122,6 +199367,13 @@
           "find": "&& less & (1u16 << at) != 1u16 << at,",
           "replace": "&& less & (1u16 << at) == 1u16 << at,",
           "defect": "Keep exactly the rights that are taken away."
+        },
+        "a_writer_loses_its_handoff": {
+          "function": "rtdb_trust::access::bits::Access::database_rights",
+          "file": "rust/crates/trust/src/access/bits.rs",
+          "find": "kept = kept.with(Right::Write).with(Right::HandoffWriter);",
+          "replace": "kept = kept.with(Right::Write);",
+          "defect": "Withhold the handoff that the write bit grants."
         }
       },
       "areas_only": [
