@@ -22,9 +22,8 @@ use super::{exposure, pool};
 pub const LEASE_MICROS: i64 = 30_000_000;
 
 /// An owner's block of a bound, as its row holds it.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BlockRow {
     /// What the owner's committed rows hold of the bounded quantity. Committed data: it never expires.
     pub spent: u64,
@@ -37,17 +36,15 @@ pub struct BlockRow {
 }
 
 /// What a spend lacks: the amount above the block's live headroom.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Short {
     pub missing: u64,
 }
 
 /// How a bound admits charges.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// Blocks may hold leased headroom.
     Lending,
@@ -56,8 +53,8 @@ pub enum Mode {
 }
 
 /// The parent of a bound, as its row holds it.
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct BoundRow {
     pub mode: Mode,
     pub max: u64,
@@ -72,9 +69,8 @@ pub struct BoundRow {
 }
 
 /// What a parent holds at one cut. The identity is the conservation law of an escrowed bound.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accounts {
     pub max: u64,
     /// Every owner's block, spent or not.
@@ -84,9 +80,8 @@ pub struct Accounts {
 }
 
 /// The proof of a refusal: every block was folded back at one cut, and the spend does not fit what is free.
-#[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Refused {
     pub max: u64,
     /// What every owner has spent, after the reclaim: all of what the blocks hold.
