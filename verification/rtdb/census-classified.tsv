@@ -2065,6 +2065,7 @@ rust/crates/adapter-services/src/data/adapter.rs	key_applied	shell	thin adapter 
 rust/crates/adapter-services/src/data/adapter.rs	may_learn_names	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	name	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	page_evidence	shell	Opens scan evidence or requests commit_evidence at the answered position before binding the selection.
+rust/crates/adapter-services/src/data/adapter.rs	parked_reader	shell	The default ingress reports no parked view with Ok(None), leaving placement to the caller.
 rust/crates/adapter-services/src/data/adapter.rs	permit_change	shell	authority_step decides
 rust/crates/adapter-services/src/data/adapter.rs	pool_statement	shell	thin adapter data-call wrapper delegating pure admission and refusal decisions to adapter_step
 rust/crates/adapter-services/src/data/adapter.rs	project_read	shell	Assembles evidence and witnesses, applies speculative_cursor_refused and confirm_records, then stamps the completed page.
