@@ -15,6 +15,40 @@
     "silent"
   ],
   "required_functions": {
+    "proof::charge_step::aligned": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::blocks_for": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::reservation_fits": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::compact_backing": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::retained_owner_step": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::single_span_charge": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::retained_column": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::add_field_copies": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::packed_floats": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::starts_span_run": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::span_charges": "rust/crates/columnar/src/charge_step.rs",
+    "proof::funded_step::allocation_bytes": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::retained_total": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::next_buffer_count": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::add_new_capacity": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::transport_has_backing": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::allocation_is_empty": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::freeze_charge": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::aligned_block_bytes_valid": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::aligned_prefix_len": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::buffer_has_backing": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::run_array_is_empty": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::relayout_buffer_shared": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::relayout_max_capacity": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::relayout_has_any_buffers": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::relayout_needs_shared_owner": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::relayout_keep_source_owners": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::schema_width_matches": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::insert_column_valid": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::replace_column_valid": "rust/crates/columnar/src/funded_step.rs",
+    "proof::funded_step::sole_owner_kind": "rust/crates/columnar/src/funded_step.rs",
     "proof::pages_step::columns_fit": "rust/crates/format/src/parquet/pages/pages_step.rs",
     "proof::pages_step::chunk_start": "rust/crates/format/src/parquet/pages/pages_step.rs",
     "proof::pages_step::chunk_end": "rust/crates/format/src/parquet/pages/pages_step.rs",
@@ -69,6 +103,176 @@
     "proof::laws::a_selection_reopens_at_the_same_named_cut": "verification/verus/w22_c09_steps/laws.rs"
   },
   "controls": {
+    "oversized_alignment": {
+      "defect": "Accept 128-byte alignment from a 64-byte block.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "32 | 64) }", "replace": "32 | 64 | 128) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "aligned", "category": "postcondition not satisfied"}]
+    },
+    "extra_exact_block": {
+      "defect": "Allocate a spare block for an exact multiple of the block size.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "if bytes % BLOCK == 0 { bytes / BLOCK }", "replace": "if bytes % BLOCK == 0 { bytes / BLOCK + 1 }"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "blocks_for", "category": "postcondition not satisfied"}]
+    },
+    "body_beats_allocation": {
+      "defect": "Let the message body displace an explicit allocation owner.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "if own { Keeper::Own }", "replace": "if own && !body { Keeper::Own }"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "keeper", "category": "postcondition not satisfied"}]
+    },
+    "reject_flush_view": {
+      "defect": "Reject a view ending exactly at the allocation boundary.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "view_len <= held_len - skipped", "replace": "view_len < held_len - skipped"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "covers", "category": "postcondition not satisfied"}]
+    },
+    "reverse_reservation": {
+      "defect": "Require the built array to cover its reservation.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "covers(0, reserved, 0, bytes)", "replace": "covers(0, bytes, 0, reserved)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "reservation_fits", "category": "postcondition not satisfied"}]
+    },
+    "double_page_allowance": {
+      "defect": "Exempt up to two pages of backing from compaction.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "if backing <= 4096 { return false; }", "replace": "if backing <= 8192 { return false; }"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "compact_backing", "category": "postcondition not satisfied"}]
+    },
+    "repeat_inline_charge": {
+      "defect": "Charge a repeated inline owner again before spill.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "if is_new(inline, owner) { OwnerCharge::Inline }", "replace": "if is_new(spill, owner) { OwnerCharge::Inline }"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "retained_owner_step", "category": "postcondition not satisfied"}]
+    },
+    "refuse_exact_settlement": {
+      "defect": "Refuse a final column charge equal to the largest representable total.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "if sum > usize::MAX - 256", "replace": "if sum >= usize::MAX - 256"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "settled", "category": "postcondition not satisfied"}]
+    },
+    "extra_span_descriptor": {
+      "defect": "Charge a third descriptor for a single span.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "logical.checked_add(512)", "replace": "logical.checked_add(768)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "single_span_charge", "category": "postcondition not satisfied"}]
+    },
+    "lose_array_charge": {
+      "defect": "Count the field twice in place of the retained array and field.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "array.checked_add(field)", "replace": "field.checked_add(field)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "retained_column", "category": "postcondition not satisfied"}]
+    },
+    "lose_construction_bytes": {
+      "defect": "Use one field as the starting charge for construction.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "bytes.checked_add(copies)", "replace": "field.checked_add(copies)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "add_field_copies", "category": "postcondition not satisfied"}]
+    },
+    "dense_rate_for_sparse": {
+      "defect": "Charge dense component overhead for non-dense floats.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "count.checked_mul(16)", "replace": "count.checked_mul(21)"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "packed_floats", "category": "postcondition not satisfied"}]
+    },
+    "merge_adjacent_sources": {
+      "defect": "Merge consecutive non-null sources into one run.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "!is_null || !after_null", "replace": "is_null != after_null"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "starts_span_run", "category": "postcondition not satisfied"}]
+    },
+    "return_source_split": {
+      "defect": "Split off the source charge as the run reservation.",
+      "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "Some(total) => Some((runs, total))", "replace": "Some(total) => Some((sources, total))"}],
+      "expect": [{"file": "rust/crates/columnar/src/charge_step.rs", "function": "span_charges", "category": "postcondition not satisfied"}]
+    },
+    "add_element_width": {
+      "defect": "Add the element width once to the element count.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "count.saturating_mul(width)", "replace": "count.saturating_add(width)"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "allocation_bytes", "category": "postcondition not satisfied"}]
+    },
+    "double_prior_total": {
+      "defect": "Double the old total regardless of the incoming owner charge.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "total.saturating_add(charge)", "replace": "total.saturating_add(total)"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "retained_total", "category": "postcondition not satisfied"}]
+    },
+    "skip_first_buffer": {
+      "defect": "Skip the first backed buffer when counting descriptors.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "count.saturating_add(1)", "replace": "if count == 0 { 0 } else { count.saturating_add(1) }"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "next_buffer_count", "category": "postcondition not satisfied"}]
+    },
+    "discard_prior_capacity": {
+      "defect": "Set the running capacity to the newest allocation alone.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "total.checked_add(capacity)", "replace": "Some(capacity)"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "add_new_capacity", "category": "postcondition not satisfied"}]
+    },
+    "reuse_previous_backing": {
+      "defect": "Attribute buffers present before traversal to the transport column.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "after > before", "replace": "after > 0"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "transport_has_backing", "category": "postcondition not satisfied"}]
+    },
+    "ignore_empty_view": {
+      "defect": "Keep an owner for a zero-length view with reserved bytes.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    byte_len == 0 || charged_bytes == 0\n}", "replace": "    charged_bytes == 0\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "allocation_is_empty", "category": "postcondition not satisfied"}]
+    },
+    "ignore_frozen_width": {
+      "defect": "Charge every frozen element as a single byte.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "allocation_bytes(capacity, width)", "replace": "allocation_bytes(capacity, 1)"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "freeze_charge", "category": "postcondition not satisfied"}]
+    },
+    "reverse_block_bound": {
+      "defect": "Admit lengths exceeding the initialized allocation.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    byte_len <= allocated_bytes\n}", "replace": "    allocated_bytes <= byte_len\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "aligned_block_bytes_valid", "category": "postcondition not satisfied"}]
+    },
+    "halve_block_size": {
+      "defect": "Count only half the initialized bytes in each block.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "block_count.checked_mul(64)", "replace": "block_count.checked_mul(32)"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "aligned_prefix_len", "category": "postcondition not satisfied"}]
+    },
+    "ignore_one_byte": {
+      "defect": "Treat a one-byte buffer as unbacked.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    capacity != 0\n}", "replace": "    capacity > 1\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "buffer_has_backing", "category": "postcondition not satisfied"}]
+    },
+    "ignore_single_run": {
+      "defect": "Classify a single run as an empty array.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    run_len == 0\n}", "replace": "    run_len <= 1\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "run_array_is_empty", "category": "postcondition not satisfied"}]
+    },
+    "ignore_share_all": {
+      "defect": "Require a source match even when all buffers are shared.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    share_all || in_source\n}", "replace": "    in_source\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_buffer_shared", "category": "postcondition not satisfied"}]
+    },
+    "forget_larger_base": {
+      "defect": "Discard the larger capacity when a smaller view appears later.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "if candidate > current {", "replace": "if candidate > 0 {"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_max_capacity", "category": "postcondition not satisfied"}]
+    },
+    "ignore_shared_only": {
+      "defect": "Skip wrapping a relayout containing only shared buffers.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    !shared_empty || !new_empty\n}", "replace": "    !new_empty\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_has_any_buffers", "category": "postcondition not satisfied"}]
+    },
+    "adopt_duplicate_owner": {
+      "defect": "Adopt a new owner even when the source provides one.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    !shared_empty && source_owners_empty\n}", "replace": "    !shared_empty\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_needs_shared_owner", "category": "postcondition not satisfied"}]
+    },
+    "drop_partial_sharing": {
+      "defect": "Discard source owners during partial sharing with known bases.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    !source_owners_empty && (share_all || !source_bases_empty)\n}", "replace": "    !source_owners_empty && share_all\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "relayout_keep_source_owners", "category": "postcondition not satisfied"}]
+    },
+    "allow_missing_columns": {
+      "defect": "Accept fewer columns than schema fields.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    schema_len == col_len\n}", "replace": "    schema_len >= col_len\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "schema_width_matches", "category": "postcondition not satisfied"}]
+    },
+    "insert_short_column": {
+      "defect": "Allow insertion of a column shorter than the batch.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    index <= num_cols && col_len == num_rows\n}", "replace": "    index <= num_cols && col_len <= num_rows\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "insert_column_valid", "category": "postcondition not satisfied"}]
+    },
+    "replace_long_column": {
+      "defect": "Allow a replacement column longer than the batch.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "    index < num_cols && col_len == num_rows\n}", "replace": "    index < num_cols && col_len >= num_rows\n}"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "replace_column_valid", "category": "postcondition not satisfied"}]
+    },
+    "pair_has_sole_owner": {
+      "defect": "Classify a pair of owners as a sole owner.",
+      "mutate": [{"file": "rust/crates/columnar/src/funded_step.rs", "find": "} else if count == 1 {", "replace": "} else if count <= 2 {"}],
+      "expect": [{"file": "rust/crates/columnar/src/funded_step.rs", "function": "sole_owner_kind", "category": "postcondition not satisfied"}]
+    },
     "empty_backing_counts": {
       "defect": "Charge a zero-capacity allocation when no source lends it.",
       "mutate": [{"file": "rust/crates/columnar/src/charge_step.rs", "find": "capacity != 0 && !lent", "replace": "!lent"}],
