@@ -21,6 +21,16 @@
     "proof::call_step::mark_path": "rust/crates/adapter-services/src/idle_owner/call_step.rs"
   },
   "controls": {
+    "admit_inactive_writer": {
+      "defect": "Require the entry of an admitted writer to be inactive.",
+      "mutate": [{"file": "verification/verus/w24_c05_steps/laws.rs", "find": "ensures read is Ok, read->Ok_0,", "replace": "ensures read is Ok, !(read->Ok_0),"}],
+      "expect": [{"file": "verification/verus/w24_c05_steps/laws.rs", "function": "a_failed_read_admits_no_writer", "category": "postcondition not satisfied"}]
+    },
+    "other_shadows_default": {
+      "defect": "Resolve the default name through the other database entry.",
+      "mutate": [{"file": "verification/verus/w24_c05_steps/laws.rs", "find": "capture_step::meant(true, default, other)", "replace": "capture_step::meant(false, default, other)"}],
+      "expect": [{"file": "verification/verus/w24_c05_steps/laws.rs", "function": "no_other_entry_shadows_the_default", "category": "postcondition not satisfied"}]
+    },
     "w24_c05_beacon_call_fault": {
       "defect": "Asks again with fields that the peer does not know.",
       "mutate": [

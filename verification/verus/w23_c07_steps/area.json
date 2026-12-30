@@ -24,6 +24,36 @@
     "proof::laws::any_two_halves_are_of_a_number": "verification/verus/w23_c07_steps/laws.rs"
   },
   "controls": {
+    "undersize_small_filter": {
+      "defect": "Allocate fewer than the minimum number of bits for small pages.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "if bits < LEAST_BITS { LEAST_BITS }", "replace": "if bits < LEAST_BITS { bits }"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "function": "bits_for", "category": "postcondition not satisfied"}]
+    },
+    "append_spare_byte": {
+      "defect": "Append a stray byte after the final packed word.",
+      "mutate": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "find": "    out\n}", "replace": "    out.push(0u8);\n    out\n}"}],
+      "expect": [{"file": "rust/crates/format-keys/src/trie/filter_frame.rs", "function": "write_filter", "category": "postcondition not satisfied"}]
+    },
+    "repeat_low_field": {
+      "defect": "Decode the expected high word from the first eight bytes.",
+      "mutate": [{"file": "verification/verus/w23_c07_steps/laws.rs", "find": "spec_u64_from_le_bytes(id@.skip(8))", "replace": "spec_u64_from_le_bytes(id@.take(8))"}],
+      "expect": [{"file": "verification/verus/w23_c07_steps/laws.rs", "function": "halves_of_a_stored_iid", "category": "assertion failed"}]
+    },
+    "allocate_minimum_only": {
+      "defect": "Allocate the minimum size even for a larger filter.",
+      "mutate": [{"file": "verification/verus/w23_c07_steps/laws.rs", "find": "PackedBits::new(bits as usize)", "replace": "PackedBits::new(filter_frame::LEAST_BITS as usize)"}],
+      "expect": [{"file": "verification/verus/w23_c07_steps/laws.rs", "function": "allocated_and_stated_bits_agree", "category": "assertion failed"}]
+    },
+    "swap_equal_halves": {
+      "defect": "Compare equal IIDs with their low and high words interchanged.",
+      "mutate": [{"file": "verification/verus/w23_c07_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one == other, one == (other.1, other.0),"}],
+      "expect": [{"file": "verification/verus/w23_c07_steps/laws.rs", "function": "halves_tell_every_number_apart", "category": "postcondition not satisfied"}]
+    },
+    "reject_maximum_iid": {
+      "defect": "Exclude the IID whose two words are all ones.",
+      "mutate": [{"file": "verification/verus/w23_c07_steps/laws.rs", "find": "whole_of(halves) <= u128::MAX", "replace": "whole_of(halves) < u128::MAX"}],
+      "expect": [{"file": "verification/verus/w23_c07_steps/laws.rs", "function": "any_two_halves_are_of_a_number", "category": "postcondition not satisfied"}]
+    },
     "repeats_the_low_word": {
       "defect": "The stored high IID word is ignored.",
       "mutate": [{"file":"rust/crates/format-keys/src/trie/filter_step.rs","find":"(u64::from_le_bytes(low), u64::from_le_bytes(high))","replace":"(u64::from_le_bytes(low), u64::from_le_bytes(low))"}],

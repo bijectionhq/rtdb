@@ -52,6 +52,26 @@
     "proof::laws::an_attachment_opens_without_charges_even_when_read_only": "verification/verus/w24_c13_steps/laws.rs"
   },
   "controls": {
+    "ignore_erase_event": {
+      "defect": "Drop the erase event before resolving fragment evidence.",
+      "mutate": [{"file": "verification/verus/w24_c13_steps/laws.rs", "find": "resolution_step::latched(erased, true)", "replace": "resolution_step::latched(erased, false)"}],
+      "expect": [{"file": "verification/verus/w24_c13_steps/laws.rs", "function": "erase_suppresses_every_later_fragment", "category": "postcondition not satisfied"}]
+    },
+    "exclude_earliest_instant": {
+      "defect": "Exclude the candidate at the maximum positive offset.",
+      "mutate": [{"file": "verification/verus/w24_c13_steps/laws.rs", "find": "bounds(local).0 <= offsets_step::instant(local, offset)", "replace": "bounds(local).0 < offsets_step::instant(local, offset)"}],
+      "expect": [{"file": "verification/verus/w24_c13_steps/laws.rs", "function": "the_search_contains_every_candidate", "category": "postcondition not satisfied"}]
+    },
+    "replace_identical_companion": {
+      "defect": "Rewrite an unchanged companion on retry.",
+      "mutate": [{"file": "verification/verus/w24_c13_steps/laws.rs", "find": "plan(Some((true, tag))) == companion_step::Write::Skip", "replace": "plan(Some((true, tag))) == companion_step::Write::Replace(tag)"}],
+      "expect": [{"file": "verification/verus/w24_c13_steps/laws.rs", "function": "an_identical_retry_never_writes", "category": "postcondition not satisfied"}]
+    },
+    "charge_opening_ticket": {
+      "defect": "Count the ticket as bytes charged at attachment.",
+      "mutate": [{"file": "verification/verus/w24_c13_steps/laws.rs", "find": "database_step::counters(ticket).1 == 0", "replace": "database_step::counters(ticket).1 == ticket"}],
+      "expect": [{"file": "verification/verus/w24_c13_steps/laws.rs", "function": "an_attachment_opens_without_charges_even_when_read_only", "category": "postcondition not satisfied"}]
+    },
     "w24_c13_resolution_fresh": {
       "defect": "Starts a new entity behind an erase.",
       "mutate": [

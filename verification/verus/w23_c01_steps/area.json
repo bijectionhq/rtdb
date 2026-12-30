@@ -18,6 +18,8 @@
     "proof::ended_nodes_step::is_named": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
     "proof::ended_nodes_step::tells_operator": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
     "proof::ended_nodes_step::answer": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+    "proof::ended_nodes_step::remember": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
+    "proof::ended_nodes_step::settled": "rust/crates/cell-custody/src/pools/ended_nodes/ended_nodes_step.rs",
     "proof::letters_step::is_ascii": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::ascii_letter": "rust/crates/text/src/letters/letters_step.rs",
     "proof::letters_step::ascii_alphanumeric": "rust/crates/text/src/letters/letters_step.rs",
@@ -34,6 +36,26 @@
     "proof::laws::what_case_passes_over_has_none": "verification/verus/w23_c01_steps/laws.rs"
   },
   "controls": {
+    "every_tick_advances_turn": {
+      "defect": "Require distinct turns even for two readings in the same interval.",
+      "mutate": [{"file": "verification/verus/w23_c01_steps/laws.rs", "find": "turn(one) <= ended_nodes_step::turn(other)", "replace": "turn(one) < ended_nodes_step::turn(other)"}],
+      "expect": [{"file": "verification/verus/w23_c01_steps/laws.rs", "function": "turns_never_go_back", "category": "postcondition not satisfied"}]
+    },
+    "forget_prior_notice": {
+      "defect": "Check the reporting decision as though the operator had never been told.",
+      "mutate": [{"file": "verification/verus/w23_c01_steps/laws.rs", "find": "reported(true, elapsed, least)", "replace": "reported(false, elapsed, least)"}],
+      "expect": [{"file": "verification/verus/w23_c01_steps/laws.rs", "function": "an_operator_is_told_once", "category": "postcondition not satisfied"}]
+    },
+    "lowercase_restores_input": {
+      "defect": "Require a second lowercase conversion to restore the original capital.",
+      "mutate": [{"file": "verification/verus/w23_c01_steps/laws.rs", "find": "lowered(code) as u32) == letters_step::lowered(code)", "replace": "lowered(code) as u32) == code"}],
+      "expect": [{"file": "verification/verus/w23_c01_steps/laws.rs", "function": "lowercase_is_settled", "category": "postcondition not satisfied"}]
+    },
+    "ignored_punctuation_is_digit": {
+      "defect": "Classify punctuation skipped during case analysis as a digit.",
+      "mutate": [{"file": "verification/verus/w23_c01_steps/laws.rs", "find": "!letters_step::digit(code)", "replace": "letters_step::digit(code)"}],
+      "expect": [{"file": "verification/verus/w23_c01_steps/laws.rs", "function": "what_case_passes_over_has_none", "category": "postcondition not satisfied"}]
+    },
     "w23_c01_ended_has_lasted": {
       "defect": "Works on a node that was just missed.",
       "mutate": [
