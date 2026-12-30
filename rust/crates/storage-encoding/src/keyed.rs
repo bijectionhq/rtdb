@@ -698,6 +698,30 @@ fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     fresh
 }
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+/// Interpret a displacement against any stored set consistent with the library's answer.
+/// The library still owes the insertion or removal of exactly this name.
+spec fn persistent_edit<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bool, changed: bool) -> bool {
+    let name = <T as Stored<S>>::stored(item);
+    &&& membership_transition(prior is Some, removing, changed, !removing)
+    &&& forall|keys: Set<S>| #[trigger] keys.contains(name) == (prior is Some) ==> {
+        let after = if removing { keys.remove(name) } else { keys.insert(name) };
+        forall|other: T| #[trigger] after.contains(<T as Stored<S>>::stored(other))
+            == edited_member(other == item, keys.contains(<T as Stored<S>>::stored(other)), removing)
+    }
+}
+
+proof fn displacement_frames_members<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bool)
+    ensures persistent_edit(item, prior, removing, if removing { prior is Some } else { prior is None }),
+{
+    let name = <T as Stored<S>>::stored(item);
+    assert forall|other: T| (#[trigger] <T as Stored<S>>::stored(other) == name) == (other == item) by {
+        <T as Stored<S>>::same_name(other, item);
+    }
+}
+}
+
 /// The library reports the displaced item. Only an empty displacement means a new member.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -705,11 +729,14 @@ fn enter_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, item: T) -> bool {
     ensures exists|name: S, displaced: Option<S>| <T as Lent<S>>::lent(item, name)
         && #[trigger] call_ensures(insert, (name,), displaced) && out == (displaced is None),
         faithful_name::<S, T>(item) ==> exists|prior: Option<S>|
-            #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None),
+            #[trigger] call_ensures(insert, (<T as Stored<S>>::stored(item),), prior) && out == (prior is None)
+            && persistent_edit(item, prior, false, out),
 ))]
 fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: F) -> bool {
     let name = item.into_stored();
     let displaced = insert(name);
+    #[cfg(verus_keep_ghost)]
+    proof! { displacement_frames_members(item, displaced, false); }
     keyed_step::is_new(displaced)
 }
 
@@ -720,10 +747,13 @@ fn enter_persistent<S, T: KeyOf<S>, F: FnOnce(S) -> Option<S>>(item: T, insert: 
     ensures exists|name: S, removed: Option<S>| <T as Lent<S>>::lent(*item, name)
         && #[trigger] call_ensures(remove, (&name,), removed) && out == (removed is Some),
         faithful_name::<S, T>(*item) ==> exists|prior: Option<S>|
-            #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some),
+            #[trigger] call_ensures(remove, (&<T as Stored<S>>::stored(*item),), prior) && out == (prior is Some)
+            && persistent_edit(*item, prior, true, out),
 ))]
 fn leave_persistent<S, T: KeyOf<S>, F: FnOnce(&S) -> Option<S>>(item: &T, remove: F) -> bool {
     let removed = lookup_named(item, remove);
+    #[cfg(verus_keep_ghost)]
+    proof! { displacement_frames_members(*item, removed, true); }
     keyed_step::was_present(removed)
 }
 

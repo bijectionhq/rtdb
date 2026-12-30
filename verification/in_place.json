@@ -187744,6 +187744,20 @@
           "find": "    let fresh = set_enter(set, name);",
           "replace": "    let fresh = !set_enter(set, name);"
         },
+        "keyed_enter_persistent_wrong_edit": {
+          "function": "rtdb_storage_encoding::keyed::enter_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "persistent_edit(item, prior, false, out)",
+          "replace": "persistent_edit(item, prior, true, out)",
+          "defect": "Interprets insertion as removal in the caller membership frame."
+        },
+        "keyed_leave_persistent_wrong_edit": {
+          "function": "rtdb_storage_encoding::keyed::leave_persistent",
+          "file": "rust/crates/storage-encoding/src/keyed.rs",
+          "find": "persistent_edit(*item, prior, true, out)",
+          "replace": "persistent_edit(*item, prior, false, out)",
+          "defect": "Interprets removal as insertion in the caller membership frame."
+        },
         "keyed_enter_persistent_inverted": {
           "function": "rtdb_storage_encoding::keyed::enter_persistent",
           "file": "rust/crates/storage-encoding/src/keyed.rs",
