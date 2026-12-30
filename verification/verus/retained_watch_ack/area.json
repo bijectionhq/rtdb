@@ -285,6 +285,125 @@
     "proof::publish_order::HeldNow::from_position": "rust/crates/writer/src/pipeline/writer/stages/publish_order.rs"
   },
   "controls": {
+    "unappended_requires_a_later_end": {
+      "defect": "Reject an unreplayed receipt at the acknowledged end itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "&& receipt.basis.version.0 <= acknowledged.end().version.0);",
+          "replace": "&& receipt.basis.version.0 < acknowledged.end().version.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "unappended_waits",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "pending_origin_is_covered": {
+      "defect": "Use coverage of the current prefix to decide which origins still await acknowledgement.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "let awaits = end.awaits(origin);",
+          "replace": "let awaits = end.covers(origin);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "stored_receipts_are_this_historys",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "frozen_suffix_erases_prior_progress": {
+      "defect": "Claim that a suffix without this epoch resets progress made by the prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "assert(before + after =~= before);",
+          "replace": "assert(before + after =~= before);\n        assert(acked_end(start, epoch, before + after) == start);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "acked_frozen",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ownership_keeps_the_same_writer": {
+      "defect": "Assume that preserving seat ownership prevents withdrawal or replacement.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "seat_owned_step(seat_after(s, evs.drop_last()), evs.last());",
+          "replace": "seat_owned_step(seat_after(s, evs.drop_last()), evs.last());\n        assert(seat_after(s, evs).1 == s.1);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_owned_after",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_trace_has_an_initial_event": {
+      "defect": "Count the starting seat as a trace event even before the first transition.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "reveal(seat_trace);\n    if evs.len() > 0 {\n        seat_trace_len(s, evs.drop_last());",
+          "replace": "reveal(seat_trace);\n    assert(evs.len() == 0 ==> seat_trace(s, evs).len() == 1);\n    if evs.len() > 0 {\n        seat_trace_len(s, evs.drop_last());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_trace_len",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "departed_epoch_stops_other_writers": {
+      "defect": "Rule out acknowledgement by any writer after one epoch has gone.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "assert(seat_trace(s, evs)[i] == ack_step(seat_after(s, prior), evs.last()));",
+          "replace": "assert(seat_trace(s, evs)[i] == ack_step(seat_after(s, prior), evs.last()));\n                assert(seat_trace(s, evs)[i].0 is None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_gone_after",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "suffix_restarts_from_the_initial_seat": {
+      "defect": "Replay the suffix from the original seat and discard the prefix state.",
+      "mutate": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "find": "assert(seat_trace(s, a + b) =~= seat_trace(s, a) + seat_trace(seat_after(s, a), b));",
+          "replace": "assert(seat_trace(s, a + b) =~= seat_trace(s, a) + seat_trace(s, b));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retained_watch_ack/proof.rs",
+          "function": "seat_split",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "default_context_allows_local_reset": {
       "defect": "A fresh context permits local reset before the writer observes a serving seat at the prefix.",
       "mutate": [{

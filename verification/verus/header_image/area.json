@@ -69,6 +69,91 @@
     "proof::laws::an_opening_gives_back_its_leaf": "verification/verus/header_image/laws.rs"
   },
   "controls": {
+    "only_genesis_has_unique_bytes": {
+      "defect": "Claim that every readable header with a unique image must be a genesis.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "find": "ensures alike(one, other),",
+          "replace": "ensures alike(one, other), one is Genesis,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "function": "no_two_headers_share_their_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "continuing_frame_requires_idle_time": {
+      "defect": "Require an idle timestamp on every continuing frame that decodes successfully.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "find": "assert(read matches Ok(again) ==> alike(header, again));",
+          "replace": "assert(read matches Ok(again) ==> alike(header, again) && (again is Continuing ==> again.time() is Idle));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "function": "what_was_written_is_what_is_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "created_genesis_decodes_as_continuing": {
+      "defect": "Expect the created genesis image to decode as a continuing frame.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "find": "assert(alike(header, read->Ok_0));",
+          "replace": "assert(read->Ok_0 is Continuing);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "function": "a_created_genesis_is_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "extension_drops_its_first_byte": {
+      "defect": "Discard the leading byte when comparing the opaque extension image.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "find": "assert(bytes@ == encoded@);",
+          "replace": "assert(bytes@ == encoded@.skip(1));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "function": "an_extension_keeps_its_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "opening_leaf_is_the_header_digest": {
+      "defect": "Substitute the header digest for the record leaf in the opening round trip.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "find": "assert(again.record_leaf@ == opening.record_leaf@);",
+          "replace": "assert(again.record_leaf@ == opening.header.digest_said());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_image/laws.rs",
+          "function": "an_opening_gives_back_its_leaf",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "local_writer_omits_ordinal": {
       "defect": "The local writer ends the signed header after the version offset.",
       "mutate": [

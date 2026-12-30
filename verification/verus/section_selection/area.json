@@ -29,6 +29,108 @@
     "proof::laws::the_parts_add_up_to_the_net": "verification/verus/section_selection/laws.rs"
   },
   "controls": {
+    "last_edit_misses_its_cut": {
+      "defect": "Exclude the last edit when its version equals the requested cut.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "if from < to { the_last_entry_adds_its_instants(edits, cut, system, from, to - 1, now); }",
+          "replace": "if from < to { the_last_entry_adds_its_instants(edits, cut, system, from, to - 1, now); }\n    assert(edits.last().0.at == cut ==> instants(edits, cut, system, from, to, now) == instants(edits.drop_last(), cut, system, from, to, now));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "the_last_entry_adds_its_instants",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "empty_history_fills_the_window": {
+      "defect": "Count the entire width of a nonempty window even with no edits.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "ensures instants(edits, cut, system, from, to, now) == 0,",
+          "replace": "ensures instants(edits, cut, system, from, to, now) == 0,\n        from < to ==> instants(edits, cut, system, from, to, now) == to - from,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "no_entry_stands_nowhere",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nonnegative_requires_a_live_last_instant": {
+      "defect": "Require a positive count at the last instant even when every count is zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "assert(stands(edits, cut, system, to - 1, now) >= 0);",
+          "replace": "assert(stands(edits, cut, system, to - 1, now) > 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "a_sum_finds_an_instant",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "valid_time_ignores_retractions": {
+      "defect": "Claim that signed widths cannot be negative even for a sequence containing only a retraction.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "widths_count_instants(cut, edits.drop_last(), window, now);",
+          "replace": "widths_count_instants(cut, edits.drop_last(), window, now);\n        assert(net(Selection::Valid { window, now }, cut, edits) >= 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "widths_count_instants",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "system_window_includes_its_end": {
+      "defect": "Count the version when it first appears at the exclusive system upper bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "let first = first_seen(born as int, system);\n    let (from, to) = (window.from as int, window.to as int);",
+          "replace": "let first = first_seen(born as int, system);\n    assert(first == system.to ==> net(Selection::Bitemporal { window, now, system }, cut, edits) == instants(edits, cut, first, window.from as int, window.to as int, now as int));\n    let (from, to) = (window.from as int, window.to as int);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "widths_count_instants_as_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "parts_omit_the_last_edit": {
+      "defect": "Equate the full net with the subtotal before the last signed edit.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "find": "assert(parts(selection, cut, edits).drop_last() =~= parts(selection, cut, rest));",
+          "replace": "assert(parts(selection, cut, edits).drop_last() =~= parts(selection, cut, rest));\n        assert(total(parts(selection, cut, rest)) == net(selection, cut, edits));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_selection/laws.rs",
+          "function": "the_parts_add_up_to_the_net",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_sum_of_twice_the_parts_has_room": {
       "defect": "The sum is claimed to have room after twice as many parts as its bounds allow.",
       "mutate": [

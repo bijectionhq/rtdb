@@ -23,6 +23,74 @@
     "proof::laws::a_segment_not_asked_has_no_row": "verification/verus/section_group/laws.rs"
   },
   "controls": {
+    "empty_suffix_resets_the_mark": {
+      "defect": "Discard the changes of the first group when the second group is empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "assert(first + then =~= first);",
+          "replace": "assert(first + then =~= first);\n        assert(run(mark, first + then, generation) == mark);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_run_splits_anywhere",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "gap_must_follow_generation": {
+      "defect": "Exclude an unindexed row write at the generation itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "!out.complete && (out.last_rows_at matches Some(last) && generation <= last)",
+          "replace": "!out.complete && (out.last_rows_at matches Some(last) && generation < last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_gap_lasts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "last_write_cannot_contain_rows": {
+      "defect": "Require the most recent row position to precede the final write even when it wrote rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "out.last_rows_at->0 <= seen.last().position",
+          "replace": "out.last_rows_at->0 < seen.last().position"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_segment_covers_without_a_gap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "first_row_write_freezes_the_mark": {
+      "defect": "Keep the position of an earlier row write after a later one.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "out.last_rows_at is Some && seen[i].position <= out.last_rows_at->0",
+          "replace": "out.last_rows_at is Some && seen[i].position == out.last_rows_at->0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "the_last_rows_are_noted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fold_section_source": {
       "defect": "A segment with a complete section rebuilds it or loses its slot.",
       "mutate": [

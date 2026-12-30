@@ -29,6 +29,57 @@
     "proof::directory::Unsound::reason": "rust/crates/format/src/entity_history/directory.rs"
   },
   "controls": {
+    "equal_images_name_single_key_ranges": {
+      "defect": "Conflate the first key of one copy with the last key of the other.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "find": "ensures a.first.0@ == b.first.0@, a.last.0@ == b.last.0@,",
+          "replace": "ensures a.first.0@ == b.first.0@, a.first.0@ == b.last.0@, a.last.0@ == b.last.0@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "function": "bytes_name_one_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_starts_at_its_length": {
+      "defect": "Read the directory length as its starting offset.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "find": "assert(directory.start == root.offset && directory.end as int == size as int);",
+          "replace": "assert(directory.start == root.length as u64 && directory.end as int == size as int);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "function": "a_root_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "range_round_trip_swaps_keys": {
+      "defect": "Compare the decoded first key with the original upper endpoint.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "find": "assert(read.first.0@ == range.first.0@ && read.last.0@ == range.last.0@ && read.digest@ == range.digest@);",
+          "replace": "assert(read.first.0@ == range.last.0@ && read.last.0@ == range.last.0@ && read.digest@ == range.digest@);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "function": "a_range_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_range_never_reaches_the_limit": {
       "defect": "Claim that the last range ends short of its object.",
       "mutate": [
@@ -43,6 +94,23 @@
           "file": "verification/verus/history_directory/laws.rs",
           "function": "a_range_ends_before",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_range_reaches_the_end": {
+      "defect": "Treat each checked range as the final range of the object.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "find": "assert(rows.end <= limit);",
+          "replace": "assert(rows.end == limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_directory/laws.rs",
+          "function": "a_range_of_a_checked_directory_lies_in_its_object",
+          "category": "assertion failed"
         }
       ]
     },
