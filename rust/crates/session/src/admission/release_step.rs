@@ -20,6 +20,26 @@ pub(super) fn attached_admission<A, E, F: FnOnce(&A) -> Result<(), E>>(admission
     }
 }
 
+/// A named lookup can release only the database whose attachment passed after authorization.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires grant is Ok ==> call_requires(check, (&database,)),
+    ensures match grant {
+        Err(denied) => out == Err(denied),
+        Ok(_) => match out {
+            Ok(found) => found == database && call_ensures(check, (&database,), Ok::<(), E>(())),
+            Err(lost) => call_ensures(check, (&database,), Err::<(), E>(lost)),
+        },
+    },
+))]
+pub(super) fn granted_attachment<D, A, E, F: FnOnce(&D) -> Result<(), E>>(
+    database: D, grant: Result<A, E>, check: F,
+) -> Result<D, E> {
+    match grant {
+        Err(denied) => Err(denied),
+        Ok(_) => attached_admission(database, check),
+    }
+}
+
 /// A replica lookup conceals every refusal and preserves the exact granted authority.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires grant is Err ==> call_requires(conceal, ()),

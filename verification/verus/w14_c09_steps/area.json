@@ -74,6 +74,7 @@
     "proof::admission_step::grant_check": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::authority_binding": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::authorized_replay": "rust/crates/session/src/admission/admission_step.rs",
+    "proof::admission_step::attached_replay": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::request_source": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::release_delivery": "rust/crates/session/src/admission/admission_step.rs",
     "proof::admission_step::read_only_refusal": "rust/crates/session/src/admission/admission_step.rs",
@@ -114,6 +115,16 @@
     "proof::subscription_step::holds_records": "rust/crates/adapter-services/src/cell/heads/route/pool_watch/subscription/subscription_step.rs"
   },
   "controls": {
+    "detached_receipt_lookup": {
+      "defect": "Allow a detached reader to proceed to receipt lookup.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(lost) => Err(lost),", "replace": "Err(_) => Ok(None),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "attached_replay", "category": "postcondition not satisfied"}]
+    },
+    "replay_without_authorization": {
+      "defect": "Compare the repeated write without authorizing it.",
+      "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Ok(()) => authorized_replay(again, authorize),", "replace": "Ok(()) => Ok(again),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/admission_step.rs", "function": "attached_replay", "category": "postcondition not satisfied"}]
+    },
     "session_page_without_current_capability": {
       "defect": "Release a page after the principal lost its capability.",
       "mutate": [{"file": "rust/crates/session/src/admission/admission_step.rs", "find": "Err(missing) => Err(missing),", "replace": "Err(_) => Ok(()),"}],

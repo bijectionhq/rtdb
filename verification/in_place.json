@@ -162243,6 +162243,9 @@
         "rust/crates/session/src/statement_time/limit.rs"
       ],
       "required": {
+        "rtdb_session::admission::release_step::granted_attachment": "rust/crates/session/src/admission/release_step.rs",
+        "rtdb_session::admission::admission_step::attached_replay": "rust/crates/session/src/admission/admission_step.rs",
+        "rtdb_session::statement_time::interruption::is_statement_cancellation": "rust/crates/session/src/statement_time/interruption.rs",
         "rtdb_session::session::state::install_step::charged_settings": "rust/crates/session/src/session/state/install_step.rs",
         "rtdb_session::session::state::install_step::charged_floor": "rust/crates/session/src/session/state/install_step.rs",
         "rtdb_session::session::state::install_step::staged_result": "rust/crates/session/src/session/state/install_step.rs",
@@ -162811,6 +162814,48 @@
         "rtdb_session::statement_time::settlement::translated_end": "rust/crates/session/src/statement_time/settlement.rs"
       },
       "controls": {
+        "session_release_denied_database": {
+          "function": "rtdb_session::admission::release_step::granted_attachment",
+          "file": "rust/crates/session/src/admission/release_step.rs",
+          "find": "Err(denied) => Err(denied),",
+          "replace": "Err(_) => Ok(database),",
+          "defect": "Release a resolved database after the principal was refused."
+        },
+        "session_skip_resolved_attachment": {
+          "function": "rtdb_session::admission::release_step::granted_attachment",
+          "file": "rust/crates/session/src/admission/release_step.rs",
+          "find": "Ok(_) => attached_admission(database, check),",
+          "replace": "Ok(_) => Ok(database),",
+          "defect": "Treat the grant as sufficient when the resolved attachment has moved."
+        },
+        "session_detached_receipt_lookup": {
+          "function": "rtdb_session::admission::admission_step::attached_replay",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Err(lost) => Err(lost),",
+          "replace": "Err(_) => Ok(None),",
+          "defect": "Allow a receipt lookup after the attachment check failed."
+        },
+        "session_replay_without_authorization": {
+          "function": "rtdb_session::admission::admission_step::attached_replay",
+          "file": "rust/crates/session/src/admission/admission_step.rs",
+          "find": "Ok(()) => authorized_replay(again, authorize),",
+          "replace": "Ok(()) => Ok(again),",
+          "defect": "Compare a repeated write without checking its current grant."
+        },
+        "session_retime_commit_deadline": {
+          "function": "rtdb_session::statement_time::interruption::is_statement_cancellation",
+          "file": "rust/crates/session/src/statement_time/interruption.rs",
+          "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))",
+          "replace": "reason.is(&Kind::Interrupted(InterruptedKind::DeadlineExceeded))",
+          "defect": "Translate a separate deadline expiry as a statement cancellation."
+        },
+        "session_retime_detailed_interruption": {
+          "function": "rtdb_session::statement_time::interruption::is_statement_cancellation",
+          "file": "rust/crates/session/src/statement_time/interruption.rs",
+          "find": "reason.is(&Kind::Interrupted(InterruptedKind::Cancelled))",
+          "replace": "matches!(reason.kind, Kind::Interrupted(InterruptedKind::Cancelled))",
+          "defect": "Discard a specific public refusal that qualifies the cancellation."
+        },
         "empty_lookup_unread": {
           "function": "rtdb_session::session::state::transaction_step::lookup_result",
           "file": "rust/crates/session/src/session/state/transaction_step.rs",

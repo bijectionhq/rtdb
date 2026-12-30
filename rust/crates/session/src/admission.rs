@@ -154,9 +154,11 @@ impl ServiceAdmission {
         let now = self.node.clock().now();
         authorize_database_request(principal, database_name, right, Timestamp(now.as_micros()))?;
         let database = admission_step::catalog_result(self.node.catalog().database(database_name), catalog_not_admitted)?;
-        admission_step::catalog_result(authorize_principal(principal, &database, right, Timestamp(now.as_micros())), catalog_not_admitted)?;
-        admission_step::catalog_result(check_attachment(principal, &database, &self.node, cancellation), catalog_not_admitted)?;
-        Ok(database)
+        let grant = authorize_principal(principal, &database, right, Timestamp(now.as_micros()));
+        let checked = release_step::granted_attachment(database, grant, |database| {
+            check_attachment(principal, database, &self.node, cancellation)
+        });
+        admission_step::catalog_result(checked, catalog_not_admitted)
     }
 }
 
@@ -309,8 +311,9 @@ impl Admitted<'_> {
         &self, key: &rtdb_domain::retry_identity::RetryIdentity, anchor: Option<&request::Anchor>, again: Option<&NativeWrite>,
     ) -> Result<rtdb_tx_contract::receipt::Receipt> {
         let ports = &self.ports;
-        self.check_still_attached()?;
-        let replay = admission_step::authorized_replay(again, |write| admission_step::grant_check(self.authorize_write(write)))?;
+        let replay = admission_step::attached_replay(self.check_still_attached(), again, |write| {
+            admission_step::grant_check(self.authorize_write(write))
+        })?;
         if let Some(write) = replay {
             self.transaction_writer().require_recorded(key, write, ports.cancellation).await?;
         }
@@ -352,6 +355,37 @@ fn confirm_transact_reply(receipt: NativeReceipt, check_attachment: impl FnOnce(
 
 fn interrupted() -> Anomaly {
     Anomaly::from_code(rtdb_database::errors::REQUEST_CANCELLED, "The request was cancelled")
+}
+
+#[cfg(test)]
+#[test]
+fn resolution_requires_a_grant_before_checking_the_same_attachment() {
+    let refused = release_step::granted_attachment(7, Err::<(), _>("denied"), |_| panic!("checked without a grant"));
+    assert_eq!(refused, Err("denied"));
+    let detached = release_step::granted_attachment(7, Ok(()), |_| Err("detached"));
+    assert_eq!(detached, Err("detached"));
+    let granted = release_step::granted_attachment(7, Ok(()), |database| {
+        assert_eq!(*database, 7);
+        Ok::<(), &str>(())
+    });
+    assert_eq!(granted, Ok(7));
+}
+
+#[cfg(test)]
+#[test]
+fn a_detached_receipt_lookup_stops_before_replay_authorization() {
+    for again in [None, Some(7)] {
+        let result = admission_step::attached_replay(Err("detached"), again, |_| panic!("authorized after detachment"));
+        assert_eq!(result, Err("detached"));
+    }
+    let lookup = admission_step::attached_replay(Ok::<_, &str>(()), None::<u8>, |_| panic!("authorized a lookup"));
+    assert_eq!(lookup, Ok(None));
+    assert_eq!(admission_step::attached_replay(Ok(()), Some(7), |_| Err("denied")), Err("denied"));
+    let replay = admission_step::attached_replay(Ok(()), Some(7), |write| {
+        assert_eq!(write, 7);
+        Ok::<_, &str>(())
+    });
+    assert_eq!(replay, Ok(Some(7)));
 }
 
 #[cfg(test)]

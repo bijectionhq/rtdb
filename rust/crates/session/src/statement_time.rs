@@ -2,6 +2,8 @@
 
 use std::{future::Future, sync::Arc, time::Duration};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interruption;
 mod limit;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod poll_step;
@@ -13,7 +15,7 @@ mod timeout;
 use limit::Limit;
 use settlement::StepEnd;
 use bijection_effects::{Monotonic, Tick};
-use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, InterruptedKind, Kind, Result}};
+use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Result}};
 use tokio_util::sync::CancellationToken;
 
 /// The time of one statement. It counts from the start of the statement to its last row, over each of the steps that a
@@ -86,11 +88,7 @@ impl StatementTime {
     /// What the client reads for `error`, with which a step ended after the time had run out. An error that leaves a
     /// write unsettled, or that has another reason than the cancelled work, is told as it is.
     pub fn retold(error: Anomaly) -> Anomaly {
-        settlement::statement_error(
-            error, Anomaly::prior_use_unknown,
-            |reason| reason.is(&Kind::Interrupted(InterruptedKind::Cancelled)),
-            timed_out,
-        )
+        settlement::statement_error(error, Anomaly::prior_use_unknown, interruption::is_statement_cancellation, timed_out)
     }
 
     fn lapsed(&self) -> bool {
@@ -186,6 +184,14 @@ mod tests {
                 assert!(free.check().is_ok() && !work.is_cancelled());
             }
         });
+    }
+
+    #[test]
+    fn a_deadline_preserves_other_interruptions() {
+        for code in [crate::txn::COMMIT_DEADLINE_EXCEEDED, crate::txn::COMMIT_COMPLETION_UNKNOWN] {
+            let error = Anomaly::from_code(code, "commit interrupted");
+            assert_eq!(StatementTime::retold(error.clone()), error);
+        }
     }
 
     #[test]

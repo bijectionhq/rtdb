@@ -19,6 +19,7 @@
   ],
   "required_functions": {
     "proof::release_step::attached_admission": "rust/crates/session/src/admission/release_step.rs",
+    "proof::release_step::granted_attachment": "rust/crates/session/src/admission/release_step.rs",
     "proof::release_step::replica_grant": "rust/crates/session/src/admission/release_step.rs",
     "proof::poll_step::after_cancel": "rust/crates/session/src/statement_time/poll_step.rs",
     "proof::settlement::settle": "rust/crates/session/src/statement_time/settlement.rs",
@@ -116,6 +117,16 @@
         {"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "postcondition not satisfied"},
         {"file": "rust/crates/session/src/statement_time/settlement.rs", "function": "statement_error", "category": "precondition not satisfied"}
       ]
+    },
+    "release_denied_database": {
+      "defect": "Release a resolved database when the principal lacks the requested right.",
+      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Err(denied) => Err(denied),", "replace": "Err(_) => Ok(database),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "granted_attachment", "category": "postcondition not satisfied"}]
+    },
+    "skip_resolved_attachment": {
+      "defect": "Release the database without rechecking the granted attachment.",
+      "mutate": [{"file": "rust/crates/session/src/admission/release_step.rs", "find": "Ok(_) => attached_admission(database, check),", "replace": "Ok(_) => Ok(database),"}],
+      "expect": [{"file": "rust/crates/session/src/admission/release_step.rs", "function": "granted_attachment", "category": "postcondition not satisfied"}]
     },
     "release_detached_admission": {
       "defect": "Release an admission after its attachment check failed.",

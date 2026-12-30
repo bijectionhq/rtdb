@@ -435,6 +435,33 @@ pub(super) fn authorized_replay<T: Copy, E, F: FnOnce(T) -> Result<(), E>>(
     replay_check(replay)
 }
 
+/// A detached lookup cannot compare a replay or read a receipt, even without a repeated write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires match (attached, again) {
+        (Ok(()), Some(write)) => call_requires(authorize, (write,)),
+        _ => true,
+    },
+    ensures match attached {
+        Err(lost) => out == Err(lost),
+        Ok(()) => match again {
+            None => out == Ok(None),
+            Some(write) => match out {
+                Ok(Some(checked)) => checked == write && call_ensures(authorize, (write,), Ok::<(), E>(())),
+                Ok(None) => false,
+                Err(reason) => call_ensures(authorize, (write,), Err::<(), E>(reason)),
+            },
+        },
+    },
+))]
+pub(super) fn attached_replay<T: Copy, E, F: FnOnce(T) -> Result<(), E>>(
+    attached: Result<(), E>, again: Option<T>, authorize: F,
+) -> Result<Option<T>, E> {
+    match attached {
+        Err(lost) => Err(lost),
+        Ok(()) => authorized_replay(again, authorize),
+    }
+}
+
 /// A capability refusal cannot fall through to configured grants.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
