@@ -2200,8 +2200,8 @@ rust/crates/adapter-services/src/data/service.rs	owner_feed_refusal	shell	thin d
 rust/crates/adapter-services/src/data/service.rs	parse_traffic_lane	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	peer_read_index	shell	Projects the carried index, selector and database into named_database and serve and returns the selected position under the original signed cut
 rust/crates/adapter-services/src/data/service.rs	place_certified_here	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
-rust/crates/adapter-services/src/data/service.rs	place_parked_read	shell	Checks parked_read_eligible before admission, requests the bounded snapshot, checks its database and binds the read with the ingress hold.
-rust/crates/adapter-services/src/data/service.rs	place_read	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
+rust/crates/adapter-services/src/data/service.rs	place_parked_read	shell	Checks parked_read_eligible before admission, requests parked_step::minimum, checks the snapshot database and retains the ingress hold through parked_step::bind.
+rust/crates/adapter-services/src/data/service.rs	place_read	shell	Tries the parked view before ordinary placement and uses reads_parked to retry a suspension refusal on a suspended reader.
 rust/crates/adapter-services/src/data/service.rs	place_serving_read	shell	Dispatches read_path and asks certified_follower with the identity and fanout admitted by follower_index
 rust/crates/adapter-services/src/data/service.rs	placed_to_read_placed	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step
 rust/crates/adapter-services/src/data/service.rs	pre	shell	thin data-service RPC shell delegating pure decisions to service_step, call_step, index_step, read_step, and writer_step

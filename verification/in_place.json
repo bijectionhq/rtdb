@@ -7670,7 +7670,6 @@
         "rtdb_adapter_services::data::adapter_step::select_witness": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-services/src/data/adapter_step.rs",
         "rtdb_adapter_services::data::adapter_step::speculative_cursor_refused": "rust/crates/adapter-services/src/data/adapter_step.rs",
-        "rtdb_adapter_services::data::service::parked_read_eligible": "rust/crates/adapter-services/src/data/service.rs",
         "rtdb_adapter_services::data::service::call_step::carried": "rust/crates/adapter-services/src/data/service/call_step.rs",
         "rtdb_adapter_services::data::service::call_step::enters_scoped": "rust/crates/adapter-services/src/data/service/call_step.rs",
         "rtdb_adapter_services::data::service::call_step::family_service": "rust/crates/adapter-services/src/data/service/call_step.rs",
@@ -7690,6 +7689,9 @@
         "rtdb_adapter_services::data::service::index_step::follower_index": "rust/crates/adapter-services/src/data/service/index_step.rs",
         "rtdb_adapter_services::data::service::index_step::named_database": "rust/crates/adapter-services/src/data/service/index_step.rs",
         "rtdb_adapter_services::data::service::index_step::serve": "rust/crates/adapter-services/src/data/service/index_step.rs",
+        "rtdb_adapter_services::data::service::parked_step::bind": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+        "rtdb_adapter_services::data::service::parked_step::minimum": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+        "rtdb_adapter_services::data::service::parked_step::parked_read_eligible": "rust/crates/adapter-services/src/data/service/parked_step.rs",
         "rtdb_adapter_services::data::service::service_step::capability_holds_right": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::capability_matches_pool": "rust/crates/adapter-services/src/data/service/service_step.rs",
         "rtdb_adapter_services::data::service::service_step::certify_read_index_admitted": "rust/crates/adapter-services/src/data/service/service_step.rs",
@@ -9092,6 +9094,20 @@
           "file": "rust/crates/adapter-services/src/protocol/interests/read_step.rs",
           "find": "    every && !filtered\n}",
           "replace": "    every\n}"
+        },
+        "parked_read_ignores_floor": {
+          "function": "rtdb_adapter_services::data::service::parked_step::minimum",
+          "file": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+          "find": "ReadConsistency::Bounded(read) => read.applied_through(),",
+          "replace": "ReadConsistency::Bounded(_) => 0,",
+          "defect": "Request a parked view without the required position."
+        },
+        "parked_read_discards_bound": {
+          "function": "rtdb_adapter_services::data::service::parked_step::bind",
+          "file": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+          "find": "ReadConsistency::Bounded(read) => read,",
+          "replace": "ReadConsistency::Bounded(_) => ReplicaRead::from_read_index(basis),",
+          "defect": "Move a named position to the confirmed head."
         },
         "a_minimum_becomes_an_exact_certificate": {
           "function": "rtdb_adapter_services::protocol::read_step::reader_bounds",
@@ -12131,8 +12147,8 @@
           "defect": "Refuses a page of the largest size."
         },
         "parked_read_ignores_carried_index": {
-          "function": "rtdb_adapter_services::data::service::parked_read_eligible",
-          "file": "rust/crates/adapter-services/src/data/service.rs",
+          "function": "rtdb_adapter_services::data::service::parked_step::parked_read_eligible",
+          "file": "rust/crates/adapter-services/src/data/service/parked_step.rs",
           "find": "    !(writer || at_epoch || want_signed_cut || has_index)\n",
           "replace": "    !(writer || at_epoch || want_signed_cut)\n",
           "defect": "Routes a read carrying a writer index to a parked snapshot."

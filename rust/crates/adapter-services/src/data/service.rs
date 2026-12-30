@@ -8,9 +8,6 @@
 //! the unary executors or a streaming protocol driver. Bound replies are re-checked against the call's
 //! attachment before it leaves.
 
-#[cfg(verus_keep_ghost)]
-use vstd::prelude::verus_spec;
-
 use rtdb_value::error::public;
 use crate::protocol::charge;
 use rtdb_adapter_server::{streaming_route, unary_route};
@@ -26,6 +23,8 @@ mod call_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod index_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parked_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod service_step;
 #[path = "service_w50_step.rs"]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -35,6 +34,7 @@ mod service_w50_step;
 mod service_w45_step;
 use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Values, carried, enters_scoped, has, leaves, reads_parked};
 use index_step::{Asked, Named, Served, serve};
+use parked_step::parked_read_eligible;
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryRequest, WriterRoute, relay_effect};
 use unary_step::UnaryBudget;
@@ -331,15 +331,6 @@ struct ReadRoute<'a> {
     want_signed_cut: bool,
     /// The certificate of the writer that a peer relayed with the read.
     index: Option<CertifiedCut>,
-}
-
-/// A parked snapshot cannot serve a writer request or supply or consume a certificate.
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (!writer && !at_epoch && !want_signed_cut && !has_index)
-))]
-fn parked_read_eligible(writer: bool, at_epoch: bool, want_signed_cut: bool, has_index: bool) -> bool {
-    !(writer || at_epoch || want_signed_cut || has_index)
 }
 
 /// Where a read runs: here, or at a peer, which gets the certificate of the writer if there is one.
@@ -973,19 +964,13 @@ impl RtdbService {
         self.admit_needs(admitted, route.name, read_needs(false))?;
         let (exact, minimum) = reader_bounds(route.at);
         let bound = ReadConsistency::of(None, exact, minimum);
-        let required = match bound {
-            ReadConsistency::Linearizable => 0,
-            ReadConsistency::Bounded(read) => read.applied_through(),
-        };
+        let required = parked_step::minimum(bound);
         let snapshot = ingress.parked_reader(route.name, admitted.principal(), route.database, required).await.map_err(pre)?;
         let Some(snapshot) = snapshot else { return Ok(None) };
         if let Some(expected) = route.database {
             crate::protocol::database::admit(snapshot.basis.database, &expected.0).map_err(read_index_refusal)?;
         }
-        let read = match bound {
-            ReadConsistency::Linearizable => rtdb_history::attachment::read_bound::ReplicaRead::from_read_index(snapshot.basis),
-            ReadConsistency::Bounded(read) => read,
-        };
+        let read = parked_step::bind(bound, snapshot.basis);
         let reading = Reading::Replica {
             attachment: snapshot.attachment, read, name: route.name.to_owned(), signed_cut: None,
         };

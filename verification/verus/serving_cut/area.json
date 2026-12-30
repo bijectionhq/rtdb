@@ -1,6 +1,7 @@
 {
   "summary": "The cut that a typed read answers at and what a node may say of a position of its log: a read at a named position answers exactly there, a replica read keeps the bound that it was given, a page with evidence never crosses the birth of its database, an erase is denied only past a confirmed head, and a signed tip answers only up to itself. That the head was confirmed is proved with the seat (`seat_serving`, `fresh_cut`), and that a replica shows no head below its bound in `replica_publication`.",
   "caller_sources": [
+    "rust/crates/adapter-services/src/data/service.rs",
     "rust/crates/database/src/serving.rs",
     "rust/crates/history/src/attachment/read_bound.rs"
   ],
@@ -10,6 +11,10 @@
     "silent"
   ],
   "required_functions": {
+    "proof::parked_step::parked_read_eligible": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+    "proof::parked_step::minimum": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+    "proof::parked_step::bind": "rust/crates/adapter-services/src/data/service/parked_step.rs",
+    "proof::laws::a_parked_read_keeps_its_position": "verification/verus/serving_cut/laws.rs",
     "proof::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::TypedCut::requested": "rust/crates/database/src/serving/cut_step.rs",
     "proof::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
@@ -24,6 +29,26 @@
     "proof::cut_step::opens_version": "rust/crates/database/src/serving/cut_step.rs"
   },
   "controls": {
+    "parked_view_overrides_writer_epoch": {
+      "defect": "Allow a parked lookup for a read pinned to a writer epoch.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/service/parked_step.rs", "find": "!(writer || at_epoch || want_signed_cut || has_index)", "replace": "!(writer || want_signed_cut || has_index)"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/service/parked_step.rs", "function": "parked_read_eligible", "category": "postcondition not satisfied"}]
+    },
+    "parked_view_forgets_floor": {
+      "defect": "Request a view below the position needed by a bounded read.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/service/parked_step.rs", "find": "ReadConsistency::Bounded(read) => read.applied_through(),", "replace": "ReadConsistency::Bounded(_) => 0,"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/service/parked_step.rs", "function": "minimum", "category": "postcondition not satisfied"}]
+    },
+    "parked_head_replaces_bound": {
+      "defect": "Replace the requested bound with the confirmed head.",
+      "mutate": [{"file": "rust/crates/adapter-services/src/data/service/parked_step.rs", "find": "ReadConsistency::Bounded(read) => read,", "replace": "ReadConsistency::Bounded(_) => ReplicaRead::from_read_index(basis),"}],
+      "expect": [{"file": "rust/crates/adapter-services/src/data/service/parked_step.rs", "function": "bind", "category": "postcondition not satisfied"}]
+    },
+    "parked_exact_becomes_minimum": {
+      "defect": "Serve a named cut as a lower bound on the parked head.",
+      "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "ReadConsistency::of(None, Some(position), None)", "replace": "ReadConsistency::of(None, None, Some(position))"}],
+      "expect": [{"file": "verification/verus/serving_cut/laws.rs", "function": "a_parked_read_keeps_its_position", "category": "assertion failed"}]
+    },
     "replica_uses_deadline_as_bound": {
       "defect": "Use the application deadline as the exact replica position.",
       "mutate": [{"file": "verification/verus/serving_cut/laws.rs", "find": "TypedCut::of_replica(read, until)", "replace": "TypedCut::ExactApplied(until, until)"}],

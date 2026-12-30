@@ -26,6 +26,8 @@ pub mod attachment {
 }
 
 mod laws;
+#[path = "../../../rust/crates/adapter-services/src/data/service/parked_step.rs"]
+mod parked_step;
 #[path = "../../../rust/crates/database/src/serving/cut_step.rs"]
 mod cut_step;
 

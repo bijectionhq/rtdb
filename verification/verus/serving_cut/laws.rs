@@ -4,11 +4,26 @@ use vstd::prelude::*;
 
 use rtdb_storage_encoding::coord::Cut as Basis;
 
-use crate::read_bound::ReplicaRead;
+use crate::parked_step;
+use crate::read_bound::{ReadConsistency, ReplicaRead};
 use crate::cut_step::{TypedCut, can_be_recorded, page_end_at_birth, tip_answers};
 
 verus! {
 
+/// A parked head binds the confirmed cut, while a named position stays exact even at zero.
+pub fn a_parked_read_keeps_its_position(basis: Basis, position: u64, until: u64) -> (out: (Option<u64>, Option<u64>))
+    requires position <= basis.version.0,
+    ensures out.0 == Some(basis.version.0), out.1 == Some(position),
+{
+    let head = ReadConsistency::of(None, None, None);
+    let named = ReadConsistency::of(None, Some(position), None);
+    let floor = parked_step::minimum(named);
+    assert(floor == position);
+    let at_head = TypedCut::of_replica(parked_step::bind(head, basis), until);
+    let at_position = TypedCut::of_replica(parked_step::bind(named, basis), until);
+    assert(at_head is CertifiedApplied && at_position is ExactApplied);
+    (at_head.exact(), at_position.exact())
+}
 
 // LAW: a replica answers no read from a head below the cut that bounds it, and none at another position than the one named.
 pub fn a_replica_read_keeps_its_bound(read: ReplicaRead, until: u64, shown: u64) {

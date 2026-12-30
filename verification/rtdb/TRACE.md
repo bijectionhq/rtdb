@@ -1618,7 +1618,7 @@ The table says what is registered. A run record says what passed.
 | [`series_window`](../verus/series_window/area.json) | 7 | 8 | `rust/crates/read/src/read/series/window.rs` |
 | [`served_break`](../verus/served_break/area.json) | 7 | 7 | `rust/crates/served/src/served/breaks.rs` |
 | [`served_exit`](../verus/served_exit/area.json) | 11 | 15 | `rust/crates/cell-custody/src/pools/give_up.rs`, `rust/crates/cell-registers/src/probe/pace.rs`, `rust/crates/cell-registers/src/records/exit_limit.rs` |
-| [`serving_cut`](../verus/serving_cut/area.json) | 12 | 14 | `rust/crates/database/src/serving/cut_step.rs` |
+| [`serving_cut`](../verus/serving_cut/area.json) | 16 | 18 | `rust/crates/adapter-services/src/data/service/parked_step.rs`, `rust/crates/database/src/serving/cut_step.rs` |
 | [`session_access`](../verus/session_access/area.json) | 7 | 9 | `rust/crates/session/src/txn/access_step.rs` |
 | [`session_floor`](../verus/session_floor/area.json) | 4 | 5 | `rust/crates/session/src/portable/floor_step.rs` |
 | [`session_told`](../verus/session_told/area.json) | 2 | 2 | `rust/crates/lang/src/told.rs` |
