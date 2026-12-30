@@ -30,6 +30,57 @@
     "proof::laws::an_incarnation_reads_back": "verification/verus/cut_line/laws.rs"
   },
   "controls": {
+    "a_basis_is_written_at_version_zero": {
+      "defect": "The basis is written with version zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "find": "let bytes = encode(home, version);",
+          "replace": "let bytes = encode(home, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "function": "a_basis_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_incarnation_is_written_without_its_marker": {
+      "defect": "The incarnation is written with marker zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "find": "let bytes = original.bytes();",
+          "replace": "let bytes = crate::incarnation::DatabaseIncarnation { database: original.database, marker: Version(0) }.bytes();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "function": "an_incarnation_reads_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "eight_bytes_name_a_database": {
+      "defect": "The identity is read at half its length.",
+      "mutate": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "find": "fixed::<16>(bytes)",
+          "replace": "fixed::<8>(bytes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cut_line/laws.rs",
+          "function": "only_sixteen_bytes_name_a_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_relocated_suspension_has_no_time": {
       "defect": "A suspension loses its time when it moves to another log position.",
       "mutate": [

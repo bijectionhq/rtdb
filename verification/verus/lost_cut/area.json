@@ -22,6 +22,57 @@
     "proof::lost_cut_step::distinct_successor": "rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs"
   },
   "controls": {
+    "a_recorded_cut_is_awaited_again": {
+      "defect": "The cut that was recorded is read as missing.",
+      "mutate": [
+        {
+          "file": "verification/verus/lost_cut/laws.rs",
+          "find": "awaits_cut(lost, true)",
+          "replace": "awaits_cut(lost, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lost_cut/laws.rs",
+          "function": "only_a_loss_waits_and_only_for_its_cut",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_pass_completes_the_list": {
+      "defect": "A later pass forgets that the list was once incomplete.",
+      "mutate": [
+        {
+          "file": "verification/verus/lost_cut/laws.rs",
+          "find": "names_every_pin(false, readable, named, capacity)",
+          "replace": "names_every_pin(true, readable, named, capacity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lost_cut/laws.rs",
+          "function": "an_incomplete_list_stays_incomplete",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_pin_past_the_room_is_not_counted": {
+      "defect": "Only as many pins are counted as the list can hold.",
+      "mutate": [
+        {
+          "file": "verification/verus/lost_cut/laws.rs",
+          "find": "names_every_pin(recorded, readable, named, capacity)",
+          "replace": "names_every_pin(recorded, readable, capacity, capacity)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lost_cut/laws.rs",
+          "function": "a_list_is_complete_only_where_every_pin_was_read_and_fits",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "lost_cut_unbounded_pins": {
       "defect": "An oversized stored list of lost pins is admitted.",
       "mutate": [

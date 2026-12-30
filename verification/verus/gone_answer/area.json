@@ -16,6 +16,57 @@
     "proof::laws::an_ended_head_is_gone": "verification/verus/gone_answer/laws.rs"
   },
   "controls": {
+    "a_live_head_is_seen_as_absent": {
+      "defect": "A live head is reported as one that is not there.",
+      "mutate": [
+        {
+          "file": "verification/verus/gone_answer/laws.rs",
+          "find": "gone_answer(HeadSeen::Live, elsewhere, birth_stands)",
+          "replace": "gone_answer(HeadSeen::Absent, elsewhere, birth_stands)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/gone_answer/laws.rs",
+          "function": "a_live_head_is_never_gone",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_standing_birth_is_overlooked": {
+      "defect": "The birth record that stands is not seen.",
+      "mutate": [
+        {
+          "file": "verification/verus/gone_answer/laws.rs",
+          "find": "gone_answer(head, elsewhere, true)",
+          "replace": "gone_answer(head, elsewhere, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/gone_answer/laws.rs",
+          "function": "a_standing_birth_is_gone_only_by_its_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_end_is_seen_as_a_live_head": {
+      "defect": "The End of a database is read as a live head.",
+      "mutate": [
+        {
+          "file": "verification/verus/gone_answer/laws.rs",
+          "find": "gone_answer(HeadSeen::Ended, elsewhere, birth_stands)",
+          "replace": "gone_answer(HeadSeen::Live, elsewhere, birth_stands)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/gone_answer/laws.rs",
+          "function": "an_ended_head_is_gone",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "a_birth_under_way_is_gone": {
       "defect": "A database whose birth or disposal is under way is told as gone.",
       "mutate": [

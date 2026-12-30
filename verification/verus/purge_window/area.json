@@ -17,6 +17,23 @@
     "proof::a_retired_database_waits_for_its_disposal": "verification/verus/purge_window/proof.rs"
   },
   "controls": {
+    "an_unnamed_position_discharges_the_erase": {
+      "defect": "A position that no claim names is taken as a named one.",
+      "mutate": [
+        {
+          "file": "verification/verus/purge_window/proof.rs",
+          "find": "production::attributed(erase, source, named, covers)",
+          "replace": "production::attributed(erase, source, true, covers)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/purge_window/proof.rs",
+          "function": "another_position_needs_a_later_covering_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "incomplete_rewrite_lends_claim": {
       "defect": "A later rewrite discharges an erase despite leaving one of its units open.",
       "mutate": [{

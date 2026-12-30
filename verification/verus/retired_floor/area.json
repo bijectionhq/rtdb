@@ -21,6 +21,57 @@
     "proof::laws::an_admitted_binding_outlives_the_retired_work": "verification/verus/retired_floor/laws.rs"
   },
   "controls": {
+    "an_admission_reads_the_floor_before_it_rose": {
+      "defect": "The admission is judged under the floor from before the retirement.",
+      "mutate": [
+        {
+          "file": "verification/verus/retired_floor/laws.rs",
+          "find": "judge_target(Some(witness), Some(through), expiry, opened)",
+          "replace": "judge_target(Some(witness), floor, expiry, opened)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retired_floor/laws.rs",
+          "function": "a_lagging_witness_cannot_reopen_retired_work",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_later_bound_forgets_the_risen_floor": {
+      "defect": "The last question is asked under the first floor, not under the one that rose.",
+      "mutate": [
+        {
+          "file": "verification/verus/retired_floor/laws.rs",
+          "find": "expired(witness, Some(held), expiry)",
+          "replace": "expired(witness, floor, expiry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retired_floor/laws.rs",
+          "function": "the_past_stays_past",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_binding_is_judged_without_the_retirement": {
+      "defect": "The binding is judged under the floor from before the closure retired.",
+      "mutate": [
+        {
+          "file": "verification/verus/retired_floor/laws.rs",
+          "find": "expired(witness, Some(through), expiry)",
+          "replace": "expired(witness, floor, expiry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/retired_floor/laws.rs",
+          "function": "an_admitted_binding_outlives_the_retired_work",
+          "category": "assertion failed"
+        }
+      ]
+    },
     "retirement_no_bound": {
       "defect": "A missing work bound is blamed on the witness.",
       "mutate": [
