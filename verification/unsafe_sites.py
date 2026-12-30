@@ -61,6 +61,10 @@ UNSAFE = re.compile(
     r"|(?P<export>\(\s*(?:no_mangle|export_name|link_section)\b))"
     r"|#!?\[\s*(?P<bare>no_mangle|export_name|link_section)\b|\bunsafe\b")
 UNSHIPPED_ITEM = re.compile(r"#\[cfg\((?:(?:test|verus_keep_ghost)|all\(\s*(?:test|verus_keep_ghost)\b[^\]]*)\)\]\s*(?:#\[[^\]]*\]\s*)*")
+ITEM_EDGE = re.compile(r"[\[\](){},;]")
+DECLARATION = re.compile(
+    r"(?:pub\b\s*(?:\([^)]*\)\s*)?)?(?:(?:async|unsafe|default)\b\s*)*"
+    r"(?:(?:fn|union)\s+\w|(?:impl|trait|struct|enum|extern|const|static|type|let)\b)")
 INNER = re.compile(r"\s*(#!\[)")
 BRACKET = re.compile(r"\[|\]")
 UNSHIPPED_FILE = re.compile(r"#!\[cfg\((?:test|verus_keep_ghost)\)\]")
@@ -128,14 +132,35 @@ def file_attributes(blanked):
             return
 
 
+def unshipped_end(blanked, start):
+    """A cfg may guard just one field, argument or arm, even the last one without a comma."""
+    declaration = DECLARATION.match(blanked, start)
+    depth = 0
+    for edge in ITEM_EDGE.finditer(blanked, start):
+        if edge[0] in "([":
+            depth += 1
+        elif edge[0] in ")]":
+            if not depth:
+                return edge.start()
+            depth -= 1
+        elif not depth:
+            if edge[0] == "}":
+                return edge.start()
+            if edge[0] == "{":
+                return closing(blanked, edge.start())
+            # Commas in a declaration's generic parameters or where clause belong to it.
+            if edge[0] == ";" or not declaration:
+                return edge.end()
+    return len(blanked)
+
+
 def shipped(blanked):
     """The blanked source without the items that only a test build or Verus has."""
     if any(UNSHIPPED_FILE.fullmatch(attr) for attr in file_attributes(blanked)):
         return re.sub(r"[^\n]", " ", blanked)
     at = 0
     while found := UNSHIPPED_ITEM.search(blanked, at):
-        stop = re.compile(r"[{;]").search(blanked, found.end())
-        end = len(blanked) if stop is None else closing(blanked, stop.start()) if stop[0] == "{" else stop.end()
+        end = unshipped_end(blanked, found.end())
         blanked = blanked[:found.start()] + re.sub(r"[^\n]", " ", blanked[found.start():end]) + blanked[end:]
         at = end
     return blanked
@@ -419,6 +444,10 @@ def self_test():
             "*p }", 'let _ = "//"; *p } // SAFETY: the pointer is live.')}, row),
         "unsafe in a comment, a string and a test": ({"a/src/lib.rs": forbid + "// unsafe { x }\nconst A: &str = \"unsafe { x }\";\n"
                                                       "#[cfg(test)]\nmod tests {\n    fn t() { unsafe { x() } }\n}\n"}, None),
+        "a test function with commas in its signature": ({"a/src/lib.rs": forbid +
+            "#[cfg(test)] fn check<T, U>(a: T, b: U) where T: Copy, U: Copy { unsafe { g() } }"}, None),
+        "a test argument with nested commas": ({"a/src/lib.rs": forbid +
+            "fn f() { call(#[cfg(test)] pair(unsafe { g() }, unsafe { h() }), 2); }"}, None),
         "a contract that Verus writes out": ({"a/src/lib.rs": "#![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]\n"
                                               "assume_specification [f](x: u8) -> u8;\n"}, None),
         "a shared contract with a local block invariant": ({"a/src/lib.rs": deny, "a/src/os.rs": foreign}, foreign_row),
@@ -437,6 +466,14 @@ def self_test():
         "a target-only deny": ({"a/src/lib.rs": "#![cfg_attr(unix, deny(unsafe_code))]\n", "a/src/os.rs": body}, row),
         "a nested test module hiding a shipped site": ({"a/src/lib.rs": forbid + "mod child {\n#![cfg(test)]\n}\n"
                                                         "fn f() { unsafe { g() } }\n"}, None),
+        "a test field hiding the following impl": ({"a/src/lib.rs": forbid +
+            "struct S { #[cfg(test)] trace: bool, }\nimpl S { fn f() { unsafe { g() } } }"}, None),
+        "a final test field without a comma": ({"a/src/lib.rs": forbid +
+            "struct S { #[cfg(test)] trace: bool }\nfn f() { unsafe { g() } }"}, None),
+        "a final ghost parameter hiding the body": ({"a/src/lib.rs": forbid +
+            "fn f(#[cfg(verus_keep_ghost)] trace: bool) { unsafe { g() } }"}, None),
+        "a test field hiding a sibling's allowance": ({"a/src/lib.rs": forbid +
+            "struct S { #[cfg(test)] trace: bool, #[allow(unsafe_code)] value: u8 }"}, None),
         "deny where nothing is unsafe": ({"a/src/lib.rs": deny}, None),
         "a site without a row": ({"a/src/lib.rs": deny, "a/src/os.rs": body}, None),
         "a site more than its row": ({"a/src/lib.rs": deny, "a/src/os.rs": body + body}, row),
