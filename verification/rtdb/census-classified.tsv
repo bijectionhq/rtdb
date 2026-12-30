@@ -37371,7 +37371,7 @@ rust/crates/writer/src/speculation.rs	invalid_record	shell	Speculative head orch
 rust/crates/writer/src/speculation.rs	invalidate_speculative_cache	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	is_live	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	is_parallel_adapter_eligible	shell	passes the call on with its own arguments
-rust/crates/writer/src/speculation.rs	judge_preresolved	shell	Passes eligible candidates through the active identity and conflict window checks, rebinds and validates the moved record, then asks rebound_fits before staging.
+rust/crates/writer/src/speculation.rs	judge_preresolved	shell	Checks the conflict window, rebinds the write and passes the validation result and retained bytes to checked_rebound_step before staging.
 rust/crates/writer/src/speculation.rs	matches	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	meta	shell	gives back what it holds; open callees: predecessor_meta (this file)
 rust/crates/writer/src/speculation.rs	moved_over	shell	builds the value from its own arguments; open callees: predecessor_meta (this file)
@@ -37399,7 +37399,7 @@ rust/crates/writer/src/speculation.rs	serial_preresolved_eligible	shell	Projects
 rust/crates/writer/src/speculation.rs	set_lineage_erasures	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	settle_erased_staging	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	speculative	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
-rust/crates/writer/src/speculation.rs	stage_decided	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
+rust/crates/writer/src/speculation.rs	stage_decided	shell	Passes generation, predecessor identity, basis and receipt ownership to stage_decision_step and queues only the returned pending write.
 rust/crates/writer/src/speculation.rs	staged_erasure	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	staged_since	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion
 rust/crates/writer/src/speculation.rs	tx_basis	shell	Speculative head orchestration and prefetch IO wrapper delegating cache, window, eligibility, and commit decisions to speculation_step, order, applied, adoption, and promotion

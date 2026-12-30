@@ -195,3 +195,29 @@ pub fn rebind_snapshot(context: bool, at: u64, mark: u64, window: bool) -> bool 
 pub fn rebound_fits(retained: u64, room: u64) -> bool {
     retained <= room
 }
+
+/// Only a successful check within the staging budget releases the moved append and its footprint together.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match checked {
+        Ok((bytes, candidate)) => out == if bytes <= room { Some(candidate) } else { None },
+        Err(_) => out is None,
+    },
+))]
+pub(super) fn checked_rebound_step<T, E>(checked: Result<(u64, T), E>, room: u64) -> Option<T> {
+    match checked {
+        Ok((bytes, candidate)) if rebound_fits(bytes, room) => Some(candidate),
+        _ => None,
+    }
+}
+
+/// A witness can change the predecessor metadata without changing the timed cut.
+/// Release the original pending write only while every part of its decision still stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> (same_generation && same_meta && same_basis && owns_receipt),
+    out is Some ==> out == Some(pending),
+))]
+pub(super) fn stage_decision_step<T>(
+    same_generation: bool, same_meta: bool, same_basis: bool, owns_receipt: bool, pending: T,
+) -> Option<T> {
+    if same_generation && same_meta && same_basis && owns_receipt { Some(pending) } else { None }
+}

@@ -221076,6 +221076,8 @@
         "rtdb_writer::speculation::speculation_step::parallel_placement_and_room_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::adapter_bounds_step": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::wave_identity_step": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::checked_rebound_step": "rust/crates/writer/src/speculation/speculation_step.rs",
+        "rtdb_writer::speculation::speculation_step::stage_decision_step": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::parallel_window_and_context_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::prefetch_census_moment": "rust/crates/writer/src/speculation/speculation_step.rs",
         "rtdb_writer::speculation::speculation_step::prefetch_frame_position": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -227479,6 +227481,27 @@
           "find": "    effective_lower || requested_lower || requested_upper\n}",
           "replace": "    requested_lower || requested_upper\n}",
           "defect": "Rebind an adapter before its effective lower bound."
+        },
+        "writer_rebound_exceeds_room": {
+          "function": "rtdb_writer::speculation::speculation_step::checked_rebound_step",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "Ok((bytes, candidate)) if rebound_fits(bytes, room) => Some(candidate),",
+          "replace": "Ok((_, candidate)) => Some(candidate),",
+          "defect": "Reuse a checked append whose retained bytes exceed the staging room."
+        },
+        "writer_stage_loses_predecessor": {
+          "function": "rtdb_writer::speculation::speculation_step::stage_decision_step",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if same_generation && same_meta && same_basis && owns_receipt",
+          "replace": "if same_generation && same_basis && owns_receipt",
+          "defect": "Stage a decision after a witness replaced its predecessor metadata at the same cut."
+        },
+        "writer_stage_loses_receipt": {
+          "function": "rtdb_writer::speculation::speculation_step::stage_decision_step",
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if same_generation && same_meta && same_basis && owns_receipt",
+          "replace": "if same_generation && same_meta && same_basis",
+          "defect": "Stage a write whose original receipt belongs to a different decision."
         },
         "writer_wave_repeats_identity": {
           "function": "rtdb_writer::speculation::speculation_step::wave_identity_step",

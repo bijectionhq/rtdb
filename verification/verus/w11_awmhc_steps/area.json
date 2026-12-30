@@ -118,6 +118,8 @@
     "proof::speculation_step::speculative_prefix_fits": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::adapter_bounds_step": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::wave_identity_step": "rust/crates/writer/src/speculation/speculation_step.rs",
+    "proof::speculation_step::checked_rebound_step": "rust/crates/writer/src/speculation/speculation_step.rs",
+    "proof::speculation_step::stage_decision_step": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::parallel_window_and_context_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::parallel_placement_and_room_ok": "rust/crates/writer/src/speculation/speculation_step.rs",
     "proof::speculation_step::read_head_uses_durable": "rust/crates/writer/src/speculation/speculation_step.rs",
@@ -2321,6 +2323,57 @@
         {
           "file": "rust/crates/writer/src/speculation/speculation_step.rs",
           "function": "adapter_bounds_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_rebound_exceeds_room": {
+      "defect": "Reuse a checked append whose retained bytes exceed the staging room.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "Ok((bytes, candidate)) if rebound_fits(bytes, room) => Some(candidate),",
+          "replace": "Ok((_, candidate)) => Some(candidate),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "checked_rebound_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_stage_loses_predecessor": {
+      "defect": "Stage a decision after a witness replaced its predecessor metadata at the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if same_generation && same_meta && same_basis && owns_receipt",
+          "replace": "if same_generation && same_basis && owns_receipt"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "stage_decision_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "writer_stage_loses_receipt": {
+      "defect": "Stage a write whose original receipt belongs to a different decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "find": "if same_generation && same_meta && same_basis && owns_receipt",
+          "replace": "if same_generation && same_meta && same_basis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/speculation/speculation_step.rs",
+          "function": "stage_decision_step",
           "category": "postcondition not satisfied"
         }
       ]

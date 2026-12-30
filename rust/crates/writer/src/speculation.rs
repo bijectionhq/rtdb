@@ -659,8 +659,8 @@ impl SpeculativeHead {
         )?
             else { return Ok(None) };
         // The check reports the incident. The request is decided afresh where its moved record may not be appended.
-        let Ok((prepared, footprint)) = moved.checked_after(&self.moved_over()) else { return Ok(None) };
-        if !speculation_step::rebound_fits(prepared.write().retained_batch_bytes(), staging_room) { return Ok(None); }
+        let checked = moved.checked_after(&self.moved_over()).map(|pair| (pair.0.write().retained_batch_bytes(), pair));
+        let Some((prepared, footprint)) = speculation_step::checked_rebound_step(checked, staging_room) else { return Ok(None) };
         self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)
     }
 
@@ -785,13 +785,12 @@ impl SpeculativeHead {
     /// Installs the candidate after checking admission and before consuming the grant.
     pub(crate) fn stage_decided(&mut self, candidate: UnpublishedDecision) -> Result<HeadDecision> {
         let UnpublishedDecision { generation, predecessor, pending, footprint, decision } = candidate;
-        // A witness can move the retry floor even at the same timed cut.
-        if generation != self.generation() || !Arc::ptr_eq(&predecessor, self.predecessor_meta())
-            || pending.write().predecessor() != self.tx_basis()
-            || !pending.owns_original(InFlight::opening)
-        {
+        let Some(pending) = speculation_step::stage_decision_step(
+            generation == self.generation(), Arc::ptr_eq(&predecessor, self.predecessor_meta()),
+            pending.write().predecessor() == self.tx_basis(), pending.owns_original(InFlight::opening), pending,
+        ) else {
             return Err(order_error("The decision no longer matches its ordered predecessor or receipt"));
-        }
+        };
         let pending = order::stage(&mut self.in_flight, pending).map_err(|why| match why {
             order::Refused::Occupied => pending_error(),
             order::Refused::Regressed => order_error("A staged decision must follow every pending position"),
@@ -965,6 +964,27 @@ mod tests {
         }
         assert!(!speculation_step::adapter_bounds_step(false, false, false));
         assert!(speculation_step::rebind_window(true, false, false, false, false));
+    }
+
+    #[test]
+    fn only_a_checked_rebound_within_budget_keeps_its_footprint() {
+        use speculation_step::checked_rebound_step;
+
+        let checked: std::result::Result<_, ()> = Ok((9, (17, 23)));
+        assert_eq!(checked_rebound_step(checked, 9), Some((17, 23)));
+        assert_eq!(checked_rebound_step(checked, 8), None);
+        assert_eq!(checked_rebound_step::<(u64, u64), _>(Err(()), u64::MAX), None);
+    }
+
+    #[test]
+    fn staging_requires_the_original_generation_metadata_basis_and_receipt() {
+        use speculation_step::stage_decision_step;
+
+        assert_eq!(stage_decision_step(true, true, true, true, 17), Some(17));
+        assert_eq!(stage_decision_step(false, true, true, true, 17), None);
+        assert_eq!(stage_decision_step(true, false, true, true, 17), None);
+        assert_eq!(stage_decision_step(true, true, false, true, 17), None);
+        assert_eq!(stage_decision_step(true, true, true, false, 17), None);
     }
 
     #[test]
