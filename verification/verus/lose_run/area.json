@@ -21,6 +21,65 @@
     "proof::drain_step::gates": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs"
   },
   "controls": {
+    "a_recorded_hold_waits_in_the_slot": {
+      "defect": "A hold that is on the record stays in the closed slot until the custodian decides.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "{ closed && hold.handed }", "replace": "{ closed && hold.handed && hold.decided }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "leaves_slot", "category": "postcondition not satisfied"}]
+    },
+    "a_hold_is_over_off_the_record": {
+      "defect": "A decision ends a hold whose slot is open or that no record has.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided) }", "replace": "!hold.told || hold.decided }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "hold_over", "category": "postcondition not satisfied"}]
+    },
+    "a_decision_never_ends_a_told_hold": {
+      "defect": "A hold that somebody was told of stays after the custodian decided.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "leaves_slot(closed, hold) && (!hold.told || hold.decided) }", "replace": "leaves_slot(closed, hold) && !hold.told }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "hold_over", "category": "postcondition not satisfied"}]
+    },
+    "an_awaited_publication_gates_nothing": {
+      "defect": "The gate opens while a publication of the instance is still awaited.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "if !drained { return Gates::Everything; }", "replace": "if !drained { return Gates::Nothing; }"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "gates", "category": "postcondition not satisfied"}]
+    },
+    "an_instance_without_a_hold_gates_for_ever": {
+      "defect": "A drained instance that no hold opened still gates everything.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "None => Gates::Nothing,", "replace": "None => Gates::Everything,"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "gates", "category": "postcondition not satisfied"}]
+    },
+    "a_finished_hold_reads_an_open_mark": {
+      "defect": "The gate judges the hold as if the mark were open, so a decided hold still gates.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "if hold_over(true, hold)", "replace": "if hold_over(false, hold)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "gates", "category": "postcondition not satisfied"}]
+    },
+    "leaving_the_slot_opens_the_gate": {
+      "defect": "The gate opens once the hold may leave the slot, before the custodian decides.",
+      "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "if hold_over(true, hold)", "replace": "if leaves_slot(true, hold)"}],
+      "expect": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "function": "gates", "category": "postcondition not satisfied"}]
+    },
+    "the_mark_closes_without_a_record": {
+      "defect": "The model closes the mark before the record of lost holds exists.",
+      "mutate": [{"file": "verification/verus/lose_run/laws.rs", "find": "Step::Close => if left.opened {", "replace": "Step::Close => if true {"}],
+      "expect": [{"file": "verification/verus/lose_run/laws.rs", "function": "nothing_is_freed_before_the_pass_is_due", "category": "postcondition not satisfied"}]
+    },
+    "the_record_opens_before_the_pass_is_due": {
+      "defect": "The model writes the record of lost holds before the collection pass is due.",
+      "mutate": [{"file": "verification/verus/lose_run/laws.rs", "find": "if left.due && !left.opened {", "replace": "if !left.opened {"}],
+      "expect": [{"file": "verification/verus/lose_run/laws.rs", "function": "nothing_is_freed_before_the_pass_is_due", "category": "postcondition not satisfied"}]
+    },
+    "a_late_writer_clears_the_slot": {
+      "defect": "The delayed writer empties the slot instead of putting the hold back.",
+      "mutate": [{"file": "verification/verus/lose_run/laws.rs", "find": "Step::Late => Left { in_slot: true, ..left },", "replace": "Step::Late => Left { in_slot: false, ..left },"}],
+      "expect": [
+        {"file": "verification/verus/lose_run/laws.rs", "function": "an_undecided_hold_is_in_the_slot_or_on_the_record", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/lose_run/laws.rs", "function": "only_a_closed_mark_frees", "category": "postcondition not satisfied"},
+        {"file": "verification/verus/lose_run/laws.rs", "function": "nothing_is_freed_before_the_pass_is_due", "category": "postcondition not satisfied"}
+      ]
+    },
+    "the_history_starts_with_an_open_record": {
+      "defect": "The law about the due pass starts from a record that already exists.",
+      "mutate": [{"file": "verification/verus/lose_run/laws.rs", "find": "requires left.in_slot && !left.due && !left.opened && !left.closed,", "replace": "requires left.in_slot && !left.due && !left.closed,"}],
+      "expect": [{"file": "verification/verus/lose_run/laws.rs", "function": "nothing_is_freed_before_the_pass_is_due", "category": "postcondition not satisfied"}]
+    },
     "unknown_units_are_named": {
       "defect": "Gate named units while the units of the hold are unknown.",
       "mutate": [{"file": "rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs", "find": "else if named { Gates::HeldUnits }", "replace": "else if !named { Gates::HeldUnits }"}],

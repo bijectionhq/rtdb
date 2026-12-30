@@ -928,7 +928,7 @@ The table says what is registered. A run record says what passed.
 | [`control_family`](../verus/control_family/area.json) | 25 | 66 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/register-schema/src/register/family.rs`, `rust/crates/register-schema/src/register/write_discipline.rs` |
 | [`control_heard`](../verus/control_heard/area.json) | 3 | 9 | `rust/crates/cell/src/peer/heard_step.rs` |
 | [`control_order`](../verus/control_order/area.json) | 8 | 20 | `rust/crates/tx/src/follower/step.rs`, `rust/crates/tx/src/replay/control_order.rs` |
-| [`control_settlement`](../verus/control_settlement/area.json) | 4 | 3 | `rust/crates/cell-registers/src/settlement.rs` |
+| [`control_settlement`](../verus/control_settlement/area.json) | 4 | 6 | `rust/crates/cell-registers/src/settlement.rs` |
 | [`control_words`](../verus/control_words/area.json) | 23 | 44 | `rust/crates/cell-registers/src/records/admission_floor_step.rs`, `rust/crates/cell-registers/src/records/kek_order_step.rs`, `rust/crates/cell-registers/src/records/roster_step.rs` |
 | [`coord_engine_steps`](../verus/coord_engine_steps/area.json) | 81 | 86 | `rust/crates/catalog/src/publish_record_step.rs`, `rust/crates/catalog/src/registry/registry_step.rs`, `rust/crates/cell-membership/src/membership/membership_step.rs`, `rust/crates/schema-vocab/src/built_in_schema.rs`, `rust/crates/writer/src/pipeline/erasure/erasure_step.rs` |
 | [`copy_trust`](../verus/copy_trust/area.json) | 2 | 4 | `rust/crates/unit-store/src/copy_trust.rs` |
@@ -1260,7 +1260,7 @@ The table says what is registered. A run record says what passed.
 | [`log_relief`](../verus/log_relief/area.json) | 20 | 24 | `rust/crates/writer/src/pipeline/log_pressure/relief_step.rs` |
 | [`log_retirement_row`](../verus/log_retirement_row/area.json) | 16 | 33 | `rust/crates/reclaim-ledger/src/collection/log_retirement_step.rs`, `rust/crates/reclaim-ledger/src/deadline_step.rs` |
 | [`login_rules`](../verus/login_rules/area.json) | 16 | 17 | `rust/crates/auth/src/login_step.rs`, `rust/crates/trust/src/principal/principal_step.rs` |
-| [`lose_run`](../verus/lose_run/area.json) | 6 | 5 | `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
+| [`lose_run`](../verus/lose_run/area.json) | 6 | 16 | `rust/crates/unit-store/src/lineage/fork_fence/drain_step.rs` |
 | [`loss_run`](../verus/loss_run/area.json) | 13 | 20 | `rust/crates/cell/src/decide/succession.rs`, `rust/crates/cell/src/lifecycle/acts/loss_run.rs` |
 | [`loss_told`](../verus/loss_told/area.json) | 5 | 7 | `rust/crates/session/src/restart/told_step.rs` |
 | [`lost_cut`](../verus/lost_cut/area.json) | 12 | 18 | `rust/crates/reclaim-ledger/src/collection/lost_cut_step.rs` |

@@ -901,6 +901,11 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- [ ] **test(bindings) Challenge founder settlement and lost-hold decisions in control_settlement and lose_run (2026-12-30, unverified).**
+  Run `python3 -B verification/rtdb/check_verus_bindings.py` and `python3 -B verification/rtdb/run_area.py <area> --full-controls` for `control_settlement` and `lose_run` centrally.
+  Eight new controls target production postconditions and six target the model and laws of the harnesses.
+  Confirm that `a_late_writer_clears_the_slot` fails all three laws of `lose_run` and that each other new control fails only the function it names.
+
 - [ ] **test(bindings) Require version translation for fork roots and regional succession (2026-12-30, unverified).**
   Run `python3 -B verification/rtdb/check_verus_bindings.py`, `python3 -B verification/rtdb/run_area.py fork_catalog --full-controls` and `python3 -B verification/rtdb/run_area.py regional_succession --full-controls` centrally.
   The laws check the coordinates supplied to the mounted helpers.
