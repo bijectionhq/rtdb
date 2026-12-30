@@ -589,6 +589,21 @@ A writer now replays its log through one ordered read, and its open of the log f
 | `fixed-table-profile` · sealed groups use append-bearing keeper syncs | DELETED. The benchmark no longer samples the keepers' write-ahead log. |
 | `fixed-table-profile` · the round merges completed case snapshots | REBOUND to the end of a case, without that sample. |
 
+## Collection, fork pins and holds on the scoped log
+
+The scoped log and later extractions renamed what these laws read. Each behaviour still stands, so each law is rebound and none is deleted.
+
+| Rule | Disposition |
+| --- | --- |
+| `shared-reach` · a raised floor can replace local root evidence only under aligned admission | REBOUND to the database that the pass read. It also holds now that the newest root must be the installed recovery basis. |
+| `shared-reach` · an erase near its deadline; a pass over an incomplete point; `page-successors` · orphan collection witnesses before inventory | REBOUND to the same calls, which take the read database in place of a head and a log. |
+| `lifecycle-receipts` · only the failed act preserves the original certainty of its refusal | REBOUND to `quarantined_during`, which names the quarantine. |
+| `terminal-successor` · only the one record of a restore that ended with the database may lie past its end | REBOUND to the range that the order of the Drop judges. |
+| `hold-issuer-handoff` · G7 one post-create re-scan | REBOUND. It also holds now that each member's stream is settled on the writer's own log. |
+| `registered-retained-roots` · the child basis checks publication; awake selection includes covered roots | REBOUND to the parent's `RootCut`. The first law names the cut and no checkpoint. |
+| `restore-scales` · the writer's exact child basis crosses the root opener as a version | REBOUND to `RootCut` and the contracted `needs_exact_cut`. |
+| `funded-clock-range` · only single byte-key columns use byte bounds | REBOUND to `branch_table.rs` and the contracted `byte_range`. |
+
 ## Disposal and history pages from the standing
 
 After `78767b8ebc7` the standing says that a database is over, and a history page rests on archived packets alone.

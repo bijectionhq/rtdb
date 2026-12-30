@@ -9,10 +9,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+        "rust/crates/fold-persisted/src/branch_table.rs"
       ],
       "require": {
-        "only single byte-key columns use byte bounds": "pub\\s+fn\\s+uses_byte_keys\\(\\&self,\\s+schema:\\s+\\&TableSchema\\)\\s+\\->\\s+bool\\s+\\{\\s+use\\s+rtdb_format_keys::ordered_index_key::\\{Family,\\s+family\\};\\s+if\\s+self\\.is_compound\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+let\\s+TableSchema::Declared\\(declared\\)\\s+=\\s+schema\\s+else\\s+\\{\\s+return\\s+true;\\s+\\};\\s+matches!\\(declared\\.parts\\(\\)\\.1\\.get\\(\\&self\\.column\\)\\.and_then\\(family\\),\\s+None\\s+\\|\\s+Some\\(Family::Binary\\s+\\|\\s+Family::Text\\)\\)\\s+\\}"
+        "only single byte-key columns use byte bounds": "pub\\s+fn\\s+uses_byte_keys\\(\\&self,\\s+schema:\\s+\\&TableSchema\\)\\s+\\->\\s+bool\\s+\\{\\s+use\\s+rtdb_format_keys::ordered_index_key::\\{Family,\\s+family\\};\\s+crate::sql_step::byte_range\\(self\\.is_compound\\(\\),\\s+\\|\\|\\s+\\{\\s+let\\s+TableSchema::Declared\\(declared\\)\\s+=\\s+schema\\s+else\\s+\\{\\s+return\\s+true;\\s+\\};\\s+matches!\\(declared\\.parts\\(\\)\\.1\\.get\\(\\&self\\.column\\)\\.and_then\\(family\\),\\s+None\\s+\\|\\s+Some\\(Family::Binary\\s+\\|\\s+Family::Text\\)\\)\\s+\\}\\)\\s+\\}"
       }
     },
     {

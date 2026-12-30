@@ -14457,3 +14457,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
   They cover `auth`, `budget`, `cell-membership`, `dr-recovery`, `erase-ledger`, `gc`, `host`, `keys`, `reclaim`, `recovery-proof`, `store` and `trust`.
   A text search found each edit once, inside the body of the function that must fail. Nothing was compiled, tested or proved, and no gate ran, so each expected failure is a claim.
   - [ ] Run `python3 verification/in_place.py rust/crates/<crate> --controls` for each of the twelve crates.
+- **fix(preflight): eleven shell laws follow collection, fork pins and holds on the scoped log (2026-12-30, by reading).** Each is rebound to the renamed text of a behaviour that still stands, and `SHELL-LAWS.md` lists them. Five new planted errors go with them.
+  A throwaway text search listed the words that a required law names and its own files lack. The new patterns were compared with their sources by reading and were not matched. Nothing was compiled, tested or proved, and no gate ran.
+  Left open from the same search, neither judged nor changed: laws of `control-writer`, `group-commit`, `quota-backstop`, `read-consistency`, `recovery-certificate`, `root-chain`, `seal-evidence` and `standing` that name words their files no longer hold.
+  - [ ] Run `python3 -B verification/preflight.py --all`, `python3 -B verification/rtdb/shell_gate.py --selftest` and `python3 -B verification/rtdb/proof_index.py --write`.

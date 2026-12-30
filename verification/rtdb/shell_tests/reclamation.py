@@ -962,7 +962,7 @@ class ReclamationShellTests(ShellCase):
             (point, "self.kept.contains(root)", "false"),
             (point, "store.withdraw_recovery_point(key).await?;", "store.withdraw_recovery_point(key).await.ok();"),
             (bound, "        due.retain(|(_, record)| falls_under(record.at, oldest));\n", ""),
-            (bound, "replication, Some(oldest),", "replication, None,"),
+            (bound, "self.storage.head_codec(), Some(oldest),", "self.storage.head_codec(), None,"),
             (unread, "if !withdrawable(root == roots.newest, roots.kept.contains(&root)) { continue; }", ""),
             (unread, "if may_need(whole, ", "if may_need(true, "),
         ):

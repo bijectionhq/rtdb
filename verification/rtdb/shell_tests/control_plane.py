@@ -26,6 +26,8 @@ class ControlPlaneShellTests(ShellCase):
             (park, "step::release_after_park(unserved)", "step::release_after_park(Some(true))"),
             (park, "SealOutcome::Equivocated(_) => false,", "SealOutcome::Equivocated(_) => true,"),
             (certainty, "Failure::Park(error) => error.with_prior_use_unknown(),", "Failure::Park(error) => error,"),
+            (certainty, 'quarantined_during("the park after an act").with_prior_use_unknown()',
+             'quarantined_during("the park after an act")'),
             (release, "if self.residency.has_unserved_seat(db) {", "if true {"),
         ):
             self.check_rejected_replacements("lifecycle-receipts", law, original, (mutant,))

@@ -329,7 +329,7 @@
         "rust/crates/erasure/src/passes/collection/disposal_evidence.rs"
       ],
       "require": {
-        "only the one record of a restore that ended with the database may lie past its end": "let\\s*stored_through\\s*=\\s*end\\.saturating_add\\(u64::from\\(inquiry\\.over_restore\\)\\);\\s*let\\s*Some\\(uncovered\\)\\s*=\\s*generations\\.uncovered\\(end,\\s*stored_through,"
+        "only the one record of a restore that ended with the database may lie past its end": "let uncovered = \\|inquiry: &UnreadInquiry, end: u64\\| \\{\\s*(?://[^\\n]*\\s*)*generations\\.uncovered\\(end, end\\.saturating_add\\(u64::from\\(inquiry\\.over_restore\\)\\), held_from\\)\\s*\\};[\\s\\S]*?self\\.ordered_unread\\(database, inquiry, stored, uncovered\\(inquiry, end\\), end\\)\\.await"
       }
     },
     {

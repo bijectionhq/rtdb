@@ -1805,6 +1805,8 @@ class WriterShellTests(ShellCase):
              "&head, &storage, BasisHead::Applied(publish.frontier), BasisRequest::Head,"),
             ("the writer's exact child basis crosses the root opener as a version",
              "struct ExactFork {\n    version: Version,", "struct ExactFork {\n    version: u64,"),
+            ("the writer's exact child basis crosses the root opener as a version",
+             "step::needs_exact_cut(matches!(from, ForkFrom::Head), version.0, publication.frontier.0)", "false"),
             ('replay takes the parent cut only from a signed fork genesis that matches the registered birth edge',
              'edge.predecessor == rtdb_catalog::page_names::database_id(Uuid::from(cut.database)),', 'true,'),
         ):
@@ -3552,7 +3554,7 @@ class WriterShellTests(ShellCase):
             ("a catalog query's claim carries the clock its statement runs at",
              "self.main_statement(call, database, read, clock).await?", "self.main_statement(call, database, read, now).await?"),
             ("only single byte-key columns use byte bounds",
-             "if self.is_compound() { return false; }", ""),
+             "byte_range(self.is_compound(),", "byte_range(false,"),
             ("only single byte-key columns use byte bounds",
              "Family::Binary | Family::Text", "Family::Binary | Family::Text | Family::Integer"),
             ("compound and non-byte index claims check the whole table",
