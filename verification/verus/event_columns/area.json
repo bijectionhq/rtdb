@@ -9,6 +9,7 @@
   ],
   "required_functions": {
     "proof::event_columns::EventColumn::tag": "rust/crates/format/src/event_columns.rs",
+    "proof::event_columns::EventColumn::eq": "rust/crates/format/src/event_columns.rs",
     "proof::event_columns::column_named": "rust/crates/format/src/event_columns.rs",
     "proof::event_columns::checks_time": "rust/crates/format/src/event_columns.rs",
     "proof::event_columns::marks_redaction": "rust/crates/format/src/event_columns.rs",
@@ -23,6 +24,21 @@
     "proof::laws::a_page_that_passes_can_be_read": "verification/verus/event_columns/laws.rs"
   },
   "controls": {
+    "equal_columns_are_told_apart": {
+      "defect": "Say that two columns are equal exactly when they differ.",
+      "mutate": [{"file": "rust/crates/format/src/event_columns.rs", "find": "self.tag() == other.tag()", "replace": "self.tag() != other.tag()"}],
+      "expect": [{"file": "rust/crates/format/src/event_columns.rs", "function": "eq", "category": "postcondition not satisfied"}]
+    },
+    "an_earlier_column_equals_a_later_one": {
+      "defect": "Say that a column equals every column with a greater tag.",
+      "mutate": [{"file": "rust/crates/format/src/event_columns.rs", "find": "self.tag() == other.tag()", "replace": "self.tag() <= other.tag()"}],
+      "expect": [{"file": "rust/crates/format/src/event_columns.rs", "function": "eq", "category": "postcondition not satisfied"}]
+    },
+    "paired_columns_are_equal": {
+      "defect": "Say that two columns are equal when their halved tags are.",
+      "mutate": [{"file": "rust/crates/format/src/event_columns.rs", "find": "self.tag() == other.tag()", "replace": "self.tag() / 2 == other.tag() / 2"}],
+      "expect": [{"file": "rust/crates/format/src/event_columns.rs", "function": "eq", "category": "postcondition not satisfied"}]
+    },
     "redaction_recorded_without_a_redacted_row": {
       "defect": "The marker follows the declared system column even on an unredacted page.",
       "mutate": [{"file":"rust/crates/format/src/event_columns.rs","find":"observed && matches!(column, EventColumn::SystemFrom)","replace":"matches!(column, EventColumn::SystemFrom)"}],

@@ -125,6 +125,7 @@
     "proof::query_bind_step::hybrid_weights_count_valid": "rust/crates/sql/src/query_bind_step.rs",
     "proof::query_bind_step::table_alias_width_valid": "rust/crates/sql/src/query_bind_step.rs",
     "proof::query_bind_step::rename_unnamed_preserved": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::scan_time_step": "rust/crates/sql/src/query_bind_step.rs",
     "proof::bind_step::fn_arity_valid": "rust/crates/xtql/src/bind_step.rs",
     "proof::bind_step::compile_query_arity_valid": "rust/crates/xtql/src/bind_step.rs",
     "proof::bind_step::subquery_arity_valid": "rust/crates/xtql/src/bind_step.rs",
@@ -167,6 +168,41 @@
     "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
   },
   "controls": {
+    "w10_sql_local_scan_loses_its_filters": {
+      "defect": "Give a local scan the default times in place of its own filters.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "if !external { return Ok(filters); }", "replace": "if !external { return Ok(defaults); }"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
+    "w10_sql_external_scan_keeps_its_filters": {
+      "defect": "Give an external scan the filters of a table with history.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "    Ok(defaults)\n}", "replace": "    Ok(filters)\n}"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
+    "w10_sql_external_write_is_admitted": {
+      "defect": "Admit an external write that asks for no history.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "if !query { return Err(ExternalTime::ReadOnly); }", "replace": "if !query && temporal { return Err(ExternalTime::ReadOnly); }"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
+    "w10_sql_external_write_is_told_no_history": {
+      "defect": "Refuse an external write as a request for history.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "if !query { return Err(ExternalTime::ReadOnly); }", "replace": "if !query { return Err(ExternalTime::NoHistory); }"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
+    "w10_sql_external_history_is_admitted": {
+      "defect": "Answer a request for the history of an external table at the default times.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "if temporal { return Err(ExternalTime::NoHistory); }", "replace": "if temporal && !query { return Err(ExternalTime::NoHistory); }"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
+    "w10_sql_external_history_is_told_read_only": {
+      "defect": "Refuse a request for external history as a write.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "if temporal { return Err(ExternalTime::NoHistory); }", "replace": "if temporal { return Err(ExternalTime::ReadOnly); }"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
+    "w10_sql_external_scan_exchanges_the_axes": {
+      "defect": "Exchange the two default times of an external scan.",
+      "mutate": [{"file": "rust/crates/sql/src/query_bind_step.rs", "find": "    Ok(defaults)\n}", "replace": "    Ok((defaults.1, defaults.0))\n}"}],
+      "expect": [{"file": "rust/crates/sql/src/query_bind_step.rs", "function": "scan_time_step", "category": "postcondition not satisfied"}]
+    },
     "invert_coerced_truth": {
       "defect": "Invert a known SQL truth value during coercion.",
       "mutate": [{"file": "verification/verus/w10_plsx_steps/laws.rs", "find": "assert(accepted && coerced == b);", "replace": "assert(accepted && coerced == !b);"}],
