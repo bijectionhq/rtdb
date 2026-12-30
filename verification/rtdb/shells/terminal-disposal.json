@@ -30,7 +30,7 @@
         "rust/crates/cell/src/databases.rs"
       ],
       "require": {
-        "the predicate job completes from the exact retained terminal root": "Ok\\(rtdb_log::terminal_register::TerminalRegisters::new\\(self\\.registers\\.shared\\(\\)\\)\\.terminal\\(&self\\.cell,\\s+rtdb_store::register::Db\\(database\\)\\)\\.await\\?\\s+\\.is_some_and\\(\\|kept\\|\\s+kept\\.value\\.retain_until\\.is_some\\(\\)\\s+\\&\\&\\s+kept\\.value\\.record\\.replay\\(\\)\\.is_some_and\\(\\|decision\\|\\s+decision\\.expected\\.position\\s+==\\s+through\\)\\)\\)"
+        "the predicate job completes from the exact retained terminal root": "async fn retains_terminal_root\\(&self, database: uuid::Uuid, through: u64\\) -> Result<bool> \\{\\s*let Some\\(record\\) = self\\.registers\\.control_records\\(\\)\\.read_standing\\(&self\\.cell, Db\\(database\\)\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*let Standing::Ended\\(decision\\) = record\\.value\\.standing\\(\\)\\? else \\{ return Ok\\(false\\) \\};\\s*let retained = matches!\\(record\\.value\\.end_order\\(\\), Some\\(EndingOrder::Successor\\(evidence\\)\\) if evidence\\.retain_until_micros\\.is_some\\(\\)\\);\\s*Ok\\(retained && end_position\\(&decision\\) == through\\)\\s*\\}"
       }
     },
     {

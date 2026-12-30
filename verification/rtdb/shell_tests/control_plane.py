@@ -5184,7 +5184,8 @@ class ControlPlaneShellTests(ShellCase):
               "                let HeadFireState::Hot = self.classify_head(db).await? else { return Ok(FireOutcome::Superseded) };\n"
               "                let collected = self.work.collect(db).await?;",)),
             ("the predicate job completes from the exact retained terminal root",
-             "decision.expected.position == through", ("decision.expected.position >= through",)),
+             "Ok(retained && end_position(&decision) == through)",
+             ("Ok(retained && end_position(&decision) >= through)", "Ok(end_position(&decision) == through)")),
             ("the serving tier caps a hold before ordering the end",
              "self.check_terminal_hold(evidence.database == *db, evidence.retain_for)?;",
              ("", "self.check_terminal_hold(evidence.database == *db, evidence.retain_for.saturating_add(1))?;")),

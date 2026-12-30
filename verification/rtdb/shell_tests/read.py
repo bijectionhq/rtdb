@@ -1322,13 +1322,13 @@ class ReadShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "view-cache", "the domain opens a residence under its discovered fork family",
-            "let protection = options.record_keys.protection(db_id, founder);",
-            ("let protection = options.record_keys.protection(db_id, db_id);",),
+            "self.record_codec(db_id, founder)",
+            ("self.record_codec(db_id, db_id)",),
         )
         self.check_rejected_replacements(
             "view-cache", "the domain opens a residence under its discovered fork family",
-            "WriterCore::open(options, db_log, protection)",
-            ("WriterCore::open(options, db_log, unrelated_protection)",),
+            "self.record_keys().protection(database, founder)",
+            ("self.record_keys().protection(database, database)",),
         )
 
     def test_residence_rejects_a_buffer_pool_over_another_store(self):

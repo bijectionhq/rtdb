@@ -14126,3 +14126,7 @@ Verify directory create and restart, independent wall and monotonic clock overri
 - **test(preflight): three more planted errors challenge the cancellable stop that `e161a0b3ffb` bound (2026-12-30, by reading).** A cancelled entry never admits, a failed floor report does not hide late key births, and a displaced agent never goes on.
   Nothing was compiled, tested or proved, and no gate ran.
   - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.
+- **fix(preflight): seven more shell laws follow the scoped log (2026-12-30, by reading).** They cover the exact mirror and its log check, the buffer pool and fork family of a residence, the retained terminal root, the parallel decision wave and the erase-only submission.
+  Nothing was compiled, tested or proved, and no gate ran.
+  Left open, since what they describe is gone and not moved: `native-decisions` and `standing` on the writer's own quarantine check, and `fixed-table-profile` on the WAL counters of the wire test.
+  - [ ] Run `python3 -B verification/preflight.py --all`, and `python3 -B verification/rtdb/shell_gate.py --selftest`.

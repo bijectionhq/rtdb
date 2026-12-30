@@ -5034,10 +5034,10 @@ class WriterShellTests(ShellCase):
         law = "an erasure's own puts are classified by their origin and a client put never is"
         for original, replacement in (
             # A client put on a suspended database classified as erasure-derived: a submit with any erase derives;
-            ("if !submission.erased_only() { return None; }",
-             'if submission.erased_only() { return None; }'),
+            ("if !submission.applied_ops().is_some_and(rtdb_query::submit::erases_only) { return None; }",
+             "if !rtdb_query::submit::erases_only(submission.kept_ops()) { return None; }"),
             # or any submit derives.
-            ("if !submission.erased_only() { return None; }", "let _ = submission.erased_only();"),
+            ("if !submission.applied_ops().is_some_and(rtdb_query::submit::erases_only) { return None; }", "let _ = submission;"),
             # Held copies derived without a hold.
             # Every put in an erase-only record is derived, whatever its table.
             ("log_entry_step::erasure_write(bound, put, derived.contains(table))", "log_entry_step::erasure_write(bound, put, true)"),
@@ -5697,7 +5697,7 @@ class WriterShellTests(ShellCase):
             ("a decision's append takes the position of the candidate that was staged, with no wait between",
              "    let version = Version(candidate.cut().basis.position());\n    let next", ("    let version = grant.version;\n    let next",)),
             ("a wave member is looked up at the acknowledged head before it is validated",
-             "prepared.witness.is_some(),", ("false,",)),
+             "        if !prepared.durable.contains(&receipt_key) { return None; }\n", ("",)),
             ("a wave member is looked up at the acknowledged head before it is validated",
              "        if needs_erasure_admit(request) {\n            return None;\n        }\n", ("",)),
             ("a wave member is looked up at the acknowledged head before it is validated",
