@@ -42,6 +42,19 @@
       }
     },
     {
+      "paths": ["rust/crates/adapter-api/src/evidence/limit/bound.rs"],
+      "require": {
+        "Only ordinary bounds project a read limit and preserve its presence": "pub fn ordinary_step\\(self\\) -> Option<\\(K, Option<u64>\\)> \\{\\s*match self \\{\\s*Bound::Ordinary \\{ kind, limit \\} => Some\\(\\(kind, limit\\)\\),\\s*Bound::Delivery \\{ \\.\\. \\} => None,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/client/src/arrow/refusal/refusal_step.rs"],
+      "require": {
+        "PrimaryRows distinguishes ordinary bounds, delivery coordinates and malformed limits": "fn read_limit<E>\\(bound: Result<Option<\\(i32, Option<u64>\\)>, E>\\) -> Cause \\{\\s*match bound \\{\\s*Ok\\(Some\\(\\(kind, limit\\)\\)\\) => Cause::OrdinaryLimit\\(kind, limit\\),\\s*Ok\\(None\\) => Cause::DeliveryLimit,\\s*Err\\(_\\) => Cause::MalformedLimit,\\s*\\}\\s*\\}",
+        "PrimaryRows reports delivery and malformed limits as distinct protocol errors": "fn diagnose_step\\([^{]*\\) -> ReadError \\{\\s*let Ok\\(reason\\) = admitted else \\{[^{}]*\\};\\s*let Some\\(cause\\) = reason else \\{[^{}]*\\};\\s*match cause \\{[^;]*?Cause::OrdinaryLimit\\(kind, limit\\) => ReadError::LimitExceeded \\{ kind, limit \\},\\s*Cause::DeliveryLimit => ReadError::Protocol\\(\"feed item bound on a PrimaryRows read\"\\),\\s*Cause::MalformedLimit => ReadError::Protocol\\(\"invalid Data.Read limit\"\\),"
+      }
+    },
+    {
       "paths": [
         "rust/crates/client/src/arrow/refusal.rs"
       ],

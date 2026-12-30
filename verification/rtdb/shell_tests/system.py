@@ -1560,6 +1560,27 @@ class SystemShellTests(ShellCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_primary_rows_limit_classification(self):
+        project = "Only ordinary bounds project a read limit and preserve its presence"
+        classify = "PrimaryRows distinguishes ordinary bounds, delivery coordinates and malformed limits"
+        diagnose = "PrimaryRows reports delivery and malformed limits as distinct protocol errors"
+        for law, original, mutant in (
+            (project, "Bound::Ordinary { kind, limit } => Some((kind, limit)),",
+             "Bound::Ordinary { kind, limit } => Some((kind, Some(limit.unwrap_or(0)))),"),
+            (project, "Bound::Delivery { .. } => None,", "Bound::Delivery { .. } => unreachable!(),"),
+            (classify, "Ok(Some((kind, limit))) => Cause::OrdinaryLimit(kind, limit),",
+             "Ok(Some((kind, limit))) => Cause::OrdinaryLimit(kind, None),"),
+            (classify, "Ok(None) => Cause::DeliveryLimit,", "Ok(None) => Cause::MalformedLimit,"),
+            (classify, "Err(_) => Cause::MalformedLimit,", "Err(_) => Cause::DeliveryLimit,"),
+            (diagnose, "Cause::OrdinaryLimit(kind, limit) => ReadError::LimitExceeded { kind, limit },",
+             "Cause::OrdinaryLimit(kind, limit) => ReadError::LimitExceeded { kind, limit: None },"),
+            (diagnose, 'Cause::DeliveryLimit => ReadError::Protocol("feed item bound on a PrimaryRows read"),',
+             'Cause::DeliveryLimit => ReadError::Transient("unavailable"),'),
+            (diagnose, 'Cause::MalformedLimit => ReadError::Protocol("invalid Data.Read limit"),',
+             "Cause::MalformedLimit => ReadError::Other,"),
+        ):
+            self.check_rejected_replacements("adapter-read-witness", law, original, (mutant,))
+
     def test_r87_floor_receipt_names_the_binding_clamp(self):
         shell = "floor-receipt-names-xact-and-tie-clamps"
         for law, original, mutants in (
