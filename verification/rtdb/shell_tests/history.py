@@ -4636,8 +4636,11 @@ class HistoryShellTests(ShellCase):
             ("Submission::Park(reply) => {\n"
              "                    let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;",))
         self.check_forbidden_replacements(shell, "A timer cannot append an idle Beacon while nobody reads",
-            "Upkeep::Expiry => match ",
-            ("Upkeep::Expiry if self.database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await.is_ok() => match ",))
+            "PageUpkeep::Expiry => Box::pin(self.database.sweep_row_expiry_page()).await",
+            ("PageUpkeep::Expiry => {\n"
+             "                let _ = self.database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;\n"
+             "                Box::pin(self.database.sweep_row_expiry_page()).await\n"
+             "            }",))
 
     def test_restore_chain_and_floor_require_the_observed_boundary(self):
         for original, mutant in (
