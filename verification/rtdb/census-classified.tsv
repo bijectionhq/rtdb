@@ -9864,6 +9864,7 @@ rust/crates/domain/src/tenant.rs	within	shell	keeps the ceilings whose identity 
 rust/crates/domain/src/typed_tables.rs	engine_table	shell	Passes the stem before the first dollar sign to is_typed_storage and the schema facts to is_engine_only.
 rust/crates/domain/src/typed_tables.rs	is_typed_schema	shell	is_typed decides
 rust/crates/domain/src/typed_tables.rs	is_units	shell	Passes the optional suffix after the last dollar sign to is_units_suffix.
+rust/crates/domain/src/typed_tables.rs	serialize	shell	Writes schema.name to Serde using a stack buffer when possible and TableName's Display otherwise.
 rust/crates/domain/src/typed_tables.rs	try_from	shell	splits a qualified name at its dot; TableName::new decides
 rust/crates/domain/src/typed_tables.rs	unit_columns	shell	Returns the fixed UNITS column for every table.
 rust/crates/domain/src/typed_tables.rs	untyped_may_write	shell	Passes the engine and typed-schema verdicts for the same table to admits_untyped.
