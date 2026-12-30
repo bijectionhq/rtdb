@@ -43,7 +43,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-deny-by-default`](shells/authz-deny-by-default.json) | 82 | 4 | - | `adapter-services`, `auth`, `cell-records`, `cell-registers`, `cell`, `crypto`, `database`, `domain`, `ffi-core`, `flight-sql`, `history`, `host-config`, `host`, `observe`, `query`, `session`, `sql`, `trust` |
 | [`authz-embedded-work-classes`](shells/authz-embedded-work-classes.json) | 14 | 0 | - | `ffi-core`, `session` |
 | [`authz-erasure`](shells/authz-erasure.json) | 21 | 0 | - | `adapter-services`, `cell`, `session`, `sql`, `trust` |
-| [`authz-event-custody`](shells/authz-event-custody.json) | 9 | 0 | - | `fold-persisted`, `format`, `maintenance` |
+| [`authz-event-custody`](shells/authz-event-custody.json) | 10 | 0 | - | `fold-persisted`, `format`, `maintenance` |
 | [`authz-feed-admission`](shells/authz-feed-admission.json) | 1 | 0 | - | `adapter-services` |
 | [`authz-member-actor`](shells/authz-member-actor.json) | 2 | 0 | - | `adapter-api`, `crypto` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 6 | 0 | - | `fold-persisted`, `tx` |
@@ -70,7 +70,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`canonical-outputs`](shells/canonical-outputs.json) | 12 | 0 | - | `storage-encoding`, `value` |
 | [`capability-use`](shells/capability-use.json) | 2 | 0 | - | `session`, `trust` |
 | [`capacity-refusal`](shells/capacity-refusal.json) | 25 | 0 | - | `fold-persisted`, `history`, `tx`, `value` |
-| [`captured-erasure`](shells/captured-erasure.json) | 113 | 3 | - | `adapter-feeds`, `database`, `domain`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `native-api`, `query-scan`, `query`, `resolve`, `schema`, `session`, `sql`, `storage-encoding`, `tx`, `unit-store`, `value`, `writer` |
+| [`captured-erasure`](shells/captured-erasure.json) | 114 | 3 | - | `adapter-feeds`, `database`, `domain`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `format`, `native-api`, `query-scan`, `query`, `resolve`, `schema`, `session`, `sql`, `storage-encoding`, `tx`, `unit-store`, `value`, `writer` |
 | [`cell-aligned`](shells/cell-aligned.json) | 2 | 0 | - | `fold-persisted` |
 | [`cell-health-work-classes`](shells/cell-health-work-classes.json) | 7 | 0 | - | `host` |
 | [`cell-ingress`](shells/cell-ingress.json) | 35 | 0 | - | `adapter-services`, `cell-ingress`, `cell`, `grpc`, `identity`, `wire` |
@@ -290,7 +290,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`primary-row-page`](shells/primary-row-page.json) | 19 | 0 | - | `adapter-feeds`, `fold-persisted`, `query`, `read` |
 | [`public-health`](shells/public-health.json) | 4 | 0 | - | `host` |
 | [`purge-receipt`](shells/purge-receipt.json) | 45 | 2 | - | `adapter-api`, `cell-membership`, `cell-registers`, `cell`, `database`, `erase-ledger`, `erasure`, `fold-persisted`, `history`, `restore-plan`, `unit-store`, `writer` |
-| [`queries-filter`](shells/queries-filter.json) | 10 | 0 | - | `adapter-api`, `query-scan`, `query`, `session` |
+| [`queries-filter`](shells/queries-filter.json) | 11 | 0 | - | `adapter-api`, `query-scan`, `query`, `session` |
 | [`quota-backstop`](shells/quota-backstop.json) | 6 | 1 | - | `adapter-services`, `cell-membership`, `cell-registers`, `cell`, `deploy`, `fold-persisted`, `host-config`, `host`, `log`, `restore-plan`, `tx`, `writer` |
 | [`r60-birth`](shells/r60-birth.json) | 2 | 0 | - | `fold-persisted`, `tx` |
 | [`r79-applied`](shells/r79-applied.json) | 1 | 0 | - | `adapter-services` |
