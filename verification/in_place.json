@@ -63193,6 +63193,7 @@
         "rtdb_fold_persisted::catalog_image::pages::publication_step::bounds": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::publication_step::permits_drop": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::publication_step::permits_reclaim": "rust/crates/fold-persisted/src/catalog_image/pages/publication_step.rs",
+        "rtdb_fold_persisted::catalog_image::pages::read::leaf_step::extra_leaves": "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
         "rtdb_fold_persisted::catalog_image::pages::read::read_step::add_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::read::read_step::indexed_weight": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
         "rtdb_fold_persisted::catalog_image::pages::read::read_step::is_taken": "rust/crates/fold-persisted/src/catalog_image/pages/read/read_step.rs",
@@ -74468,6 +74469,13 @@
           "find": "pub(super) fn stands(dropped: Option<bool>) -> bool {\n    match dropped {\n        Some(dropped) => !dropped",
           "replace": "pub(super) fn stands(dropped: Option<bool>) -> bool {\n    match dropped {\n        Some(dropped) => dropped",
           "defect": "Lists the dropped tables as those that stand."
+        },
+        "w18_c08_pages_extra_leaves": {
+          "function": "rtdb_fold_persisted::catalog_image::pages::read::leaf_step::extra_leaves",
+          "file": "rust/crates/fold-persisted/src/catalog_image/pages/read.rs",
+          "find": "if width == 0 { 0 } else { width - 1 }",
+          "replace": "if width == 0 { 0 } else { width }",
+          "defect": "Counts the demand read as an extra leaf when memory is plentiful."
         },
         "w18_c08_pages_add_weight": {
           "function": "rtdb_fold_persisted::catalog_image::pages::read::read_step::add_weight",

@@ -13256,6 +13256,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/read.rs	insert	shell	makes ro
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	insert_table	shell	holds a table weakly and passes it on
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	installed_image	shell	takes the image from the cache or reads it
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	key	shell	gives back what `stored_key` answers for its own arguments and fields
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	leaf_window	shell	Tries transient reservations in descending order from leaf_step::extra_leaves and keeps the demand read when none succeeds.
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	load_table	shell	reads a table with its leaves; read_step weighs them
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	new	shell	gathers the fields of a key or a cache
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	reachable_index_pages	shell	passes the walk on without sketches
@@ -13264,6 +13265,7 @@ rust/crates/fold-persisted/src/catalog_image/pages/read.rs	read_top	shell	gives 
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	recorded_pages	shell	passes the walk on
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	schedule_children	shell	reads one page; walk::schedule and walk::descend decide what follows
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	schedule_leaves	shell	takes the leaves from the cache or the page; walk::descend decides
+rust/crates/fold-persisted/src/catalog_image/pages/read.rs	series_reader	shell	Clones the page store into a series reader without retaining the head memory budget.
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	table	shell	looks a table up among the cached and the held
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	turn_over	shell	takes out what page_age::leaves names
 rust/crates/fold-persisted/src/catalog_image/pages/read.rs	walk_pages	shell	takes one task after another; walk orders them

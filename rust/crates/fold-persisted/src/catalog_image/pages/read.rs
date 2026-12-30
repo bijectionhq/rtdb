@@ -20,6 +20,27 @@ use super::{HeadMemory, LeafPage, PageRef, TableCat, TopPage,
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod leaf_step {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    pub(super) const ESTIMATE: usize = 64 << 10;
+
+    /// The largest speculative prefix after the demand read that fits both limits.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <= available / ESTIMATE,
+        out > 0 ==> out < leaves && out < lookahead,
+        out + 1 >= leaves || out + 1 >= lookahead || out == available / ESTIMATE,
+    ))]
+    pub(super) fn extra_leaves(leaves: usize, lookahead: usize, available: usize) -> usize {
+        let width = if leaves < lookahead { leaves } else { lookahead };
+        let extra = if width == 0 { 0 } else { width - 1 };
+        let affordable = available / ESTIMATE;
+        if extra < affordable { extra } else { affordable }
+    }
+}
+
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
 pub(super) struct PageStore {
@@ -263,11 +284,11 @@ impl PageCache {
     /// Leaf references omit lengths. Use the same 64 KiB estimate as persisted scan lookahead.
     /// The demanded leaf can still be read when the cache has no room for speculative work.
     fn leaf_window(&self, leaves: usize) -> (usize, Option<Arc<MemoryReservation>>) {
-        const ESTIMATE: usize = 64 << 10;
-        let width = leaves.min(crate::persisted::DEFAULT_PREFETCH_LOOKAHEAD_PAGES);
-        let extra = width.saturating_sub(1).min(self.reads.available_bytes() / ESTIMATE);
+        let extra = leaf_step::extra_leaves(
+            leaves, crate::persisted::DEFAULT_PREFETCH_LOOKAHEAD_PAGES, self.reads.available_bytes(),
+        );
         for count in (1..=extra).rev() {
-            if let Some(charge) = self.reads.try_reserve(count * ESTIMATE) {
+            if let Some(charge) = self.reads.try_reserve(count * leaf_step::ESTIMATE) {
                 return (count + 1, Some(charge));
             }
         }
