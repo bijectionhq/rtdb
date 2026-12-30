@@ -216,11 +216,39 @@ impl ScanPath {
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Full => "table-scan",
-            Self::Points => "points",
-            Self::Claimed => "side-index",
-        }
+        scan_name_step(self)
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match path {
+        ScanPath::Full => "table-scan"@,
+        ScanPath::Points => "points"@,
+        ScanPath::Claimed => "side-index"@,
+    },
+))]
+fn scan_name_step(path: ScanPath) -> &'static str {
+    match path {
+        ScanPath::Full => "table-scan",
+        ScanPath::Points => "points",
+        ScanPath::Claimed => "side-index",
+    }
+}
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ == match operator {
+        SetOperator::Union => "union-all"@,
+        SetOperator::Intersect => "intersection"@,
+        SetOperator::Except => "difference"@,
+    },
+))]
+fn set_name_step(operator: SetOperator) -> &'static str {
+    match operator {
+        SetOperator::Union => "union-all",
+        SetOperator::Intersect => "intersection",
+        SetOperator::Except => "difference",
     }
 }
 
@@ -287,9 +315,7 @@ impl PhysicalOperator<'_> {
             Label::Fixed(name) => name,
             Label::Join(kind) => crate::join_push::join_name_step(kind),
             Label::Apply(kind) => crate::apply_push::apply_name_step(kind),
-            Label::Set(SetOperator::Union) => "union-all",
-            Label::Set(SetOperator::Intersect) => "intersection",
-            Label::Set(SetOperator::Except) => "difference",
+            Label::Set(operator) => set_name_step(operator),
             Label::Mark(arguments) => physical_step::mark_name_step(arguments.len()),
         }
     }
@@ -305,6 +331,22 @@ mod tests {
     fn field_emission_reads_only_the_requested_representation() {
         assert_eq!(field_type_step(EmissionMode::ArrowFields, || 3, || panic!()), 3);
         assert_eq!(field_type_step(EmissionMode::Execution, || panic!(), || 7), 7);
+    }
+
+    #[test]
+    fn scan_paths_and_set_operations_keep_their_plan_labels() {
+        assert_eq!(ScanPath::Full.name(), "table-scan");
+        assert_eq!(ScanPath::Points.name(), "points");
+        assert_eq!(ScanPath::Claimed.name(), "side-index");
+        for (operator, name) in [
+            (SetOperator::Union, "union-all"),
+            (SetOperator::Intersect, "intersection"),
+            (SetOperator::Except, "difference"),
+        ] {
+            for all in [false, true] {
+                assert_eq!(PhysicalOperator::Set { operator, all }.name(), name);
+            }
+        }
     }
 
     #[test]

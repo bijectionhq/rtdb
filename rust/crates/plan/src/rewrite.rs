@@ -34,7 +34,7 @@ pub struct Ids(u32);
 
 impl Ids {
     pub fn after(relation: &Relation) -> Result<Self> {
-        let highest = highest_node_step(&relation.nodes(), |node| {
+        first_fresh_step(&relation.nodes(), |node| {
             let mut high = highest_node_step(node.schema().fields(), |field| field.id.0);
             node.for_each_expression(|expression| {
                 expression.visit(&mut |sub| {
@@ -44,8 +44,7 @@ impl Ids {
                 });
             });
             high
-        });
-        Ok(Self(rtdb_storage_encoding::counter::next_u32(highest, exhausted)?))
+        }, exhausted).map(Self)
     }
     pub fn next(&mut self) -> Result<ColumnId> {
         issue_column_step(&mut self.0, exhausted).map(ColumnId)
@@ -102,6 +101,27 @@ fn highest_node_step<T, F: Fn(&T) -> u32>(nodes: &[T], read: F) -> u32 {
         }
     }
     highest
+}
+
+/// Start one past the highest node bound, or at one for a plan without columns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((&nodes@[i],)),
+        call_requires(refuse, ()),
+    ensures match out {
+        Ok(next) => next > 0
+            && (forall|i: int| 0 <= i < nodes@.len() ==> node_covered(read, #[trigger] nodes@[i], (next - 1) as u32))
+            && (next == 1 || exists|i: int| 0 <= i < nodes@.len()
+                && #[trigger] read.ensures((&nodes@[i],), (next - 1) as u32)),
+        Err(error) => call_ensures(refuse, (), error)
+            && exists|i: int| 0 <= i < nodes@.len() && #[trigger] read.ensures((&nodes@[i],), u32::MAX),
+    },
+))]
+fn first_fresh_step<T, E, F: Fn(&T) -> u32, R: FnOnce() -> E>(
+    nodes: &[T], read: F, refuse: R,
+) -> std::result::Result<u32, E> {
+    let highest = highest_node_step(nodes, read);
+    rtdb_storage_encoding::counter::next_u32(highest, refuse)
 }
 
 /// Issue the current column only if its successor can be reserved.
@@ -172,6 +192,16 @@ mod tests {
         let Some(RelationNode::Let { binding: kept, body: rewritten }) = result else { panic!() };
         assert!(Arc::ptr_eq(&kept, &binding));
         assert!(Arc::ptr_eq(&rewritten, &replacement));
+    }
+
+    #[test]
+    fn the_first_fresh_slot_follows_the_maximum_or_reports_exhaustion() {
+        let first = |ids: &[u32]| first_fresh_step(ids, |id| *id, || 7);
+        assert_eq!(first(&[]), Ok(1));
+        assert_eq!(first(&[0]), Ok(1));
+        assert_eq!(first(&[2, 9, 3]), Ok(10));
+        assert_eq!(first(&[u32::MAX - 1]), Ok(u32::MAX));
+        assert_eq!(first(&[u32::MAX, 1]), Err(7));
     }
 
     #[test]

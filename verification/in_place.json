@@ -119746,6 +119746,8 @@
         "rtdb_plan::physical::projection_step::children_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::inputs_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::field_type_step": "rust/crates/plan/src/physical.rs",
+        "rtdb_plan::physical::scan_name_step": "rust/crates/plan/src/physical.rs",
+        "rtdb_plan::physical::set_name_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
@@ -119814,6 +119816,7 @@
         "rtdb_plan::rewrite::edges::map_inputs_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::edges::parent_step": "rust/crates/plan/src/rewrite/edges.rs",
         "rtdb_plan::rewrite::highest_node_step": "rust/crates/plan/src/rewrite.rs",
+        "rtdb_plan::rewrite::first_fresh_step": "rust/crates/plan/src/rewrite.rs",
         "rtdb_plan::rewrite::issue_column_step": "rust/crates/plan/src/rewrite.rs",
         "rtdb_plan::row_estimate::group_product": "rust/crates/plan/src/row_estimate.rs",
         "rtdb_plan::row_estimate::join_cardinality": "rust/crates/plan/src/row_estimate.rs",
@@ -119939,6 +119942,18 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_except_named_as_intersection": {
+          "function": "rtdb_plan::physical::set_name_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "SetOperator::Except => \"difference\",",
+          "replace": "SetOperator::Except => \"intersection\","
+        },
+        "plan_claim_named_as_full_scan": {
+          "function": "rtdb_plan::physical::scan_name_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "ScanPath::Claimed => \"side-index\",",
+          "replace": "ScanPath::Claimed => \"table-scan\","
+        },
         "plan_arrow_field_takes_execution_type": {
           "function": "rtdb_plan::physical::field_type_step",
           "file": "rust/crates/plan/src/physical.rs",
@@ -121536,6 +121551,12 @@
           "file": "rust/crates/plan/src/rules_step.rs",
           "find": "    Some((left.child, right.child))",
           "replace": "    Some((right.child, left.child))"
+        },
+        "rewrite_restarts_at_first_column": {
+          "function": "rtdb_plan::rewrite::first_fresh_step",
+          "file": "rust/crates/plan/src/rewrite.rs",
+          "find": "counter::next_u32(highest, refuse)",
+          "replace": "counter::next_u32(0, refuse)"
         },
         "rewrite_discards_node_maximum": {
           "function": "rtdb_plan::rewrite::highest_node_step",
