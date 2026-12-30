@@ -91,6 +91,46 @@
     "proof::laws::failed_renewals_cannot_advance_the_end": "verification/verus/w20_c12_steps/laws.rs"
   },
   "controls": {
+    "active_epochs_differ": {
+      "defect": "Require two active epochs of the same constraint to differ.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "ensures first == second,", "replace": "ensures first != second,"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "one_current_epoch_per_constraint", "category": "postcondition not satisfied"}]
+    },
+    "reuse_dropped_indexes": {
+      "defect": "Ignore the prior drop when ruling out reuse of ordered and ranked indexes.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "!tally::indexes_unchanged_spec(true, indexes, ranked)", "replace": "!tally::indexes_unchanged_spec(false, indexes, ranked)"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "reintroduced_tables_recount", "category": "postcondition not satisfied"}]
+    },
+    "end_always_uses_valid_time": {
+      "defect": "Assign the system period's upper bound to valid time.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "column::axis_of(column::classified(column::endpoints(axis).1)) == Some(axis)", "replace": "column::axis_of(column::classified(column::endpoints(axis).1)) == Some(column::Period::Valid)"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "bounds_belong_to_their_period", "category": "postcondition not satisfied"}]
+    },
+    "writable_implies_wildcard": {
+      "defect": "Require wildcard access even for writable valid-time bounds that need a name.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "column::access(column::classified(c)) != column::Addressability::Internal", "replace": "column::access(column::classified(c)) == column::Addressability::Wildcard"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "writable_columns_are_addressable", "category": "postcondition not satisfied"}]
+    },
+    "reverse_normalized_ring_again": {
+      "defect": "Require a second reversal after normalizing a ring.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "ensures !geometry::reverse(index, if geometry::reverse(index, ccw)", "replace": "ensures geometry::reverse(index, if geometry::reverse(index, ccw)"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "orientation_is_stable", "category": "postcondition not satisfied"}]
+    },
+    "drop_increment_after_clamping": {
+      "defect": "Omit the incremental charge from the combined total before saturation.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "== geometry::clamped((base + extra) as int)", "replace": "== geometry::clamped(base as int)"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "incremental_charges_saturate_once", "category": "postcondition not satisfied"}]
+    },
+    "retry_at_confirmed_interval": {
+      "defect": "Budget a full confirmed interval for a retry, exhausting the publication margin.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "renewal::delay(true) + renewal::delay(false) < renewal::margin()", "replace": "renewal::delay(true) + renewal::delay(true) < renewal::margin()"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "a_retry_fits_inside_the_publication_window", "category": "postcondition not satisfied"}]
+    },
+    "acknowledge_failed_renewal": {
+      "defect": "Acknowledge the proposed end even when renewal fails.",
+      "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "renewal::acknowledged(end, false) is None", "replace": "renewal::acknowledged(end, false) == Some(end)"}],
+      "expect": [{"file": "verification/verus/w20_c12_steps/laws.rs", "function": "failed_renewals_cannot_advance_the_end", "category": "postcondition not satisfied"}]
+    },
     "w20_c12_skip_unplaced_check": {
       "defect": "Allow a capacity raise to bypass an unknown unplaced count.",
       "mutate": [{"file": "verification/verus/w20_c12_steps/laws.rs", "find": "tally::capacity(raised, unplaced, count, limit)", "replace": "tally::capacity(false, unplaced, count, limit)"}],

@@ -82,6 +82,46 @@
     "proof::schema_step::between_step": "rust/crates/query-operators/src/runtime_schema/schema_step.rs"
   },
   "controls": {
+    "charge_first_parameter_twice": {
+      "defect": "Charge the first parameter twice when reversing the reservation order.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "== bytes + schema_step::parameter_bytes(other as int) + schema_step::parameter_bytes(one as int)", "replace": "== bytes + schema_step::parameter_bytes(one as int) + schema_step::parameter_bytes(one as int)"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "a_reservation_ignores_the_order_of_parameters", "category": "postcondition not satisfied"}]
+    },
+    "unplanned_null_keeps_type": {
+      "defect": "Extend the planned type guarantee to an unplanned NULL operand.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "!schema_step::turns_null(true, null, reads_null)", "replace": "!schema_step::turns_null(false, null, reads_null)"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "a_planned_operand_never_turns_an_operator_null", "category": "postcondition not satisfied"}]
+    },
+    "aggregate_is_unary": {
+      "defect": "Classify matching aggregate nodes as unary nodes.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "ensures one == other,", "replace": "ensures one == other && (one is Aggregate ==> other is Unary),"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "the_inputs_of_a_node_tell_its_shape", "category": "postcondition not satisfied"}]
+    },
+    "different_tags_identify_same_form": {
+      "defect": "Infer identical member forms from different digest tags.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "ended_step::form_byte(one) == ended_step::form_byte(other)", "replace": "ended_step::form_byte(one) != ended_step::form_byte(other)"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "members_of_two_forms_have_two_bytes", "category": "postcondition not satisfied"}]
+    },
+    "customer_refuses_readable_name": {
+      "defect": "Reject a readable customer name already understood by the local issuer.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "ensures certificate_step::taken(certificate_step::Issuer::Customer, understood, readable)", "replace": "ensures !certificate_step::taken(certificate_step::Issuer::Customer, understood, readable)"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "what_our_issuers_may_name_a_customer_may_name", "category": "postcondition not satisfied"}]
+    },
+    "reader_expires_strictly_before_cut": {
+      "defect": "Exclude a cut that falls exactly on the reader's expiry second.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "loss_step::second_of(expires_at) * 1_000_000 <= expires_at", "replace": "loss_step::second_of(expires_at) * 1_000_000 < expires_at"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "a_reader_ends_with_its_cut", "category": "postcondition not satisfied"}]
+    },
+    "distinct_cuts_require_distinct_seconds": {
+      "defect": "Require a later cut within the same second to extend the reader's lifetime.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "ensures loss_step::second_of(one) <= loss_step::second_of(other)", "replace": "ensures one < other ==> loss_step::second_of(one) < loss_step::second_of(other)"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "a_later_cut_never_ends_its_reader_earlier", "category": "postcondition not satisfied"}]
+    },
+    "count_zero_period": {
+      "defect": "Count the zero remainder when the two periods are equal.",
+      "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "ensures loss_step::is_period(shorter)", "replace": "ensures loss_step::is_period(longer - shorter)"}],
+      "expect": [{"file": "verification/verus/w19_c06_steps/laws.rs", "function": "a_shorter_period_can_be_counted", "category": "postcondition not satisfied"}]
+    },
     "lost_write_assumed_read_only": {
       "defect": "Classify a handed-off call as read-only even when it may have changed state.",
       "mutate": [{"file": "verification/verus/w19_c06_steps/laws.rs", "find": "handed_on(changes).effect()", "replace": "handed_on(Some(false)).effect()"}],

@@ -93,6 +93,41 @@
     "proof::count_contributors_step::selected_commit": "rust/crates/read/src/count_contributors_step.rs"
   },
   "controls": {
+    "empty_partition_resets_evidence": {
+      "defect": "Forget previously acquired evidence when processing an empty partition.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "join::evidence(join::evidence(known, flushed, live), None, 0)", "replace": "join::evidence(false, None, 0)"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "empty_partition_preserves_evidence", "category": "postcondition not satisfied"}]
+    },
+    "zero_rows_cap_at_zero": {
+      "defect": "Cap the estimate at zero for an empty table despite the positive floor.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "1 <= join::bounded(n, rows) <= join::positive(rows)", "replace": "1 <= join::bounded(n, rows) <= rows"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "stable_distinct_count", "category": "postcondition not satisfied"}]
+    },
+    "duplicate_retained_charge": {
+      "defect": "Charge retained bytes twice after removing the added labels.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "meter::descriptor_bytes(labels as int, retained as int)", "replace": "meter::descriptor_bytes(labels as int, 2 * retained)"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "smaller_registration_fits", "category": "postcondition not satisfied"}]
+    },
+    "reject_single_exact_query": {
+      "defect": "Refuse redemption even with just one exact query.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "!count::admitted(2, exact, true)", "replace": "!count::admitted(1, exact, true)"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "redemption_is_exclusive", "category": "postcondition not satisfied"}]
+    },
+    "allow_duplicate_database_grant": {
+      "defect": "Allow another role to grant a database already named.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "ensures !auth::can_merge(true, blanket, wildcard)", "replace": "ensures auth::can_merge(true, blanket, wildcard)"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "merging_consumes_the_database", "category": "postcondition not satisfied"}]
+    },
+    "percent_consumes_literal": {
+      "defect": "Treat a percent token as a single-byte match for a literal percent.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "ensures !regex::consumes_spec(token, byte)", "replace": "ensures token == byte ==> regex::consumes_spec(token, byte)"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "like_actions_are_disjoint", "category": "postcondition not satisfied"}]
+    },
+    "retry_reuses_candidate_end": {
+      "defect": "Keep the old candidate end on retry instead of consuming one byte.",
+      "mutate": [{"file": "verification/verus/w20_c15_steps/laws.rs", "find": "state.0 == end + 1 && state.1 == after", "replace": "state.0 == end && state.1 == after"}],
+      "expect": [{"file": "verification/verus/w20_c15_steps/laws.rs", "function": "retry_advances", "category": "postcondition not satisfied"}]
+    },
     "revoke_as_grant": {
       "defect": "Turn a role revocation into a grant.",
       "mutate": [
