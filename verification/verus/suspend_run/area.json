@@ -24,6 +24,21 @@
     "proof::laws::a_writer_of_another_act_is_left_alone": "verification/verus/suspend_run/laws.rs"
   },
   "controls": {
+    "forget_observed_fence": {
+      "defect": "Lose the fence found after parking.",
+      "mutate": [{"file": "verification/verus/suspend_run/laws.rs", "find": "run.on(Told::Seen(Some(fence)))", "replace": "run.on(Told::Seen(None))"}],
+      "expect": [{"file": "verification/verus/suspend_run/laws.rs", "function": "a_repeat_is_told_the_fence", "category": "postcondition not satisfied"}]
+    },
+    "stop_before_give_up": {
+      "defect": "Return the outstanding release request before reporting the original failure.",
+      "mutate": [{"file": "verification/verus/suspend_run/laws.rs", "find": "match next {\n        Next::Ask(Act::GiveUp, run) => run.on(kept),\n        other => other,\n    }", "replace": "next"}],
+      "expect": [{"file": "verification/verus/suspend_run/laws.rs", "function": "a_failure_lets_the_writer_go_and_is_told", "category": "postcondition not satisfied"}]
+    },
+    "release_foreign_writer": {
+      "defect": "Claim ownership of another act's writer and request its release.",
+      "mutate": [{"file": "verification/verus/suspend_run/laws.rs", "find": "Stage::Parking { seated: false }", "replace": "Stage::Parking { seated: true }"}],
+      "expect": [{"file": "verification/verus/suspend_run/laws.rs", "function": "a_writer_of_another_act_is_left_alone", "category": "postcondition not satisfied"}]
+    },
     "suspend_run_repeats_without_progress": {
       "defect": "Suspension asks for the standing suspension again with no change of stage.",
       "mutate": [

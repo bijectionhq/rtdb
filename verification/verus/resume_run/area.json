@@ -22,6 +22,16 @@
     "proof::resume_run::unwritten_step": "rust/crates/cell/src/lifecycle/acts/resume_run.rs"
   },
   "controls": {
+    "discard_concurrent_completion": {
+      "defect": "Report no completion despite finding the record on reread.",
+      "mutate": [{"file": "verification/verus/resume_run/laws.rs", "find": "run.on(Told::Seen(Some(record)))", "replace": "run.on(Told::Seen(None))"}],
+      "expect": [{"file": "verification/verus/resume_run/laws.rs", "function": "a_repeat_beside_a_completion_is_told_of_it", "category": "postcondition not satisfied"}]
+    },
+    "seat_after_failure": {
+      "defect": "Start seating again after a failed resume act.",
+      "mutate": [{"file": "verification/verus/resume_run/laws.rs", "find": "run.on(Told::Failed(why))", "replace": "begin(Found::Selected { version: 0 }, true)"}],
+      "expect": [{"file": "verification/verus/resume_run/laws.rs", "function": "a_failed_act_is_followed_by_no_write", "category": "postcondition not satisfied"}]
+    },
     "resume_run_repeats_without_progress": {
       "defect": "Resume keeps checking completion without advancing the plan.",
       "mutate": [

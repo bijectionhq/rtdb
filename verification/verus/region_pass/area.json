@@ -39,6 +39,36 @@
     "proof::pass_step::raise_floor": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs"
   },
   "controls": {
+    "forget_previous_absence": {
+      "defect": "Treat a second missing image as the first absence.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "tell(Image::Missing { again: true })", "replace": "tell(Image::Missing { again: false })"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "what_no_import_accepts_is_told", "category": "postcondition not satisfied"}]
+    },
+    "unknown_pass_certifies": {
+      "defect": "Report an unconfirmed image as certified with no open erase.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "tell(Image::Kept { accepted: None })", "replace": "tell(Image::Certified { open_erase: false })"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "an_unknown_answer_is_not_covered", "category": "postcondition not satisfied"}]
+    },
+    "certify_uncovered_refresh": {
+      "defect": "Certify a refresh that left the database uncovered.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "matches!(park_refreshed(later), Park::Keep)", "replace": "matches!(park_refreshed(later), Park::Uncovered)"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "a_park_is_certified_by_an_image_that_serves", "category": "postcondition not satisfied"}]
+    },
+    "assume_keys_present": {
+      "defect": "Request registration before obtaining the bucket keys.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "bucket_needs(registered, false)", "replace": "bucket_needs(registered, true)"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "a_bucket_has_its_keys_first", "category": "postcondition not satisfied"}]
+    },
+    "reverse_expiry_clock": {
+      "defect": "Measure lateness from the current clock back to expiry.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "overdue(expires_at, earliest, OVERDUE_AFTER)", "replace": "overdue(earliest, expires_at, OVERDUE_AFTER)"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "keys_that_outlive_their_expiry_are_told", "category": "postcondition not satisfied"}]
+    },
+    "omit_bucket_width": {
+      "defect": "Give replacement passes the entire window without charging the bucket width.",
+      "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "image_outlives(pass, width, window)", "replace": "image_outlives(pass, 0, window)"}],
+      "expect": [{"file": "verification/verus/region_pass/laws.rs", "function": "an_image_is_replaced_in_time", "category": "postcondition not satisfied"}]
+    },
     "clock_not_carried_between_rechecks": {
       "defect": "Start the second recheck from a time that the first did not reach.",
       "mutate": [{"file": "verification/verus/region_pass/laws.rs", "find": "first_cell, first, middle) is Stable", "replace": "first_cell, first, first) is Stable"}],

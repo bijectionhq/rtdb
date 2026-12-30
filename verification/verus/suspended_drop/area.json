@@ -23,6 +23,31 @@
     "proof::laws::a_breach_survives_in_both_seal_and_log": "verification/verus/suspended_drop/laws.rs"
   },
   "controls": {
+    "advance_on_page": {
+      "defect": "Drop through the requested cut even when the reading requires paging.",
+      "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "Release::Page | Release::Idle => before", "replace": "Release::Page | Release::Idle => through"}],
+      "expect": [{"file": "verification/verus/suspended_drop/laws.rs", "function": "a_suspended_writer_drops_only_what_it_read_as_erasure", "category": "postcondition not satisfied"}]
+    },
+    "skip_to_log_floor": {
+      "defect": "Start at the log floor itself and skip its first unread record.",
+      "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "read_after(drop_limit(read, log_floor), fence)", "replace": "read_after(log_floor, fence)"}],
+      "expect": [{"file": "verification/verus/suspended_drop/laws.rs", "function": "a_reading_leaves_no_gap", "category": "postcondition not satisfied"}]
+    },
+    "release_unread_tail": {
+      "defect": "Release an unread tail as though it contained only erasures.",
+      "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "release(Some(SuspendedReading::Unread), read, through)", "replace": "release(Some(SuspendedReading::Erasure), read, through)"}],
+      "expect": [{"file": "verification/verus/suspended_drop/laws.rs", "function": "an_unread_tail_blocks_both_park_and_release", "category": "postcondition not satisfied"}]
+    },
+    "seal_cut_over_known_position": {
+      "defect": "Discard the known breach position when sealing.",
+      "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "park(Some(assess_scan(Scan::Breach(Some(position)), through, through)))", "replace": "park(Some(assess_scan(Scan::Breach(None), through, through)))"}],
+      "expect": [{"file": "verification/verus/suspended_drop/laws.rs", "function": "a_breach_survives_in_both_seal_and_log", "category": "postcondition not satisfied"}]
+    },
+    "seal_stream_end": {
+      "defect": "Use the stream end as the seal position when the breach has no position.",
+      "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "park(Some(assess_scan(Scan::Breach(None), end, through)))", "replace": "park(Some(assess_scan(Scan::Breach(None), end, end)))"}],
+      "expect": [{"file": "verification/verus/suspended_drop/laws.rs", "function": "a_breach_without_a_position_seals_the_cut", "category": "postcondition not satisfied"}]
+    },
     "a_longer_scan_releases_no_more": {
       "defect": "Expect a scan that reaches further to release no more.",
       "mutate": [{"file": "verification/verus/suspended_drop/laws.rs", "find": "    requires shorter <= through,\n", "replace": ""}],

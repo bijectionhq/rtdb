@@ -23,6 +23,16 @@
     "proof::laws::a_clearance_goes_over_the_verified_revision": "verification/verus/clear_run/laws.rs"
   },
   "controls": {
+    "restart_failed_clearance": {
+      "defect": "Restart clearance at revision zero after an act failed.",
+      "mutate": [{"file": "verification/verus/clear_run/laws.rs", "find": "run.on(Told::Failed(why))", "replace": "begin(0)"}],
+      "expect": [{"file": "verification/verus/clear_run/laws.rs", "function": "a_failed_act_ends_the_run", "category": "postcondition not satisfied"}]
+    },
+    "clear_original_revision": {
+      "defect": "Clear the initial revision instead of the verified one.",
+      "mutate": [{"file": "verification/verus/clear_run/laws.rs", "find": "run.on(Told::Verified { version })", "replace": "run.on(Told::Verified { version: at })"}],
+      "expect": [{"file": "verification/verus/clear_run/laws.rs", "function": "a_clearance_goes_over_the_verified_revision", "category": "postcondition not satisfied"}]
+    },
     "clear_run_repeats_without_progress": {
       "defect": "Clearing a quarantine repeats the wake with the same pending stage.",
       "mutate": [

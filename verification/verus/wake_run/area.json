@@ -26,6 +26,26 @@
     "proof::laws::a_restore_ends_before_the_head_is_read": "verification/verus/wake_run/laws.rs"
   },
   "controls": {
+    "release_reported_as_success": {
+      "defect": "Report a writing node after releasing its unreported writer.",
+      "mutate": [{"file": "verification/verus/wake_run/laws.rs", "find": "run.on(Told::Released)", "replace": "Next::Done(Ok(End::Writing))"}],
+      "expect": [{"file": "verification/verus/wake_run/laws.rs", "function": "an_unreported_writer_is_released", "category": "postcondition not satisfied"}]
+    },
+    "vacancy_treated_as_kept": {
+      "defect": "Treat a vacant seat as a retained writer and skip restore.",
+      "mutate": [{"file": "verification/verus/wake_run/laws.rs", "find": "run.on(Told::Vacant)", "replace": "run.on(Told::Kept { resuming: false })"}],
+      "expect": [{"file": "verification/verus/wake_run/laws.rs", "function": "a_restore_ends_before_the_head_is_read", "category": "postcondition not satisfied"}]
+    },
+    "handoff_loses_predecessor": {
+      "defect": "Retry a moved handoff as an ordinary wake.",
+      "mutate": [{"file": "verification/verus/wake_run/laws.rs", "find": "WakeRun { handed: true, left, head: None, stage: Stage::Seating }", "replace": "WakeRun { handed: false, left, head: None, stage: Stage::Seating }"}],
+      "expect": [{"file": "verification/verus/wake_run/laws.rs", "function": "a_handoff_is_tried_once", "category": "postcondition not satisfied"}]
+    },
+    "quarantine_returns_writing": {
+      "defect": "Announce a writing node after recording equivocation.",
+      "mutate": [{"file": "verification/verus/wake_run/laws.rs", "find": "run.on(Told::Quarantined)", "replace": "Next::Done(Ok(End::Writing))"}],
+      "expect": [{"file": "verification/verus/wake_run/laws.rs", "function": "an_equivocation_ends_the_wake", "category": "postcondition not satisfied"}]
+    },
     "wake_run_repeats_without_progress": {
       "defect": "Wake rereads the head with the same stage and retry budget.",
       "mutate": [

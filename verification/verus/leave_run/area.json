@@ -29,6 +29,26 @@
     "proof::movement_step::parked_for_move": "rust/crates/cell/src/lifecycle/seats/movement_step.rs"
   },
   "controls": {
+    "restart_after_selection": {
+      "defect": "Restart the move after finding its selected cut.",
+      "mutate": [{"file": "verification/verus/leave_run/laws.rs", "find": "run.on(Told::Selected(cut))", "replace": "begin()"}],
+      "expect": [{"file": "verification/verus/leave_run/laws.rs", "function": "a_retry_finds_its_own_fence", "category": "postcondition not satisfied"}]
+    },
+    "park_retired_head": {
+      "defect": "Treat a retired or quarantined head as already parked and request its fence.",
+      "mutate": [{"file": "verification/verus/leave_run/laws.rs", "find": "let run = LeaveRun { stage: Stage::Weighing { hot } };\n    run.on(Told::Weighed { stance, head })", "replace": "let run = LeaveRun { stage: Stage::Parking };\n    run.on(Told::Parked(head))"}],
+      "expect": [{"file": "verification/verus/leave_run/laws.rs", "function": "a_retired_move_is_never_fenced", "category": "postcondition not satisfied"}]
+    },
+    "fence_before_park": {
+      "defect": "Treat a serving head as cold so the fence names the original head.",
+      "mutate": [{"file": "verification/verus/leave_run/laws.rs", "find": "Stage::Weighing { hot: true }", "replace": "Stage::Weighing { hot: false }"}],
+      "expect": [{"file": "verification/verus/leave_run/laws.rs", "function": "a_serving_head_is_fenced_as_it_was_parked", "category": "postcondition not satisfied"}]
+    },
+    "restart_failed_park": {
+      "defect": "Restart a departure after parking failed.",
+      "mutate": [{"file": "verification/verus/leave_run/laws.rs", "find": "run.on(Told::Failed(why))", "replace": "begin()"}],
+      "expect": [{"file": "verification/verus/leave_run/laws.rs", "function": "a_park_that_failed_fences_nothing", "category": "postcondition not satisfied"}]
+    },
     "leave_run_repeats_without_progress": {
       "defect": "The source repeats the head read without advancing the move.",
       "mutate": [

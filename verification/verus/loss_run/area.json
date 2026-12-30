@@ -26,6 +26,26 @@
     "proof::laws::a_silent_head_gives_up_no_successor": "verification/verus/loss_run/laws.rs"
   },
   "controls": {
+    "repeat_denies_order": {
+      "defect": "Disown the order when finishing a loss found on retry.",
+      "mutate": [{"file": "verification/verus/loss_run/laws.rs", "find": "match first {\n        Next::Ask(_, run) => run.on(Told::Finished { same_order: true, outcome })", "replace": "match first {\n        Next::Ask(_, run) => run.on(Told::Finished { same_order: false, outcome })"}],
+      "expect": [{"file": "verification/verus/loss_run/laws.rs", "function": "a_repeat_is_told_the_loss", "category": "postcondition not satisfied"}]
+    },
+    "retry_forgets_successor": {
+      "defect": "Reopen the planned version with successor zero.",
+      "mutate": [{"file": "verification/verus/loss_run/laws.rs", "find": "begin(planned, successor, Found::Open { version: planned })", "replace": "begin(planned, 0, Found::Open { version: planned })"}],
+      "expect": [{"file": "verification/verus/loss_run/laws.rs", "function": "a_repeat_bears_the_recorded_successor", "category": "postcondition not satisfied"}]
+    },
+    "uncertain_seal_allows_abandonment": {
+      "defect": "Mark an unanswered seal as certainly unsealed, allowing abandonment on an open head.",
+      "mutate": [{"file": "verification/verus/loss_run/laws.rs", "find": "run.on(Told::Failed { why, unsealed: false })", "replace": "run.on(Told::Failed { why, unsealed: true })"}],
+      "expect": [{"file": "verification/verus/loss_run/laws.rs", "function": "a_seal_without_an_answer_is_read_for", "category": "postcondition not satisfied"}]
+    },
+    "silence_replaces_seal_failure": {
+      "defect": "Return the read failure in place of the original seal failure.",
+      "mutate": [{"file": "verification/verus/loss_run/laws.rs", "find": "run.on(Told::Failed { why: silence, unsealed: true })", "replace": "Next::Done(Err(Unfinished::Failed(silence)))"}],
+      "expect": [{"file": "verification/verus/loss_run/laws.rs", "function": "a_silent_head_gives_up_no_successor", "category": "postcondition not satisfied"}]
+    },
     "loss_run_loss_call_succession": {
       "defect": "Answers a call with the succession that another order made.",
       "mutate": [{"file": "rust/crates/cell/src/decide/succession.rs", "find": "if named == successor && same_order {\n", "replace": "if named == successor || same_order {\n"}],
