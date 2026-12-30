@@ -15188,6 +15188,11 @@ Verify directory create and restart, independent wall and monotonic clock overri
   The `admission_step` module in `w14_c09_steps` verified 32 required functions and rejected both `attached_replay` controls.
   The `interruption` module in `error_codes` verified `is_statement_cancellation` and rejected both substitutions for the cancellation check.
   Those last two runs covered only the named modules and controls.
+  On 2026-12-30 Verus rejected 513 planted errors from the session register at their named functions in mounted production sources.
+  They cover 195 functions, with 309 edits in transaction and installation decisions, 49 in entry and retry, 85 in session values, 68 in admission and two in statement cancellation.
+  Of these, 36 produce identical source to controls already rejected in the areas.
+  The other 477 ran with the register's independent body edits batched and its contract edits isolated.
+  This evidence covers the mounted code only.
   Cargo Verus stopped before checking the session crate at Logkeeper `7adab900279a` (`src/refusal_rule.rs:180` and `src/handles/reader_w1_step.rs:225`).
   - [ ] Run `python3 verification/in_place.py rust/crates/session --controls`.
 - **test(in-place): 50 planted errors in `in_place.json`, over 42 functions of `session`, `storage-encoding`, `adapter-services`, `erasure` and `writer` (2026-12-30, by reading).** Each required function already has a control, in `in_place.json` or an `area.json`.
