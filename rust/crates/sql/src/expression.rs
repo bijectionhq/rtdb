@@ -1406,7 +1406,7 @@ pub(crate) fn scalar_name(fn_name: &ast::ObjectName, args: &[ast::CallArg]) -> R
         args@.len() == 2 || args@.len() == 3 ==> call_requires(field, (&args@[0],)),
         args@.len() == 3 ==> call_requires(zone, (&args@[2],)) && call_requires(bad_zone, ()),
     ensures
-        args@.len() != 2 && args@.len() != 3 ==> out matches Err(e) && call_ensures(arity, (), e),
+        args@.len() != 2 && args@.len() != 3 ==> (out matches Err(e) && call_ensures(arity, (), e)),
         args@.len() == 2 ==> call_ensures(field, (&args@[0],), out),
         args@.len() == 3 ==> match out {
             Ok(()) => call_ensures(field, (&args@[0],), Ok::<(), E>(()))
