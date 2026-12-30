@@ -12234,3 +12234,213 @@ pub(super) fn instant_scan_pair(
     instant_adjacency(low, first, time, pair, through)
         && mirrored_instant_pair(pair, backward)
 }
+
+// Between the two draws the successor still contributes to the suffix length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (rank + 2 + remaining == size
+        && middle.0 <= remaining + 1 && (middle.1 is Some ==> remaining + 1 <= middle.1->Some_0)
+        && end.0 <= remaining && (end.1 is Some ==> remaining <= end.1->Some_0)),
+))]
+pub(super) fn forward_pair_hints(
+    size: usize, rank: usize, middle: (usize, Option<usize>), end: (usize, Option<usize>), remaining: usize,
+) -> bool {
+    forward_pair_residue(size, rank, end, remaining) && adjacent_upper_hint(remaining, middle)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_rows(*old(low), first, row, pair)
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_floor_descent(reverse_limit(*old(low), first), row, probe, expected)),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn floor_scan_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), probe: u32, expected: Option<u32>,
+    position: (usize, usize, usize),
+    pair: (SlotHit, SlotHit), backward: (SlotHit, SlotHit),
+) -> bool {
+    row_scan_pair(*low, first, row, pair, backward)
+        && floor_reverse_step(low, first, row, probe, expected, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (pair.0 == Some(key) && pair.1 == reverse_limit(*old(low), first)
+            && pair.1 is Some && key < pair.1->Some_0 < target
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_threshold_descent(reverse_limit(*old(low), first), key, lo, hi, target)),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn threshold_scan_step(
+    low: &mut Option<i32>, first: Option<i32>, key: i32, lo: i32, hi: i32, target: i32,
+    position: (usize, usize, usize),
+    pair: (Option<i32>, Option<i32>), backward: (Option<i32>, Option<i32>),
+) -> bool {
+    threshold_scan_pair(*low, first, key, pair, backward, target)
+        && threshold_reverse_step(low, first, key, lo, hi, target, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_rows(*old(low), first, row, pair)
+            && (odd ==> row.1 % 2 == 1 && pair.1->Some_0.1 % 2 == 1)
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_page_descent(reverse_limit(*old(low), first), row, after, through, odd)),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn page_scan_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), after: Option<u32>, through: Option<u32>, odd: bool,
+    position: (usize, usize, usize),
+    pair: (SlotHit, SlotHit), backward: (SlotHit, SlotHit),
+) -> bool {
+    page_scan_pair(*low, first, row, pair, backward, odd)
+        && page_reverse_step(low, first, row, after, through, odd, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (rows.0 is Some && rows.1 is Some && rows.0->Some_0.0 == key
+            && Some(rows.1->Some_0.0) == reverse_limit(*old(low), first) && key < rows.1->Some_0.0
+            && rows.0->Some_0.1 % 2 == 1 && rows.1->Some_0.1 % 2 == 1
+            && backward == (rows.1, rows.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_odd_descent(reverse_limit(*old(low), first), key, payload)),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn odd_scan_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, payload: Option<u32>,
+    position: (usize, usize, usize),
+    rows: (SlotHit, SlotHit), backward: (SlotHit, SlotHit),
+) -> bool {
+    odd_scan_pair(*low, first, key, rows, backward)
+        && odd_reverse_step(low, first, key, payload, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_members(*old(low), first, key, pair) && cut < key
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_drain_descent(reverse_limit(*old(low), first), key, cut, remaining)),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn drain_scan_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, cut: u32, remaining: bool,
+    position: (usize, usize, usize),
+    pair: (Option<u32>, Option<u32>), backward: (Option<u32>, Option<u32>),
+) -> bool {
+    drain_scan_pair(*low, first, key, pair, backward, cut)
+        && drain_reverse_step(low, first, key, cut, remaining, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_members(*old(low), first, key, pair) && members == pair
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_transfer_descent(reverse_limit(*old(low), first), key, in_tree, in_set)),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn transfer_scan_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, in_tree: bool, in_set: bool,
+    position: (usize, usize, usize),
+    pair: (Option<u32>, Option<u32>), backward: (Option<u32>, Option<u32>),
+    members: (Option<u32>, Option<u32>),
+) -> bool {
+    transfer_scan_pair(*low, first, key, pair, backward, members)
+        && transfer_reverse_step(low, first, key, in_tree, in_set, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_rows(*old(low), first, row, pair) && branch == *old(low)
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_fork_descent(reverse_limit(*old(low), first), row, saved, taken)),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn fork_scan_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), saved: Option<u32>, taken: Option<u32>,
+    position: (usize, usize, usize),
+    pair: (SlotHit, SlotHit), backward: (SlotHit, SlotHit),
+    branch: SlotHit,
+) -> bool {
+    fork_scan_pair(*low, first, row, pair, backward, branch)
+        && fork_reverse_step(low, first, row, saved, taken, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_members(*old(low), first, key, pair)
+            && (if removing { pair.1->Some_0 < edited } else { pair.1->Some_0 <= edited })
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_edit_descent(reverse_limit(*old(low), first), key, edited, saved, live)),
+        *final(low) == (if out { Some(key) } else { *old(low) }),
+))]
+pub(super) fn edit_scan_step(
+    low: &mut Option<u32>, first: Option<u32>, key: u32, edited: u32, saved: bool, live: bool,
+    position: (usize, usize, usize),
+    pair: (Option<u32>, Option<u32>), backward: (Option<u32>, Option<u32>),
+    removing: bool,
+) -> bool {
+    edit_scan_pair(*low, first, key, pair, backward, edited, removing)
+        && edit_reverse_step(low, first, key, edited, saved, live, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_rows(*old(low), first, row, pair) && first == Some((written, value)) && row.0 < written
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_write_descent(reverse_limit(*old(low), first), row, written, expected)),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn write_scan_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), written: u32, expected: Option<u32>,
+    position: (usize, usize, usize),
+    pair: (SlotHit, SlotHit), backward: (SlotHit, SlotHit),
+    value: u32,
+) -> bool {
+    write_scan_pair(*low, first, row, pair, backward, (written, value))
+        && write_reverse_step(low, first, row, written, expected, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (adjacent_rows(*old(low), first, row, pair) && pair.1->Some_0.0 < removed
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_detached_descent(reverse_limit(*old(low), first), row, original, model)),
+        *final(low) == (if out { Some(row) } else { *old(low) }),
+))]
+pub(super) fn detached_scan_step(
+    low: &mut SlotHit, first: SlotHit, row: (u32, u32), original: Option<u32>, model: Option<u32>,
+    position: (usize, usize, usize),
+    pair: (SlotHit, SlotHit), backward: (SlotHit, SlotHit),
+    removed: u32,
+) -> bool {
+    detached_scan_pair(*low, first, row, pair, backward, removed)
+        && detached_reverse_step(low, first, row, original, model, position)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (pair.0 == Some(time) && pair.1 == reverse_limit(*old(low), first)
+            && pair.1 is Some && time < pair.1->Some_0 <= through
+            && backward == (pair.1, pair.0)
+            && valid_reverse_progress(position, (*old(low)) is Some)
+            && valid_instant_descent(reverse_limit(*old(low), first), time, after, through)),
+        *final(low) == (if out { Some(time) } else { *old(low) }),
+))]
+pub(super) fn instant_scan_step(
+    low: &mut Option<i64>, first: Option<i64>, time: i64, after: Option<i64>, through: i64,
+    position: (usize, usize, usize),
+    pair: (Option<i64>, Option<i64>), backward: (Option<i64>, Option<i64>),
+) -> bool {
+    instant_scan_pair(*low, first, time, pair, backward, through)
+        && instant_reverse_step(low, first, time, after, through, position)
+}

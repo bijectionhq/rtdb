@@ -527,6 +527,18 @@
     "proof::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::forward_pair_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::floor_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::threshold_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::page_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::odd_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::drain_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::transfer_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::fork_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::edit_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::write_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::detached_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+    "proof::keyed::oracle::instant_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::forward_pair_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::row_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
     "proof::keyed::oracle::threshold_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -4222,6 +4234,66 @@
       "defect": "Permit the two neighbors to agree on a stale value.",
       "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "k == key && floor == ceiling && ceiling == hit", "replace": "k == key && floor == ceiling"}],
       "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "probe_neighbors", "category": "postcondition not satisfied"}]
+    },
+    "forward_pair_hints_fault": {
+      "defect": "Discount the successor before drawing it.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "adjacent_upper_hint(remaining, middle)", "replace": "sparse_hint(remaining, middle)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "forward_pair_hints", "category": "postcondition not satisfied"}]
+    },
+    "floor_scan_step_fault": {
+      "defect": "Advance the floor cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "row_scan_pair(*low, first, row, pair, backward)", "replace": "row_scan_pair(*low, first, row, pair, (pair.1, pair.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "floor_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "threshold_scan_step_fault": {
+      "defect": "Advance the threshold cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "threshold_scan_pair(*low, first, key, pair, backward, target)", "replace": "threshold_scan_pair(*low, first, key, pair, (pair.1, pair.0), target)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "threshold_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "page_scan_step_fault": {
+      "defect": "Advance the page cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "page_scan_pair(*low, first, row, pair, backward, odd)", "replace": "page_scan_pair(*low, first, row, pair, (pair.1, pair.0), odd)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "page_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "odd_scan_step_fault": {
+      "defect": "Advance the odd cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "odd_scan_pair(*low, first, key, rows, backward)", "replace": "odd_scan_pair(*low, first, key, rows, (rows.1, rows.0))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "odd_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "drain_scan_step_fault": {
+      "defect": "Advance the drain cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "drain_scan_pair(*low, first, key, pair, backward, cut)", "replace": "drain_scan_pair(*low, first, key, pair, (pair.1, pair.0), cut)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "drain_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "transfer_scan_step_fault": {
+      "defect": "Advance the transfer cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "transfer_scan_pair(*low, first, key, pair, backward, members)", "replace": "transfer_scan_pair(*low, first, key, pair, (pair.1, pair.0), members)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "transfer_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "fork_scan_step_fault": {
+      "defect": "Advance the fork cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "fork_scan_pair(*low, first, row, pair, backward, branch)", "replace": "fork_scan_pair(*low, first, row, pair, (pair.1, pair.0), branch)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "fork_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "edit_scan_step_fault": {
+      "defect": "Advance the edit cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "edit_scan_pair(*low, first, key, pair, backward, edited, removing)", "replace": "edit_scan_pair(*low, first, key, pair, (pair.1, pair.0), edited, removing)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "edit_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "write_scan_step_fault": {
+      "defect": "Advance the write cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "write_scan_pair(*low, first, row, pair, backward, (written, value))", "replace": "write_scan_pair(*low, first, row, pair, (pair.1, pair.0), (written, value))"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "write_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "detached_scan_step_fault": {
+      "defect": "Advance the detached cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "detached_scan_pair(*low, first, row, pair, backward, removed)", "replace": "detached_scan_pair(*low, first, row, pair, (pair.1, pair.0), removed)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "detached_scan_step", "category": "postcondition not satisfied"}]
+    },
+    "instant_scan_step_fault": {
+      "defect": "Advance the instant cursor despite a mismatched reverse pair.",
+      "mutate": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "find": "instant_scan_pair(*low, first, time, pair, backward, through)", "replace": "instant_scan_pair(*low, first, time, pair, (pair.1, pair.0), through)"}],
+      "expect": [{"file": "rust/crates/storage-encoding/src/keyed/oracle.rs", "function": "instant_scan_step", "category": "postcondition not satisfied"}]
     },
     "forward_pair_residue_fault": {
       "defect": "Check the size hint against the consumed prefix instead of the remaining suffix.",

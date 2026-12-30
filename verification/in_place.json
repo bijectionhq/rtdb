@@ -161349,6 +161349,18 @@
         "rtdb_storage_encoding::keyed::oracle::cursor_middle": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::probe_span": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::probe_neighbors": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::forward_pair_hints": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::floor_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::threshold_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::page_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::odd_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::drain_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::transfer_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::fork_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::edit_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::write_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::detached_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+        "rtdb_storage_encoding::keyed::oracle::instant_scan_step": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::forward_pair_residue": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::row_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
         "rtdb_storage_encoding::keyed::oracle::threshold_scan_pair": "rust/crates/storage-encoding/src/keyed/oracle.rs",
@@ -170215,6 +170227,90 @@
           "find": "k == key && floor == ceiling && ceiling == hit",
           "replace": "k <= key && floor == ceiling && ceiling == hit",
           "defect": "Take a row under a lower key for the probed one."
+        },
+        "keyed_oracle_forward_pair_hints_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::forward_pair_hints",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "adjacent_upper_hint(remaining, middle)",
+          "replace": "sparse_hint(remaining, middle)",
+          "defect": "Discount the successor before drawing it."
+        },
+        "keyed_oracle_floor_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::floor_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "row_scan_pair(*low, first, row, pair, backward)",
+          "replace": "row_scan_pair(*low, first, row, pair, (pair.1, pair.0))",
+          "defect": "Advance the floor cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_threshold_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::threshold_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "threshold_scan_pair(*low, first, key, pair, backward, target)",
+          "replace": "threshold_scan_pair(*low, first, key, pair, (pair.1, pair.0), target)",
+          "defect": "Advance the threshold cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_page_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::page_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "page_scan_pair(*low, first, row, pair, backward, odd)",
+          "replace": "page_scan_pair(*low, first, row, pair, (pair.1, pair.0), odd)",
+          "defect": "Advance the page cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_odd_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::odd_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "odd_scan_pair(*low, first, key, rows, backward)",
+          "replace": "odd_scan_pair(*low, first, key, rows, (rows.1, rows.0))",
+          "defect": "Advance the odd cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_drain_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::drain_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "drain_scan_pair(*low, first, key, pair, backward, cut)",
+          "replace": "drain_scan_pair(*low, first, key, pair, (pair.1, pair.0), cut)",
+          "defect": "Advance the drain cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_transfer_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::transfer_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "transfer_scan_pair(*low, first, key, pair, backward, members)",
+          "replace": "transfer_scan_pair(*low, first, key, pair, (pair.1, pair.0), members)",
+          "defect": "Advance the transfer cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_fork_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::fork_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "fork_scan_pair(*low, first, row, pair, backward, branch)",
+          "replace": "fork_scan_pair(*low, first, row, pair, (pair.1, pair.0), branch)",
+          "defect": "Advance the fork cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_edit_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::edit_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "edit_scan_pair(*low, first, key, pair, backward, edited, removing)",
+          "replace": "edit_scan_pair(*low, first, key, pair, (pair.1, pair.0), edited, removing)",
+          "defect": "Advance the edit cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_write_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::write_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "write_scan_pair(*low, first, row, pair, backward, (written, value))",
+          "replace": "write_scan_pair(*low, first, row, pair, (pair.1, pair.0), (written, value))",
+          "defect": "Advance the write cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_detached_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::detached_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "detached_scan_pair(*low, first, row, pair, backward, removed)",
+          "replace": "detached_scan_pair(*low, first, row, pair, (pair.1, pair.0), removed)",
+          "defect": "Advance the detached cursor despite a mismatched reverse pair."
+        },
+        "keyed_oracle_instant_scan_step_fault": {
+          "function": "rtdb_storage_encoding::keyed::oracle::instant_scan_step",
+          "file": "rust/crates/storage-encoding/src/keyed/oracle.rs",
+          "find": "instant_scan_pair(*low, first, time, pair, backward, through)",
+          "replace": "instant_scan_pair(*low, first, time, pair, (pair.1, pair.0), through)",
+          "defect": "Advance the instant cursor despite a mismatched reverse pair."
         },
         "keyed_oracle_forward_pair_residue_fault": {
           "function": "rtdb_storage_encoding::keyed::oracle::forward_pair_residue",
