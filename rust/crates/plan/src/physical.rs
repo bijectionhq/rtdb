@@ -76,7 +76,7 @@ impl WindowInputOrder {
             let (projections, extends) = match physical_step::order_step(source.operator())? {
                 OrderStep::Trace { projections, extends } => (projections, extends),
                 OrderStep::Check(provided) => {
-                    return window_order_matches(provided, &columns, partition_by.len(), order_by)?.then_some(Self { keys });
+                    return window_order(provided, &columns, partition_by.len(), order_by, Self { keys });
                 }
             };
             let child = source.children().first()?;
@@ -86,7 +86,9 @@ impl WindowInputOrder {
     }
 }
 
-fn window_order_matches(provided: &[SortExpr], columns: &[ColumnId], partition: usize, order_by: &[SortExpr]) -> Option<bool> {
+fn window_order(
+    provided: &[SortExpr], columns: &[ColumnId], partition: usize, order_by: &[SortExpr], layout: WindowInputOrder,
+) -> Option<WindowInputOrder> {
     let sorted: Vec<Key> = provided.iter()
         .map(|key| Key { column: key.expr.direct_column_id().map(|id| id.0), descending: key.descending, nulls_first: key.nulls_first })
         .collect();
@@ -97,7 +99,20 @@ fn window_order_matches(provided: &[SortExpr], columns: &[ColumnId], partition: 
         })?;
         asked.push(Key { column: Some(id.0), descending, nulls_first });
     }
-    Some(sorted_by(&sorted, &asked, partition))
+    window_order_step(&sorted, &asked, partition, layout)
+}
+
+/// Keep the original input slots after tracing the required prefix through projections.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> (asked@.len() <= sorted@.len()
+            && forall|i: int| 0 <= i < asked@.len() ==>
+                crate::sorted_prefix::meets(#[trigger] sorted@[i], asked@[i], i >= partition)),
+        out matches Some(kept) ==> kept == layout,
+))]
+fn window_order_step(sorted: &[Key], asked: &[Key], partition: usize, layout: WindowInputOrder) -> Option<WindowInputOrder> {
+    if sorted_by(sorted, asked, partition) { Some(layout) } else { None }
 }
 
 fn trace_keys(columns: &mut [ColumnId], projections: &[NamedExpr], extends: bool, input: &Schema) -> Option<()> {
@@ -326,6 +341,18 @@ mod tests {
     use super::*;
     use crate::{BinaryOp, Field, QualifiedTable, RelationNode, Scan, ScanAccess, Schema, TableBinding, TemporalFilter, WindowFunction};
     use rtdb_storage_encoding::{id::TableRef, logical::{LogicalType, ScalarType, TimeUnit}, value::Value};
+
+    #[test]
+    fn traced_order_keeps_input_slots_and_checks_direction_only_after_the_partition() {
+        let layout = WindowInputOrder { keys: vec![(3, WindowKeyLayout::I64), (1, WindowKeyLayout::Utf8)] };
+        let key = Key { column: Some(5), descending: false, nulls_first: false };
+        let order = Key { column: Some(8), ..key };
+        let asked = [key, order];
+        let sorted = [Key { descending: true, nulls_first: true, ..key }, order];
+        assert_eq!(window_order_step(&sorted, &asked, 1, layout.clone()), Some(layout.clone()));
+        assert_eq!(window_order_step(&sorted, &asked, 0, layout.clone()), None);
+        assert_eq!(window_order_step(&[key], &asked, 1, layout), None);
+    }
 
     #[test]
     fn field_emission_reads_only_the_requested_representation() {

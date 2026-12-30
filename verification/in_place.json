@@ -120178,6 +120178,7 @@
         "rtdb_plan::physical::field_type_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::scan_name_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::set_name_step": "rust/crates/plan/src/physical.rs",
+        "rtdb_plan::physical::window_order_step": "rust/crates/plan/src/physical.rs",
         "rtdb_plan::physical::projection_step::layout_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::numeric_storage_step": "rust/crates/plan/src/physical/projection_step.rs",
         "rtdb_plan::physical::projection_step::operator_step": "rust/crates/plan/src/physical/projection_step.rs",
@@ -120372,6 +120373,13 @@
         "rtdb_plan::relation::aggregate_op::AggregateOp::takes_order": "rust/crates/plan/src/relation/aggregate_op.rs"
       },
       "controls": {
+        "plan_ignores_window_order_direction": {
+          "function": "rtdb_plan::physical::window_order_step",
+          "file": "rust/crates/plan/src/physical.rs",
+          "find": "if sorted_by(sorted, asked, partition) { Some(layout) }",
+          "replace": "if sorted_by(sorted, asked, asked.len()) { Some(layout) }",
+          "defect": "Treat every order key as an undirected partition key."
+        },
         "plan_except_named_as_intersection": {
           "function": "rtdb_plan::physical::set_name_step",
           "file": "rust/crates/plan/src/physical.rs",

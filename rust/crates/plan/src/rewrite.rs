@@ -61,6 +61,7 @@ pub open spec fn node_covered<T, F: Fn(&T) -> u32>(read: F, node: T, out: u32) -
 /// The same bound covers the nodes in a plan and the fields in each schema.
 /// A nonzero bound must come from the supplied slice.
 #[allow(clippy::indexing_slicing, reason = "The loop guard bounds the node index.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((&nodes@[i],)),
     ensures
@@ -104,6 +105,7 @@ fn highest_node_step<T, F: Fn(&T) -> u32>(nodes: &[T], read: F) -> u32 {
 }
 
 /// Start one past the highest node bound, or at one for a plan without columns.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|i: int| 0 <= i < nodes@.len() ==> #[trigger] read.requires((&nodes@[i],)),
@@ -125,6 +127,7 @@ fn first_fresh_step<T, E, F: Fn(&T) -> u32, R: FnOnce() -> E>(
 }
 
 /// Issue the current column only if its successor can be reserved.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(refuse, ()),
     ensures match out {
