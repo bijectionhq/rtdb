@@ -221,6 +221,8 @@ pub trait Edited<K, V>: Tables<K, V> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures forall|other: K| #[trigger] final(self).held(other)
             == defined_entry(key, other, old(self).held(other), Some(made)),
+        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))
+            == (other == key && old(self).held(key) != Some(made)),
     ))]
     fn set(&mut self, key: K, made: V);
 }
@@ -232,6 +234,8 @@ pub trait Rows<K, V>: Edited<K, V> {
         out == old(self).held(*key),
         forall|other: K| #[trigger] final(self).held(other)
             == defined_entry(*key, other, old(self).held(other), None),
+        forall|other: K| (#[trigger] final(self).held(other) != old(self).held(other))
+            == (other == *key && out is Some),
     ))]
     fn take(&mut self, key: &K) -> Option<V>;
 }
@@ -293,6 +297,8 @@ pub trait Members<T>: Contained<T> {
         out == !old(self).has(item),
         membership_transition(old(self).has(item), false, out, final(self).has(item)),
         forall|other: T| #[trigger] final(self).has(other) == edited_member(other == item, old(self).has(other), false),
+        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))
+            == (other == item && out),
     ))]
     fn enter(&mut self, item: T) -> bool;
 
@@ -301,6 +307,8 @@ pub trait Members<T>: Contained<T> {
         out == old(self).has(*item),
         membership_transition(old(self).has(*item), true, out, final(self).has(*item)),
         forall|other: T| #[trigger] final(self).has(other) == edited_member(other == *item, old(self).has(other), true),
+        forall|other: T| (#[trigger] final(self).has(other) != old(self).has(other))
+            == (other == *item && out),
     ))]
     fn leave(&mut self, item: &T) -> bool;
 }
@@ -684,6 +692,7 @@ fn holds_named<S: Ord, T: KeyOf<S>>(set: &BTreeSet<S>, _item: &T, name: &S) -> b
             &&& out == old(set).has(*_item)
             &&& (if out { final(set)@.insert(<T as Stored<S>>::stored(*_item)) } else { final(set)@ }) == old(set)@
             &&& membership_transition(old(set).has(*_item), true, out, final(set).has(*_item))
+            &&& forall|other: T| (#[trigger] final(set).has(other) != old(set).has(other)) == (other == *_item && out)
             &&& forall|other: T| #[trigger] final(set).has(other) == edited_member(other == *_item, old(set).has(other), true)
         },
 ))]
@@ -718,7 +727,8 @@ fn leave_named<S: Ord, T: KeyOf<S>>(set: &mut BTreeSet<S>, _item: &T, name: &S) 
             && (faithful_name::<S, K>(*key) ==> forall|other: K, prior: Option<V>|
                 (*key == other ==> prior == out) ==> {
                     let edited = #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, None::<V>);
-                    defined_entry(*key, other, edited, out) == prior
+                    &&& (edited != prior) == (other == *key && out is Some)
+                    &&& defined_entry(*key, other, edited, out) == prior
                 })
             && (faithful_name::<S, K>(*key) ==> forall|other: K, prior: Option<V>|
                 #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, None::<V>)
@@ -747,7 +757,8 @@ fn lookup_named<S, K: KeyOf<S>, V, F: FnOnce(&S) -> Option<V>>(key: &K, lookup: 
             && (faithful_name::<S, K>(key) ==> forall|other: K, prior: Option<V>|
                 (key == other ==> prior == out) ==> {
                     let edited = #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, Some(made));
-                    defined_entry(key, other, edited, out) == prior
+                    &&& (edited != prior) == (other == key && out != Some(made))
+                    &&& defined_entry(key, other, edited, out) == prior
                 })
             && (faithful_name::<S, K>(key) ==> forall|other: K, prior: Option<V>|
                 #[trigger] defined_entry(name, <K as Stored<S>>::stored(other), prior, Some(made))
@@ -779,6 +790,7 @@ fn replace_named<S, K: KeyOf<S>, V, F: FnOnce(S, V) -> Option<V>>(key: K, made: 
             &&& out == !old(set).has(item)
             &&& (if out { final(set)@.remove(<T as Stored<S>>::stored(item)) } else { final(set)@ }) == old(set)@
             &&& membership_transition(old(set).has(item), false, out, final(set).has(item))
+            &&& forall|other: T| (#[trigger] final(set).has(other) != old(set).has(other)) == (other == item && out)
             &&& forall|other: T| #[trigger] final(set).has(other) == edited_member(other == item, old(set).has(other), false)
         },
 ))]
@@ -811,8 +823,12 @@ spec fn persistent_edit<S, T: Stored<S>>(item: T, prior: Option<S>, removing: bo
     &&& membership_transition(prior is Some, removing, changed, !removing)
     &&& forall|keys: Set<S>| #[trigger] keys.contains(name) == (prior is Some) ==> {
         let after = if removing { keys.remove(name) } else { keys.insert(name) };
-        forall|other: T| #[trigger] after.contains(<T as Stored<S>>::stored(other))
-            == edited_member(other == item, keys.contains(<T as Stored<S>>::stored(other)), removing)
+        forall|other: T| {
+            let was = keys.contains(<T as Stored<S>>::stored(other));
+            let now = #[trigger] after.contains(<T as Stored<S>>::stored(other));
+            &&& now == edited_member(other == item, was, removing)
+            &&& (now != was) == (other == item && changed)
+        }
     }
 }
 
